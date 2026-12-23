@@ -674,7 +674,10 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, 
         if not dry and not (same and cur["area"] in (area, "all")):
             raise Fail(f"close-up photos go onto published photos of the same set ({set_name}), and the live index has none "
                        f"for area {area}: run what=naip area={area} first")
-        have = set((cur.get("close") or {}).get("chunks") or ()) if same else set()
+        have = set(L.close_chunks(cur)) if same else set()
+        if have and "close_off" in cur:
+            log(f"::warning::map layers: the close-up photos are hidden, and what this run adds stays hidden too. To show "
+                f"them: {L.SHOW_CLOSE}")
         todo = [k for k in keys if k not in have]
         if not (todo or dry) and revoke:
             raise Fail("every close-up file of this area is already published, so this run would publish nothing. To revoke "

@@ -9,6 +9,8 @@ Run by .github/workflows/layers.yml (workflow_dispatch only):
                                [--dry-run]
                                                                                  # job publish: wi-site-layers role
     python3 tools/layers_s3.py --off [--dry-run]                                 # job publish: write the off index
+    python3 tools/layers_s3.py --off --kind naip [--revoke z17|z17-on]           # job publish: hide the photos, or only
+                                                                                 # the close-up ones (z17-on: show them)
 Stdlib + the aws CLI. These layers are public-domain USDA / USGS data: no owner data, no removal list, nothing under
 site/map/data/ (the layers role can't reach it, and this script only ever names keys under PREFIX).
 
@@ -42,6 +44,9 @@ fatal. AccessDenied never means "missing".
   LY5c: --area pilot-z17 / all-z17 publishes a build of close-up files only (the entry's optional "close"): everything
   else is the live entry's, which must be of the same set; a later photo build of that set keeps them.
 --off --kind K (LY5, what=naip-off): hides one kind and leaves the others as they are (off_one; needs a readable index).
+  LY5c: with --revoke z17 it hides only the close-up photos: the entry's "close" becomes "close_off", which pages ignore
+  and every later photo publish of the set keeps; --revoke z17-on names it "close" again (close_switch). Any other value
+  that isn't a list of set names is refused before anything is read or written: a typo never hides all the photos.
 --off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (+ the live "revoked"
   list when the live index reads, LY4b; never a failure when it doesn't) (LY3d: no entries, so the
   page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
@@ -291,7 +296,7 @@ ENTRY_KEYS = {
 def check_entry(kind, entry, partial=False):
     """Validates one index entry; returns every archive name it points at. partial (a naip build's own entry, never the
     index's): low may be None = keep the live one (LY5, merge_live)."""
-    if not isinstance(entry, dict) or set(entry) - ({"close"} if kind == "naip" else set()) != ENTRY_KEYS[kind]:
+    if not isinstance(entry, dict) or set(entry) - (set(CLOSE_KEYS) if kind == "naip" else set()) != ENTRY_KEYS[kind]:
         raise Fail(f"index entry {kind}: missing or unknown keys")
     s = entry["set"]
     if not isinstance(s, str) or not SET_RE[kind].fullmatch(s):
@@ -323,7 +328,9 @@ def check_entry(kind, entry, partial=False):
         if entry["missing"] != sorted(set(entry["missing"]) - set(entry["chunks"])):
             raise Fail("index entry naip: missing must be a sorted list of chunk keys that aren't in chunks")
         files += [_file_ref(v, s, ("max",)) for v in entry["chunks"].values()]
-        if "close" in entry:
+        if "close_off" in entry and ("close" in entry or partial):   # hidden is a state of the live index, never of a build
+            raise Fail("index entry naip: close_off (hidden close-up photos) can't be in a build or beside close")
+        if close_key(entry) in entry:
             files += check_close(entry, s)
     if not isinstance(entry["packs"], dict):
         raise Fail(f"index entry {kind}: packs malformed")
@@ -334,10 +341,17 @@ def check_entry(kind, entry, partial=False):
     return files
 
 
+CLOSE_KEYS = ("close", "close_off")   # LY5c: the close-up files; close_off = hidden (what=naip-off revoke=z17)
+
+
+def close_key(entry):
+    return "close_off" if "close_off" in (entry or {}) else "close"
+
+
 def check_close(entry, set_name):
-    """LY5c: the entry's optional close-up files, exactly as src/map/photos.js (satOf) takes them: z17 beside photos to z16,
+    """LY5c: the entry's optional close-up files (shown or hidden), exactly as src/map/photos.js (satOf) takes them: z17 beside photos to z16,
     one file per chunk square, named after it. The entry's own max stays 16 (older pages turn down more)."""
-    c = entry["close"]
+    c = entry[close_key(entry)]
     if not isinstance(c, dict) or set(c) != {"max", "chunk_z", "chunks"} or entry["max"] != 16 or not _int(c["max"], 17, 17) \
             or not _int(c["chunk_z"], 0, 17) or c["chunk_z"] != entry["chunk_z"] or not isinstance(c["chunks"], dict) or not c["chunks"]:
         raise Fail("index entry naip: close must be {max: 17, chunk_z, chunks} beside photos to z16")
@@ -352,8 +366,8 @@ def check_close(entry, set_name):
 
 
 def close_chunks(entry):
-    """{chunk key: file ref} of an entry's close-up files ({} without any)."""
-    return ((entry or {}).get("close") or {}).get("chunks") or {}
+    """{chunk key: file ref} of an entry's close-up files, hidden ones too ({} without any)."""
+    return ((entry or {}).get(close_key(entry)) or {}).get("chunks") or {}
 
 
 def check_contours(c):
@@ -640,7 +654,8 @@ def merge_live(kind, new, live):
     and recipe): the live chunks it didn't build stay, and a build without low takes the live low + packs, if those cover
     its area. "missing" is what the area still lacks. Any other build is returned as it is. Fail when low is nowhere.
     LY5c: a build of close-up files only is the live entry (which must be that set, for that area) with them added; any
-    other build of the same set keeps the live close-up files."""
+    other build of the same set keeps the live close-up files. Hidden ones (close_off) stay hidden in both cases, so a
+    run that was already building when they were hidden doesn't bring them back."""
     if kind != "naip" or new["stub"]:
         return new
     same = isinstance(live, dict) and not live["stub"] and live["set"] == new["set"]
@@ -648,12 +663,12 @@ def merge_live(kind, new, live):
         if new["low"] is not None or new["chunks"] or not same or live["area"] not in (new["area"], STATEWIDE):
             raise Fail(f"close-up photos go onto live photos of the same set ({new['set']}) for area {new['area']}, and the live "
                        f"index has none; nothing published. Run what=naip area={new['area']} first")
-        return {**live, "close": {**new["close"], "chunks": {**close_chunks(live), **new["close"]["chunks"]}}}
+        return {**live, close_key(live): {**new["close"], "chunks": {**close_chunks(live), **new["close"]["chunks"]}}}
     out = dict(new)
     if same:
         out["chunks"] = {**live["chunks"], **new["chunks"]}
-        if live.get("close"):
-            out["close"] = live["close"]
+        if close_chunks(live):
+            out[close_key(live)] = live[close_key(live)]
     out["missing"] = sorted(set(new["missing"]) - set(out["chunks"]))
     if out["low"] is None:
         if not same or live["area"] not in (new["area"], STATEWIDE):
@@ -857,6 +872,9 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
         far = sorted(set(entry["chunks"]) - set(close_chunks(entry)))
         if close_chunks(entry):
             print(f"close-up photos (z17): {len(close_chunks(entry))} square(s) listed, {len(far)} without")
+        if "close_off" in entry:
+            print(f"::warning::map layers: the close-up photos are hidden and stay hidden ({len(close_chunks(entry))} square(s); "
+                  f"the map shows the z16 ones). To show them: {SHOW_CLOSE}")
         if close_chunks(entry) and far:
             print(f"::warning::map layers: {len(far)} square(s) have no close-up photos (the map keeps the z16 ones there): "
                   f"{', '.join(far[:20])}. Run what=naip area={entry['area']}-z17: it builds only those")
@@ -964,35 +982,82 @@ def off_write(bucket, run, now, revoke=(), dropped=None):
                 f"published over it (gh run list --workflow layers.yml)")
 
 
-def off_one(kind, bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
-    """LY5: hides one kind (layers.yml what=naip-off: the photos) and leaves the rest of the live index exactly as it is:
-    its entry goes, the kind joins the off list. Archives stay. Unlike off() it needs the live index (an unreadable one,
-    or one that keeps changing, is red with nothing hidden: what=off always lands). It revokes nothing: a revoke input is
-    red after the write."""
-    others = ", ".join(k for k in KINDS if k != kind)
-    if dry:
-        print(f"would take {kind} out of the live {URL}index.json, list it off and invalidate it ({others} untouched)")
-        return "dry-run"
+HIDE_CLOSE = "gh workflow run layers.yml -f what=naip-off -f revoke=z17"
+SHOW_CLOSE = HIDE_CLOSE + "-on"
+
+
+def edit_live(bucket, run, now, change, state, hint):
+    """Writes change(live index) (None = leave it) over exactly the index it read; read again up to twice if it changed.
+    Red with nothing written when it can't be read or keeps changing (state: what then isn't done)."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "index.json"
         for attempt in (1, 2, 3):
             try:
                 live, etag = read_live(bucket, run, tmp)
             except Fail as e:
-                raise Fail(f"{kind} is NOT off: {e}. To hide every layer whatever the live index holds, run what=off") \
-                    from None
-            idx = {k: v for k, v in live.items() if k != kind}
-            idx.update(v=1, off=sorted({*(live.get("off") or []), kind}),
-                       built=(now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-            check_index(idx)
-            body = json.dumps(idx, sort_keys=True, separators=(",", ":")).encode()
+                raise Fail(f"{state}: {e}. To hide every layer whatever the live index holds, run what=off") from None
+            idx = change(live)
+            if idx is None:
+                return
+            idx.update(v=1, built=(now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            body = json.dumps(check_index(idx), sort_keys=True, separators=(",", ":")).encode()
             p.write_bytes(body)
             if put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag):
-                break
-            print(f"::warning::map layers: {kind} off: the live index changed while it was written (attempt {attempt})")
-        else:
-            raise Fail(f"{kind} is NOT off: the live {URL}index.json kept changing. Wait for the running publish, then run "
-                       f"this again (or what=off, which hides every layer and always lands)")
+                return
+            print(f"::warning::map layers: {state} yet: the live index changed while it was written (attempt {attempt})")
+    raise Fail(f"{state}: the live {URL}index.json kept changing. Wait for the running publish, then run this again{hint}")
+
+
+def close_switch(show, bucket, dist_id, run=_run, dry=False, now=None):
+    """LY5c: hides only the close-up photos (the live entry's close becomes close_off, which pages ignore), or shows them
+    again. Everything else in the index stays, and so does every file, so showing them needs no build. Already so = only
+    the invalidation (a re-run after a failed one)."""
+    old, new = CLOSE_KEYS[::-1] if show else CLOSE_KEYS
+    word = "shown" if show else "hidden"
+    if dry:
+        print(f"would name the live photo entry's {old} {new} in {URL}index.json (close-up photos {word}) and invalidate it")
+        return "dry-run"
+    n = 0
+
+    def change(live):
+        nonlocal n
+        e, n = live.get("naip"), len(close_chunks(live.get("naip")))
+        if not n:
+            raise Fail(f"there are no close-up photos in the live index, so none can be {word}; nothing changed. A close-up "
+                       f"run that is still going will list its files: stop it, or run this again after it")
+        if new in e:
+            return None
+        gone = [r for r in close_chunks(e).values() if show and listed_size(bucket, PREFIX + r["file"], run) is None]
+        if gone:
+            raise Fail(f"{len(gone)} of the {n} close-up file(s) aren't in the bucket any more; nothing changed")
+        return {**live, "naip": {**{k: v for k, v in e.items() if k != old}, new: e[old]}}
+    edit_live(bucket, run, now, change, f"the close-up photos are NOT {word}",
+              "" if show else " (or without revoke, which hides all the photos)")
+    print(f"close-up photos (z17): {n} square(s) {word} in {URL}index.json; everything else in it untouched (files stay)")
+    if not show:
+        print(f"to show them again: {SHOW_CLOSE}")
+    invalidate([URL + "index.json"], dist_id, run, f"the index with the close-up photos {word}")
+    return word
+
+
+def off_one(kind, bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
+    """LY5: hides one kind (layers.yml what=naip-off: the photos) and leaves the rest of the live index exactly as it is:
+    its entry goes, the kind joins the off list. Archives stay. Unlike off() it needs the live index (an unreadable one,
+    or one that keeps changing, is red with nothing hidden: what=off always lands). It revokes nothing: set names in the
+    revoke input are red after the write. LY5c: revoke z17 / z17-on is close_switch, and anything else that isn't a set
+    name is refused first, so a mistyped z17 never hides every photo."""
+    if kind == "naip" and list(revoke) in (["z17"], ["z17-on"]):
+        return close_switch(revoke[0] == "z17-on", bucket, dist_id, run, dry, now)
+    if any(not isinstance(x, str) or not valid_set(x) for x in revoke):
+        raise Fail(f"{kind} is NOT off, nothing changed: with what=naip-off, revoke can only be z17 (hide just the close-up "
+                   f"photos) or z17-on (show them again). To hide all the photos, leave revoke empty")
+    others = ", ".join(k for k in KINDS if k != kind)
+    if dry:
+        print(f"would take {kind} out of the live {URL}index.json, list it off and invalidate it ({others} untouched)")
+        return "dry-run"
+    edit_live(bucket, run, now, lambda live: {**{k: v for k, v in live.items() if k != kind},
+                                              "off": sorted({*(live.get("off") or []), kind})},
+              f"{kind} is NOT off", " (or what=off, which hides every layer and always lands)")
     print(f"{kind} is off in {URL}index.json; {others} untouched (archives stay)")
     invalidate([URL + "index.json"], dist_id, run, f"the index without {kind}")
     if revoke:
@@ -1011,7 +1076,8 @@ def main(argv=None):
     ap.add_argument("--out", default="")
     ap.add_argument("--dir", default="")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--revoke", default="", help="publish: comma-separated set names to add to the revoked list (LY4b)")
+    ap.add_argument("--revoke", default="", help="publish: comma-separated set names to add to the revoked list (LY4b); "
+                                                 "--off --kind naip: z17 / z17-on hides / shows only the close-up photos")
     ap.add_argument("--switch-on", action="store_true",
                     help="publish: turn a kind the live index lists off (what=off) back on (layers.yml input switch_on)")
     ap.add_argument("--replace-statewide", action="store_true",
@@ -1042,7 +1108,10 @@ def main(argv=None):
             if a.kind and a.kind not in KINDS:
                 raise Fail(f"--kind must be one of {', '.join(KINDS)}")
             how = (lambda *x, **k: off_one(a.kind, *x, **k)) if a.kind else off
-            how(bucket, dist_id, dry=a.dry_run, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
+            rv = [x.strip() for x in a.revoke.split(",") if x.strip()]
+            if a.kind and a.revoke and not rv:   # LY5c: only blanks or commas is a typo too: off_one refuses it
+                rv = [a.revoke]
+            how(bucket, dist_id, dry=a.dry_run, revoke=rv)
         return 0
     except Fail as e:
         print(f"::error::map layers: {e}")
