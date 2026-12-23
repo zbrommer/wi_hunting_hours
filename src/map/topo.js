@@ -413,7 +413,7 @@ async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const cw=await ctrWarm();if(STYLES&&map&&!on&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null;demNote('');topoMark(true);drawStyles();demRestyle()}else drawStyles();return cw}
 // Why a pack didn't save, for the status line.
 const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room on this device (${MB(p.size)})`:e&&e.message==='nodb'?'this browser won’t let the map keep it offline'
-  :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
+  :e&&(e.message==='readback'||e.message==='idb stuck'||/^(Unknown|InvalidState|Abort|TransactionInactive|DataClone)Error$/.test(e.name))?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
   :'check your signal and press Save again';
 // Remove: every saved Topo file of that county (this set's and older ones). LY7n: nothing read from it is kept
 // (demForget). When that was the last pack Topo could draw from (no range reads), Topo can't show any more: the map goes

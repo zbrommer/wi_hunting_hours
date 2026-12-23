@@ -25538,7 +25538,7 @@ def check_ly4(env=None):
           "too, said) runs demLate in a finally, and one Save runs at a time (a bug fix: a second tap raced the first)")
     if not node or not (_sweep and _save and _ds):
         return
-    gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
+    gf = "\n".join(re.search(rf"const {k}=[^\n]*\n", mp_src).group(0) for k in ("WAIT", "limit", "within")) + re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
     pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const MB=[^\n]*"))
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
     _cs = re.search(r"const ctrSaid=[^\n]*", mp_src)
@@ -26686,7 +26686,8 @@ def check_sv1():
         tx_ = re.search(r"const tx=\(db,mode,fn,st='files'\)=>new Promise\(.*?\}\);", src, re.S).group(0).replace("const tx=", "const rtx=", 1)
         swp = re.search(r"  if\(DB\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", src)
         rfr = re.search(r"  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{const kp=\{stale:true\};[^\n]*\n[^\n]*\n[^\n]*\n", src)
-        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"function reopen\(f,pm,e\)[^\n]*"))
+        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"function reopen\(f,pm,e\)[^\n]*", r"const WAIT=[^\n]*", r"const limit=[^\n]*", r"const within=[^\n]*"))
+        pick += "\n" + src[h:src.index("// The county the Save button is for", h)]
         return (pick + "\n" + tx_ + "\n" + src[a:b] + "\n" + src[c:d] + "\n" + src[e:f] + "\n" + src[g:h] + "\n"
                 + src[i:j].replace("function drawSave(){", "function drawSaveReal(){", 1) + "\n"
                 + "async function sweep(have,sv){const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set();\n"
@@ -26709,8 +26710,9 @@ const ftx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.g
 // A browser-like IndexedDB for the real tx: a put's error goes to the request first (t.onerror with the request as target,
 // t.error still null), then the transaction aborts.
 const later=f=>setTimeout(f,0);
+let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async f=>{DROPS.push(f)},satDrop=demDrop;
 const FDB={transaction(st,mode){const t={};t.objectStore=()=>({get:k=>{const q={result:GETMOD&&GETMOD(k)||STORE.get(k)};later(()=>t.oncomplete());return q},
-  put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
+  put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);if(HANG&&HANG(v.file)){t.abort=()=>{GONE++;later(()=>t.onabort())};return q}later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
   delete:k=>{STORE.delete(k);later(()=>t.oncomplete());return {}},getAllKeys:()=>{const q={result:[...STORE.keys()]};later(()=>t.oncomplete());return q}});return t}};
 const tx=(db,mode,fn)=>REALTX?rtx(FDB,mode,fn):ftx(db,mode,fn);
 const FETCH=[],FILES={};let OFFLINE=false;
@@ -26728,7 +26730,7 @@ const satNeed=()=>null,satHave=()=>0,satSave=async()=>{},SATP=new Map();let RANG
 const EL={mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''},satsave:{hidden:true}},$=id=>EL[id];
 const focusCounty=()=>C,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],DEMP=new Map(),demHave=()=>0,map=null;
 const reset=()=>{STORE.clear();PACKS.clear();NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';LS.clear();FETCH.length=0;SAY.length=0;WARN.length=0;PUTFAIL=ONFAIL=GETMOD=PUTDROP=PUTNULL=AFTERPUT=DELFAIL=null;
-  LSFAIL=null;DB='db';RT=DS=0;RTFAIL=false;RANGE=true;DP=null;DEMS=0;DEMREJ=DEMWHYT=false;REALTX=false;OFFLINE=false;FILES0();EST=async()=>({quota:1e12,usage:0})};
+  LSFAIL=null;HANG=null;GONE=0;STUCK=false;Object.assign(WAIT,{read:3e4,write:12e4,again:5e3,est:5e3});DB='db';RT=DS=0;RTFAIL=false;RANGE=true;DP=null;DEMS=0;DEMREJ=DEMWHYT=false;REALTX=false;OFFLINE=false;FILES0();EST=async()=>({quota:1e12,usage:0})};
 const QUOTA=()=>Object.assign(new Error('q'),{name:'QuotaExceededError'});
 const low=()=>{EST=async()=>({quota:1e12,usage:1e12-12e6})};
 const both=()=>STORE.has('b1.pmtiles')||STORE.has('o1.pmtiles');
@@ -26860,6 +26862,23 @@ t('404: its file is being updated ('+last()+')',ok===false&&last()==='Couldn’t
 reset();let FE=null;FILES['https://x/hang']=()=>new Promise(()=>{});const f0=globalThis.fetch;globalThis.fetch=(u,o)=>{const p=f0(u,o);p.catch(e=>{FE=e});return p};
 const eS=await getFile(null,'hf',{bytes:4,sha256:SHA},()=>{},'https://x/hang',40).catch(e=>e);globalThis.fetch=f0;await new Promise(f=>setTimeout(f,0));
 t('stall: the download ends with the stall error, the fetch rejected with it too',eS&&eS.message==='hf stall'&&FE&&FE.message==='hf stall');
+// MP2: nothing on the phone can keep a Save (and SAVING) going for good. A write that never ends is given up, taken back, and said; the storage figure isn't waited for.
+const quick=(p,ms=900)=>Promise.race([p,new Promise(f=>setTimeout(()=>f('hung'),ms))]);
+reset();REALTX=true;WAIT.write=30;WAIT.again=10;HANG=f=>f==='o1.pmtiles';ok=await quick(saveCounty(C,false));
+t('a write that never ends: given up, taken back, said ('+last()+')',ok===false&&last()===CS+'this device didn’t finish storing it; try again.'&&GONE===1&&!both()&&!LS.has('wiMapSaved')&&STUCK===false);
+reset();EST=()=>new Promise(()=>{});WAIT.est=20;ok=await quick(saveCounty(C,false));t('the storage figure never comes: saved without it ('+ok+')',ok===true&&LS.get('wiMapSaved')==='["053"]');
+reset();EST=()=>new Promise(()=>{});WAIT.est=20;PUTFAIL=f=>f==='b1.pmtiles'&&QUOTA();ok=await quick(saveCounty(C,false));t('... and a failed Save still ends ('+last()+')',ok===false&&last()===CS+ROOM+'.');
+// The phone slept: its timers all fire late, at once. That is no stall: the wait starts again; a real one still ends it.
+{let n=0;const N0=Date.now;let J=0;Date.now=()=>N0()+J;limit(()=>{n++},60);J=6e5;await new Promise(f=>setTimeout(f,90));const a=n;await new Promise(f=>setTimeout(f,90));t('a phone that slept gets its whole wait again, once ('+a+','+n+')',a===0&&n===1);
+ const c=limit(()=>{n++},20);c();await new Promise(f=>setTimeout(f,50));t('a wait that is over is over',n===1);Date.now=N0}
+reset();{const N0=Date.now;let J=0;Date.now=()=>N0()+J;FILES['https://x/slow']=()=>new Promise(f=>setTimeout(()=>f(resp([1,2,3,4])),130));const p=getFile(null,'sl',{bytes:4,sha256:SHA},()=>{},'https://x/slow',100).catch(e=>e);J=6e5;const e=await p;Date.now=N0;t('a download goes on after the phone slept',e instanceof Blob)}
+// Remove says so only when the phone has let go of the files.
+const REMD='Jackson County map removed from this device.';
+reset();await saveCounty(C,false);await quick(removeCounty(C));t('Remove: gone, said',last()===REMD&&!both()&&LS.get('wiMapSaved')==='[]');
+reset();await saveCounty(C,false);DELFAIL=k=>k==='o1.pmtiles';await quick(removeCounty(C));t('Remove, a file won’t go: off the list, not called removed ('+last()+')',last()!==REMD&&/hasn’t deleted all its files yet/.test(last())&&LS.get('wiMapSaved')==='[]'&&DS>1);
+reset();await saveCounty(C,false);rec('layers/dem-0123456789ab/pack-053-0123456789ab.pmtiles','x');await quick(removeCounty(C));t('Remove, its Topo file still there: not called removed',/hasn’t deleted all its files yet/.test(last()));
+reset();await saveCounty(C,false);rec('layers/dem-0123456789ab/pack-081-0123456789ab.pmtiles','x');await quick(removeCounty(C));t('Remove, another county’s Topo file: removed',last()===REMD);
+reset();await saveCounty(C,false);LSFAIL=()=>new Error('ls');await quick(removeCounty(C));t('Remove, the list can’t be written: nothing deleted, said ('+last()+')',last()==='Couldn’t remove the Jackson County map from this device. Try again.'&&both()&&PACKS.size===2&&LS.get('wiMapSaved')==='["053"]');
 // SV2: an error after the county is saved is logged as such and the saved list is still redrawn.
 reset();RTFAIL=true;ok=await saveCounty(C,false);
 t('retile throws after saved: saved line kept, labelled log, list redrawn',ok===true&&last()==='Jackson County map saved on this device (0.0 MB).'&&DS===1
@@ -26912,6 +26931,11 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "sweep stops at a failed delete": (".catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))", ""),
         "abort without reason": ("ac.abort(new Error(name+' stall'))", "ac.abort()"),
         "no redraw after kept": ("try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}", "return true}"),
+        "a write waits for good": ("off=limit(()=>{STUCK=true;", "if(0)off=limit(()=>{STUCK=true;"),
+        "a write given up lands later": ("try{t.abort()}catch(x){}", ""),
+        "a slept phone is a stall": ("if(Date.now()-at>5e3)go();else f()", "f()"),
+        "removed, whatever is left": ("left=ks.some(", "left=false&&ks.some("),
+        "Remove without the list": ("if(savedSet().has(c.fips)){say(`Couldn’t remove", "if(0){say(`Couldn’t remove"),
         "old log label": ("console.warn('Save finished with an error:',e)", "console.warn('Save failed:',e)"),
     }
     srcs = [("real", _sv)]
@@ -26967,7 +26991,7 @@ def check_wx1():
            + "".join(re.search(r"(?m)^const " + n + r"=.*$", mp_src.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8"))).group(0) + "\n"
                      for n in ("fmt", "plain", "addDays", "sname", "hoursAt"))
            + "const ZONES=[['A',0],['B',4],['C',8],['D',12],['E',16],['F',20]].map(([z,add])=>({z,add}));\n"
-           + line("hoursFor") + "\n" + re.search(r"const tx=\(db,mode,fn[\s\S]*?idb abort'\)\)\}\);", mp_src).group(0) + "\n"
+           + line("hoursFor") + "\n" + line("WAIT") + "\n" + line("limit") + "\n" + re.search(r"const tx=\(db,mode,fn[\s\S]*?idb abort'\)\)\}\);", mp_src).group(0) + "\n"
            + f"const SAMPLE='{b64('sample.bin')}',OFFB='{b64('off.bin')}',WANT={(fx / 'sample.json').read_text(encoding='utf-8')},AIR={(fx / 'airports.json').read_text(encoding='utf-8')};\n"
            + r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)},H=36e5,bin=s=>{const b=Buffer.from(s,'base64');return b.buffer.slice(b.byteOffset,b.byteOffset+b.length)};
@@ -29313,8 +29337,8 @@ const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
 const ok=f=>!!(OVOK.get(f)&&OVOK.get(f).has('0/0/0')),bad=f=>!!(OVBAD.get(f)&&OVBAD.get(f).has('0/0/0')),served=d=>!!d&&!!d.data&&d.data.length>0;
-const SLOWLINE='Your saved Dane County map is slow to open on this device, so the map is reading that county over your connection.';
-const BADLINE='Your saved Dane County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in Tools.';
+const SLOWLINE='Your saved Dane County map is slow to open on this device, so it needs your connection for now.';
+const BADLINE='Your saved Dane County map couldn’t be read on this device, so it needs your connection. Update it from Save offline in Tools.';
 (async()=>{
   // 1. The QA repro: the county file's first read fails (as a dropped connection does), then the connection is back.
   reset();FAIL.add('oD');let d=await read();T('first read of a county file fails: the tile is served, that county marked failed, the other read',served(d)&&bad('025')&&ok('139')&&REQ.oD===1);

@@ -28,9 +28,16 @@ const DATA=location.protocol==='capacitor:'||/^(localhost|127\.0\.0\.1)$/.test(l
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',2);r.onupgradeneeded=()=>{const d=r.result;
     if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'file'});if(!d.objectStoreNames.contains('sections'))d.createObjectStore('sections',{keyPath:'sec'})};
   r.onblocked=()=>no(new Error('blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
+// MP2: the phone's storage can stay silent (a full or busy device, a known iPhone fault), and a Save, a Remove or the map's start would wait for good. Every
+// read and write has a limit; one that ran out is taken back and fails as "idb stuck", and until something answers again the next ones wait less.
+const WAIT={read:3e4,write:12e4,again:5e3,est:5e3};let STUCK=false;
+// f after ms, unless called off. A phone that slept runs its timers late and all at once: then the whole wait starts again.
+const limit=(f,ms)=>{let h=0;const go=()=>{const at=Date.now()+ms;h=setTimeout(()=>{if(Date.now()-at>5e3)go();else f()},ms)};go();return ()=>clearTimeout(h)};
+const within=(p,ms)=>new Promise((ok,no)=>{const off=limit(()=>no(new Error('late')),ms);p.then(v=>{off();ok(v)},e=>{off();no(e)})});
 // A request's error (e.g. a QuotaExceededError on put in WebKit / Firefox) bubbles to onerror while t.error is still null:
 // reject with the request's error, never with null (SV1).
-const tx=(db,mode,fn,st='files')=>new Promise((ok,no)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));
+const tx=(db,mode,fn,st='files')=>new Promise((yes,nay)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));let off=()=>{};const ok=v=>{off();STUCK=false;yes(v)},no=e=>{off();nay(e)};
+  off=limit(()=>{STUCK=true;nay(new Error('idb stuck'));try{t.abort()}catch(x){}},STUCK?WAIT.again:mode==='readonly'?WAIT.read:WAIT.write);
   t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=e=>no((e&&e.target&&e.target.error)||t.error||new Error('idb'));t.onabort=()=>no(t.error||new Error('idb abort'))});
 const stx=(db,mode,fn)=>tx(db,mode,fn,'sections');
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -60,9 +67,9 @@ async function getFile(db,name,info,onp,url,stall,keep){
   // OFF1 keep.redo (Save / Update only): a file whose saved copy couldn't be read this open is downloaded again, even
   // though its record has the right version and size.
   if(have&&have.version===info.sha256&&(!keep||have.blob&&have.blob.size===info.bytes)&&!(keep&&keep.redo&&keep.redo.has(name)))return keep?own():have.blob;
-  const ac=stall?new AbortController():null;let tm=0,rd=null;
+  const ac=stall?new AbortController():null;let tm=()=>{},rd=null;
   const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason||new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
-  const arm=()=>{if(ac){clearTimeout(tm);tm=setTimeout(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
+  const arm=()=>{if(ac){tm();tm=limit(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
   const parts=[];let got=0,blob;
   try{arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
     if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;parts.push(value);got+=value.length;onp(got)}}
@@ -74,7 +81,7 @@ async function getFile(db,name,info,onp,url,stall,keep){
     if(keep&&keep.stale&&have&&have.blob&&have.version!==info.sha256&&await pmMagic(have.blob)){keep.old=true;(keep.oldf||(keep.oldf=new Set())).add(name);
       console.warn('Saved map: an older copy kept:',e&&e.name);return own()}
     throw e}
-  finally{clearTimeout(tm)}
+  finally{tm()}
   const rec={file:name,version:info.sha256,blob,fetched:Date.now()};
   if(!keep){if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}
   try{if(!db)throw new Error('nodb');await tx(db,'readwrite',s=>s.put(rec));const back=await tx(db,'readonly',s=>s.get(name));
@@ -207,7 +214,7 @@ const BASEW=new Set(),BADSAID=new Set();
 // OFF1d (slow): a saved copy whose read was given up (it stalled) gets its own sentence, once per county the same way;
 // nothing is marked or offered for Update, since the copy may be fine.
 function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
-    t=slow?`Your saved ${c.name} County map is slow to open on this device, so the map is reading that county over your connection.`:`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in Tools.`;
+    t=slow?`Your saved ${c.name} County map is slow to open on this device, so it needs your connection for now.`:`Your saved ${c.name} County map couldn’t be read on this device, so it needs your connection. Update it from Save offline in Tools.`;
   NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
 const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
@@ -330,8 +337,8 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // its map files can't be brought up to date: "Couldn't update the saved copy …", and it is marked NEEDUP.
 const SAVE_STALL=30e3;let SAVING=false;
 // mb false: the room line without a number (a full localStorage: the storage estimate says nothing about it).
-const keepWhy=async(e,mb=true)=>{if(!(e&&/quota/i.test(e.name||'')))return 'this browser won’t keep it offline';if(!mb)return 'there isn’t enough room on this device';let f=-1;
-  try{const q=await navigator.storage.estimate();if(q&&q.quota)f=Math.max(0,q.quota-(q.usage||0))}catch(x){}
+const keepWhy=async(e,mb=true)=>{if(e&&e.message==='idb stuck')return 'this device didn’t finish storing it; try again';if(!(e&&/quota/i.test(e.name||'')))return 'this browser won’t keep it offline';if(!mb)return 'there isn’t enough room on this device';let f=-1;
+  try{const q=await within(navigator.storage.estimate(),WAIT.est);if(q&&q.quota)f=Math.max(0,q.quota-(q.usage||0))}catch(x){}
   return 'there isn’t enough room on this device'+(f>=0?` (${MB(f)} free)`:'')};
 // A county that isn't saved loses the files this Save wrote (the start-up sweep would remove them at the next open);
 // unless it is shown for this open (show), the copies this Save added to PACKS (not ones there before: had) go too.
@@ -339,7 +346,7 @@ const keepWhy=async(e,mb=true)=>{if(!(e&&/quota/i.test(e.name||'')))return 'this
 async function dropUnkept(c,show,had,kp){if(savedSet().has(c.fips))return;
   for(const f of filesOf(c)){if(show&&kp&&kp.db&&kp.db.has(f))continue;if(!show&&!had.has(f))PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
 async function saveCounty(c,auto){const dp=auto?null:demNeed(c),sp=auto?null:satNeed(c),only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0)+(sp?sp.size:0);
-  if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
+  if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await within(navigator.storage.estimate(),WAIT.est);
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
   say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);let kept=false,said=false;
@@ -376,13 +383,17 @@ function saveLine(c,only,tot,xs,tail){const x=xs.filter(q=>q[1]),ok=x.filter(q=>
     up=t=>t[0].toUpperCase()+t.slice(1),why=[...new Set(bad.map(q=>q[2]))].join('; '),miss=`its ${nm(bad)} didn’t save: ${why}.`;
   if(!bad.length)return `${only?`${up(nm(ok))} for ${c.name} County`:`${c.name} County map`} saved on this device (${MB(tot)})${tail}.`;
   return !only?`${c.name} County map saved on this device, but ${miss}`:ok.length?`${up(nm(ok))} for ${c.name} County saved on this device, but ${miss}`:`${up(nm(bad))} for ${c.name} County didn’t save: ${why}.`}
-async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
+// "Removed" is said only when the phone's own list of files has none of the county's left (the next open's sweep takes what it couldn't delete).
+async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);
+  if(savedSet().has(c.fips)){say(`Couldn’t remove the ${c.name} County map from this device. Try again.`);return}
+  await secDropCounty(c);
   // OFF1c: nothing of it is left to update (NEEDUP), to warn about (OLDF) or to report again (BADSAID).
   NEEDUP.delete(c.fips);BADSAID.delete(c.fips);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   await demDrop(c.fips);
   await satDrop(c.fips);
-  say(`${c.name} County map removed from this device.`);retile();drawSave()}
+  let left=false;if(DB)try{const ks=await tx(DB,'readonly',st=>st.getAllKeys()),own=[c.base,c.overlays,c.own,c.names];left=ks.some(k=>own.includes(k)||new RegExp(`^layers.*/pack-${c.fips}-`).test(k))}catch(e){left=true}
+  say(left?`${c.name} County is off your saved list, but this device hasn’t deleted all its files yet. The map tries again the next time you open it.`:`${c.name} County map removed from this device.`);retile();drawSave()}
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
