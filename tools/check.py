@@ -22583,7 +22583,7 @@ def check_la2():
         if k in answer:
             return json.dumps(answer[k]).encode(), {}
         return json.dumps({"features": [{"properties": src.get(k, {}), "geometry": sq(-90.5)}]}).encode(), {}
-    saved, tmp = m.get, Path(tempfile.mkdtemp())
+    saved, m_rev, tmp = m.get, m.LAYER_REV, Path(tempfile.mkdtemp())
     cfg = {"fips": "053", "bbox": (-91.0, 44.0, -90.0, 45.0)}
     meta = tmp / "dnr" / "053" / "meta.json"
 
@@ -22656,8 +22656,74 @@ def check_la2():
         a, f, lg = county()
         check(f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and "using the copy from" in lg,
               f"LA2: a lease answer without its list of shapes keeps the county's copy: {f['vpa']} {lg}")
+        # DNR1: a changed layer (LAYER_REV) is read again, alone; the others come from the copy even with their service down.
+        answer.clear()
+        base = [k for k in dict.fromkeys(x[0] for x in m.LAYERS) if k not in m.FRESH]
+        old = json.loads(meta.read_text())
+        meta.write_text(json.dumps({**{k: v for k, v in old.items() if k != "rev"}, "fetched": ago(18)}), encoding="utf-8")
+        m.LAYER_REV = {"cfl": 1}
+        down.update(set(base) - {"cfl"})
+        src["cfl"] = {"FR_PROP_NAME": "New name"}
+        a, f, lg = county()
+        check(a == ago(18) and f["cfl"] == [{"name": "New name"}] and set(calls) == {"cfl"} | set(m.FRESH) and set(f) == set(base) | {"vpa", "closed"},
+              f"DNR1: only the changed layer is read again: {a} {sorted(set(calls))} {f['cfl']}")
+        for k in ("cfl", "vpa", "closed"):
+            m.LAYER_REV = {k: 1}
+            down.add(k)
+            try:
+                county()
+                check(False, f"DNR1: {k} changed and can't be read: the county must fail, never use the old copy")
+            except OSError as e:
+                check(f"[layer {k}" in m.where(e), f"DNR1: the log names the layer that failed: {m.where(e)}")
+            down.discard(k)
+        m.LAYER_REV = {"fws": 1}
+        down.add("fws")
+        a, f, lg = county()
+        check("Test NWR, closed part" not in names(f) and "none on the map" in lg, f"DNR1: a changed FWS layer isn't taken from the copy: {names(f)} {lg}")
+        meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(m.DNR_MAX_AGE_DAYS + 1))), encoding="utf-8")
+        m.LAYER_REV = {}
+        try:
+            county()
+            check(False, "DNR1: a copy that is too old must not be used")
+        except OSError:
+            pass
+        # A first read that stops halfway leaves no folder: GitHub would save it under the month's key and never replace it.
+        shutil.rmtree(tmp / "dnr")
+        down.clear()
+        down.add(base[-1])
+        try:
+            county()
+            check(False, "DNR1: a county without a copy fails when a layer can't be read")
+        except OSError:
+            check(not (tmp / "dnr").exists(), "DNR1: a half-read copy must leave no map-cache/dnr folder to be saved")
+        down.clear()
+        m.LAYER_REV = {"cfl": 2}
+        county()
+        calls.clear()
+        county()
+        check(json.loads(meta.read_text())["rev"] == {"cfl": 2} and set(calls) == set(m.FRESH), f"DNR1: a new copy records its layer numbers: {calls}")
+        # get() says which host failed, never the path or the query.
+        uo, m.get = m.urllib.request.urlopen, saved
+
+        def refuse(*_, **__):
+            raise m.urllib.error.URLError(TimeoutError("timed out"))
+        m.urllib.request.urlopen = refuse
+        try:
+            m.get("https://maps.example/secret/path?where=x", 1)
+            check(False, "DNR1: get() must raise")
+        except OSError as e:
+            check(m.where(e).endswith("[maps.example]") and "secret" not in m.where(e), f"DNR1: the log names the host only: {m.where(e)}")
+        finally:
+            m.urllib.request.urlopen = uo
+        # Each layer's row as of its number: a changed row needs a new number in LAYER_REV (then update this table).
+        pinned = {"dnr": (0, "5f1464b7"), "closed": (0, "ce0485d6"), "cfl": (0, "d0fb5dde"), "bcpl": (0, "85384b6c"),
+                  "fed": (0, "e2186059"), "fws": (0, "26dd726a"), "vpa": (0, "27f7a5ee"), "dmu": (0, "7368b7e6"), "mfl": (0, "d8944095")}
+        import hashlib
+        got = {k: (m_rev.get(k, 0), hashlib.sha256(json.dumps([x for x in m.LAYERS if x[0] == k]).encode()).hexdigest()[:8])
+               for k in dict.fromkeys(x[0] for x in m.LAYERS)}
+        check(got == pinned, f"DNR1: a LAYERS row changed: raise that layer's LAYER_REV (not DNR_CACHE_VERSION), then pin: {got}")
     finally:
-        m.get = saved
+        m.get, m.LAYER_REV = saved, m_rev
         shutil.rmtree(tmp, ignore_errors=True)
 
 
