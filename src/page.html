@@ -2,24 +2,25 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#13201b">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="__P_ROOT__manifest.webmanifest">
+<link rel="apple-touch-icon" href="__P_ROOT__icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="WI Hours">
-<link rel="icon" href="icons/icon-192.png">
-<!-- HP3: every question from src/seo.json, in three groups. build.py fills in the copy, and the header, colors and row styles from
-     src/template.html (its site: blocks), so this page can't drift from the hours page. No visit counter here, like privacy.html. -->
-<title>__Q_TITLE__</title>
-<meta name="description" content="__Q_DESC__">
-<link rel="canonical" href="https://wishootinghours.com/questions.html">
+<link rel="icon" href="__P_ROOT__icons/icon-192.png">
+<!-- HP3: the frame of every plain page (questions.html is the first): build.py's site_page() fills in the page's own title, copy and
+     content, and the header, colors and row styles from src/template.html (its site: blocks), so no page can drift from the hours page.
+     No visit counter here, like privacy.html. -->
+<title>__P_TITLE__</title>
+<meta name="description" content="__P_DESC__">
+<link rel="canonical" href="https://wishootinghours.com/__P_URL__">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="WI Shooting Hours">
-<meta property="og:url" content="https://wishootinghours.com/questions.html">
-<meta property="og:title" content="__Q_TITLE__">
-<meta property="og:description" content="__Q_DESC__">
+<meta property="og:url" content="https://wishootinghours.com/__P_URL__">
+<meta property="og:title" content="__P_TITLE__">
+<meta property="og:description" content="__P_DESC__">
 <meta property="og:image" content="https://wishootinghours.com/icons/og.png">
 <meta property="og:image:alt" content="__SEO_IMAGE_ALT__">
 <meta name="twitter:card" content="summary_large_image">
-__Q_JSONLD__
+__P_JSONLD__
 __SITE_SCRIPT__
 <style>
 __SITE_CSS__
@@ -29,9 +30,8 @@ h1{font-size:32px;line-height:1.1}main h2{margin-bottom:4px}details>p{overflow-w
 </style></head><body>
 __SITE_HEADER__
 <main>
-<h1>Questions</h1>
-__Q_GROUPS__
-<p class="lgl">Something else? Write to <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20question">support@wishootinghours.com</a></p>
+__P_MAIN__
+<p class="lgl">Something else? Write to <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </main>
 <script>
 {
@@ -41,7 +41,7 @@ show(root.classList.contains('night'));
 b.addEventListener('click',()=>{const on=!root.classList.contains('night');show(on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}});
 // iOS app: clear the notch, and name the map's file (Capacitor serves the home page for a path without a file name).
 if(window.Capacitor?.isNativePlatform?.()){root.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
-if(location.protocol==='capacitor:')document.getElementById('navmap').setAttribute('href','map/index.html');
+if(location.protocol==='capacitor:')document.getElementById('navmap').setAttribute('href','__P_ROOT__map/index.html');
 }
 </script>
 </body></html>

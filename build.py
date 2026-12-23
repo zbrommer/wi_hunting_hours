@@ -45,26 +45,39 @@ def fill_seo(t: str, year: int) -> str:
     return t.replace("__SEO_JSONLD__", ld(app))
 
 
-def build_questions(home: str, year: int) -> str:
-    """dist/questions.html (HP3): every FAQ entry, one closed row per question in three groups, and the FAQPage JSON-LD with the same
-    text. The header, the colors and row styles and the head script (night, app check, fonts) come from src/template.html (home)."""
-    s = seo_copy(year)
+def site_page(home: str, path: str, title: str, desc: str, main: str, ldo: dict) -> str:
+    """A plain page in the hours page's style (HP3): src/page.html with this page's copy (title and desc as plain text, main as HTML)
+    and JSON-LD. Its header, colors, row styles and head script (night, app check, fonts) are cut from the built home page. path is the
+    file under dist/ ("questions.html", or "zones/index.html" for /zones/), so links go up as many folders as it is deep."""
+    s, root = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8")), "../" * path.count("/")
     cut = lambda a, b: home[home.index(a):home.index(b, home.index(a))]
     header = cut('<header class="hd">', "\n<!-- /site:header -->").replace(' aria-current="page"', "", 1)
-    arrow = re.search(r'<h2 id="abouth">.*?</h2>(<svg.*?</svg>)', home).group(1)
+    header = header.replace('href="./"', f'href="{root or "./"}"').replace('href="map/"', f'href="{root}map/"')
+    q = (ROOT / "src" / "page.html").read_text(encoding="utf-8")
+    for k, v in (("__P_TITLE__", esc(title)), ("__P_DESC__", esc(desc)), ("__SEO_IMAGE_ALT__", esc(s["image_alt"])), ("__P_JSONLD__", ld(ldo)),
+                 ("__P_URL__", path.removesuffix("index.html")), ("__P_ROOT__", root), ("__SITE_HEADER__", header),
+                 ("__SITE_SCRIPT__", cut("<script>try{if(localStorage.getItem('wiNight')", "</script>") + "</script>"),
+                 ("__SITE_CSS__", cut("/* site:begin", "/* site:end */")), ("__P_MAIN__", main)):
+        if k not in q:
+            sys.exit(f"src/page.html: {k} is missing")
+        q = q.replace(k, v)
+    return q
+
+
+def site_arrow(home: str) -> str:
+    """The arrow of a closed row (<details>), the same drawing as on the hours page."""
+    return re.search(r'<h2 id="abouth">.*?</h2>(<svg.*?</svg>)', home).group(1)
+
+
+def build_questions(home: str, year: int) -> str:
+    """dist/questions.html (HP3): every FAQ entry, one closed row per question in three groups, and the FAQPage JSON-LD with the same text."""
+    s, arrow = seo_copy(year), site_arrow(home)
     rows = lambda g: "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{arrow}</summary><p>{esc(f["a"])}</p></details>'
                                for f in s["faq"] if f["group"] == g)
     faq = {"@context": "https://schema.org", "@type": "FAQPage",
            "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
-    q = (ROOT / "src" / "questions.html").read_text(encoding="utf-8")
-    for k, v in (("__Q_TITLE__", esc(s["questions_title"])), ("__Q_DESC__", esc(s["questions_description"])), ("__SEO_IMAGE_ALT__", esc(s["image_alt"])),
-                 ("__Q_JSONLD__", ld(faq)), ("__SITE_SCRIPT__", cut("<script>try{if(localStorage.getItem('wiNight')", "</script>") + "</script>"),
-                 ("__SITE_CSS__", cut("/* site:begin", "/* site:end */")), ("__SITE_HEADER__", header),
-                 ("__Q_GROUPS__", "\n".join(f"<section><h2>{g}</h2>\n{rows(g)}\n</section>" for g in FAQ_GROUPS))):
-        if k not in q:
-            sys.exit(f"src/questions.html: {k} is missing")
-        q = q.replace(k, v)
-    return q
+    main = "\n".join(["<h1>Questions</h1>"] + [f"<section><h2>{g}</h2>\n{rows(g)}\n</section>" for g in FAQ_GROUPS])
+    return site_page(home, "questions.html", s["questions_title"], s["questions_description"], main, faq)
 
 
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
