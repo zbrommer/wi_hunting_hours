@@ -280,8 +280,14 @@ const mflOff=(f,lat,lng)=>{const g=f.geometry,c=g&&g.type==='Point'?g.coordinate
   mflM=(f,lat,lng)=>{const d=Math.hypot(...mflOff(f,lat,lng));return Number.isFinite(d)?d:Infinity};
 function mflHere(f,lat,lng,q){const [x,y]=mflOff(f,lat,lng),near=mflM(f,lat,lng)<=NEAR_M,own=!!q&&realPid(q.pid);if(!near&&!(own&&Math.abs(x)<=MFL_40&&Math.abs(y)<=MFL_40))return false;
   const c=f.geometry.coordinates;if(!landHere(f,c[1],c[0]))return false;
-  const at=map.queryRenderedFeatures(map.project(c),{layers:['hit-parcel']}).filter(o=>!landFar(o)).map(o=>(o.properties||{}).pid);
-  return own&&at.some(o=>String(o)===String(q.pid))||near&&!at.some(realPid)}
+  const at=mflAt(c);
+  return own&&at.some(o=>String(o)===String(q.pid))||near&&!at.some(realPid)&&!landGap(c[1],c[0],countyAt(c[1],c[0]),true)}
+// The parcels a point lies in. mflGap (LINE1): a point close by with none, where a county's land isn't in: it can lie in that county's private lot, so it doesn't
+// count (mflHere), and the card names that county, with Try again: [name, state, at its line] or null.
+const mflAt=c=>map.queryRenderedFeatures(map.project(c),{layers:['hit-parcel']}).filter(o=>!landFar(o)).map(o=>(o.properties||{}).pid);
+function mflGap(lat,lng,cn){const p=map.project([lng,lat]),r=nearPx(lat);for(const f of map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:['hit-mfl']})){if(mflM(f,lat,lng)>NEAR_M)continue;
+    const c=f.geometry.coordinates;if(!landHere(f,c[1],c[0])||mflAt(c).some(realPid))continue;const g=landGap(c[1],c[0],countyAt(c[1],c[0]),true);if(g)return [g[0],g[1],g[0]!==cn]}
+  return null}
 // MFL2 (QA MFL1-D1): the DNR's list holds one open-lands point per 40 of an order, shown and hidden (h) alike,
 // and their raw acres differ slightly, so listing each point repeated the order. One line per order (tax type + access +
 // end year), taken from the point nearest the tap (dist), and never the same text twice.
@@ -373,7 +379,7 @@ let RANGEBACK=false,PROBING=false;
 const AGAIN='<button type="button" class="qbtn" data-reland>Try again</button>',REMAP='<button type="button" class="qbtn" data-remap>Reload the map</button>';
 const onLine=()=>typeof navigator==='undefined'||navigator.onLine!==false;
 // edge: the spot is in a county that is loaded, within EDGE_KM of county n's line (the ~100 m simplified border, QA MB4).
-// box: inside the land cards (landHtml, with a closed area or a parcel there): no title of its own ('warn': a closed card says it), and nothing about the owner, who is said below.
+// box: inside the land cards (landHtml, with a closed area or a parcel there): no title of its own ('warn': a closed card says it), and nothing about the owner, who is said below. 'priv': under a card that says whose permission it takes, so nothing about the land either.
 function noDataHtml(n,st,edge,box){const co=`${esc(n)} County`,at=edge?`This spot is at the ${co} line. `:'';if(st==='wait')LANDW=true;
   const [b,s,btn]=st==='offline'?[`${at}${co}’s land data isn’t saved on this device.`,'The map opened without a connection, so it can’t tell what land this is or who owns it. With a signal again, reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']
     :st==='unsaved'?[`${at}${co}’s land data isn’t downloaded on this device.`,'The map can’t tell what land this is or who owns it until it is. '+(RANGEBACK&&onLine()?'Reload the map to see it, or move':'Move')+' the map to this county, then download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']
@@ -381,17 +387,17 @@ function noDataHtml(n,st,edge,box){const co=`${esc(n)} County`,at=edge?`This spo
     :st==='badsave'?[`${at}The ${co} map on this device couldn’t be read here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, remove this county in Save offline in Tools and save it again once you have a signal.',AGAIN]
     :st==='failed'?[`${at}${co}’s land data didn’t load here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, check your signal or reload the map.',AGAIN]
     :[edge?`${at}${co}’s land data is still loading.`:'The land data for this spot is still loading.','The map can’t tell what land this is or who owns it yet. Try again in a moment.',AGAIN];
-  if(box)return (box==='warn'?`<p class="warn">${b}</p>`:`<div class="lc"><p><strong>${b}</strong></p><p class="sub">${s.replace(' or who owns it','')}</p></div>`)+btn;
+  if(box)return (box==='warn'?`<p class="warn">${b}</p>`:`<div class="lc"><p><strong>${b}</strong></p><p class="sub">${box==='priv'?s.replace(/^.*?what land this is[^.]*\. /,''):s.replace(' or who owns it','')}</p></div>`)+btn;
   return `<h3>Land here</h3><div class="lc"><p><b>${b}</b></p><p class="sub">${s}</p></div>${btn}`}
 // One rule for land that isn't in (failed, still loading, not on this device): at a spot in, or within EDGE_KM of, a county whose land isn't in, the
 // card gives no land answer: a private parcel or a closed area of that county would be missing, and the spot would read more open than it is
 // (counties' tax parcels don't stop at the simplified border). Past every outline: PAST_KM, as far as a county's files reach there (CLIP_PAD, map_data.py).
 // landGap: [name, state, at its line] or null; the spot's own county first, then one that failed, then one still loading. A parcel of a county under the spot
-// is its data. With no parcel there, what lies within NEAR_M counts too (parcelsNear, mflHere), so the next tile's failed read does as well.
+// is its data (from the spot's own tile: the next one's copy reaches over the edge). With no parcel there, what lies within NEAR_M counts too (parcelsNear, mflHere), so the next tile's failed read does as well (not with here: that place alone, mflGap).
 const PAST_KM=.45,around=(lat,lng)=>{const a=NEAR_M/110574,b=NEAR_M/(111320*Math.cos(lat*Math.PI/180));return [[lat,lng],[lat-a,lng-b],[lat-a,lng+b],[lat+a,lng-b],[lat+a,lng+b]]};
-function landGap(lat,lng,cn){if(!MAN)return null;const under=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel').map(f=>fipsOf((f.properties||{}).pid));let late=null,bad=null;
+function landGap(lat,lng,cn,here){if(!MAN)return null;const under=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&(f._x==null||landHere(f,lat,lng))).map(f=>fipsOf((f.properties||{}).pid));let late=null,bad=null;
   for(const c of MAN.counties){if(!hasData(c)||under.includes(c.fips))continue;let st=landState(c,lat,lng);
-    if(st==='ok'&&!under.length)st=around(lat,lng).map(p=>landState(c,...p)).find(s=>s!=='ok'&&s!=='wait')||st;
+    if(st==='ok'&&!under.length&&!here)st=around(lat,lng).map(p=>landState(c,...p)).find(s=>s!=='ok'&&s!=='wait')||st;
     if(st==='ok')continue;if(c.name===cn)return [cn,st,false];
     if(!(st==='wait'?late:bad)&&borderKm(lat,lng,n=>n===c.name)<=(cn?EDGE_KM:PAST_KM)){if(st==='wait')late=[c.name,st,true];else bad=[c.name,st,true]}}
   return bad||late}
@@ -400,7 +406,7 @@ function landGap(lat,lng,cn){if(!MAN)return null;const under=landHits(lat,lng).f
 // mid-load at a retile). Never with no connection (the tiles on the map would be dropped for nothing) unless the county's
 // file is on this device and nothing streamed is in view (its failed copy, or an unmarked tile of it without range
 // reads, or with them when viewOnDevice()), and never for a failure somewhere else on the map.
-function relandRe(lat,lng){const g=landGap(lat,lng,countyAt(lat,lng));if(!g)return false;const st=g[1],un=st==='wait'&&ovLoaded();if(st==='badsave')return true;
+function relandRe(lat,lng,here){const cn=countyAt(lat,lng),g=landGap(lat,lng,cn)||(here?null:mflGap(lat,lng,cn));if(!g)return false;const st=g[1],un=st==='wait'&&ovLoaded();if(st==='badsave')return true;
   // !RANGE: no streamed county's tiles are on the map; OFF1c: with range reads, when every county in view is on the device.
   if(un&&PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;
   return onLine()&&(st==='failed'||un)}
@@ -446,8 +452,8 @@ function landHtml(lat,lng){
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     // A refuge can reach over water past every county's outline (Green Bay): its card comes first, read off the spot's own tile; with any
     // land tile in view still on the way, drawn once more (LANDC). A county near by whose land isn't in: landGap.
-    let z='';if(map.getZoom()>=PZ){const far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),`<p class="warn">${outsideTxt(cn)}</p><p class="sub">${PAL}</p>`);
-      if(!z&&!cn){const g=landGap(lat,lng,cn);if(g){highlight({});return noDataHtml(...g)}}}
+    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+      if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
   if(map.getZoom()<PZ){highlight({});return closer}
@@ -464,7 +470,7 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below but a closed area is said unless the land tile for the spot was read, for this county and any at its line (landGap),
   // and is on the map (nothing there from the spot's own tile, and tiles on their way: an open-lands point near by can be in the next tile, already in).
-  const gap=landGap(lat,lng,cn)||(!parcel&&!ovLoaded()&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
+  let gap=landGap(lat,lng,cn)||(!parcel&&!ovLoaded()&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
@@ -492,6 +498,8 @@ function landHtml(lat,lng){
   // LA1: the DNR's list says open, the tax roll says closed (any parcel under the tap): the card says they disagree, never "likely open".
   const shut=under.some(x=>x.cls==='mfl-closed'),dis=mp.length>0&&shut,
     mo=!shut&&(real.length?real.every(x=>x.cls==='mfl-open'||ptsOf(x).length>0):cls==='mfl-open'||mp.length>0);
+  // A point left out by mflHere because a county is missing there: with no parcel no answer; on a parcel the cards stay (without that point) and that county is named under them.
+  const mgap=gap||mo||shut||trl?null:mflGap(lat,lng,cn);if(mgap&&!parcel)return closedOnly(by('closed'),noDataHtml(...mgap,'warn'))||noDataHtml(...mgap);
   {const r=mr;if(landEdge(lat,lng,p,r)&&(!ovLoaded()||map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:[...HIT,'hit-mfl']}).some(landFar)))LANDC=true}
   for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
@@ -506,12 +514,13 @@ function landHtml(lat,lng){
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
+  let mshut='';
   if(mo){
     L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
+  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
     'Treat it as closed: get the owner\'s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
   const pk=pidKind(parcel&&parcel.pid);
   if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad's permission."]):
     pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
@@ -533,18 +542,23 @@ function landHtml(lat,lng){
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
   // A parcel there, but a county's land isn't in (landGap): the closed areas, then that, then the owner; nothing about the land itself (nor "Hunting isn’t closed by this area": another one could be missing), and no kind counted.
-  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;return landOut(shutL+noDataHtml(...gap,true))}
+  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;
+    // The cards that only ask for permission stay said where the spot lies in a county that is in: its closed areas are all in that file (cut at the same outline), and a
+    // parcel of the county that is missing can only ask for permission too. Not in the missing county's outline on a neighbor's parcel: a refuge there would be missing.
+    const C=MAN.counties.find(x=>x.name===cn),res=!trl&&ta&&ta.k==='r'&&!ta.h,pc=!C||!hasData(C)||!gap[2]?'':trl?tribalCard(ta.n):mshut?mshut+(res?resCard(ta.n,false):'')
+      :priv&&!grantHere(by('grant'),under)?res?resCard(ta.n,cls==='exempt'?'exempt':true):L[L.length-1]:'';
+    return landOut(shutL+pc+noDataHtml(...gap,pc?'priv':true))}
   // OFF1: nothing at all here while the overlay source is loading: no answer yet.
   if(!L.length&&!parcel&&!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
   // The kind of land, for the map-check-<kind> count (AN2): one of LAND_KINDS only, never the parcel or its owner.
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
-    :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||dis||cls==='mfl-closed'?'private':'unknown';
+    :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||shut?'private':'unknown';
   // No public layer and no parcel here: never reads as public.
   if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
-  return landOut(L.join(''));
+  if(mgap)LANDK=null;return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''));
 }
 let landTok=0;
 // PLAIN (FT1): the map drawn with no map data (plainMap).
@@ -653,7 +667,7 @@ function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
   const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
-  d.className=box?open?'open':stop||ask?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
+  d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   // The title goes back to what it was when a redraw has no land to name any more (landGap): never "DNR land near…" over a card that can't tell.
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
@@ -676,7 +690,7 @@ function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.te
 // MP2: a land tile that had failed under the open card is here now (lost.js): a card that offers Try again is answered again by itself, once the land tiles are drawn and unless its own county is still missing. Nobody
 // tapped, so it looks up no owner and counts nothing (landAt's quiet).
 function landHeal(q){const on=()=>{const l=$('land');return !!lastShow&&!!l&&!!l.querySelector('[data-reland]')},g=spotGen;if(!map||!on()||!around(lastShow[0],lastShow[1]).some(([a,b])=>tileXY(b,a,q.z).join()===[q.x,q.y].join()))return;
-  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1]))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
+  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
