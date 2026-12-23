@@ -115,7 +115,7 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=v=>'<h3>Wind for your hours</h3><p class="fine">Letters say where the wind comes from. Arrows show where your scent goes.</p>'+
   v.days.map(d=>`<table class="wt"><caption>${d.name} <small>legal ${plain(d.t[0])} to ${plain(d.t[1])}</small></caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`).join('')+
-  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour before each time.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
+  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour before each time, for that hour alone. Other forecasts can read higher.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
 
 // ---- on the page ----
 // Hooks in show(): windLine() puts the empty line above the buttons where there is room, else under them (a short phone's
@@ -144,12 +144,16 @@ function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!mor
 function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!(WXOPEN&&(WIDE.matches||$('spot').classList.contains('full')));windPaint();
   if(WXOPEN){if(!WIDE.matches)spotFull(true);$('windmore').scrollIntoView({block:'nearest'})}else fitSheet()}
 $('panel').addEventListener('click',windTap);
-// The arrow on the map, around the pin, turned with the map; faded for a forecast a day or more old. Taps go through it.
+// The arrow on the map, around the pin, turned with the map; grey (.wf) for a forecast a day or more old. Taps go through it.
 function windArrow(r,fade){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!r||!map)return;
   if(!WXMK){const el=document.createElement('div');el.className='wmk';el.setAttribute('aria-hidden','true');WXMK={map,el,mk:new maplibregl.Marker({element:el,rotationAlignment:'map'}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)}}
   const L=wxLight(r);WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]).setRotation(L?0:Math.round(wxTo(r)));const s=`<svg${fade?' class="wf"':''} viewBox="0 0 96 96">`;if(WXMK.s!==s+L){WXMK.s=s+L;
     WXMK.el.innerHTML=s+(L?'<circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>')}}
+// The room panPin leaves under the pin: 48 px while the arrow is on the map, or may still come for the spot just opened.
+const windDn=()=>WXMK||WXAT&&!(WX&&Date.now()<=WX.end)&&(!WXREAD||WXBUSY)?48:12;
 // The spot closed, or something else is in the panel.
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windArrow(null)}}).observe($('panel'),{childList:true});
 addEventListener('online',()=>{WXTRY=0;if(WXAT)windLoad()});
+// Also when the page is looked at again: it can stay open for days. With a spot open, windOld sees to it.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()});
 windSweep();

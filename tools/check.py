@@ -22618,7 +22618,7 @@ const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false;
+const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
@@ -23050,20 +23050,32 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     check(len(cres) == 7, f"FT1: {len(cres)} of 7 no-lookup runs")
     # The pin of a tapped place stays clear of the buttons at 320 x 568 when no clear band is left in the middle (the button
     # rows as measured in Chrome): panPin puts it at the nearest clear place beside them, else straight in the middle.
-    pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,padNow,MV=[],RC=[],Q;const W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
+    pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,pinAim=0,WD=12,padNow,MV=[],RC=[],Q;const windDn=()=>WD,W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
 const pin={getLngLat:()=>({})},map={isMoving:()=>false,getContainer:()=>({clientWidth:W,clientHeight:H}),project:()=>Q,easeTo:o=>MV.push(o.offset)},pinGps=()=>false,B=(left,top,right,bottom)=>({getClientRects:()=>[1],getBoundingClientRect:()=>({left,top,right,bottom})});
 globalThis.document={querySelectorAll:()=>RC};
 """ + src[src.index("const lowRects="):src.index("function spotSync(")] + r"""
-const run=(end,rc,q)=>{padNow={top:0,right:0,left:0,bottom:H-end};RC=rc;Q=q;MV=[];pinDue=Date.now();panPin();if(!MV.length)return null;return {x:W/2+MV[0][0],y:end/2+MV[0][1]}};
+const run=(end,rc,q)=>{padNow={top:0,right:0,left:0,bottom:H-end};RC=rc;Q=q;MV=[];pinDue=Date.now();pinAim=0;panPin();if(!MV.length)return null;return {x:W/2+MV[0][0],y:end/2+MV[0][1]}};
 const free=(p,rc)=>!!p&&p.x>=24&&p.x<=W-24&&!rc.some(e=>{const b=e.getBoundingClientRect();return p.x+16>b.left&&p.x-16<b.right&&p.y-16<b.bottom&&p.y+12>b.top});
 const tall=[B(8,64,107,112),B(115,64,163,112),B(171,64,268,112)],chk=[B(8,64,56,112),B(64,64,279,112),B(8,120,56,168),B(64,120,161,168)],low=[B(8,103,107,151),B(115,103,163,151),B(171,103,268,151)];
 t('a tall peek: beside the row of buttons',free(run(120,tall,{x:160,y:90}),tall));
 t('Check a spot on: beside its buttons',free(run(176,chk,{x:160,y:100}),chk));
 const m=run(159,low,{x:160,y:130});t('a clear band in the middle: in it',free(m,low)&&m.x===160);
 t('a pin already clear stays',run(159,low,{x:200,y:80})===null);
+// WX1c: room for the wind arrow under the pin, on the first look at a spot only (rows as at 390 x 844).
+const row=[B(8,243,107,291),B(115,243,163,291),B(171,243,268,291)],q0={x:160,y:212};
+t('no wind: just above the buttons is clear',run(330,row,q0)===null);WD=48;const wp=run(330,row,q0);
+t('wind arrow: 48 px free under the pin, in the middle',!!wp&&wp.x===160&&wp.y+48<=243&&wp.y-16>=56);
+Q=q0;MV=[];panPin();t('looked at again (the sheet grew): not moved for the arrow',MV.length===0);
+WD=12;run(330,row,q0);WD=48;panPin();t('wind that comes late moves nothing',MV.length===0);
+Q={x:160,y:260};panPin();t('covered later: moved, with the room',MV.length===1&&330/2+MV[0][1]+48<=243);
+t('no such room: a clear pin stays',run(159,low,{x:200,y:80})===null);
+const s0=run(159,low,{x:160,y:130});t('no such room: as without wind',!!s0&&!!m&&s0.x===m.x&&s0.y===m.y);
 console.log(JSON.stringify(r))""")
     pf = "if(!clear(cx,end/2+dy)){"
-    pres = node_many(node, [pan(mp_src), pan(mp_src.replace(pf, "if(false){")) if mp_src.count(pf) == 1 else "console.log('[]')"])
+    pw = "first?dn:12"
+    pres = node_many(node, [pan(mp_src), pan(mp_src.replace(pf, "if(false){")) if mp_src.count(pf) == 1 else "console.log('[]')",
+                            pan(mp_src.replace(pw, "dn")) if mp_src.count(pw) == 1 else "console.log('[]')"])
+    check("wind that comes late moves nothing" in pres[2][1], f"WX1c: the mutant that moves the map for late wind must fail: {pres[2][1][:300]} {pres[2][2][:200]}")
     check(pres[0][1] == "[]", f"FT1: the pin sits clear of the buttons at 320 x 568: {pres[0][1][:300]} {pres[0][2][:300]}")
     check(pres[1][1] == '["a tall peek: beside the row of buttons","Check a spot on: beside its buttons"]', f"FT1: the mutant that always uses the middle must fail both: {pres[1][1][:300]} {pres[1][2][:200]}")
 
@@ -23084,7 +23096,7 @@ globalThis.setInterval=(f,ms)=>{const o={f,ms,on:true};TICK.push(o);return o};gl
 globalThis.setTimeout=(f,ms)=>{const o={f,at:NOW+(ms||0),on:true};TMO.push(o);return o};globalThis.clearTimeout=o=>{if(o)o.on=false};
 // Time passes: timers due run, the live beat every 2 s.
 const pass=async(ms,step=2000)=>{for(let g=0;g<ms;g+=step){NOW+=Math.min(step,ms-g);for(const o of TMO.slice())if(o.on&&o.at<=NOW){o.on=false;o.f()}for(const o of TICK.slice())if(o.on&&o.ms===2000)o.f();await tick()}};
-const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{};globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
+const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{},windDn=()=>12;globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
 const WR=[],LS=new Map();globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>{LS.set(k,String(v));if(k==='wiMapView')WR.push(v)},removeItem:k=>LS.delete(k)};
 const wiApp=false,WRN=[],CNT=[],ASK=[],SENT=[];const countEv=k=>CNT.push(k);console.warn=(...a)=>WRN.push(a.map(String).join(' '));
 globalThis.fetch=async(u,o)=>{SENT.push(u);const p=u.split('/api/names/v1/')[1];if(p)ASK.push(p);const z=p&&+p.split('/')[1],n={};if(p&&p[0]==='l'&&z===16&&FULL)for(let i=0;i<64;i++)n['0539999'+(1000000+i)]=['TEST OWNER'];
@@ -25859,6 +25871,9 @@ def check_wx1():
                    "any weather service. The file is based on public forecast data from NOAA’s National Weather Service, which we download ourselves. Your device keeps "
                    "the latest copy so it works without signal, and deletes a forecast that has run out the next time you open the land map.</p>") == 1,
           "WX1: privacy.html has the wind paragraph sent to the owner, word for word")
+    # WX1c: the arrow of a day-old forecast is solid grey: it reads on the pale map and on dark woods in photos, and isn't the fresh one's colour.
+    old, fresh = [re.search(r"(?m)" + s + r"path\{fill:(#[0-9a-f]{6})", mp_src).group(1) for s in (r"^\.wmk \.wf ", r"^\.wmk ")]
+    check(all(ratio(old, bg) >= 3 for bg in ("#f0eee6", "#2b3a26", fresh)) and not re.search(r"\.wf[^{}]*\{[^}]*opacity", mp_src), "WX1c: the old arrow must read on any map and differ from the fresh one")
     check(not re.search(r"scent ?cone", mp_src, re.I), "WX1: no 'scent cone' on the page (a registered trademark)")
     if not node:
         return
@@ -25887,7 +25902,7 @@ const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf
 // The page around it.
 const EL={},mkEl=()=>({hidden:true,innerHTML:'',attr:{},setAttribute(k,v){this.attr[k]=String(v)},focus(){},scrollIntoView(){}}),$=id=>EL[id]||null;let CLICK=null,FITS=0,FULL=0,MO=null;
 EL.panel={addEventListener:(k,f)=>{CLICK=f}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
-globalThis.document={activeElement:null,hidden:false,createElement:()=>({setAttribute(){},innerHTML:''})};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
+let VIS=null;globalThis.document={activeElement:null,hidden:false,createElement:()=>({setAttribute(){},innerHTML:''}),addEventListener:(k,f)=>{if(k==='visibilitychange')VIS=f}};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
 const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++;SHEET=true};let SHEET=false;EL.spot={classList:{contains:()=>SHEET}};
 globalThis.location={protocol:PROTO,href:'https://wishootinghours.com/map/?styles=1#44.98,-90.5'};
 const MK=[];const map={},maplibregl={Marker:class{constructor(o){this.o=o;MK.push(this);this.on=false}setLngLat(p){this.p=p;return this}setRotation(a){this.rot=a;return this}addTo(){this.on=true;return this}remove(){this.on=false}}};
@@ -25932,6 +25947,7 @@ t('west wind: read out',EL.wind.innerHTML.includes('<span class="vh">Now: Wind f
 t('west wind: arrows east',EL.wind.innerHTML.includes('rotate(90 12 12)')&&EL.windmore.innerHTML.includes('rotate(90 12 12)')&&!/rotate\((?!90 )/.test(EL.windmore.innerHTML));
 t('west wind: map arrow east, at the spot, turning with the map',arrow().length===1&&arrow()[0].rot===90&&arrow()[0].p.join()==='-90.5,44.98'&&arrow()[0].o.rotationAlignment==='map'&&arrow()[0].o.element.innerHTML.includes('M48 3'));
 t('rain and snow: one heading, said in full',EL.windmore.innerHTML.includes('<span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span>')&&!/>Rain</.test(EL.windmore.innerHTML));
+t('the chance is for one hour: said',text(EL.windmore.innerHTML).includes('Precip is the chance of rain or snow in the hour before each time, for that hour alone. Other forecasts can read higher.'));
 t('both labels in the hours',text(EL.windmore.innerHTML).includes('Letters say where the wind comes from. Arrows show where your scent goes.'));
 t('credit, area and storm lines',['Based on NOAA/National Weather Service data.','Forecast for the area, not your tree.','Not for storm warnings'].every(x=>text(EL.windmore.innerHTML).includes(x)));
 EL.windbtn=mkEl();t('no hours until asked',EL.windmore.hidden);CLICK({target:{closest:()=>1}});t('a tap opens them, at full height',!EL.windmore.hidden&&FULL===1&&EL.windbtn.attr['aria-expanded']==='true');
@@ -25974,8 +25990,12 @@ shut();t('closed: no arrow',arrow().length===0&&WXAT===null);{const s=SENT.lengt
 NET='down';NOW=t2+72*H+6e4;await open(44.98,-90.5);t('run out: said, no arrow, copy deleted',text(EL.wind.innerHTML)==='No current forecast. Open the map with signal to get one.'&&!EL.wind.innerHTML.includes('<svg')&&arrow().length===0&&DISK.size===0&&!LS.has('wiWindEnd')&&EL.windmore.hidden);
 // The next open of the page deletes a copy that ran out, without a spot and without a request.
 NET=make({run:NOW-H});NOW+=6e5;await open(44.98,-90.5);t('a new file after that',WX&&DISK.size===1&&!EL.wind.hidden);{const s=SENT.length;windSweep();await settle();t('page start: a good copy stays',DISK.size===1);NOW+=80*H;windSweep();await settle();t('page start: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s)}
+// The page looked at again after days, no spot open: a copy that ran out goes, a good one stays.
+WXTRY=0;NET=make({run:NOW-H});await open(44.98,-90.5);shut();{const s=SENT.length;VIS();await settle();t('back in front: a good copy stays',DISK.size===1);NOW+=80*H;document.hidden=true;VIS();await settle();t('hidden: nothing done',DISK.size===1);document.hidden=false;VIS();await settle();t('back in front, no spot: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s)}
+// Room under the pin while an arrow is shown or may still come.
+t('no spot: no room asked',windDn()===12);WXTRY=0;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48);await p;t('arrow shown: room',windDn()===48)}
 // The off file.
-NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
+NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);t('off: no room asked',windDn()===12);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
 NOW+=9e5;await open(44,-90);t('off: stays hidden',EL.wind.hidden);
 // Off while the hunter opens another spot, and a phone that can't delete the copy.
 NOW+=H;NET=make({run:NOW-H});await open(44.98,-90.5);t('on once more',arrow().length===1&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);IOFF=true;{const p=open(44.98,-90.5);await open(44,-90);await p;t('off while another spot opens: no arrow left',arrow().length===0&&EL.wind.hidden)}
@@ -26020,6 +26040,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "run-out copy not swept": ("!(+e>Date.now())", "false", "page start: a copy that ran out is deleted"),
         "a copy that ran out waits for a spot": ("\nwindSweep();", "", "page opened, no spot: a copy that ran out is deleted"),
         "ran out before the open: nothing said": ("WXRAN=e!=='0';", "", "a copy ran out before the map opened, no data: said"),
+        "not swept when looked at again": ("if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()", "", "back in front, no spot: a copy that ran out is deleted"),
         "a day-old forecast called now": ("&&age.old<2", "", "24 hours and older doesn’t look current"),
         "off ignored": ("if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
         "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)fitSheet();return", "if(!box.hidden){windHide();fitSheet()}return", "no file: hidden"),
