@@ -4059,7 +4059,8 @@ def _rings_of(c, arcs):
 # county printed the same map again in its hunting handout of Nov 17 2026.
 # The five county parks (LA5): pages 5 to 8 of that handout. Those pages are pictures without coordinates. Each was placed by
 # its own scale bar and by its roads on the Census roads, then checked on the 2024 aerial photo. East and West Arbutus: the
-# county's line runs along tax parcel lines and the shore, so the parcel lines are used, 5 m outward. Merlin Lambert, Crawford
+# county's line runs along tax parcel lines and the shore, so the parcel lines are used, 5 m outward (West Arbutus' southwest
+# corner is over the road from the parcel, so the picture's corner is used there). Merlin Lambert, Crawford
 # Hills and Spaulding Pond: the picture's line, 10 m outward (roads within 3 m; clearings and buildings mostly within 10 m).
 JACKSON_PARK = {
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4106,8 +4107,8 @@ HAND_CLOSED = {"053": [{
             (-90.72792, 44.41686), (-90.72652, 44.41693), (-90.72441, 44.41710), (-90.72389, 44.41689), (-90.72389, 44.41682),
             (-90.72424, 44.41665), (-90.72464, 44.41626), (-90.72488, 44.41609), (-90.72527, 44.41590), (-90.72562, 44.41575),
             (-90.72599, 44.41567), (-90.72633, 44.41558), (-90.72651, 44.41544), (-90.72666, 44.41527), (-90.72675, 44.41494),
-            (-90.72681, 44.41449), (-90.72731, 44.41456), (-90.72755, 44.41470), (-90.72791, 44.41496), (-90.72823, 44.41496),
-            (-90.72828, 44.41502), (-90.72809, 44.41532), (-90.72792, 44.41604), (-90.72790, 44.41638), (-90.72792, 44.41686)],
+            (-90.72681, 44.41449), (-90.72731, 44.41456), (-90.72753, 44.41467), (-90.72857, 44.41492), (-90.72826, 44.41539),
+            (-90.72808, 44.41566), (-90.72792, 44.41605), (-90.72790, 44.41638), (-90.72792, 44.41686)],
 }, {
     "name": "Merlin Lambert County Park", **JACKSON_PARK,
     "ring": [
