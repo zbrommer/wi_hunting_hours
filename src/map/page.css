@@ -185,7 +185,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
 #spot.golow .go1{position:static;max-height:none}#spot.golow .ll{display:none}#spot.golow #panel{scroll-padding-bottom:12px}
 #lead{position:relative;min-height:44px;font-size:15px;line-height:1.4}#lead:is(.open,.stop,.info){padding-left:34px}#lead>svg{position:absolute;left:0;top:0;width:24px;height:24px;color:var(--mute)}#lead.open>svg{color:var(--ok)}#lead.stop>svg{color:var(--no)}
-#lead .lc b{font-size:17px}#lead h3{display:none}#lead .sub a{font-size:15px;font-weight:400}#lead .lc{margin:0 0 8px}#lead .lc:first-of-type>.vh+p.sub{font-size:17px;font-weight:600;color:var(--ink)}#lead .lc.stop:first-of-type>.vh+p.sub{color:var(--no)}#lead .lc>p:first-child+p.sub{color:var(--ink)}#lead .lc.stop>p:first-child+p.sub{color:var(--no)}
+#lead .lc :is(b,strong){font-size:17px}#lead h3{display:none}#lead .sub a{font-size:15px;font-weight:400}#lead .lc{margin:0 0 8px}#lead .lc:first-of-type>.vh+p.sub{font-size:17px;font-weight:600;color:var(--ink)}#lead .lc.stop:first-of-type>.vh+p.sub{color:var(--no)}#lead .lc>p:first-child+p.sub{color:var(--ink)}#lead .lc.stop>p:first-child+p.sub{color:var(--no)}
 #lead .rl{display:block;font-size:15px;font-weight:400;line-height:1.4}#lead .rl::first-letter{text-transform:uppercase}
 #land.all,.led>.land,.led>h3:has(+.land){display:none}
 /* Land details: one row that opens what most taps don't need. What it is on the left, the answer at the right; longer words under both. */

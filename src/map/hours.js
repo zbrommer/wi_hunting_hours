@@ -19,8 +19,7 @@ function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUn
 let EDGEQ=false;
 function edgeSay(lat,lng){if(!map||borderKm(lat,lng,()=>true)>EDGE_KM)return null;
   if(map.getZoom()<LOTZ)return '<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
-  if(!MAN||PLAIN)return null;const ed=edgeNoData(lat,lng,'');if(ed)return noDataHtml(ed[0],ed[1],true);
-  return !ovLoaded()||MAN.counties.some(c=>hasData(c)&&landState(c,lat,lng)==='wait'&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)?noDataHtml('','wait'):null}
+  if(!MAN||PLAIN)return null;const g=landGap(lat,lng,'');return g?noDataHtml(...g):ovLoaded()?null:noDataHtml('','wait')}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
