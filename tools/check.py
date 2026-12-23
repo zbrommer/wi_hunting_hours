@@ -3544,7 +3544,7 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
         check(bool(re.search(r'<a [^>]*href="$', before[-300:])), f"map page: third-party URL that isn't a plain link: {m.group(0)[:60]}")
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
-check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
+check("streamed(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
       and "fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
@@ -26837,6 +26837,7 @@ const PMT=[];let RDATA=async()=>undefined,PACK=()=>undefined;
 // UX-L1: the three fallback sentences (server, this connection, offline), as the page must say them.
 const FBS=['Topo didn’t load, so you’re seeing Map. Try again later.','Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.','Topo didn’t load: you’re offline and this area isn’t saved on this device. Showing Map.'],fbEnd=s=>FBS.some(f=>s.endsWith(f));
 const EVT=(s,z,x,y)=>({sourceId:s,tile:{tileID:{canonical:{z,x,y}}}});
+const streamed=u=>new pmtiles.PMTiles(u);   // the real one: check_mw2
 const pmtiles={PMTiles:class{constructor(src){this.src=src;PMT.push(src)}async getZxy(z,x,y,sig){return typeof this.src==='string'?RDATA(z,x,y,sig):PACK(this.src,z,x,y)}},
   FileSource:class{constructor(f){this.name=f.name}}};
 const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
@@ -27535,7 +27536,7 @@ def check_ly6():
           and '<p class="fine" id="satsave" hidden>' in body and "Saved photos are less sharp up close than with a signal." in body,
           "LY6: Satellite and Hybrid sit in the map style choice, hidden in the markup until the photos can draw; Save says saved photos are less sharp")
     check(not re.search(r"fetch\(|https?://|countEv|sendBeacon|XMLHttpRequest|wiMarks|napi|NAPI|gpsHold|FIX\b", blk)
-          and "new pmtiles.PMTiles(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
+          and "streamed(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
           and rest.count("wi:\\/\\/photo") == 1 and "return demFetch(p,ac);if(/^wi:\\/\\/photo/.test(p.url))return satFetch(p,ac);" in rest,
           "LY6: the photo block reads only our own /map/layers/ files, counts nothing, and never touches owner names, saved "
           "spots or the live location; wiTile hands wi://photo tiles to satFetch")
@@ -28847,6 +28848,51 @@ console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
 
 
 timed(check_cz3)
+
+
+def check_mw2():
+    """MW2: every piece read of a map file has its own address, and the vendored library still sees one file: a small real archive read through streamed()
+    against a fake server, whole, then after the file changed under it."""
+    m = re.search(r"^function streamed\(url\)\{.*?return pm\}$", mp_src, re.S | re.M)
+    check(bool(m) and mp_src.count("new pmtiles.PMTiles(DATA") == 0 and mp_src.count("new pmtiles.PMTiles(LYR") == 0
+          and all(s in mp_src for s in ("streamed(DATA+f+'?v='", "streamed(LYR+f)", "streamed(LYR+DEM.file)")),
+          "MW2: the map, photo and height files are all opened through streamed()")
+    if not (node and m):
+        return
+    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + r"""
+const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
+  L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
+  b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
+let BODY=arc([1,2,3]),TAG='"a"',REQ=[],SIG=null;
+globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=/bytes=(\d+)-(\d+)/.exec(h).slice(1).map(Number);REQ.push([u,h,o.cache||'']);
+  const p=BODY.slice(a,b+1);return new Response(p,{status:206,headers:{Etag:TAG,'Content-Length':String(p.length)}})};
+(async()=>{const o={},U='https://x.test/map/data/ov-1.pmtiles?v=abc',pm=streamed(U),get=async(p,s)=>{const r=await p.getZxy(0,0,0,s);return r?[...new Uint8Array(r.data)].join():null};
+  o['a tile is read']=await get(pm)==='1,2,3';
+  o['one address per piece, the same as its range']=REQ.length===2&&new Set(REQ.map(r=>r[0])).size===2&&REQ.every(([u,h])=>{const [a,b]=/bytes=(\d+)-(\d+)/.exec(h).slice(1).map(Number);return u===U+'&r='+a+'-'+(b-a+1)});
+  o['one file to the library']=pm.source.getKey()===U;
+  REQ=[];BODY=arc([7,8,9,10]);TAG='"b"';o['a changed file: read again, never old and new mixed']=await get(pm)==='7,8,9,10';
+  o['a changed file: read past the browser cache']=REQ.length>=3&&REQ.slice(1).every(r=>r[2]==='reload');
+  const ac=new AbortController();SIG=null;await pm.source.getBytes(0,4,ac.signal);o['an abort reaches the request']=SIG===ac.signal;
+  REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
+  console.log(JSON.stringify(o))})();"""
+    cases = [js] + [js.replace(a, b) for a, b in MW2_MUTANTS.values()]
+    check(all(js.count(a) == 1 for a, _ in MW2_MUTANTS.values()), "MW2: a mutant's text is gone from streamed()")
+    red = []
+    for rc, so, se in node_many(node, cases):
+        got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
+        red.append([k for k, v in got.items() if not v] if len(got) >= 7 or rc else ["fewer than 7 cases"])
+    check(not red[0], f"MW2: {red[0]}")
+    check(all(red[1:]), f"MW2: a broken streamed() passes: {[k for k, r in zip(MW2_MUTANTS, red[1:]) if not r]}")
+
+
+MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
+               "a changed file isn't remembered": ("if(p.mustReload)s.mustReload=true;", ""),
+               "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
+               "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
+               "the abort isn't passed on": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,undefined,tag)")}
+
+
+timed(check_mw2)
 
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""
@@ -31073,7 +31119,7 @@ def check_off1c():
     wt = re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", mp_src, re.S).group(0)
     check("if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}" in mp_src,
           "HW1: without geolocation the land map says so in the app's own words (never 'This browser' in the app)")
-    check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("new pmtiles.PMTiles(DATA+") == 1,
+    check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("streamed(DATA+") == 1,
           "OFF1c: each of wiTile's four file reads reopens its file after a failure; streamed files are opened only by remote()")
     if not node:
         check(False, "OFF1c: Node is needed for the failed-first-read tests")

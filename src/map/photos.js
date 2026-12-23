@@ -110,7 +110,7 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
     out.push({...l,...from,paint:p})}
   return {...st,sources:{...st.sources,...satSrc()},layers:out}}
 // One file of the set, kept open; dropped after a failed read (as OFF1c), so the next read opens it again.
-async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=new pmtiles.PMTiles(LYR+f));let r;
+async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=streamed(LYR+f));let r;
   try{await inTime(pm);r=await pm.getZxy(z,x,y,sig)}catch(e){if(!(e&&e.name==='AbortError')&&SATR.get(f)===pm)SATR.delete(f);if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
   if(r&&r.data)return r.data;throw demErr('absent')}
 async function satTile(z,x,y,sig){if(!SAT||!MAN)throw demErr('server');
