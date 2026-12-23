@@ -1203,7 +1203,9 @@ def check_hp3_page():
 timed(check_hp3_page)
 
 # IN11: the stand countdown (#stand), the whole page in Node on tools/page_dom.js. In: the page and its broken copies. Out: what each got wrong.
-IN11_JS = r"""const {page,Ev}=require(process.argv[1]),pages=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,4));
+IN11_JS = r"""const {page,Ev}=require(process.argv[1]),pages=JSON.parse(require('fs').readFileSync(0,'utf8'));
+// The page's timers run on the test's clock, never in real time: wait() lets every promise settle and runs what is due by P.clock.t, until nothing is.
+let P;const wait=async()=>{for(;;){await new Promise(r=>setImmediate(r));const d=[...P.due].filter(x=>x[1][1]<=P.clock.t).sort((a,b)=>a[1][1]-b[1][1]||a[0]-b[0])[0];if(!d)return;P.due.delete(d[0]);d[1][0]()}};
 // Written again here, apart from the page: Chicago's clock, and the instant a Chicago day and minute come.
 const F=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const chi=t=>{const p=Object.fromEntries(F.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
@@ -1214,10 +1216,12 @@ const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},HUNT={big:{...E,wiKind:'b
 const play=async H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))};
 const D=JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]),hrs=(iso,k)=>{const [y,m,d]=iso.split('-').map(Number),r=D[y]?.[k].N[m-1]?.[d-1];return r&&[r[0]+16,r[1]+16]};
 // A page with its own history, wake lock (asked, held) and app calls. wake: 'ok', 'no' (refused) or 'none' (not in this browser).
-const mk=(now,ls,{wake='ok',...o}={})=>{const p=page(H,{now,ls,...o}),L=p.locks={asked:0,held:[]};
+const mk=(now,ls,{wake='ok',...o}={})=>{const p=P=page(H,{now,ls,...o}),L=p.locks={asked:0,held:[]};let id=0;
+  p.due=new Map();p.w.setTimeout=(f,ms)=>{p.due.set(++id,[f,p.clock.t+(ms||0)]);return id};p.w.clearTimeout=i=>p.due.delete(i);
+  Object.defineProperty(p.w.localStorage,'wiDays',{get:()=>p.store.get('wiDays'),set:v=>p.store.set('wiDays',String(v))});   // read as a property by the rating
   if(wake==='none')delete p.w.navigator.wakeLock;else p.w.navigator.wakeLock={request:async()=>{L.asked++;await 0;if(wake==='no'||p.doc.hidden)throw new Error('NotAllowedError');
     const l={released:false,on:[],addEventListener(k,f){this.on.push(f)},async release(){if(this.released)return;this.released=true;L.held=L.held.filter(x=>x!==this);await 0;this.on.forEach(f=>f())}};L.held.push(l);return l}};
-  const st=[null];p.w.history={get state(){return st.at(-1)},get length(){return st.length},replaceState(s){st[st.length-1]=s},pushState(s){st.push(s)},back(){setTimeout(()=>{if(st.length>1){st.pop();(p.doc.L.wpopstate||[]).forEach(f=>f({state:st.at(-1)}))}},0)}};
+  const st=[null];p.w.history={get state(){return st.at(-1)},get length(){return st.length},replaceState(s){st[st.length-1]=s},pushState(s){st.push(s)},back(){p.w.setTimeout(()=>{if(st.length>1){st.pop();(p.doc.L.wpopstate||[]).forEach(f=>f({state:st.at(-1)}))}},0)}};
   p.back=()=>p.w.history.back();p.vis=h=>{p.doc.hidden=h;if(h)L.held.slice().forEach(l=>l.release());p.doc.L.visibilitychange.forEach(f=>f())};
   p.leave=()=>{p.clock.t+=1000;p.$('stnum').click()};p.run30=()=>p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());p.run1=()=>p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());p.code.forEach(c=>p.run(c));return p};
 const tx=(p,i)=>{const e=p.$(i);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent.trim()};
@@ -1261,9 +1265,9 @@ p.locks.held[0].release();await wait();await wait();p.run1();t('says when the ph
 // A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
 for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
   // At 320 px with large text the note would cover how to leave: it waits for that to go, then shows (and is announced).
-  const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();for(let i=0;i<200&&p.$('tbnote').hidden;i++)await new Promise(r=>setTimeout(r,1));t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
+  const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();await wait();t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
-{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();await wait();p.leave();p.clock.t+=7000;let up='';for(let i=0;i<15;i++){await wait();if(!p.$('tbnote').hidden)up=tx(p,'tbnote')}t('left before a note was due: it is dropped',!up&&/Couldn’t get a location fix/.test(tx(p,'herenote')),up)}
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();await wait();p.leave();let up='';for(let i=0;i<8;i++){await wait();if(!p.$('tbnote').hidden)up=tx(p,'tbnote');p.clock.t+=1000}t('left before a note was due: it is dropped',!up&&/Couldn’t get a location fix/.test(tx(p,'herenote')),up)}
 {let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();const early=!p.$('tbnote').hidden;p.leave();t('left before a new spot was told: told at once',!early&&!p.$('tbnote').hidden&&/^Spot set: Near/.test(tx(p,'tbnote')),tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 // A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
@@ -1282,7 +1286,9 @@ for(const [top,want] of [[500,410],[100,0]]){const p=mk(N,HUNT.big),d=p.$('stand
 // iPhone app: opening it starts no second banner and asks for no rating over it.
 {const calls=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[]}),schedule:async()=>{},cancel:async()=>{}}},nativePromise:async(a,b)=>{calls.push(a+'.'+b);return{ok:true}}};
 const p=mk(N,{...HUNT.big,wiDays:'{"n":2,"last":"2026-12-22"}'},{native:nat,protocol:'capacitor:'});await wait();const n0=calls.length;p.$('standbtn').click();await wait();p.run1();t('no second banner',calls.length===n0&&calls.filter(x=>x==='LiveHunt.start').length===1,calls.join());
-p.clock.t=N+864e5;p.vis(false);await new Promise(r=>setTimeout(r,40));t('no rating over it',!calls.includes('LiveHunt.review'))}
+p.clock.t=N+864e5;p.vis(false);await wait();p.clock.t+=6000;await wait();t('no rating over it',!calls.includes('LiveHunt.review')&&JSON.parse(p.store.get('wiDays')).n===2);
+// Its third day, on the page itself: asked after 5 seconds, unless the countdown was opened in them.
+for(const over of [true,false]){calls.length=0;const q=mk(N,{...HUNT.big,wiDays:'{"n":2,"last":"2026-12-21"}'},{native:nat,protocol:'capacitor:'});await wait();if(over)q.$('standbtn').click();q.clock.t+=6000;await wait();t('no rating over it',calls.includes('LiveHunt.review')===!over,'opened: '+over)}}
 return bad};
 (async()=>{const out=[];for(const p of pages)out.push(await play(p));console.log(JSON.stringify(out));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})"""
 
@@ -1306,7 +1312,7 @@ def check_in11():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
     muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
             "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
-            "left before a note was due": ("here||note(msg)", "note(msg)"), "left before a new spot was told": ("note.out?.();", ""),
+            "left before a note was due": ("here||note(msg)", "note(msg)"), "left before a new spot was told": ("note.out?.();", ""), "no rating over it": ("setTimeout(()=>$('stand').open||CAP", "setTimeout(()=>CAP"),
             "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
             "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
             "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
