@@ -359,15 +359,15 @@ function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]
 // Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
 // Without a parcel it is so only for a bare spot (bareIn, SPD3): "no parcel" and "no public land" need the whole land source or proof that the spot's
 // own tile is on the map. What a neighbour tile adds comes later without a new lookup (LANDC).
-// bareIn: a street or a gap between lots: nothing there but the deer unit, the spot's own tile was read, and a lot of the spot's own county from that same tile is drawn close by, so the
-// tile is on the map (all of a tile comes at once). It waited for every land tile in view, or 4 s (LAND_FOL). Never while the map moves, below LOTZ (lots are left out there), near a
+// bareIn: a street or a gap between lots: nothing there but the deer unit, the spot's own tile was read from every county that has a part in it, and a lot of the spot's own county from that same tile is
+// drawn close by, so the tile is on the map (all of a tile comes at once). It waited for every land tile in view, or 4 s (LAND_FOL). Never off the screen, while the map moves, below LOTZ (lots are left out there), near a
 // county line (the other county's part may be missing) or within NEAR_M of the tile's edge (an open MFL point just past it counts for the spot, mflHere).
 // lineOut: a county whose land tile at the spot isn't in (landState), its line within EDGE_KM or the spot's own; not one whose lot is there (l), that is
 // the data. A lot of such a county can lie on the one drawn (a tile is drawn without the county that failed), so the answer is never given early there.
 const lineOut=(lat,lng,l)=>{const cn=countyAt(lat,lng);return MAN.counties.some(c=>hasData(c)&&!l.some(f=>fipsOf((f.properties||{}).pid)===c.fips)&&!['ok','none'].includes(landState(c,lat,lng))
   &&(c.name===cn||borderKm(lat,lng,n=>n===c.name)<=EDGE_KM))};
-const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]);
-  return !!c&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&landState(c,lat,lng)==='ok'&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM&&!landEdge(lat,lng,p,nearPx(lat))
+const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]),b=map.getContainer(),t=tileBox(landZ(),...tileXY(lng,lat,landZ()));
+  return !!c&&p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&MAN.counties.every(x=>x.bbox&&!meets(x.bbox,t)||['ok','none'].includes(landState(x,lat,lng)))&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM&&!landEdge(lat,lng,p,nearPx(lat))
     &&map.queryRenderedFeatures([[p.x-BARE_PX,p.y-BARE_PX],[p.x+BARE_PX,p.y+BARE_PX]],{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}catch(e){return false}};
 const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);if(map.isMoving()||landWait(lat,lng))return false;
   const l=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&own(f));return l.length>0&&!lineOut(lat,lng,l)}catch(e){return false}};
