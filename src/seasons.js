@@ -35,6 +35,14 @@ const every=r=>!r.region||first||r.region===region;
 function openList(now){const by=new Map();
   for(const r of openNow(now,every)){const k=r.season.replace(/ \((extended|metro)\)$/,'');by.has(k)?by.get(k).push(r):by.set(k,[r])}
   return [...by].map(([name,rows])=>({name,rows}))}
+// The saved town's own row, and whether the town is really across a zone line (its degree) or the area line from its ZIP area, which gives its hours
+// (TC1): then they can be a few minutes off there. null for any other spot.
+const pickedTown=()=>PLACES.find(p=>p[0]===place&&zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'));
+function townOff(){const p=pickedTown(),t=p&&townAt(p);return t?{line:zoneFor(t[3])!==zone&&Math.floor(Math.max(p[3],t[3])),area:NORTH.has(t[1])!==NORTH.has(p[1])}:null}
+// The worker's copy of a page (sw.js writes the day into it), over 30 days old: its dates may be out of date. The hours are not.
+function keptSay(kept){
+  const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
+  return kept>0&&Date.now()-kept>30*864e5?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:''}
 // What opens next beside what is open now: within 30 days, else only the next one, with any that open the same day.
 function nextUp(now,on,which=mine){const next=hereRows(now.iso,which).filter(r=>r.open>=now.iso&&!(r.status==='published'&&begun(r,now)));
   return on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next}
@@ -84,9 +92,9 @@ function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];cons
 // The table's rows for the hunt type, for this spot: a row whose zone isn't here is left out, one that surely applies says "Your ... zone",
 // one that may (near a line) stays as it is, with near = what the line is between. A longer season for some deer units takes the place
 // of the statewide one where it applies. hid: "Your duck zone: North. No more duck dates ..." when only another zone still has dates.
-let hid=[],gone=[];   // gone: the same, by season: ['duck', 'goose']
+let hid=[],spent=[];   // spent: the same, by season: ['duck', 'goose']
 function hereRows(iso,which=mine){
-  const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];gone=[];if(!s)return rows;
+  const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];spent=[];if(!s)return rows;
   for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
@@ -99,7 +107,7 @@ function hereRows(iso,which=mine){
     out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
   // Said of every zone here without a date left, once another zone has one: ducks over everywhere are told beside geese over only here.
   const over={};for(const k of Object.keys(mineZ).sort())if(!(left[k]||[]).includes(true))(over[mineZ[k]]=over[mineZ[k]]||[]).push(k);
-  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;gone.push(...K);
+  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;spent.push(...K);
     hid.push(`Your ${K.join(' and ')} zone${one?'':'s'}: ${z}. No more ${K.join(' or ')} dates for ${one?'it':'them'} in our list.`)}
   return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
 // Under the lists: that both sides of a line are shown (rows = those on screen), or every zone (a rough spot, opened again; only an area and a zone set), and a zone with no dates left.

@@ -765,10 +765,8 @@ function openers(now){
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
 }
-// The worker's copy of this page (sw.js putHome writes the day into it), over 30 days old: these dates may be out of date. The hours are not.
-function oldNote(){
-  const kept=+$('card').dataset.kept||0,old=kept>0&&Date.now()-kept>30*864e5,kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
-  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');}
+// The worker's copy of this page (sw.js putHome writes the day into it): how old its season dates are.
+function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
 // IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
 // spot, not only the few listed above. Expected dates stay out: an entry in a calendar outlives this page, and nothing would tell the
 // hunter that the DNR's date came out different. Not in the iPhone app: its web view opens no file made on a page (Capacitor has no
@@ -1052,10 +1050,9 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
 }
 // A town's two warnings. By the times they are said for a town whose hours would be others at its real place (TC1), without "below".
 const zoneSay=(l,km)=>`${km>=0?`This map spot is about ${miTxt(km)} from a zone line`:'This is close to a zone line'} (${l}° W). If you're hunting on the other side of it, pick that zone below.`,
-  AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.",
-  pickedTown=()=>PLACES.find(p=>p[0]===place&&zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'));
-function townLines(){const p=pickedTown(),t=p&&townAt(p);
-  return t?[zoneFor(t[3])!==zone&&zoneSay(Math.floor(Math.max(p[3],t[3]))),NORTH.has(t[1])!==NORTH.has(p[1])&&AREA_SAY].filter(Boolean).join(' ').replace(/ below\./g,'.'):''}
+  AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.";
+function townLines(){const t=townOff();
+  return t?[t.line&&zoneSay(t.line),t.area&&AREA_SAY].filter(Boolean).join(' ').replace(/ below\./g,'.'):''}
 // Your spot opened with a saved town: the warnings it had when it was picked.
 function townFound(){const p=!$('found').innerHTML&&pickedTown();if(p&&!foundAt(...p.slice(0,4)))$('found').innerHTML=''}
 // The place, its area and zone and its line warnings, in the Your spot window. True = there is a warning.
