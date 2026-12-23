@@ -42,7 +42,7 @@ function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>
 function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
 // Where the first line of the land's answer ends, in px from the top of the screen.
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
-let PEEKX=0,PEEKH=0,TOP0=false;
+let PEEKX=0,PEEKH=0,TOP0=false,SVW=false;
 // top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
 // leaves free, and in Check a spot what keeps the cross-hair in the clear (180 px at least, if the search box leaves that).
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=Math.max(Math.min(180,H-tb-8),Math.min(H-tb-8,checking?H-2*(tb+25):H)),cap=Math.min(H-tb-120,top),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
@@ -60,8 +60,17 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
 // (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
-  const a=document.activeElement,y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(g.scrollHeight>g.clientHeight+1||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6){g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})}else if(!anew)return;
-  fitSheet()}
+  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
+  fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
+// Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
+// its warning of a weak place, if it has one. The card opens in full where the box needs that.
+function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
+  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight)spotFull(true);const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
+  if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
+// The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
+// until the land's cards are in or the hunter touches the card.
+function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow()}
+for(const e of ['pointerdown','wheel','keydown'])$('panel').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
