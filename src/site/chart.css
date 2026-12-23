@@ -5,10 +5,10 @@ main p+p{margin-top:8px}
 .key{list-style:none;padding:0}.key li{margin-top:8px}
 .ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
 .half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
-/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time. */
+/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time; a time itself never breaks. */
 table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
 caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
-th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
+th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
 tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}
 /* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
 thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
