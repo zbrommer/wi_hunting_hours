@@ -43,6 +43,7 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .wh svg{flex:none}.wh #spotsum{flex:1;overflow-wrap:anywhere}.wh em{font-style:normal;font-weight:400;color:var(--soft)}
 .flash .wh{box-shadow:0 0 0 2px var(--on)}
 .ask{display:none}.first .ask{display:grid;gap:8px}.first .wh{display:none}.ask p{margin-bottom:8px;line-height:1.4}.ask p span{color:var(--soft)}
+#slow{max-height:0;overflow:hidden;visibility:hidden;font-size:15px;animation:slow 0s 5s forwards}@keyframes slow{to{max-height:none;margin-top:12px;visibility:visible}}
 .note{margin-top:12px;font-size:15px;line-height:1.4}.note:empty{display:none}.note .w{display:block;width:auto}.note button{min-height:44px;margin:8px 8px 0 0;padding:0 16px;border:0;border-radius:10px;background:var(--sel);font-weight:600}.hero .note button{background:var(--tint)}
 .exlbl{margin-top:16px;font-size:15px;font-weight:600}.exs{padding:4px 0 8px;font-size:15px;font-weight:600;color:var(--mute)}
 .dy{display:flex;align-items:center;margin:12px -8px 0}
@@ -202,14 +203,16 @@ __SITE_HEADER__<main>
     </div>
     <p class="back"><button type="button" class="lk" id="today" hidden>Back to today</button></p>
     <div class="times">
-      <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule">30 min before sunrise</p><p class="alt" id="openalt" hidden></p></div>
-      <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule">20 min after sunset</p><p class="alt" id="closealt" hidden>Same for teal</p><p class="alt" id="closeother">Waterfowl: at sunset</p></div>
+      <div aria-atomic="true"><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule">30 min before sunrise</p><p class="alt" id="openalt" hidden></p></div>
+      <div aria-atomic="true"><span>Closes</span><b id="close"></b><p class="rule" id="closerule">20 min after sunset</p><p class="alt" id="closealt" hidden>Same for teal</p><p class="alt" id="closeother">Waterfowl: at sunset</p></div>
     </div>
     <p class="hn" id="est" hidden></p>
     <p class="hn" id="teal" hidden></p>
     <p class="hn" id="tkline" hidden></p>
     <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" class="ib" id="tkx" aria-label="Hide this until next spring"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><button type="button" class="btn" id="tkgo"></button></div>
   </div>
+  <!-- Seen only when the script below, which removes it, isn't here after 5 s: a slow network, or a page that stopped halfway. -->
+  <p id="slow">The hours are slow to load. If they don’t show, check your signal and reload the page.</p>
   <div class="nx" id="topbar" hidden><div role="timer" aria-label="Today's shooting hours countdown"><span aria-hidden="true"><span id="tblbl"></span><b id="tbmain"></b><span id="tbcap"></span></span><span class="vh" id="tbsr"></span></div>
     <button type="button" class="go" id="alertsw" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"/></svg><span>Notify me</span></button>
     <button type="button" class="r" id="standbtn" aria-haspopup="dialog" hidden><span>Stand countdown<small>Dark and full screen. Tap anywhere to leave.</small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
@@ -1360,7 +1363,7 @@ $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('cl
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
 // A saved place has its dot on the small map from the start, as right after picking it (not exact, so links still go to the town).
-spotPt=placePt();renderZones();render();
+spotPt=placePt();renderZones();render();$('slow').remove();
 }
 </script>
 <!-- Visit counts: GoatCounter (no cookies, no personal data), website only: skipped in the iOS/Android apps (wiApp, head script).
