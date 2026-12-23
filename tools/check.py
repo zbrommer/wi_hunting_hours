@@ -24207,7 +24207,7 @@ def check_hp1_page():
     check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
           and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
     lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\nfunction savedTown\(\)\{.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
-    more = [re.search(x, tp) for x in (r"(?s:\nfunction placePt\(\)\{.*?a:null\})", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
+    more = [re.search(x, tp) for x in (r"(?s:\nfunction placePt\(\)\{.*?\|\|null\})", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
     check(all(more) and re.search(r"\nspotPt=placePt\(\);renderZones\(\);.*?render\(\);", tp), "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
     node = shutil.which("node")
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
