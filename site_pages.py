@@ -341,9 +341,9 @@ def privacy(ctx: dict) -> Page:
     """/privacy.html: the words are src/privacy.html, its long parts in rows that are open in the HTML (privacy.js folds them). The app stores
     and old links have this address, so it stays a file at the root. Its sitemap date is the page's own "Updated" line."""
     main = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8").strip()
-    upd = re.search(r"· Updated (\w+ \d+, \d{4})</p>", main)
+    upd = re.search(r"<br>Updated (\w+ \d+, \d{4})</p>", main)
     if not upd:
-        sys.exit("src/privacy.html: no “· Updated <month day, year>” line")
+        sys.exit("src/privacy.html: no “Updated <month day, year>” line under the title")
     return Page("privacy.html", "Privacy · WI Shooting Hours", "Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you type is sent to us.",
                 "Privacy", dt.datetime.strptime(upd.group(1), "%B %d, %Y").date().isoformat(), main.replace("</summary>", src("arrow-down.svg").strip() + "</summary>"),
                 days=False, css=src("privacy.css"), script=src("privacy.js").strip())
