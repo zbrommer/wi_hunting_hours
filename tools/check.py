@@ -23636,7 +23636,7 @@ timed(check_ft3)
 # FT4: Measure (a line, a ring) and the ring kept on a spot, on check_ft2's fake page, map and phone. Its storage is in
 # check_ft1 (the stored fields, a ring that isn't one of ours).
 FT4_TESTS = r"""
-const la0=44.3021,lo0=-90.8493,big=()=>$('meabig').textContent,sub=()=>$('measub').textContent,also=()=>$('meaalso').textContent,bar=d=>$('tbar').onclick({target:{closest:()=>({dataset:d})}}),near=(a,b,e)=>Math.abs(a-b)<=e,CLK2=()=>MSV?MSV.h:'';
+const la0=44.3021,lo0=-90.8493,big=()=>$('meabig').textContent,sub=()=>$('measub').textContent.replace(/\u00a0/g,' '),also=()=>$('meaalso').textContent.replace(/\u00a0/g,' '),bar=d=>$('tbar').onclick({target:{closest:()=>({dataset:d})}}),near=(a,b,e)=>Math.abs(a-b)<=e,CLK2=()=>MSV?MSV.h:'';
 t('the words for a distance',meaTxt(62.4)==='62 yd'&&meaAlso(62.4)==='187 ft'&&meaTxt(183)==='185 yd'&&meaAlso(183)===''&&meaTxt(1322)==='1,320 yd'&&meaAlso(1322)==='0.75 mi'&&meaTxt(3520)==='2.00 mi'&&meaAlso(3520)===''&&meaTxt(20000)==='11.4 mi');
 await reset();LS.clear();clear();meaOpen();await tick();t('no position: the line starts at the first point',BAR==='measure'&&MEA.pts.length===0&&big()==='0 yd'&&!$('cross').hidden);
 map.c=[lo0,la0];bar({tb:'add'});map.c=[lo0,la0+.01];map.fire('move');t('the number follows the cross-hair',big()==='1,215 yd'&&sub()==='to the cross-hair, N'&&also()==='0.69 mi');
@@ -23653,7 +23653,7 @@ map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label s
  bar({tb:'add'});bar({tb:'undo'});await walk(100);t('once a point was added the start stays put, and the words say so',near(yd(),81,2)&&sub()==='N from where you started');
  await go();await walk(100);await pass(16e3);const s1=sub();await pass(6e3);const s2=sub();await walk(219);t('a fix that goes old while the bar is open: the start stays put, and says so',s1==='N from you'&&s2==='N from where you started'&&near(yd(),200,3)&&sub()===s2);
  await go();liveOff(true);t('the dot turned off: the same',sub()==='N from where you started'&&near(yd(),300,3));
- await go();await walk(0,{acc:95});const w=also();bar({tb:'add'});const w2=also();await go();t('a weak fix is said, for as long as the line starts there',w==='GPS ±104 yd'&&/GPS ±104 yd$/.test(w2)&&also()==='')}
+ await go();await walk(0,{acc:95});const w=also();bar({tb:'add'});const w2=also();t('a number and its unit never part where the words wrap',/GPS\u00a0±104\u00a0yd$/.test($('meaalso').textContent));await go();t('a weak fix is said, for as long as the line starts there',w==='GPS ±104 yd'&&/GPS ±104 yd$/.test(w2)&&also()==='')}
 barHide();
 // ---- the ring
 await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
@@ -23689,6 +23689,12 @@ def check_ft4():
     rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
     check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", ""))) == 1,
           "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide")
+    # QA Dec 22: at large text "GPS ±44 yd" was cut to "GPS ±4...": the number and the words beside it wrap, and nothing cuts them.
+    css = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "map" / "page.css").read_text(encoding="utf-8"), flags=re.S)
+    own = [(s, b) for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"\.mea(?![\w-])(?!\))|\.rul|#mea(?:sub|also|big)", s) and "::before" not in s]
+    cut = [s.strip() for s, b in own if re.search(r"ellipsis|nowrap|line-clamp|overflow(?:-[xy])?:\s*(?:hidden|clip)|(?:^|;)\s*(?:max-)?height:", b)]
+    check(len(own) >= 5 and not cut and '<span class="rul"><i id="measub"></i><i id="meaalso"></i></span>' in ms and re.search(r"\.mea\{[^}]*flex-wrap:wrap", css),
+          f"FT4: Measure's number and the words beside it are never cut: {cut}")
     if not node:
         return
     runs = [_ft2_js(mp_src, FT4_TESTS)]
