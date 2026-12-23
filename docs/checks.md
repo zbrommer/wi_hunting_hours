@@ -177,7 +177,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## Open MFL points and hatcheries (LA1)
 
-`check_la1()` (fake parcel IDs only; the PL4a harness `_pl4_pre`, whose fake map answers a point query away from the tap by position): the real `landHtml` at zooms 10 to 16.9 with an open-lands point 40 to 300 m off, in and out of the tapped parcel, in the next 40 and in the neighbor's parcel; closed MFL with a point says the lists disagree and never "likely open", counted as `private`; a parcel without a real ID and a point without a place don't count. DNR names with Hatchery / Rearing Station never read open, on every access code and parcel class; similar names stay as they were.
+`check_la1()` (fake parcel IDs only; the PL4a harness `_pl4_pre`, whose fake map answers a point query away from the tap by position): the real `landHtml` at zooms 10 to 16.9 with an open-lands point 40 to 300 m off, in and out of the tapped parcel, in the next 40 and in the neighbor's parcel; closed MFL with a point says the lists disagree and never "likely open", counted as `private`; a tap on a road, water, UNKNOWN or no parcel doesn't take a point from a real parcel; a parcel without a real ID, a point without a place, a copy of a point from another tile's edge and a coarser tile's parcel under the point don't count. DNR names with Hatchery / Rearing Station never read open, on every access code and parcel class; similar names stay as they were.
 
 ## Map tools retries and basemap pin (MAPNET, PMB1)
 
