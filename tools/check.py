@@ -30467,8 +30467,9 @@ OFF1_MUTANTS = {
     "a closed area with no parcel in the tile isn't said": ("closedOnly(by('closed'),closer", "closedOnly([],closer"),
     "a closed area waits for every land tile in view (MW1)": ("closedOnly(by('closed'),closer", "closedOnly(ok?by('closed'):[],closer"),
     "past every county's outline a closed area isn't said (MW1)": ("landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')", "[]"),
-    "past every county's outline, land tiles on their way: no second look (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded()||landWait(lat,lng));else z="),
-    "past every county's outline a coarser tile's closed area is read (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded())LANDC=true;else z="),
+    "past every county's outline, land tiles on their way: no second look (MW1)": ("if(far||!ovLoaded())LANDC=true;if(!far)z=", "if(!far)z="),
+    "past every county's outline a coarser tile's closed area is read (MW1)": ("if(far||!ovLoaded())LANDC=true;if(!far)z=", "if(far||!ovLoaded())LANDC=true;z="),
+    "past every county's outline a closed area waits for every land tile in view (MW1)": ("if(far||!ovLoaded())LANDC=true;if(!far)z=", "if(far||!ovLoaded())LANDC=true;else z="),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return slowC(c)?'slow':MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("'slow':MAN.fresh?'unsaved':'offline';", "'slow':'unsaved';"),
     "a slow saved county reads as not saved": ("return slowC(c)?'slow':MAN.fresh?", "return MAN.fresh?"),
@@ -30733,7 +30734,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     for(const [w,hs] of [['nothing',[]],['an area that closes only some trapping',[hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'})]]]){const h=out(14,hs);T('past the outlines, '+w+': no land data, as before',h.includes(NL)&&!/restricted|Marten/.test(h)&&!LANDC)}
     {const h=out(9.5,[hit('closed',RF)]);T('below PZ, past the outlines: nothing read from the map, as before',!h.includes('REFUGE')&&!LANDC)}
     {const h=out(14,[{...hit('closed',RF),_z:12}]);T('past the outlines, only a coarser tile in: not read, looked at once more',h.includes(NL)&&!h.includes('REFUGE')&&LANDC)}
-    {out(14,[hit('closed',RF)]);SRC=false;LANDC=false;const h=txt();T('past the outlines, tiles on their way: looked at once more',h.includes(NL)&&!h.includes('REFUGE')&&LANDC);SRC=true}CN='Vernon'}
+    for(const z of [12.5,14]){out(z,[hit('closed',RF)]);SRC=false;LANDC=false;const h=txt();T('z'+z+', past the outlines, a refuge while another land tile in view is still loading: said, and looked at once more',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*No land data here\./.test(h)&&LANDC);HITS=[];LANDC=false;const e=txt();T('z'+z+', past the outlines, nothing there yet, tiles on their way: looked at once more',e.includes(NL)&&!e.includes('REFUGE')&&LANDC);SRC=true}CN='Vernon'}
   reset();Z=11;await read(11);HITS=[hit('parcel',{pid:'123000000001',cls:'private',_z:11})];T('z11, a parcel there: answered as before',/Private land/.test(txt())&&txt().includes('Zoom in to check exact boundaries.'));
   // 7. A parcel from the spot's own tile (_z) is the data itself: answered whatever the marks say.
   reset();HITS=[{...hit('parcel',P(null,'123000000001')),_z:13}];T('a parcel under the tap: answered',txt().includes('Private land')&&!txt().includes('still loading'));
