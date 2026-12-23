@@ -29085,6 +29085,7 @@ def check_mw2():
 const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
   L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
   b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
+globalThis.location={protocol:'https:'};
 let BODY=arc([1,2,3]),TAG='"a"',REQ=[],SIG=null;
 globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=/bytes=(\d+)-(\d+)/.exec(h).slice(1).map(Number);REQ.push([u,h,o.cache||'']);
   const p=BODY.slice(a,b+1);return new Response(p,{status:206,headers:{Etag:TAG,'Content-Length':String(p.length)}})};
@@ -29097,6 +29098,7 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   const ac=new AbortController();SIG=null;await pm.source.getBytes(0,4,ac.signal);o['an abort reaches the request']=SIG===ac.signal;
   REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
   o['base first: which files wait']=['base-025-a.pmtiles','low-base-a.pmtiles','low-ov-a.pmtiles','overlays-025-a.pmtiles','own-025-a.pmtiles'].map(partOf).join()==='base,base,,land,land';
+  location.protocol='capacitor:';REQ=[];const ap=streamed(U,'land');location.protocol='https:';await get(ap);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);
   // Base first: a big land piece waits for the base tile in flight, a header and a photo never; at most BASE_MS; then never again.
   const T=ms=>new Promise(r=>setTimeout(r,ms)),B=streamed('/base-1.pmtiles','base'),L=streamed('/ov-1.pmtiles','land'),PH=streamed('/ph.pmtiles'),f0=globalThis.fetch,seen=u=>REQ.some(r=>r[0].startsWith(u));let open;
   globalThis.fetch=async(u,o)=>{const r=await f0(u,o);if(u.startsWith('/base'))await new Promise(k=>open=k);return r};
@@ -29115,7 +29117,7 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
     red = []
     for rc, so, se in node_many(node, cases):
         got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
-        red.append([k for k, v in got.items() if not v] if len(got) >= 12 or rc else ["fewer than 12 cases"])
+        red.append([k for k, v in got.items() if not v] if len(got) >= 13 or rc else ["fewer than 13 cases"])
     check(not red[0], f"MW2: {red[0]}")
     ((rc, so, se),) = node_many(node, [late])
     check("BASE_MS=60" in late and rc == 0 and '":true}' in so, f"MW2: a stalled base map holds the land back: {so[-200:]} {(se or '')[-300:]}")
@@ -29128,6 +29130,7 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
                "the land doesn't wait": ("part==='land'&&BASEN&&n>16384", "false"),
                "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
+               "the iPhone app gets an address per piece": ("||location.protocol==='capacitor:'", ""),
                "headers wait too": ("&&n>16384", ""),
                "photos wait too": ("part==='land'&&", "part!=='base'&&"),
                "the wait ends at the base map's header": ("for(const k of ['getHeader','getZxy'])", "for(const k of ['getHeader'])"),
