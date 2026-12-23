@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#13201b">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#13201b">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1310">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="WI Hours">
@@ -47,266 +48,288 @@ if(!wiApp){(function(h){
 })(document.head)}
 </script>
 <style>
-/* VOICE: plain, field-ready, read at a glance in a cold stand before dawn
-   IDEA: a blaze-orange hunter's tag / regulation card
-   PICTURE: big open/close times over a day bar showing the legal window and "now"
-   COLOUR and TYPE: dark spruce ground, blaze orange accent, Barlow Condensed numerals
-   LAYOUT: one column: zone + date, huge times, day bar, next 14 days list */
-:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
+/* HP1 (Dec 22): hours first. Header, sticky countdown strip, one spot line with Change, then the times. One column on a phone,
+   two from 900 px. Six text sizes: 13, 15, 17, 22, 32 and the big times. Orange marks the legal window and one button (Notify me,
+   or Use my location on a first visit, when Notify me is hidden); links are plain underlined text. */
+:root{--pad:18px;--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--blaze:#ff5f00;--win:#ff7a1f;--head:light-dark(#13201b,#0b1310);--night:light-dark(#2b3a34,#0f1a16);--off:light-dark(#2b3a34,#0b1310);--sel:light-dark(#efede5,#24372f);--north:light-dark(#dfe7df,#2b4238);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd;--shadow:light-dark(0 1px 2px rgba(24,33,29,.06),0 0 #0000),light-dark(0 6px 22px rgba(24,33,29,.07),0 0 #0000);--padl:max(16px,env(safe-area-inset-left));--padr:max(16px,env(safe-area-inset-right))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip}
-.wrap{max-width:720px;margin:0 auto;padding:20px max(4vw,16px) 48px}
-h1{font:700 clamp(28px,6vw,40px)/1.05 var(--cond);margin:0 0 4px;text-wrap:balance}
-.sub{color:var(--mute);margin:0 0 18px;font-size:15px}
-label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
-.controls{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px 14px 14px}
-.zones{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.zones button{min-height:52px;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:700 20px/1 var(--cond);cursor:pointer}
-.zones button small{display:block;font:500 12px/1.2 var(--sans);color:var(--mute);margin-top:3px}
-.regions{display:grid;grid-template-columns:1fr 1fr;gap:6px}.regions button{min-height:48px;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:600 17px/1.2 var(--sans);padding:6px 10px;cursor:pointer}.regions button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--sans);overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}p{margin:0}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+h1,h2{font:700 22px/1.2 var(--cond);margin:0}
+:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+/* Header: site name, Hours, Land map, night mode. It wraps rather than run off a narrow or large-text screen. */
+.hd{background:var(--head);color:#fff}
+.hd>div,.tb-in{max-width:1192px;margin:0 auto;padding-left:var(--padl);padding-right:var(--padr);display:flex;flex-wrap:wrap;align-items:center}
+.hd>div{min-height:60px;column-gap:8px}
+.logo{display:flex;align-items:center;gap:9px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto}
+.logo svg,.promo svg{flex:none}.logo i{font-style:normal;display:block;white-space:nowrap}
+.hd nav{display:flex}
+.hd nav a{display:flex;align-items:center;min-height:60px;padding:0 9px;font:600 15px/1 var(--sans);text-decoration:none;white-space:nowrap;color:var(--ink2)}
+.hd nav a[aria-current]{color:inherit;box-shadow:inset 0 -3px 0 currentColor}
+.moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;margin-right:-8px}
+.moon[aria-pressed=true]{background:var(--sel)}
+@media(max-width:359.98px){.hd>div{column-gap:4px}.logo{gap:6px}.hd nav a{padding:0 5px;font-size:13px}}
+.mn{max-width:1192px;margin:0 auto;padding:0 var(--padr) calc(32px + env(safe-area-inset-bottom)) var(--padl)}
+.card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:var(--pad)}
+.nt{font-size:15px;line-height:1.45;color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.side,.adds{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
+/* The spot line and what Change opens under it */
+.spotbox{margin-bottom:0}.spotbox.open{margin-bottom:16px}
+.spot{display:flex;align-items:center;gap:10px;min-height:60px}
+.spot h1{flex:1;font:600 17px/1.3 var(--sans);overflow-wrap:anywhere}
+.lk{flex:none;border:0;background:none;padding:0 4px;min-height:44px;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;white-space:nowrap}
+/* The heading is the search title plus the spot. With a spot saved the title is there for screen readers only; on a first visit it is what shows. */
+.spotbox:not(.first) .h1t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.first .spot h1{font:700 22px/1.2 var(--cond)}.first #spotsum,.first #spotbtn{display:none}
+.lg{display:none}
+.controls{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+.regions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.regions button{min-height:52px;border:1.5px solid var(--edge);background:none;border-radius:10px;font-weight:600;line-height:1.3;text-align:left;padding:6px 14px}.regions button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}
+.regions button small{display:block;font:400 13px/1.3 var(--sans);opacity:.8}.night .regions button small{opacity:1}
+#kinds{grid-template-columns:minmax(0,1fr)}
+.zones{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.zones button{min-height:52px;padding:4px 0;border:1.5px solid var(--edge);background:none;border-radius:10px;font:700 22px/1 var(--cond)}
+.zones button small{display:block;font:400 13px/1.2 var(--sans);color:var(--mute);margin-top:3px}
+.zones button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}.zones button[aria-pressed=true] small{color:inherit}
+@media(max-width:600px){.zones{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.zonehint{font-size:15px;line-height:1.45;color:var(--mute);margin-top:6px}
 .find{position:relative}
 .qrow{display:flex;gap:8px}.qrow #q{flex:1}.qrow .btn{white-space:nowrap}
-#q{width:100%;font:16px var(--sans);min-height:52px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+#q{width:100%;font:17px/1.5 var(--sans);min-height:52px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink)}
+#q::placeholder{line-height:1.5;overflow:visible}
 .sugg{display:grid;gap:4px;margin-top:6px}.sugg:empty{display:none}
-.sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:16px var(--sans);cursor:pointer;display:flex;justify-content:space-between;gap:10px}
-.sugg button span{color:var(--mute);font-size:14px;white-space:nowrap}
+.sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:none;display:flex;justify-content:space-between;gap:10px}
+.sugg button span{color:var(--mute);font-size:15px;white-space:nowrap}
+.found{font-size:15px;margin-top:8px}.found:empty{display:none}.found:focus{outline:none}.found .warn{display:block;color:var(--mute);margin-top:2px}.found .ftimes{display:block;margin-top:6px}
+.btn{min-height:48px;min-width:48px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none;font-weight:600}
 /* Mini map: shows the picked spot (dot) and is tappable (Step A): a tap (or arrow keys, Enter) checks any spot's area,
    zone and today's hours (probe cross-hair, #maptxt), and "Use this spot" picks it. No tiles, no requests. */
-.mapbox{margin-top:10px}.maphint{margin:0 0 4px;font-size:14px;color:var(--mute)}
+.mapbox{margin-top:12px}.maphint{margin:0 0 4px;font-size:15px;color:var(--mute)}
 /* m40 zoom: the view is the SVG viewBox (1–16×); marks, labels and line widths stay the same size on screen (lines use
    non-scaling-stroke; marks and text are re-sized per frame). One finger scrolls the page at 1× and pans once zoomed. */
 .maprow{display:flex;gap:8px;align-items:flex-start}
 .minimap{position:relative;width:min(calc(100% - 56px),300px);border-radius:8px;overflow:hidden;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .minimap.zoomed{touch-action:none;cursor:grab}.minimap svg{display:block;width:100%;height:auto}
-.minimap:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 .minimap .probe{fill:none;stroke:var(--ink);stroke-width:2.2;vector-effect:non-scaling-stroke}
-.maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt b{color:var(--blazeInk)}.maptxt .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
-.mapuse,.mapzin{width:100%;margin-top:8px}.found:focus{outline:none}
-/* Land map entry (Map Step B): on the website and in the apps (the iOS app links map/index.html: landHref). */
-.maplink{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;color:var(--blazeInk);font-weight:600}
-/* W2 + W1 (UX spec 2026-12-05): the action strip under the Your spot summary, for returning visitors with the panel closed:
-   Here (one-tap locate) and the land map link (website and apps). */
-.spotacts{display:grid;grid-template-columns:auto minmax(0,1fr);border-top:1px solid var(--line)}
-.here{display:flex;align-items:center;gap:8px;min-height:56px;min-width:112px;padding:0 16px 0 14px;margin:0;border:0;border-right:1px solid var(--line);background:none;color:var(--ink);font:700 17px/1 var(--sans);cursor:pointer;border-radius:0 0 0 10px}
-.here svg{flex:none;color:var(--blazeInk)}.here[aria-busy=true]{color:var(--mute)}.here[aria-busy=true] .sfx{display:none}
+.maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt .warn{display:block;color:var(--mute);margin-top:2px}
+.mapuse,.mapzin{width:100%;margin-top:8px}
+/* W2 + W1: the action row under the spot line while Change is open, for returning visitors: Here (one-tap locate) and the land map link. */
+.spotacts{display:grid;grid-template-columns:minmax(min-content,auto) minmax(min-content,1fr);margin-bottom:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow)}
+.here{display:flex;align-items:center;gap:8px;min-height:56px;min-width:112px;padding:6px 14px;border:0;border-right:1px solid var(--line);background:none;font:600 17px/1.25 var(--sans);text-align:left;border-radius:14px 0 0 14px}
+.here svg{flex:none}.here small{display:block;font:400 13px/1.3 var(--sans);color:var(--mute)}.here[aria-busy=true]{color:var(--mute)}.here[aria-busy=true] .sfx{display:none}
 @media(prefers-reduced-motion:no-preference){.here[aria-busy=true] svg{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
-.spotacts .land{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px 6px 14px;color:var(--blazeInk);text-decoration:none;border-radius:0 0 10px 0}
-.spotacts .land svg{flex:none}.spotacts .land span{flex:1;min-width:0}.spotacts .land b{display:block;font:600 16px/1.25 var(--sans)}
-.spotacts .land small{display:block;font:500 13px/1.3 var(--sans);color:var(--mute)}
-@media(max-width:359.98px){.spotacts .land small .wide{display:none}}
+.spotacts .land{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px 6px 14px;text-decoration:none;border-radius:0 14px 14px 0}
+.spotacts .land svg{flex:none}.spotacts .land span{flex:1;min-width:0}.spotacts .land b{display:block;font:600 17px/1.25 var(--sans)}
+.spotacts .land small{display:block;font:400 13px/1.3 var(--sans);color:var(--mute)}
+@media(max-width:389.98px){.spotacts{grid-template-columns:minmax(0,1fr)}.here{border-right:0;border-bottom:1px solid var(--line);border-radius:14px 14px 0 0}.spotacts .land{border-radius:0 0 14px 14px}}
 .spotacts .land i{font-style:normal;font:700 22px/1 var(--sans)}
-.here:focus-visible,.spotacts .land:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
-.herenote{margin:0;padding:10px 14px 12px;border-top:1px solid var(--line);font:500 15px/1.4 var(--sans);color:var(--ink)}.herenote:empty{display:none}
-.herenote b{font-weight:700}.herenote .w{display:block;border-left:4px solid var(--blaze);padding-left:8px}
-.herenote button{margin-top:8px;min-height:44px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
-.herenote button+button{margin-left:6px}.flash .spot b{background:linear-gradient(transparent 60%,rgba(255,95,0,.25) 60%)}
-.minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap .north{fill:var(--blaze);opacity:.13}
+.here:focus-visible,.spotacts .land:focus-visible{outline-offset:-3px}
+.herenote{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--sel);font-size:15px;line-height:1.4}.herenote:empty{display:none}
+.herenote .w{display:block}
+.herenote button{margin:8px 6px 0 0;min-height:44px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none;font-weight:600}
+.flash #spotsum{background:var(--sel);box-shadow:0 0 0 6px var(--sel);border-radius:4px}
+.minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap .north{fill:var(--north)}
 .minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap text.cn{font-weight:500;letter-spacing:.08em}.night .minimap text.cn{fill:var(--ink)}
 /* m45 wheel hint, over the map while a plain wheel still scrolls the page (tokens: --ink on --card, night too) */
-.mwhint{position:absolute;left:8px;right:8px;top:50%;transform:translateY(-50%);padding:6px 10px;border-radius:8px;background:var(--ink);color:var(--card);font:600 14px/1.3 var(--sans);text-align:center;pointer-events:none;opacity:0;transition:opacity .2s}.mwhint.on{opacity:.92}
-.minimap .zl{stroke:var(--mute);opacity:.8}.minimap .al{fill:none;stroke:var(--blaze);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.minimap text{fill:var(--mute);font-family:var(--sans);font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-linejoin:round}.minimap text.on{fill:var(--blazeInk);font-weight:800}
+.mwhint{position:absolute;left:8px;right:8px;top:50%;transform:translateY(-50%);padding:6px 10px;border-radius:8px;background:var(--ink);color:var(--card);font:600 15px/1.3 var(--sans);text-align:center;pointer-events:none;opacity:0;transition:opacity .2s}.mwhint.on{opacity:.92}
+.minimap .zl{stroke:var(--mute);opacity:.8}.minimap .al{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.minimap text{fill:var(--mute);font-family:var(--sans);font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-linejoin:round}.minimap text.on{fill:var(--ink);font-weight:800}
 .minimap .td{fill:var(--mute)}.minimap .t1{fill:var(--ink)}.minimap text.tn{font-weight:500}.minimap text.tn.t1{font-weight:600}.minimap text.sc,.minimap text.ts{text-anchor:start}.minimap text.sc{fill:var(--ink)}.minimap text.te{text-anchor:end}
 .minimap .scb{fill:none;stroke:var(--card);stroke-width:5;vector-effect:non-scaling-stroke}.minimap .sca{fill:none;stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke}
-.minimap .you{fill:var(--blaze);stroke:var(--card);stroke-width:2;vector-effect:non-scaling-stroke}.minimap .ring{fill:none;stroke:var(--blaze);stroke-width:1.5;opacity:.5;vector-effect:non-scaling-stroke}
+.minimap .you{fill:var(--ink);stroke:var(--card);stroke-width:2;vector-effect:non-scaling-stroke}.minimap .ring{fill:none;stroke:var(--ink);stroke-width:1.5;opacity:.5;vector-effect:non-scaling-stroke}
 .zbtns{flex:none;display:flex;flex-direction:column;gap:8px}
-.zb{width:48px;height:48px;display:grid;place-items:center;padding:0;border:2px solid var(--mute);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer;touch-action:manipulation}
-.zb[aria-disabled=true]{opacity:.4;cursor:default}.zb:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
-.zlvl{font-size:12px;color:var(--mute);text-align:center}
-.found{font-size:15px;margin-top:8px}.found:empty{display:none}.found b{color:var(--blazeInk)}.found .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
-.zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
-.zones button[aria-pressed=true] small{color:var(--spruce)}
-.zonehint{font-size:14px;color:var(--mute);margin-top:6px}
-/* "Alerts & screen": its own collapsed summary row under "Your spot" (same .spotbox/.spot style, own open/close, open state in
-   sessionStorage wiAlertsOpen); the body holds Notify me, its nested "Extra warning before" minutes (an add-on: the alerts at legal light and close
-   still come with None), Keep screen on, Night mode */
-.setcard{padding:0 14px 8px}
-.spotbox+.spotbox{margin-top:-10px}#alertbtn{min-height:48px;padding:4px 14px}
-.cardh{font:700 22px/1.1 var(--cond);margin:8px 0 4px}
-.srow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 0;margin:0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:16px/1.3 var(--sans);text-align:left;cursor:pointer}
-.srow:last-child{border-bottom:0}.srow b{display:block;font-weight:600}.srow small{display:block;font-size:14px;color:var(--mute);font-weight:500}
-.tog{flex:none;position:relative;width:52px;height:30px;border:2px solid var(--mute);border-radius:999px;background:var(--card)}
+.zb{width:48px;height:48px;display:grid;place-items:center;padding:0;border:1.5px solid var(--edge);border-radius:10px;background:none;touch-action:manipulation}
+.zb[aria-disabled=true]{opacity:.4;cursor:default}
+.zlvl{font-size:13px;color:var(--mute);text-align:center}
+/* Area and zone usually come from the place, so they sit behind a disclosure */
+#adjust{border-top:1px solid var(--line)}
+#adjust summary{min-height:52px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;cursor:pointer}
+#adjust summary::after{content:"+";margin-left:auto;font:400 22px/1 var(--sans);color:var(--mute)}#adjust[open] summary::after{content:"\2212"}
+#adjust summary small{color:var(--mute);font-weight:400;font-size:15px}
+#adjust[open]{padding-bottom:16px}#adjust[open] summary{margin-bottom:8px}#adjust .agrp{margin-bottom:16px}
+/* "Alerts & screen": its own collapsed row inside Change (open state in sessionStorage wiAlertsOpen); the body holds Notify me,
+   its nested "Extra warning before" minutes (an add-on: the alerts at legal light and close still come with None), Keep screen
+   on, the Lock Screen countdown (iOS app) and Night mode */
+#alertcard{margin-top:-20px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#alertbtn{min-height:60px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border:0;background:none;text-align:left;line-height:1.3}
+#alertbtn b{display:block;font-weight:600}#alertbtn small{display:block;font-size:15px;color:var(--mute)}#alertbtn .chg{flex:none;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.setcard{padding:0 0 8px;max-width:560px}
+.srow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left}
+.srow b{display:block;font-weight:600}.srow small{display:block;font-size:15px;color:var(--mute)}
+.tog{flex:none;position:relative;width:52px;height:30px;border:2px solid var(--mute);border-radius:999px}
 .tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--mute);transition:left .2s}
 .srow[aria-pressed=true] .tog,.srow[aria-checked=true] .tog{background:var(--ink);border-color:var(--ink)}
 .srow[aria-pressed=true] .tog::after,.srow[aria-checked=true] .tog::after{left:25px;background:var(--card)}
-#alertopts{padding:10px 0 10px;border-bottom:1px solid var(--line)}
-#leadbox{margin-left:6px;padding:2px 0 2px 12px;border-left:3px solid var(--line)}#leadbox label small{font-weight:500;color:var(--mute);font-size:14px}
-#leadhint{margin-top:6px}
-.zones.leads{grid-template-columns:minmax(max-content,1.2fr) repeat(4,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px;padding:0 2px}.leads button[data-l="0"]{padding:0 6px}.inapp .leads button{font-size:16px}
-/* Area and zone usually come from the place, so they sit behind a disclosure */
-#adjust summary{min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--blazeInk);font-weight:600;cursor:pointer}
-#adjust summary small{color:var(--mute);font-weight:500;font-size:14px}
-#adjust[open] summary{margin-bottom:8px}#adjust .agrp{margin-bottom:14px}
-.find .or{display:none}
-/* First visit: one question, "Where are you hunting?"; the default spot is only a faint example */
-.firsth{display:none}.first .firsth{display:block}.first .firsth .cardh{margin:0 0 2px}.firsth p{margin:0;color:var(--mute);font-size:15px}
-.spotbox.first .spot,.spotbox.first .pair{display:none}
+#alertopts{padding:0 0 12px}
+#leadbox{margin-left:6px;padding:2px 0 2px 12px;border-left:3px solid var(--line)}#leadbox label small{font-weight:400;color:var(--mute);font-size:15px}
+.zones.leads{grid-template-columns:minmax(max-content,1.2fr) repeat(4,minmax(0,1fr));gap:6px}.leads button{min-height:48px;font-size:17px;padding:0 2px}.leads button[data-l="0"]{padding:0 6px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* First visit: one question, "Where are you hunting?"; the default spot is only an example, in quiet colors and named as one */
+.find .or,.firsth{display:none}.first .firsth{display:block}.firsth p{color:var(--mute);font-size:15px}
+.spotbox.first .pair{display:none}
 .first .find{display:flex;flex-direction:column}.first .qrow{display:contents}
-.first #loc{order:-2;width:100%;min-height:56px;display:flex;align-items:center;justify-content:center;gap:10px;border-color:var(--blaze);background:var(--blaze);color:var(--spruce);font-weight:700;font-size:18px}
-.night .first #loc{color:#000}
-.first .find .or{order:-1;display:flex;align-items:center;gap:10px;color:var(--mute);font-size:14px;margin:10px 0}.first .find .or::before,.first .find .or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.first #loc{order:-2;width:100%;min-height:56px;display:flex;align-items:center;justify-content:center;gap:10px;border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
+.first .find .or{order:-1;display:flex;align-items:center;gap:10px;color:var(--mute);font-size:15px;margin:10px 0}.first .find .or::before,.first .find .or::after{content:"";flex:1;border-top:1px solid var(--line)}
 .first .kgrp{order:1}.first #adjust{order:2}.first .firsth{order:-1}
-#loc svg{display:none}.first #loc svg{display:block;flex:none}
-.exlbl{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--ink)}
-.tag.example>:not(.exlbl),#rows.example{opacity:.5}
-.btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
-button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
-.tag{background:var(--card);border:2px solid var(--line);border-top:10px solid var(--blaze);border-radius:14px;padding:18px 18px 20px}
-.times{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
-.times div span{display:block;font-size:14px;font-weight:600;color:var(--mute)}
-.times b{font:700 clamp(52px,15vw,84px)/1 var(--cond);white-space:nowrap;letter-spacing:-.01em}
-.times b i{font-style:normal;font-size:.4em;margin-left:4px;color:var(--mute)}
-.bar{position:relative;height:46px;margin-top:16px;border-radius:8px;background:var(--night);overflow:hidden}
-.bar .win{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,var(--blaze),#ff8a3d 12%,#ff8a3d 88%,var(--blaze))}
-.bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#ff8a3d 0 5px,transparent 5px 10px)}
-.legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,#ff8a3d 0 3px,var(--night) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
-.times .alt{display:block;margin:6px 0 0;font-size:15px;font-weight:600;color:var(--ink)}.times .alt b{font:700 24px/1 var(--cond);letter-spacing:0}
-.modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 2px}.modeline b{font:700 13px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.modeline .linkbtn{flex:none;min-height:44px;padding:0 0 0 12px}
-.times .rule{display:block;margin:4px 0 0;font-size:15px;font-weight:600;line-height:1.25;color:var(--ink)}.times .rule.sun{color:var(--blazeInk)}
-.tkhint{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:start;margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--blaze);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--blaze) 8%,var(--card));font-size:15px;line-height:1.4;color:var(--ink)}.tkhint[hidden]{display:none}
-.tkhint p{margin:0}#tkx{width:44px;height:44px;margin:-8px -8px 0 0;border:0;background:none;color:var(--mute);font:600 20px var(--sans);cursor:pointer}#tkgo{grid-column:1/-1;justify-self:start}
-.opener{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
-.oph{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--mute)}
-.opl{list-style:none;margin:0;padding:0}.opl li{margin:0 0 8px;font-size:15px;line-height:1.35}.opl li:first-child{font-size:17px}
-.opl b{font-weight:600}.opl small{display:block;font-size:13px;color:var(--mute);font-weight:500}.opl .exp{color:var(--blazeInk);font-weight:600}.opl li.more{font-size:13px;color:var(--mute)}.more a{color:var(--blazeInk)}#onlist small{font-size:15px;color:var(--ink)}#onbox:not([hidden])+.oph{margin-top:14px}
-.opsrc{margin:2px 0 0;font-size:13px;color:var(--mute)}.opsrc a{color:var(--blazeInk)}
-.ended{display:inline-block;margin:0 0 10px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-size:14px;font-weight:600}
-.bar .now{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
-.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
-.note{font-size:14px;color:var(--mute);margin-top:10px}
-.found .ftimes{display:block;margin-top:6px}.note.est{color:var(--blazeInk)}.note.teal{color:var(--ink);border-left:4px solid var(--blaze);padding-left:8px}.note.teal b{color:var(--blazeInk)}td small.teal{display:block;color:var(--blazeInk)}
-h2{font:700 24px/1.1 var(--cond);margin:26px 0 6px}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th{font-size:13px;color:var(--mute);font-weight:600}
-th:first-child,td:first-child{text-align:left}
-tr.sel td{background:light-dark(#fff1e6,#33261b);font-weight:600}
-tr.dst td{border-top:2px dashed var(--blazeInk)}tr.dst td:first-child{white-space:normal}
-.fine{font-size:14px;color:var(--mute);margin-top:28px;line-height:1.5}
-.fine a{color:var(--blazeInk)}
-.flinks{margin-top:4px}.flinks a{display:inline-flex;align-items:center;min-height:44px}
-/* Rules + FAQ text at the bottom (crawlable copy): plain reading text, same tokens so night mode works */
-/* HP1: both blocks start closed (<details>, like #adjust) so the bottom of the page stays short; the text stays in the HTML for search */
-.about{margin-top:32px;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
-.about details{border-bottom:1px solid var(--line)}.about details[open]{padding-bottom:6px}
-.about summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;cursor:pointer;list-style:none}
-.about summary::-webkit-details-marker{display:none}
-.about summary h2{font:600 16px/1.3 var(--sans);color:var(--blazeInk);margin:0}
-.about summary::after{content:"";flex:none;width:8px;height:8px;margin:0 6px 4px 0;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg)}
-.about details[open]>summary::after{margin-bottom:-4px;transform:rotate(-135deg)}
-.about p,.about li{margin:0 0 10px}.about ul{padding-left:20px;margin:0 0 10px}.about a{color:var(--blazeInk)}
-.about h3{font:600 16px/1.3 var(--sans);margin:16px 0 4px}
-/* FAQ9: each question is its own closed row inside "Questions" */
-.about .q{border-bottom:0;border-top:1px solid var(--line)}.about .q summary h3{margin:0;color:var(--ink)}.about .q p{margin:0 0 12px}
-/* "Your spot" header + its settings live in one card; open = blaze outline, so it's clear which fields belong to it */
-.spotbox{margin:0 0 18px;border:2px solid var(--line);border-radius:12px;background:var(--card)}
-.spotbox.open{border-color:var(--blaze);box-shadow:0 0 0 1px var(--blaze)}
-.spotbox.open .spot{border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
-.spot .chg::after{content:"";display:inline-block;width:7px;height:7px;margin:0 2px 3px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.spotbox.open .spot .chg::after{transform:rotate(-135deg);margin-bottom:-1px}
-@media(prefers-reduced-motion:no-preference){.spotbox.open .controls,.spotbox.open .setcard{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
-.spot{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;min-height:56px;padding:8px 14px;margin:0;border:0;border-radius:10px;background:none;color:var(--ink);font:16px/1.3 var(--sans);cursor:pointer}
-.spot small{display:block;font-size:13px;color:var(--mute);font-weight:500}.spot b{font-weight:600}
-.spot .chg{flex:none;color:var(--blazeInk);font-weight:600;white-space:nowrap}
-.regions button small{display:block;font:500 13px/1.2 var(--sans);opacity:.75;margin-top:2px}.night .regions button small{opacity:1}
-.regions .row1{grid-column:1/-1}.regions .sun::before{content:"";display:inline-block;width:12px;height:6px;margin-right:4px;border-radius:12px 12px 0 0;background:currentColor;vertical-align:2px}
-.done{width:100%}.pair .btn{width:100%}
-.addhome{width:100%;display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;margin-top:24px;padding:10px 14px;line-height:1.25}
-.addhome img{border-radius:9px;flex:none}
-/* Top banner pushing new visitors to install; ✕ hides it for 30 days (localStorage wiPromo) */
-.promo{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 6px 10px 12px;border-radius:12px;background:var(--night);color:#fff;border-left:6px solid var(--blaze);line-height:1.25}
-.promo img{border-radius:10px;flex:none}.promo-t{flex:1;min-width:0}.promo-t b{display:block;font-size:16px}.promo-t small{display:block;font-size:14px;opacity:.85;margin-top:2px}
-.promo .go{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--blaze);color:var(--spruce);font:700 16px var(--sans);cursor:pointer}
-.promo .x{min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer}.addhome small{display:block;font-weight:500;font-size:14px;color:var(--mute)}
-/* HB1: under 430 px (HW1: raised from 360) the banner keeps its title, button and close only (the icon and sub-line squeezed the title to five lines at 320) */
-@media(max-width:429.98px){.promo{gap:10px;padding:8px 2px 8px 10px}.promo img,.promo-t small{display:none}.promo .go{padding:0 14px}}
-.dayrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}
-.nav{font-size:24px;line-height:1}
-.dpick{position:relative;flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;border-radius:10px;text-align:center}
+/* Returning visitors locate with Here, in the row above; its small line says "Use my location" */
+.spotbox:not(.first) #loc,#loc svg{display:none}.first #loc svg{display:block;flex:none}
+.exlbl{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--sel);font-size:15px;font-weight:600}
+.example .times b,#rows.example td,.example .opl,.example #onlist small{color:var(--mute)}.exs{margin-top:4px;font-size:15px;font-weight:600;color:var(--mute)}#onbox:not([hidden])+div .exs{display:none}.example .bar{opacity:.45}#rows.example tr.sel td{background:none;font-weight:400}
+/* Times card */
+.day{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nv{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:var(--sel);display:grid;place-items:center;padding:0}
+.dpick{position:relative;flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;border-radius:10px;text-align:center;line-height:1.3}
 .dpick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;cursor:pointer}
 .dpick:focus-within{outline:3px solid var(--blaze);outline-offset:2px}
-.linkbtn{background:none;border:0;padding:0;margin-left:6px;color:var(--blazeInk);font:600 14px var(--sans);text-decoration:underline;cursor:pointer}
-#help{max-width:min(520px,calc(100vw - 32px));border:0;border-top:10px solid var(--blaze);border-radius:16px;padding:20px;background:var(--card);color:var(--ink)}
+.end{text-align:center;font-size:15px;color:var(--mute)}.end .lk{color:var(--ink)}
+.times{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
+.times div span{display:block;font-size:15px;font-weight:600;color:var(--mute)}
+.times.stack{grid-template-columns:minmax(0,1fr)}
+.times b{font:700 calc(var(--fit,1)*clamp(50px,17vw,84px))/1 var(--cond);white-space:nowrap;letter-spacing:-.01em}
+.times b i{font-style:normal;font-size:calc(var(--fit,1)*22px);margin-left:4px;letter-spacing:0;color:var(--mute)}
+.times .rule,.times .alt{margin:0;font-size:15px;font-weight:500;line-height:1.35}
+.times .alt{margin-top:6px;font-weight:600}.times .alt b{font:700 22px/1 var(--cond);letter-spacing:0;color:inherit}
+.tkhint{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start;margin:14px 0 0;padding:12px 14px;border-radius:10px;background:var(--sel);font-size:15px;line-height:1.4}.tkhint[hidden]{display:none}
+#tkx{width:44px;height:44px;margin:-10px -12px 0 0;border:0;background:none;color:var(--mute);font-size:22px}#tkgo{grid-column:1/-1;justify-self:start}
+.bar{position:relative;height:40px;margin-top:18px;border-radius:8px;background:var(--off);overflow:hidden}
+.bar .win{position:absolute;top:0;bottom:0;background:var(--win)}
+.bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--win) 0 5px,transparent 5px 10px)}
+.bar .now{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:5px}
+.legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,var(--win) 0 3px,var(--off) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
+#card>.nt{margin-top:14px}.nt.teal{color:var(--ink);border-left:3px solid var(--edge);padding-left:10px}
+/* Seasons */
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:18px 28px}
+.two>div:has(>[hidden]:first-child){display:none}
+.opl{list-style:none;margin:8px 0 0;padding:0}.opl li{padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}.opl li:first-child{border:0}
+.opl b{font-weight:600}.opl li>b:first-child{display:block;font-size:17px}.opl small{display:block;font-size:13px;color:var(--mute)}#onlist small{font-size:15px;color:var(--ink)}
+.opsrc{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+/* Zone map (computers only) and the 14-day table */
+.zcard{display:none;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:18px;align-items:center}.zcard .nt{margin-top:6px}
+.zmap{width:100%;cursor:auto;touch-action:auto;border-radius:0}.zmap text{font-size:9px;stroke:none}.zmap text.on{font-size:11px;font-weight:600}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+th{font-weight:500;font-size:13px;color:var(--mute);text-align:right;padding:4px 8px}
+td{padding:0 8px;height:44px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}td small{font-size:13px;color:var(--mute)}td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
+/* fitRows() adds these only while the table is wider than its card */
+.w1 th,.w1 td{padding:0 4px}.w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w2 td{white-space:normal}.w3 td{font-size:calc(var(--fit)*17px)}.w3 th,.w3 td small{font-size:calc(var(--fit)*13px)}
+td button{border:0;background:none;padding:0;width:100%;min-height:44px;text-align:left;line-height:1.3;font-weight:inherit}
+#rows tr{cursor:pointer}@media(hover:hover){#rows tr:hover td{background:var(--sel)}}
+tr.sel td{background:var(--sel);font-weight:600}tr.sel td:first-child{border-radius:8px 0 0 8px}tr.sel td:last-child{border-radius:0 8px 8px 0}
+tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:normal}
+/* Install card: from the second visit, once a spot is saved; ✕ hides it for 30 days (localStorage wiPromo). #addhome is the quiet way back. */
+.promo{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:14px calc(var(--pad) - 15px) 14px var(--pad);line-height:1.3}
+.promo-t{flex:1;min-width:0}.promo-t b{display:block;font-weight:600}.promo-t small{display:block;font-size:15px;line-height:1.35;color:var(--mute)}
+.promo .go{min-height:44px;padding:0 16px;border:1.5px solid var(--edge);border-radius:10px;background:none;font-weight:600;font-size:15px}
+.promo .x{min-width:44px;min-height:44px;border:0;background:none;color:var(--mute);font-size:17px}
+/* HB1, HP1: under 430 px the card drops its icon, so the title, its small line, the button and close fit */
+@media(max-width:429.98px){.promo{gap:8px}.promo svg{display:none}}
+.addhome{justify-self:start;padding:6px 16px;text-align:left;line-height:1.3}.addhome small{display:block;font-weight:400;font-size:15px;color:var(--mute)}
+/* Rules + FAQ text at the bottom (crawlable copy): both blocks start closed so the bottom stays short; the text stays in the HTML for search.
+   FAQ9: each question is its own closed row inside "Questions". */
+.ft{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:24px}
+.fine{font-size:13px;line-height:1.5;color:var(--mute)}
+/* One paragraph; the links' padding makes a 44 px tap area without spreading the lines */
+.fine{overflow-wrap:anywhere}.flinks{margin-top:8px}.flinks a{padding:10px 0 19px}
+.about{font-size:15px;line-height:1.5}
+.about details{border-top:1px solid var(--line)}
+.about summary{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;cursor:pointer;list-style:none}
+.about summary::-webkit-details-marker{display:none}
+.about summary h2,.about summary h3{font:600 17px/1.3 var(--sans);margin:0}
+.about summary::after{content:"+";flex:none;font:400 22px/1 var(--sans);color:var(--mute)}
+.about details[open]>summary::after{content:"\2212"}
+.about p,.about li{margin:0 0 12px}.about ul{padding-left:20px;margin:0 0 12px}.about .q{margin-left:14px}
+#help{max-width:min(520px,calc(100vw - 32px));border:0;border-radius:16px;padding:20px;background:var(--card);color:var(--ink)}
 #help::backdrop{background:rgba(0,0,0,.6)}
 #help h2{margin:0 0 12px}
-#help ol{margin:0 0 12px;padding-left:24px;font-size:18px;line-height:1.45}#help li{margin:0 0 10px}
-#help .helpnote{font-size:14px;color:var(--mute);margin:0 0 14px}#help .helpnote:empty{display:none}
+#help ol{margin:0 0 12px;padding-left:24px;line-height:1.45}#help li{margin:0 0 10px}
+#help .helpnote{font-size:15px;color:var(--mute);margin:0 0 14px}#help .helpnote:empty{display:none}#helpok{width:100%}
 .ico{display:inline-block;vertical-align:-4px;margin:0 2px}
-/* Top bar, Option A "Lock Screen strip" (UX Dec 2): always spruce (never a blaze fill). A small label over a big countdown
-   with small units, the target clock time + caption on the right, a flat Notify switch, and a 4px rail across the legal window. */
+/* Countdown strip: sticky on a phone. A small label over a big countdown with small units, the target clock time + caption,
+   Notify me, and a 4px rail across the legal window. The words carry the phase; only the last 30 minutes change color. */
 .topbar{position:sticky;top:0;z-index:10;background:var(--night);color:#fff}
-.tb-in{max-width:720px;margin:0 auto;padding:8px max(3vw,12px) 8px max(4vw,16px);display:flex;align-items:center;gap:10px;min-height:64px}
-.tb-text{flex:1;display:flex;flex-direction:column}
-.tb-row{display:flex;align-items:center;gap:10px}
-.tb-l{flex:1;display:flex;flex-direction:column;gap:2px}
-.tb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.tb-in{padding-top:8px;padding-bottom:8px;gap:8px 14px;min-height:64px}
+.tb-text{flex:1 1 170px;min-width:min-content;display:flex;flex-direction:column}
+.tb-row{display:flex;align-items:center;gap:14px}
+.tb-l{flex:1 0 auto;display:flex;flex-direction:column}
+.tb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 /* Every piece stays one line in any font (the apps use wider system fonts): tbFit() picks the short label / caption when
-   the full one doesn't fit, then fitMain() shrinks the countdown (>= 22px). Keeps the bar (~68px) under the 100px scroll padding. */
-#tblbl{display:flex;align-items:center;gap:6px;font:600 13px/16px var(--sans);color:var(--ink2);white-space:nowrap;overflow:hidden}
-.tbdot{display:none;flex:none;width:9px;height:9px;border-radius:50%;background:var(--blaze);box-shadow:0 0 0 2px rgba(255,95,0,.28)}
-.legal .tbdot,.last .tbdot{display:block}
-#tbmain{display:block;font:700 30px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
-#tbmain u,#tbtime u{text-decoration:none;font-size:.62em;font-weight:600;margin:0 .14em 0 .04em;opacity:.85}
-#tbtime u{margin:0 0 0 2px;opacity:1;font-weight:700}
-#tbtime{display:block;font:700 21px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
-#tbcap{display:block;font:500 12px/15px var(--sans);color:var(--ink2);white-space:nowrap}
-.topbar.legal #tblbl,.topbar.last #tblbl,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
-.topbar.last #tbmain{color:var(--blaze)}.topbar.last #tbmain u{color:var(--flare);opacity:1}.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:24px}
-.tbgo{display:none;flex:none;width:48px;height:48px;place-items:center;font:700 26px/1 var(--sans);color:var(--flare)}
+   the full one doesn't fit, shrinks the countdown or drops the target time. Keeps the bar (~68px) under the 100px scroll padding. */
+#tblbl{font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap;overflow:hidden}
+#tbr.off{display:none}
+#tbmain{display:block;font:700 calc(var(--fit,1)*32px)/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tbmain u,#tbtime u{text-decoration:none;font-size:.69em;margin:0 .1em 0 .03em}
+#tbtime{display:block;font:700 22px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
+#tbtime u{margin:0 0 0 2px;font-size:.6em}
+#tbcap{display:block;font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap}
+.topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
+.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:22px;line-height:1.25;white-space:normal}.topbar.ask .tb-l{flex:1}
+.tbgo{display:none;flex:none;width:44px;height:44px;place-items:center;font:700 22px/1 var(--sans);color:var(--flare)}
 .topbar.ask .tbgo{display:grid}
-.tbrail{position:relative;height:4px;background:rgba(255,255,255,.16)}
-#tbfill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--blaze)}
-#tbtick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--flare)}.topbar.last #tbtick{background:var(--night)}
-.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.tbrail{position:relative;height:4px;background:rgba(255,255,255,.14)}
+#tbfill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--win)}
+#tbtick{position:absolute;top:0;bottom:0;width:2px;background:var(--night)}
 /* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
 .topbar.ask .tb-in{cursor:pointer}
 html{scroll-padding-top:100px}
 /* Notes ("Alert on…", "Link copied…") drop below the bar instead of growing it past the 100px scroll padding (QA t2) */
-#tbnote{position:absolute;left:0;right:0;top:100%;margin:0;pointer-events:none;padding:8px max(4vw,16px);background:var(--night);color:inherit;font:600 14px/1.35 var(--sans);border-top:1px solid rgba(255,255,255,.18);box-shadow:0 3px 8px rgba(0,0,0,.3)}#tbnote[hidden]{display:none}
-/* Notify switch: flat (no box), a divider on its left, as tall as the bar (64px tap target) */
-.sw{flex:none;align-self:stretch;margin:-8px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:56px;min-height:64px;padding:4px 0 4px 10px;border:0;border-left:1px solid rgba(255,255,255,.18);background:none;color:#fff;font:600 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
-.sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.3)}
-.sw .knob::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s}
-.sw[aria-checked=true] .knob{background:var(--blaze)}.sw[aria-checked=true] .knob::after{left:19px;background:var(--spruce)}
-@media(max-width:600px){.zones{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.app .topbar{padding-top:env(safe-area-inset-top)}
-/* iOS app: the bar grows by the safe-area inset, so the scroll padding has to as well */
+#tbnote{position:absolute;left:0;right:0;top:100%;margin:0;pointer-events:none;padding:10px var(--padr) 10px var(--padl);background:var(--night);color:inherit;font:600 15px/1.35 var(--sans);border-top:1px solid rgba(255,255,255,.18);box-shadow:0 3px 8px rgba(0,0,0,.3)}#tbnote[hidden]{display:none}
+.ntf{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:var(--blaze);color:var(--spruce);font-weight:600;font-size:15px;white-space:nowrap}
+.ntf[aria-checked=true]{background:none;color:inherit;box-shadow:inset 0 0 0 2px var(--ink2)}
+/* iOS app: the header clears the notch, and once it has scrolled away the strip sticks under a cover of the header's color,
+   so the page never shows behind the clock. The scroll padding grows by the same inset. */
+.app .hd{padding-top:env(safe-area-inset-top)}.app .topbar{top:env(safe-area-inset-top)}
+.app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--head)}
 html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
-@media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .3s,width .3s}#tbfill{transition:width .3s}}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+/* Large text on a small phone (tbFit): the strip scrolls away, and its notes show at the bottom of the screen instead */
+.topbar[data-tall]{position:relative;top:0}.topbar[data-tall] #tbnote{position:fixed;z-index:20;top:auto;bottom:0}
+@media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .25s,width .25s}#tbfill{transition:width .25s}.spotbox.open .controls,.setcard{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
+/* Computer: two columns, so the times, the zone map and the 14-day table share the screen; the strip no longer needs to stick */
+@media(min-width:900px){
+.hd>div{min-height:64px}.logo{font-size:22px}.logo i{display:inline}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
+.topbar,.app .topbar{position:static}.tb-l,.topbar.ask .tb-l{flex:none}.tb-r{margin-left:32px;align-items:flex-start;text-align:left}.ntf{padding:0 20px}
+html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-area-inset-top))}
+#tbnote{position:fixed;z-index:20;top:auto;bottom:24px;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(640px,calc(100vw - 32px));padding:12px 18px;border:0;border-radius:10px}
+.spot h1{flex:0 1 auto;font-size:22px}.first .spot h1{font-size:32px}.lg{display:inline}
+:root{--pad:24px}
+.grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:16px 24px;align-items:start}.grid>*{grid-column:1}.grid>.side{grid-column:2;grid-row:1/span 3}
+.ft{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:24px}
+#kinds{grid-template-columns:repeat(3,minmax(0,1fr))}.pair{max-width:420px}
+.find,.first .find{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:repeat(6,auto) 1fr;column-gap:32px;align-items:start}
+.find>*,.first .qrow>*{grid-column:1}.find>.mapbox{grid-column:2;grid-row:1/span 7;margin-top:0}
+.times b{font-size:calc(var(--fit,1)*120px)}.bar{height:48px}
+.zcard{display:grid}
+}
+@media(min-width:900px) and (pointer:fine){td{height:39px}td button{min-height:39px}}
 /* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
-:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
-.night .topbar{background:#120100;color:var(--ink)}.night .tbrail{background:#3b0e08}.night #tbfill{background:#b4250f}.night #tbtick{background:var(--ink)}
-.night .topbar.last #tbmain{color:var(--ink)}.night #tbmain u,.night #tbtime u{opacity:1}.night .tbdot{background:var(--ink);box-shadow:none}.night #tbnote{border-top-color:var(--line)}
-.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
-.night .sw{color:var(--ink);border-left-color:var(--line)}.night .sw .knob{background:rgba(232,85,63,.25)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:#b4250f}.night .sw[aria-checked=true] .knob::after{background:#000}
-.night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
-.night .bar .win{background:#b4250f}.night .bar .goose{background:repeating-linear-gradient(135deg,#b4250f 0 5px,transparent 5px 10px)}.night tr.sel td{background:#1c0300}
-.night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
+:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--blaze:#d8402f;--win:#b4250f;--head:#000;--night:#120100;--off:#180401;--sel:#1c0300;--north:#240602}
+.night .hd{color:var(--ink)}.night .card,.night .promo,.night .spotacts{box-shadow:inset 0 0 0 1px var(--line)}
+.night .topbar{background:#120100;color:var(--ink)}.night .tbrail{background:#3b0e08}.night #tbfill{background:#b4250f}.night #tbnote{border-top-color:var(--line)}
+.night .ntf,.night .first #loc{background:#3b0e08;border-color:#3b0e08;color:var(--ink)}.night .ntf[aria-checked=true]{background:none}
+.night .bar .win{background:#b4250f}.night td small,.night #tkx{color:var(--ink)}
 </style></head><body>
+<header class="hd"><div><a class="logo" href="./"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="currentColor" opacity=".13"/><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 22.5h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span><i>WI Shooting</i> <i>Hours</i></span></a>
+  <nav aria-label="Site"><a href="./" aria-current="page">Hours</a><a id="navmap" href="map/">Land map</a></nav>
+  <button type="button" class="moon" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></div></header>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
-  <div class="tb-in"><div class="tb-text"><span class="tb-row" aria-hidden="true"><span class="tb-l"><span id="tblbl"><span class="tbdot"></span><span id="tblt"></span></span><b id="tbmain"></b></span><span class="tb-r" id="tbr"><b id="tbtime"></b><span id="tbcap"></span></span><span class="tbgo">›</span></span><span class="vh" id="tbsr"></span></div>
-  <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end"><span class="knob"></span><span id="swlbl">Notify</span></button></div>
+  <div class="tb-in"><div class="tb-text"><span class="tb-row" aria-hidden="true"><span class="tb-l"><span id="tblbl"><span id="tblt"></span></span><b id="tbmain"></b></span><span class="tb-r" id="tbr"><b id="tbtime"></b><span id="tbcap"></span></span><span class="tbgo">›</span></span><span class="vh" id="tbsr"></span></div>
+  <button type="button" class="ntf" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end">Notify me</button></div>
   <div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>
   <p id="tbnote" role="status" hidden></p>
 </div>
-<dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn done" id="helpok">Got it</button></dialog>
-<main class="wrap">
-<h1>__SEO_H1__</h1>
-<p class="sub"><span id="yr"></span> · __SEO_INTRO__</p>
-<div class="promo" id="promo" hidden><img src="icons/icon-180.png" width="44" height="44" alt=""><span class="promo-t"><b>Put WI Shooting Hours on your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
-
-<section class="spotbox" id="spotbox" aria-label="Your spot settings">
-<button type="button" class="spot" id="spotbtn" aria-expanded="false" aria-controls="settings">
-  <span><small>Your spot</small><b id="spotsum"></b></span><span class="chg" id="spotchg">Change</span>
-</button>
-<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Here</span><span class="sfx vh">: set my spot to where I am</span></button>
-<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, <span class="wide">property </span>lines, topo</small></span><i aria-hidden="true">›</i></a></div>
+<dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn" id="helpok">Got it</button></dialog>
+<main class="mn">
+<section class="spotbox first" id="spotbox" aria-label="Your spot settings">
+<div class="spot"><h1><span class="h1t">__SEO_H1__<span class="vh">: </span></span><span id="spotsum"></span></h1><button type="button" class="lk" id="spotbtn" aria-expanded="false" aria-controls="settings" aria-describedby="spotsum">Change</button></div>
+<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span><span id="herel">Here</span><small class="sfx">Use my location</small></span></button>
+<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small id="landw"></small></span><i aria-hidden="true">›</i></a></div>
 <p class="herenote" id="herenote" role="status"></p>
 
-<div class="controls" id="settings" hidden>
-  <div class="firsth"><h2 class="cardh">Where are you hunting?</h2><p>Hours differ by area and zone, so set yours first.</p></div>
+<div class="controls card" id="settings" hidden>
+  <div class="firsth"><h2>Where are you hunting?</h2><p>Hours differ by area and zone, so set yours first.</p></div>
   <div class="kgrp">
     <label id="kl">Hunting for</label>
     <div class="regions" id="kinds" role="group" aria-labelledby="kl">
@@ -332,8 +355,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
           <button type="button" class="zb" id="mapza" aria-label="Show whole state" aria-disabled="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           <div class="zlvl" id="mapzl" aria-hidden="true">1×</div></div></div>
       <p class="vh" id="mapzoom" aria-live="polite"></p>
-      <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapzin" id="mapzin" hidden>Zoom in here</button><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button>
-      <a class="maplink" id="maplink" href="map/">Open land map</a></div>
+      <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapzin" id="mapzin" hidden>Zoom in here</button><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button></div>
   </div>
   <details id="adjust">
     <summary>Adjust area or zone <small id="adjnow"></small></summary>
@@ -350,59 +372,73 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
       <div class="zonehint" id="zonehint"></div>
     </div>
   </details>
+  <section id="alertcard" aria-labelledby="ach" hidden>
+  <button type="button" id="alertbtn" aria-expanded="false" aria-controls="alertbody">
+    <span><small id="ach">Alerts &amp; screen</small><b id="alertsum"></b></span><span class="chg" id="alertchg">Change</span>
+  </button>
+  <div class="setcard" id="alertbody" hidden>
+    <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>Alert at legal light and when hours end</small></span><span class="tog"></span></button>
+    <div id="alertopts" hidden>
+      <div id="leadbox">
+      <label id="ll">Extra warning before <small>legal light and close</small></label>
+      <div class="zones leads" id="leads" role="group" aria-labelledby="ll" aria-describedby="leadhint"><button type="button" data-l="0">None</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
+      <div class="zonehint" id="leadhint">You’ll still get the alert at legal light and close.</div>
+      </div>
+      <div class="zonehint" id="alertnote"></div>
+    </div>
+    <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Shooting Hours is open</small></span><span class="tog"></span></button>
+    <button type="button" class="srow" id="livebtn" aria-pressed="true" hidden><span><b>Lock Screen countdown</b><small>Today’s hours on the Lock Screen and Dynamic Island</small></span><span class="tog"></span></button>
+    <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
+  </div>
+  </section>
   <div class="pair"><button type="button" class="btn" id="share">Share this spot</button><button type="button" class="btn" id="done">Done</button></div>
 </div>
 </section>
 
-<section class="spotbox" id="alertcard" aria-labelledby="ach" hidden>
-<button type="button" class="spot" id="alertbtn" aria-expanded="false" aria-controls="alertbody">
-  <span><small id="ach">Alerts &amp; screen</small><b id="alertsum"></b></span><span class="chg" id="alertchg">Change</span>
-</button>
-<div class="setcard" id="alertbody" hidden>
-  <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>Alert at legal light and when hours end</small></span><span class="tog"></span></button>
-  <div id="alertopts" hidden>
-    <div id="leadbox">
-    <label id="ll">Extra warning before <small>legal light and close</small></label>
-    <div class="zones leads" id="leads" role="group" aria-labelledby="ll" aria-describedby="leadhint"><button type="button" data-l="0">None</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
-    <div class="zonehint" id="leadhint">You’ll still get the alert at legal light and close.</div>
-    </div>
-    <div class="zonehint" id="alertnote"></div>
-  </div>
-  <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Shooting Hours is open</small></span><span class="tog"></span></button>
-  <button type="button" class="srow" id="livebtn" aria-pressed="true" hidden><span><b>Lock Screen countdown</b><small>Today’s hours on the Lock Screen and Dynamic Island</small></span><span class="tog"></span></button>
-  <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
-</div>
-</section>
-
-<section class="tag" id="card" aria-live="polite">
-  <p class="exlbl" id="exlbl" hidden></p>
-  <div class="modeline"><b id="modeh"></b><button type="button" class="linkbtn" id="modechg" aria-label="Change hunt type">Change</button></div>
-  <div class="dayrow">
-    <button class="btn nav" id="prev" aria-label="Previous day">‹</button>
+<div class="grid">
+<section class="card" id="card" aria-live="polite" aria-label="Hours">
+  <p class="exlbl" hidden></p>
+  <div class="day">
+    <button type="button" class="nv" id="prev" aria-label="Previous day"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
-    <button class="btn nav" id="next" aria-label="Next day">›</button>
+    <button type="button" class="nv" id="next" aria-label="Next day"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   </div>
-  <span class="ended" id="ended" hidden></span>
+  <p class="end"><span id="ended" hidden></span> <button type="button" class="lk" id="today" hidden>Back to today</button></p>
   <div class="times">
     <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule"></p><p class="alt" id="openalt" hidden></p></div>
     <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule"></p><p class="alt" id="closealt" hidden>Same for teal</p></div>
   </div>
   <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" id="tkx" aria-label="Hide this until next spring">×</button><button type="button" class="btn" id="tkgo"></button></div>
   <div class="bar" id="bar"><div class="win" id="win"></div><div class="goose" id="goose" hidden></div><div class="now" id="now" hidden></div></div>
-  <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
+  <div class="ticks" aria-hidden="true"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
   <p class="legend" id="legend" hidden><i></i>Geese and other waterfowl only</p>
-  <p class="note"><span id="len"></span> <button type="button" class="linkbtn" id="today" hidden>Back to today</button></p>
-  <p class="note math" id="math"></p>
-  <p class="note est" id="est" hidden></p>
-  <p class="note teal" id="teal" hidden></p>
-  <div class="opener" id="opener" aria-live="off" hidden><div id="onbox" hidden><p class="oph">Seasons open now</p><ul class="opl" id="onlist"></ul></div><p class="oph" id="oph"></p><ul class="opl" id="oplist"></ul><p class="opsrc">Season dates: <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR</a></p></div>
+  <p class="nt"><span id="len"></span> <span id="math"></span></p>
+  <p class="nt" id="est" hidden></p>
+  <p class="nt teal" id="teal" hidden></p>
 </section>
+<section class="card" id="opener" aria-label="Seasons" hidden>
+  <div class="two"><div id="onbox" hidden><h2>Seasons open now</h2><p class="exs" hidden></p><ul class="opl" id="onlist"></ul></div><div><h2 id="oph"></h2><p class="exs" hidden></p><ul class="opl" id="oplist"></ul></div></div>
+  <p class="opsrc nt" id="opsrc"></p>
+</section>
+<div class="side">
+<section class="card zcard" id="zcard" aria-labelledby="zname"><div class="minimap zmap" id="zmap" role="img"></div><div><h2 id="zname"></h2><p class="nt" id="ztxt"></p></div></section>
+<section class="card" aria-labelledby="t14"><h2 id="t14">Shooting hours: next 14 days</h2>
+<p class="exs" hidden></p>
+<table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table></section>
+</div>
+<div class="adds">
+<p class="nt" id="livest" hidden></p>
+<div class="promo" id="promo" hidden><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="currentColor" opacity=".13"/><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 22.5h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span class="promo-t"><b>Add to your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
+<p class="nt">__SEO_INTRO__</p>
+<button type="button" class="btn addhome" id="addhome" hidden><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
+</div>
+</div>
 
-<h2>Shooting hours: next 14 days</h2>
-<table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
-<button type="button" class="btn addhome" id="addhome" hidden><img src="icons/icon-180.png" width="40" height="40" alt=""><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
-
-<p class="note" id="livest" hidden></p>
+<div class="ft">
+<div>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__ Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
+<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+</div>
 <!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
      FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
 <section class="about">
@@ -415,14 +451,13 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <li><b>Clock time:</b> all times are local Central time, with daylight saving already included.</li>
 </ul>
 <p><b>Northern area (Northern zone) counties:</b> Ashland, Barron, Bayfield, Burnett, Chippewa, Clark, Door, Douglas, Dunn, Eau Claire, Florence, Forest, Iron, Langlade, Lincoln, Marathon, Marinette, Menominee, Oconto, Oneida, Pierce, Polk, Price, Rusk, Sawyer, Shawano, St. Croix, Taylor, Vilas and Washburn. Every other county is in the Southern area (Southern zone).</p>
-<p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. The times card also lists some of the seasons open now and the next season openers for your hunt type, from the DNR's season dates, with a note where opening day starts at 9 a.m. instead of legal light. Other special opening-day hours aren't covered, so always check the regulations.</p>
+<p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. This page also lists some of the seasons open now and the next season openers for your hunt type, from the DNR's season dates, with a note where opening day starts at 9 a.m. instead of legal light. Other special opening-day hours aren't covered, so always check the regulations.</p>
 </details>
 <details><summary><h2 id="faqh">Questions (__SEO_FAQ_N__)</h2></summary>
 __SEO_FAQ__
 </details>
 </section>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__ Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
-<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+</div>
 </main>
 <script>
 {
@@ -472,9 +507,9 @@ let first=!saved;
 // always shown, small, so a countdown never reads like a clock time.
 const pad2=n=>String(n).padStart(2,'0'),U=x=>`<u>${x}</u>`;
 const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;
-// The same span in words for the screen-reader sentence, to the minute, rounded up ("1 minute" until the phase flips, so
-// the sentence changes once per minute, on the same beat as the phase change; QA t1b): "1 hour 37 minutes", "12 minutes".
-const spoken=s=>{const m=Math.ceil(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
+// The same span in words for the screen-reader sentence, in whole minutes rounded down like the number on screen (HP1; it was
+// rounded up, a minute more than was shown). It changes once a minute: "1 hour 37 minutes", "12 minutes", "less than a minute".
+const spoken=s=>{const m=Math.floor(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
   return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const get=iso=>hoursAt(iso,region,zone);
@@ -491,24 +526,29 @@ function renderZones(){
   for(const b of document.querySelectorAll('#regions button'))b.setAttribute('aria-pressed',b.dataset.r===region);
   for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===hunt);
   $('kindhint').textContent=`Hours run ${KINDS[hunt].rule}.`+(hunt==='bird'?' Early teal: sunrise to sunset.':hunt==='turkey'?' Fall turkey uses deer hours.':'');
-  $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[hunt].short}`;
+  // "Eau Claire, Zone E, deer & small game" (a phone shows just "deer", .lg); without a place, the area stands in for it.
+  $('spotsum').textContent=`${place||(region==='N'?'Northern':'Southern')}, Zone ${zone}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}`;
+  if(hunt==='big')$('spotsum').append(Object.assign(document.createElement('span'),{className:'lg',textContent:' & small game'}));
   if(spotName())$('spotsum').prepend(spotName()+' · ');
   $('adjnow').textContent=`now ${region==='N'?'Northern':'Southern'}, Zone ${zone}`;
-  showFirst();drawMap();drawLand();
+  showFirst();drawMap();drawLand();$('navmap').setAttribute('href',navHref());drawZone();
 }
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
 function showFirst(){
-  $('spotbox').classList.toggle('first',first);$('card').classList.toggle('example',first);$('rows').classList.toggle('example',first);
-  $('exlbl').hidden=!first;if(first)$('exlbl').textContent=`Example: ${exName()}. Set your spot above to see your hours.`;
-  $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=first;stripShow();
+  $('spotbox').classList.toggle('first',first);for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);
+  // The example is named in every card that shows it: in full on the times, in a short line under the heading of the seasons and the 14-day table.
+  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:exName()+'. Set your spot above to see your hours.'}`}
+  $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=$('zcard').hidden=first;stripShow();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
-function picked(){locate.tok=(locate.tok||0)+1;saveSpot();if(first){first=false;showFirst()}}
-function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change';if(o){hereNote('');locate.tok=(locate.tok||0)+1}stripShow()}
-// W2: the Here / land map strip shows only for returning visitors with the panel closed (the open panel has both).
-function stripShow(){$('spotacts').hidden=first||!$('settings').hidden}
-// "Alerts & screen" row: opens only its own card; open/closed is kept for this session only (returning visitors see it closed).
-function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.toggle('open',o);$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
+// Someone who types a town, taps the map or picks a spot has moved on from a location request: a fix that comes later changes nothing.
+function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}
+function picked(){moveOn();saveSpot();if(first){first=false;showFirst()}}
+function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o)moveOn();else locate.wait?.();stripShow()}
+// W2, HP1: the Here / land map row sits right under the spot line while Change is open, for returning visitors.
+function stripShow(){$('spotacts').hidden=first||$('settings').hidden}
+// "Alerts & screen" row, inside Change: opens only its own part; open/closed is kept for this session only (returning visitors see it closed).
+function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
 // Its summary ("Notify on · 10 min early warning · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
 function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
   if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');if(on('livebtn')&&!$('livebtn').hidden)p.push('Lock Screen countdown on');
@@ -524,7 +564,7 @@ function notify(title,body){
   const sw=navigator.serviceWorker;
   (sw?sw.getRegistration():Promise.resolve()).then(r=>r?r.showNotification(title,o):new Notification(title,o)).catch(()=>{try{new Notification(title,o)}catch(e){}});
 }
-function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
+function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertsw').textContent=on?'Notify on':'Notify me';$('alertsw').setAttribute('aria-label',`${on?'Notify on':'Notify me'}: alert at legal light and when hours end`);$('alertrow').setAttribute('aria-checked',on);$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
 // "Extra warning before": one more alert this many minutes before legal light and before the end of hours (0 = None; the
 // alerts at legal light and close come either way). localStorage wiLead.
 function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}alertSum();natSync()}
@@ -636,28 +676,39 @@ function liveSync(force){
       :r?.why==='past'||r?.why==='busy'?'':'Lock Screen countdown couldn’t start: '+(r?.why||'unknown error'));
   },e=>{liveKey='';liveNote('Lock Screen countdown couldn’t start: '+(e?.message||e))});
 }
-// Top bar countdown: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
-// digits are tabular, so a ticking countdown keeps its width). >= 22px for a countdown, 16px for the first-visit question.
-function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('tbr').offsetWidth+'|'+first;
-  if(!force&&k===fitMain.k)return;fitMain.k=k;e.style.fontSize='';
-  if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(first?16:22,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
-// Label and caption (QA B19/B21 intent): the full wording, else the short one when it doesn't fit (the right column never
-// shrinks, so a long caption is swapped when the countdown or label would be squeezed). Only touches the DOM when the texts
-// or the width change.
+// Sizes are set in the CSS times --fit, which only ever makes them smaller: a share of the size, not a px size, so it also holds
+// when the phone's text setting enlarges every px (HP1, 200% text).
+// Only touches the DOM when a text changes.
 const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
-function tbFit(lbl,cap,force){const L=$('tblbl'),T=$('tblt'),C=$('tbcap'),M=$('tbmain'),k=lbl.join('|')+'|'+cap.join('|')+'|'+$('topbar').clientWidth;
-  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];M.style.fontSize='';
-  tbSet(T,lbl[0]);tbSet(C,cap[0]);
-  if(cap[1]!==cap[0]&&(M.scrollWidth>M.clientWidth||L.scrollWidth>L.clientWidth))tbSet(C,cap[1]);
-  if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);
-  fitMain(true)}
-// Times card (QA t5): the big Opens/Closes pair shrinks together (>= 32px) when either is wider than its column (the apps'
-// wider system fonts at 320px), so they never overlap. Refit when the texts or the column width change.
-function fitTimes(force){const bs=[$('open'),$('close')],k=bs.map(b=>b.textContent).join('|')+'|'+bs[0].parentNode.clientWidth;
-  if(!force&&k===fitTimes.k)return;fitTimes.k=k;bs.forEach(b=>b.style.fontSize='');
-  const r=Math.min(...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
-  if(r<1){const f=Math.max(32,Math.floor(parseFloat(getComputedStyle(bs[0]).fontSize)*r*.98))+'px';bs.forEach(b=>b.style.fontSize=f)}}
-addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain();fitTimes()});try{document.fonts.ready.then(()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes(true)})}catch(e){}
+// Strip: the countdown and its label are always whole. The CSS gives them the first claim on the width (.tb-l never shrinks) and drops
+// the button to its own line when nothing else helps. Tried before that, in order: the short caption, the short label, a smaller
+// countdown (to 70%), no target time (the times card has it). Runs again when a text, the width or the fonts change; digits are
+// tabular, so a ticking countdown keeps its width. A bar over a quarter of the screen high (large text) doesn't stick.
+function tbFit(lbl,cap,force){const tb=$('topbar'),M=$('tbmain'),R=$('tbr'),B=$('alertsw'),row=R.parentNode,I=row.parentNode.parentNode,
+    k=[...lbl,...cap,tb.clientWidth,B.offsetWidth,M.textContent.length].join('|');
+  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];
+  const set=([l,c,fit,time])=>{tbSet($('tblt'),lbl[l]);tbSet($('tbcap'),cap[c]);M.style.setProperty('--fit',fit);R.classList.toggle('off',!time)},
+    // The row grows with its content, so its right edge is measured against the strip's inner edge (half a pixel for rounding).
+    edge=I.getBoundingClientRect().right-(parseFloat(getComputedStyle(I).paddingRight)||0)+.5,
+    whole=()=>row.getBoundingClientRect().right<=edge,beside=()=>whole()&&B.offsetTop<=row.offsetTop+row.offsetHeight,
+    steps=[[0,0,1,1],[0,1,1,1],[1,1,1,1],[1,1,.85,1],[1,1,.7,1],[0,1,1,0],[1,1,1,0]];
+  if(!steps.some(s=>{set(s);return beside()}))steps.some(s=>{set(s);return whole()});
+  tb.toggleAttribute('data-tall',tb.offsetHeight>innerHeight/4)}
+// Times card (QA t5): the big Opens/Closes pair shrinks together when either is wider than its column (a wider stand-in or system
+// font at 320px), so they never overlap; when that would take more than a quarter off (large text), Closes goes under Opens instead.
+function fitTimes(force){const bs=[$('open'),$('close')],box=bs[0].parentNode.parentNode,k=bs.map(b=>b.textContent).join('|')+'|'+box.clientWidth;
+  if(!force&&k===fitTimes.k)return;fitTimes.k=k;box.classList.remove('stack');box.style.removeProperty('--fit');
+  const r=()=>Math.min(1,...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
+  if(r()<.75)box.classList.add('stack');
+  const f=r();if(f<1)box.style.setProperty('--fit',(f*.97).toFixed(3))}
+// 14-day table (HP1): never wider than its card. When it is (320px with large text), first the dates take two lines, then the times
+// too, then the text shrinks to fit. A date breaks only after its weekday.
+function fitRows(force){const T=$('rows').parentNode,H=$('t14'),k=H.offsetWidth+'|'+$('rows')._v;if(!force&&k===fitRows.k)return;fitRows.k=k;
+  for(const c of ['','w1','w1 w2','w1 w2 w3']){T.className=c;T.style.setProperty('--fit',1);if(T.offsetWidth<=H.offsetWidth)break;if(c==='w1 w2 w3')T.style.setProperty('--fit',(H.offsetWidth/T.offsetWidth*.95).toFixed(3))}}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes();fitRows()});
+// The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
+// refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
+const refit=()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitRows(true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
@@ -665,7 +716,7 @@ function tick(){
   tb.hidden=false;
   const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,hhmm=m=>plain(m).replace(/ [AP]M$/,'');
   // Option A (UX Dec 2): label / big countdown / target time + caption, and a rail across the legal window. The spot itself is
-  // in "Your spot" just below, so it isn't repeated here. st = phase class; lbl/cap = [full, short]; tgt = the time counted to.
+  // in the spot line just below, so it isn't repeated here. st = phase class; lbl/cap = [full, short]; tgt = the time counted to.
   let st,lbl,hero,tgt=null,cap=['',''],sr,tealCap=false,rail=false;
   const tealT=teal(now.iso);
   if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(l);tgt=o;
@@ -685,13 +736,13 @@ function tick(){
     // Past the last year in the data (rare): no countdown, just when today's hours ended.
     else{st='over';lbl=['Shooting hours ended','Ended'];hero=fmt(c).replace(/<i>(\w+)<\/i>/,U(' $1'));sr=`Shooting hours ended at ${plain(c)}.`}}
   // First visit: ask, rather than count down the example spot as if it were the visitor's.
-  if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';tgt=null;cap=['',''];tealCap=false;rail=false;
-    sr='Where are you hunting? Pick your spot to see legal light.'}
+  if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='See your legal hours';tgt=null;cap=['',''];tealCap=false;rail=false;
+    sr='Set your spot to see your legal hours.'}
   const cls=`topbar ${st}${tealCap?' teal':''}`;if(tb.className!==cls)tb.className=cls;
   const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
   $('tbr').hidden=tgt==null;tbSet($('tbtime'),tgt==null?'':fmt(tgt).replace(/<i>(\w+)<\/i>/,U('$1')),true);
-  tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();
+  tbSet($('tbmain'),hero,true);tbFit(lbl,cap);
   // Screen readers get one plain sentence (the visible pieces are aria-hidden); it changes only when the minute does.
   tbSet($('tbsr'),sr);
   // Rail: fills across the legal window, with a tick at close - 30 (last light); empty while waiting.
@@ -730,8 +781,8 @@ function render(){
   $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
   if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
   fitTimes();
-  put('modeh',`${KINDS[hunt].short} hours`);put('openrule',tl?'at sunrise':'30 min before sunrise');
-  put('closerule',KINDS[hunt].close);$('closerule').classList.toggle('sun',kind==='bird');
+  put('openrule',tl?'at sunrise':'30 min before sunrise');
+  put('closerule',KINDS[hunt].close);
   const tk=turkeyNote(iso,c);
   const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100)),wo=tl?o+30:o;
   $('win').style.left=pct(wo)+'%';$('win').style.width=(pct(c)-pct(wo))+'%';
@@ -745,17 +796,20 @@ function render(){
   {const za=ZONES.find(z=>z.z===zone).add,an=region==='N'?'Northern':'Southern',ch=hunt==='turkey'?`${an} waterfowl chart (spring turkey has the same hours)`:kind==='bird'?`${an} waterfowl chart`:`${an} chart`,
     src=EST.has(iso.slice(0,4))?`Figured from sunrise and sunset for the ${an} area: ${plain(o-za)} to ${plain(c-za)}`:`From the DNR’s ${iso.slice(0,4)} ${ch}: ${plain(o-za)} to ${plain(c-za)}`;
     put('math',`${src}${za?`, plus ${za} min for Zone ${zone}`:` (Zone ${zone}, nothing added)`}.${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}`)}
-  const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
+  // HP1: the 14-day table starts at the day the card shows by itself (today, or tomorrow once today's hours have ended) and stays
+  // there while the picked day is in it, so picking a row only moves the mark; a day outside it starts its own 14.
+  const over=now.sec>=(get(now.iso)?.[1]??1440)*60&&get(addDays(now.iso,1)),auto=over?addDays(now.iso,1):clampIso(now.iso),from=iso<auto||iso>addDays(auto,13)?iso:auto;
+  const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(from,13).slice(0,4));
   $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
   const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
     put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b>, 30 min after geese and other waterfowl (${plain(o)}). Both close at sunset, as shown.`+
       (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:''),1)}
-  let rows='',prev=get(addDays(iso,-1));
-  for(let i=0;i<14;i++){const d=addDays(iso,i),r=get(d);if(!r)break;
+  let rows='',prev=get(addDays(from,-1));
+  for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
-  $('rows').innerHTML=rows;
+    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+  put('rows',rows,1);fitRows();
   openers(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
@@ -818,8 +872,8 @@ function openers(now){
     list=near.filter((r,i)=>i<room||r.open===now.iso);
   $('opener').hidden=!list.length&&!on.length;$('onbox').hidden=!on.length;$('oph').hidden=!list.length;
   put('onlist',top.map(r=>{const u=unitsFirst(r),l=[!u&&r.where,r.buck].filter(Boolean).join(' · '),x=r.longer,till=`through ${r.close===now.iso?'today, ':''}${yr(r.close)}`;
-    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.where)}: ${till}</small>`:' '+till}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')
-    +'<li class="more">Not every open season is listed: see the <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR’s season dates</a></li>',1);
+    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.where)}: ${till}</small>`:' '+till}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join(''),1);
+  put('opsrc',on.length?'Not every open season is listed: see the <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR’s season dates</a>.':'Season dates: <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR</a>.',1);
   put('oph',list.length>1?'Next openers':'Next opener');
   put('oplist',list.map(r=>{
     const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&o.label.includes(r.label));
@@ -1000,7 +1054,7 @@ function countTap(){countEv('map-tap','Map tap')}
 // follow: the view pans to keep the cross-hair 15% inside its edges (keyboard).
 function setProbe(lat,lon,follow){probe=[Math.max(41.95,Math.min(47.15,lat)),Math.max(86.75,Math.min(92.95,lon))];
   if(follow){const x=MX(probe[1]),y=MY(probe[0]),w=MW/mz*.35,h=MH/mz*.35;if(Math.abs(x-mcx)>w)mcx=x-Math.sign(x-mcx)*w;if(Math.abs(y-mcy)>h)mcy=y-Math.sign(y-mcy)*h;mapClamp()}
-  drawMap();countTap()}
+  moveOn();drawMap();countTap()}
 // Pointers: a tap (moves < 10 px) sets the cross-hair; one finger pans only when zoomed (at 1× the page scrolls,
 // touch-action pan-y); two fingers pinch about their midpoint; no double-tap zoom.
 const MP={p:new Map(),drag:null,pinch:null,moved:false};
@@ -1083,7 +1137,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, open Adjust area or zone below.</span>`)+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';renderZones();render();
-  // First pick (w1): show the answer. Close the panel (saved by picked) and bring the times card up under the top bar
+  // First pick (w1): show the answer. Close the panel (saved by picked) and bring the spot line and the times up under the top bar
   // (scroll-padding-top). Not when the result warns about a zone/area line: that has to be read, so the panel stays.
   if(wasFirst&&!edge&&!areaEdge)showAnswer();
   else if(wasFirst){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class="ftimes"></span>');fTimes()}
@@ -1093,7 +1147,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
 function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const t=get(chi().iso),
   h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>. More below.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
-  $('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+  $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 function suggest(){
   const raw=$('q').value.trim(),f=$('found');
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
@@ -1106,11 +1160,11 @@ function suggest(){
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
   $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
 }
-$('q').addEventListener('input',suggest);
-// W2: one locate for "Use my location" (src 'panel', in the open panel) and "Here" (src 'here', the Your spot row).
+$('q').addEventListener('input',()=>{moveOn();suggest()});
+// W2: one locate for "Use my location" (src 'panel', the first visit's big button) and "Here" (src 'here', the row under the spot line).
 // A fix is kept in memory (never stored) and reused for 60 s, so the two buttons and a quick retry don't ask again.
-// Here: hours change only when a fix arrives; the panel opens only when the result warns about a zone or area line;
-// otherwise the top bar says what changed and a rough fix (±1 mile or worse) gets a note under the strip.
+// Here: hours change only when a fix arrives; the panel stays open only when the result warns about a zone or area line;
+// otherwise it closes, the top bar says what changed and a rough fix (±1 mile or worse) gets a note under the spot line.
 // locate.tok: a fix that arrives after the spot was picked by hand or the panel was opened (picked(), setOpen) is dropped.
 let fix=null;
 // LOC1: where a denied location is turned back on. In the iOS app that is the app's own Settings page, listed under the icon label (brand rule);
@@ -1128,8 +1182,9 @@ function locate(src){
       else{f.textContent='You don’t appear to be in Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true}return}
     const i=nearest(lat,lon),iso=chi().iso,t0=get(iso),r0=region,z0=zone;$('q').value='';
     const near=choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,acc);
-    if(!here)return;
     if(near){setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
+    if(!here)return;
+    if(!$('settings').hidden){setOpen(false);$('spotbtn').focus({preventScroll:true})}
     const t1=get(iso),dO=t0&&t1?t1[0]-t0[0]:0,dC=t0&&t1?t1[1]-t0[1]:0,rn=r=>r==='N'?'Northern':'Southern',
       mv=d=>d?`${Math.abs(d)} min ${d>0?'later':'earlier'}`:'at the same time';
     note(`Spot set: ${place} · ${rn(region)} · Zone ${zone}.`+(r0!==region||z0!==zone?` Was ${r0!==region?rn(r0)+', ':''}Zone ${z0}`+
@@ -1138,12 +1193,12 @@ function locate(src){
     if(acc>=1609)hereNote(`<span class="w">Set to <b>${rn(region)}, Zone ${zone}</b>, but your ${matchMedia('(pointer:coarse)').matches?'phone':'device'} only placed you within about ${miTxt(acc/1000)}. If that’s off, use Change.</span>`)};
   if(fix&&Date.now()-fix.t<60000){got(fix);return}
   const busy=on=>{b.disabled=on;if(here){b.setAttribute('aria-busy',on);$('herel').textContent=on?'Finding…':'Here'}};
-  busy(true);const tok=locate.tok=(locate.tok||0)+1,stale=()=>tok!==locate.tok;
-  if(here){clearTimeout(locate.slow);locate.slow=setTimeout(()=>{if(b.disabled&&!stale()&&$('settings').hidden)hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`)},5000)}
-  else{$('sugg').innerHTML='';f.textContent='Finding your location…'}
-  navigator.geolocation.getCurrentPosition(pos=>{busy(false);if(here){clearTimeout(locate.slow);hereNote('')}
-    fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(!stale())got(fix)},
-  err=>{busy(false);if(here)clearTimeout(locate.slow);if(stale())return;
+  moveOn();busy(true);const tok=locate.tok,stale=()=>tok!==locate.tok,FINDING='Finding your location…',stop=()=>{locate.stop=locate.wait=null;busy(false);clearTimeout(locate.slow);if(f.textContent===FINDING)f.textContent=''};
+  locate.stop=stop;
+  if(here){clearTimeout(locate.slow);locate.wait=()=>hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`);locate.slow=setTimeout(()=>locate.wait?.(),5000)}  // or as soon as Change closes (setOpen)
+  else{$('sugg').innerHTML='';f.textContent=FINDING}
+  navigator.geolocation.getCurrentPosition(pos=>{fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(stale())return;stop();if(here)hereNote('');got(fix)},
+  err=>{if(stale())return;stop();
     if(here)fail(err.code===1?`Location is blocked for this ${NATIVE?'app':'site'}, so your hours still show <b>${was()}</b>. Allow location in ${LOCSET}, or type a town.`:
       `Couldn’t get a location fix (weak signal?). Your hours still show <b>${was()}</b>.`,err.code!==1);
     else f.textContent=err.code===1?`Location permission was denied. Allow it in ${LOCSET}, or type a town instead.`:
@@ -1164,34 +1219,55 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
-function drawLand(){const [h,t]=landHref();for(const [a,l] of [['landrow','landt'],['maplink','maplink']]){$(a).setAttribute('href',h);$(l).textContent=t}}
+// The row is two short lines, like Here beside it: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
+function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
+// HP1: the header's Land map link (not counted) goes to the town, or to the map's own last view, never to an exact spot:
+// privacy.html names only the "Land map here" link for that.
+function navHref(){const s=spotExact;spotExact=false;try{const [h,t]=landHref();return t==='Land map here'?h.split('#')[0]:h}finally{spotExact=s}}
+// Where the saved place is: its exact spot this session, saved coordinates, or its town ([lat, lon °W]; null when unknown or in another zone).
+function placePt(){const h=/#([\d.]+),-([\d.]+),/.exec(landHref()[0]);return h&&zoneFor(+h[2])===zone?[+h[1],+h[2]]:null}
+// HP1: the zone map beside the times on a computer: the mini map's shapes, not tappable, with a dot at the spot or its town.
+function drawZone(){const m=$('zmap'),A=region==='N'?'Northern':'Southern',Z=ZONES.find(z=>z.z===zone),h=placePt(),dot=h&&[MX(h[1]),MY(h[0])],who=/\d/.test(place)?'your spot':place.replace(/^Near /,'near ');
+  if(!m.firstChild){m.innerHTML=mapBase().replaceAll('wiclip','zmclip');m.firstChild.setAttribute('viewBox','-2 -2 180 226');
+    m.querySelector('.zls').innerHTML=[88,89,90,91,92].map(z=>`<line class="zl" x1="${MX(z)}" y1="0" x2="${MX(z)}" y2="${MH}" stroke-width=".7" stroke-dasharray="2.5 2.5"/>`).join('')}
+  m.querySelector('.ov').innerHTML=ZONES.map(({z},i)=>`<text x="${MX(87.5+i)+(i===5?.7:0)}" y="221"${z===zone?' class="on"':''}>${z}</text>`).join('')+(dot?`<circle class="you" cx="${dot[0]}" cy="${dot[1]}" r="4.2"/>`:'');
+  put('zname',`Zone ${zone}, ${A}`);
+  put('ztxt',(Z.add?`Zone ${zone} adds ${Z.add} minutes to the DNR chart.`:'Zone A uses the DNR chart’s own times.')+(dot?` The dot is ${who}, and the shaded part is the Northern area.`:' The shaded part is the Northern area.'));
+  m.setAttribute('aria-label',`Map of Wisconsin with the six zones. ${dot?who[0].toUpperCase()+who.slice(1):'Your spot'} is in Zone ${zone}, in the ${A} area.`)}
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});
-$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');
-  if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
-  else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
-  $('q').blur()});
+$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');let near;
+  if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);near=choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
+  else{const p=PLACES[+b.dataset.i];$('q').value=p[0];near=choose(p[0],p[1],p[2],p[3],false)}
+  // The phone's keyboard closes and focus stays on the page: the result when it warns about a line, else Change (described by the spot line).
+  $(near?'found':'spotbtn').focus({preventScroll:true})});
 $('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
 function setHunt(k){
   if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}
   hunt=k;kind=KINDS[k].data;try{saveKind()}catch(e){}renderZones();render()}
 $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setHunt(b.dataset.k)});
-// The note's buttons go away with it, so focus moves to the card's Change button.
-$('tkgo').addEventListener('click',()=>{setHunt(hunt==='turkey'?'big':'turkey');$('modechg').focus({preventScroll:true})});
-$('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',turkeyNote.y)}catch(e){}render();$('modechg').focus({preventScroll:true})});
-$('modechg').addEventListener('click',()=>{if($('settings').hidden)countEv('spot-open','Spot panel opened');setOpen(true);$('spotbox').scrollIntoView({block:'start'});$('kinds').querySelector('[aria-pressed=true]').focus({preventScroll:true})});
+// The note's buttons go away with it, so focus moves to the spot line's Change button.
+$('tkgo').addEventListener('click',()=>{setHunt(hunt==='turkey'?'big':'turkey');$('spotbtn').focus({preventScroll:true})});
+$('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',turkeyNote.y)}catch(e){}render();$('spotbtn').focus({preventScroll:true})});
 $('date').addEventListener('change',()=>{countEv('day-change','Another day');pin();render()});
 $('prev').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
 $('next').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,1));render()});
+// A row of the 14-day table shows that day. On a phone the times are above the table, so they come back into view. Focus stays on the row.
+$('rows').addEventListener('click',e=>{const d=e.target.closest('tr')?.dataset.d;if(!d)return;pin();$('date').value=d;render();
+  $('rows').querySelector(`[data-d="${d}"] button`)?.focus({preventScroll:true});
+  if($('open').getBoundingClientRect().top<Math.max(0,$('topbar').getBoundingClientRect().bottom))$('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
+// The site name and Hours: back to the day the page opens on, at the top, without loading it again.
+document.querySelector('.hd').addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||!e.target.closest('a[href="./"]'))return;e.preventDefault();
+  pinned=rolled='';$('date').value=clampIso(chi().iso);render();scrollTo(0,0)});
 $('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().iso);render()});
 // Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
 function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind()}catch(e){}}
 $('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(o)countEv('spot-open','Spot panel opened');if(!o)saveSpot();setOpen(o)});
-// First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
+// First-visit top bar ("Set your spot"): go to the spot panel and its "Use my location" button.
 function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
 $('topbar').addEventListener('click',e=>{if(!e.target.closest('#alertsw'))askSpot()});
 $('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();askSpot()}});
-$('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
+$('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').focus({preventScroll:true});$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
 $('alertbtn').addEventListener('click',()=>{const o=$('alertbody').hidden;if(o)countEv('alerts-open','Alerts panel opened');setAlertsOpen(o)});
@@ -1212,7 +1288,7 @@ function rateCheck(){
     s.n++;s.last=d;localStorage.wiDays=JSON.stringify(s);
     if([3,10,25].includes(s.n))setTimeout(()=>CAP.nativePromise('LiveHunt','review',{}).catch(()=>{}),5e3)}catch(e){}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);rateCheck()}});recheck();rateCheck();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);render();rateCheck()}});recheck();rateCheck();
 $('alertsw').addEventListener('click',toggleAlert);$('alertrow').addEventListener('click',toggleAlert);
 $('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b){countEv('notify-lead','Early warning set');setLead(+b.dataset.l)}});
 setLead(lead);
@@ -1229,11 +1305,12 @@ $('share').addEventListener('click',()=>{countEv('share','Share this spot');
 // Night mode (dim red) and keep-the-screen-on, both remembered on this device.
 let night=false,wantWake=false,lock=null;
 try{night=localStorage.getItem('wiNight')==='1';wantWake=localStorage.getItem('wiWake')==='1'}catch(e){}
-const theme=document.querySelector('meta[name=theme-color]'),themeDay=theme.content;
-function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}alertSum()}
+const themes=[...document.querySelectorAll('meta[name=theme-color]')],themeDay=themes.map(m=>m.content);
+function setNight(on){night=on;document.documentElement.classList.toggle('night',on);themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i]);$('nightbtn').setAttribute('aria-pressed',on);$('moonbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}alertSum()}
 async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
 function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}alertSum();if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
 $('nightbtn').addEventListener('click',()=>{if(!night)countEv('night-mode','Night mode on');setNight(!night);liveSync()});
+$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});// HP1: not counted, like every new button
 // Lock Screen countdown (iOS app only): off ends the banner now; on starts it again.
 function setLive(on){liveOn=on;$('livebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiLive',on?'1':'0')}catch(e){}alertSum();
   liveKey='';if(!NATIVE)return;if(on)liveSync(true);else{liveNote('');CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}}
@@ -1251,7 +1328,8 @@ if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Shooting
   $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
 if(appOffer||!installed)$('addhome').hidden=false;
 try{if(seen&&!first&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
-$('promox').addEventListener('click',()=>{countEv('promo-close','Install banner closed');$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
+if(!$('promo').hidden)$('addhome').hidden=true;// one of the two at a time: the card, or the quiet button once it's closed
+$('promox').addEventListener('click',()=>{countEv('promo-close','Install banner closed');$('promo').hidden=true;$('addhome').hidden=false;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});
 function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home Screen');if(installEvt){const ev=installEvt;installEvt=null;ev.prompt();
@@ -1259,7 +1337,8 @@ function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home 
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
-renderZones();render();
+// A saved place has its dot on the small map from the start, as right after picking it (not exact, so links still go to the town).
+spotPt=placePt();renderZones();render();
 }
 </script>
 <!-- Visit counts: GoatCounter (no cookies, no personal data), website only: skipped in the iOS/Android apps (wiApp, head script).
