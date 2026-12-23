@@ -26311,7 +26311,7 @@ import base64, gzip, zlib  # noqa: E402  (LY10b: DEM_BLANK decoded in check_ly4;
 # real start-up sweep and the real saveCounty). On: see docs/layers.md (Checks) for the cases.
 def check_ly4(env=None):
     """env (check_ly6): a dict to fill with this check's Node set-up (fakes, the page's code) instead of running its tests."""
-    a, b, z = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- LM1: full-screen layout")
+    a, b, z = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- MP2: a part of the map that didn't load")
     blk, sat6 = mp_src[a:b], mp_src[b:z]   # LY6's block (check_ly6) runs along in Node, with no photos in the index: Topo as before
     rest = mp_src[:a] + mp_src[z:]
     css = mp_src[:mp_src.index("</style>")]
@@ -27159,7 +27159,7 @@ LY6_SENT = ("No outside map service is used. The Satellite and Hybrid styles loa
 def check_ly6():
     e = {}
     check_ly4(e)
-    a, b = mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- LM1: full-screen layout")
+    a, b = mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- MP2: a part of the map that didn't load")
     blk, rest = mp_src[a:b], mp_src[:a] + mp_src[b:]
     _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
     body = mp_src[mp_src.index("<body>"):mp_src.index('<script src="vendor/maplibre-gl.js">')]
@@ -27372,7 +27372,7 @@ def check_ly6c():
     the photos none below z13, where a city's lots or a condo's stacked parcels covered the picture (LY6e: no line there)."""
     if not node or not _co:
         return
-    blk = mp_src[mp_src.index("// ---- LY6: Satellite and Hybrid"):mp_src.index("// ---- LM1: full-screen layout")]
+    blk = mp_src[mp_src.index("// ---- LY6: Satellite and Hybrid"):mp_src.index("// ---- MP2: a part of the map that didn't load")]
     pick = lambda p: re.search(p, mp_src).group(0)
     js = ("let PH=false;const PZ=10,TAXZ=15,off=new Set(),photoOn=()=>PH,topoOn=()=>true;\n" + pick(r"const mflDim=[^\n]*") + "\n" + pick(r"const parcelOp=[^\n]*") + "\n"
           + pick(r"const PHPL=[^\n]*") + "\n" + pick(r"const phOp=[^\n]*") + "\n" + pick(r"function zoomHint\(\)\{[\s\S]*?b\.textContent=t\}") + "\n" + blk[blk.index("const tpOp="):blk.index("// The style of Map, turned into")] + r"""
