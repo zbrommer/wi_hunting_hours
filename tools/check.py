@@ -676,11 +676,17 @@ def season_rows(rows):
 
 for _m in season_rows(ALL_SEASONS):
     check(False, _m)
-_one = {r["id"]: r for r in ALL_SEASONS}
-for _id, _chg, _want in (("crow-2026", {"kind": "bird"}, "hours should be 'big'"), ("coyote", {"hours": None, "hours_url": None}, "hours should be 'none'"), ("bobcat-2026", {"hours": "none", "hours_url": "https://dnr.wisconsin.gov/x"}, "hours should be 'big'"),
-                         ("canada-goose-north-2026", {"kind": "big"}, "hours should be 'bird'"), ("fox-2026", {"hours_url": None}, "hours_url"), ("bobcat-2026-2", {"permit": None}, "permit is for"), ("crow-2026", {"season": "Snowshoe hare"}, "not in HOURS_OF"),
-                         ("hungarian-partridge-2026", {"closed_counties": ["Clark"]}, "closed_counties"), ("crow-2026", {"all_year": True}, "all_year"), ("crow-2026", {"status": "expected"}, "published"), ("crow-2026", {"source_url": "https://example.com/"}, "its source"),
-                         ("raccoon-2026", {"label": "Trapping too"}, "no trapping")):
+# Good rows of its own, so next year's table can't break these tests.
+_dnr = "https://dnr.wisconsin.gov/x"
+_ok = [{"id": i, "season": n, "kind": k, "status": "published", "source_url": _dnr, **m} for i, n, k, m in (
+    ("crow", "Crow", "big", {"only": "open"}), ("goose", "Canada goose", "bird", {}), ("bobcat", "Bobcat", "big", {"permit": True}), ("fox", "Red and gray fox", "big", {"hours": "none", "hours_url": _dnr}),
+    ("coyote", "Coyote", "big", {"hours": "none", "hours_url": _dnr, "all_year": True}), ("partridge", "Hungarian partridge", "big", {"closed_counties": ["Clark", "Marathon", "Taylor"]}))]
+check(not season_rows(_ok) and len(season_rows([_ok[0], _ok[0]])) == 1 and len(season_rows([{**_ok[0], "id": None}])) == 1, f"OPEN1: season_rows() on good rows, a repeated id and a missing one: {season_rows(_ok)}")
+_one = {r["id"]: r for r in _ok}
+for _id, _chg, _want in (("crow", {"kind": "bird"}, "hours should be 'big'"), ("coyote", {"hours": None, "hours_url": None}, "hours should be 'none'"), ("bobcat", {"hours": "none", "hours_url": _dnr}, "hours should be 'big'"),
+                         ("goose", {"kind": "big"}, "hours should be 'bird'"), ("fox", {"hours_url": None}, "hours_url"), ("bobcat", {"permit": None}, "permit is for"), ("crow", {"season": "Snowshoe hare"}, "not in HOURS_OF"),
+                         ("partridge", {"closed_counties": ["Clark"]}, "closed_counties"), ("crow", {"all_year": True}, "all_year"), ("crow", {"status": "expected"}, "published"), ("crow", {"source_url": "https://example.com/"}, "its source"),
+                         ("fox", {"label": "Trapping too"}, "no trapping")):
     _got = season_rows([{k: v for k, v in {**_one[_id], **_chg}.items() if v is not None}])
     check(len(_got) == 1 and _want in _got[0], f"OPEN1: season_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
