@@ -30883,8 +30883,8 @@ OFF1_MUTANTS = {
     "the status line calls a slow county missing": ("const lead=un?offMsg(n,names,MAN.fresh,slowC(c)):", "const lead=un?offMsg(n,names,MAN.fresh):"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
     "a failed read is marked read": ("if(k==='ov'){mark(c.fips,false);", "if(k==='ov'){mark(c.fips,true);"),
-    "marked read before the read": ("let r,err=null;\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}",
-                                    "let r,err=null;if(k==='ov')mark(c.fips,true);\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    "marked read before the read": ("let r,err=null;\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if(",
+                                    "let r,err=null;if(k==='ov')mark(c.fips,true);\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if("),
     # Round 1 (silent-failure-hunter): marks belong to one tile generation and go with a removed land file.
     "marks outlive a retile": ("has=(m,f)=>OVG===GEN&&!!(", "has=(m,f)=>!!("),
     "a late read from an older generation counts": ("if(g<OVG)return;", ""),
