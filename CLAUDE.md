@@ -19,7 +19,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | `docs/ownership.md` | change ownership lines, public-land merging, label points / grid, `own-*.pmtiles`, or the page's property lines, highlight and owner labels |
 | `docs/names-api.md` | touch the names API: shards, `tools/names_publish.py` (stage / flip / off), its alerts, the manifest `names_api` switch, or the page's `napi*` / saved-area code |
 | `docs/workflows.md` | change `pages.yml` (the "Map data" workflow): the push gate, jobs, S3 publish report, `map-alert`, re-runs |
-| `docs/layers.md` | touch `layers.yml`, `tools/layers_s3.py`, `tools/layers_dem.py` + `data/layers-dem.json` (LY3 DEM build + source pin), `tools/layers_naip.py` + `data/layers-naip.json` (LY5 aerial photo build + source pin), `tools/contour_spike/` (LY2 contour harness) or the `/map/layers/` imagery / terrain files and their `index.json` |
+| `docs/layers.md` | touch `layers.yml`, `tools/layers_s3.py`, `tools/layers_dem.py` + `data/layers-dem.json` (LY3 DEM build + source pin), `tools/layers_naip.py` + `data/layers-naip.json` (LY5 aerial photo build + source pin, LY5c close-up photos), `tools/contour_spike/` (LY2 contour harness) or the `/map/layers/` imagery / terrain files and their `index.json` |
 | `docs/checks.md` | add or change a `tools/check.py` check, or need to know what a failing check covers |
 
 ## Repo map
