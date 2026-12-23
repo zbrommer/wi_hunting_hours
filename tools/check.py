@@ -2347,6 +2347,8 @@ for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlac
  out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'.bow'),d.map(x=>[x.querySelector('.bow')?'':text(x,'span'),text(x,'i')])]})]),p.$('hrs').hidden?'':text(p.$('hrs'),'b'),p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length,p.$('hrs').hidden?'':p.$('hrs').innerHTML])}
 process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
 
+LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the counties on Lake Michigan or Green Bay
+
 
 def shore_km(lat, lon):
     """How far a spot (lon west, as a negative number) is from the shore of Lake Michigan or Green Bay, by the state's own outline (the page has the counties')."""
@@ -2467,10 +2469,10 @@ def check_open1():
             zones[s] = {"S" if s == "duck" and q == "M" else q for q in {own, *(q for q, k in km.items() if k < .3)}}
         near = [s for s in zones if len(zones[s]) > 1]
         # What a spot adds: a zone it is surely in, a line it is near, a county with a rule of its own.
-        new = {("near", near[0])} if len(near) == 1 else {*((s, *v) for s, v in zones.items()), ("county", c if c in ("Clark", "Marathon", "Taylor") else shore_km(y, x) < 16.3)} if not near else set()
+        new = {("near", near[0])} if len(near) == 1 else {*((s, *v) for s, v in zones.items()), ("county", c if c in ("Clark", "Marathon", "Taylor") else c in LAKE_SIDE and shore_km(y, x) < 16.3)} if not near else set()
         if c and clear and not 15 < shore_km(y, x) < 18 and new - seen:
             seen |= new
-            spots.append({"at": f"{y:.4f}, {x:.4f}", "zone": "ABCDEF"[max(0, min(5, int(-x) - 87))], "area": "N" if c in NORTH else "S", "county": c, "lake": shore_km(y, x) < 16.3, "zones": zones})
+            spots.append({"at": f"{y:.4f}, {x:.4f}", "zone": "ABCDEF"[max(0, min(5, int(-x) - 87))], "area": "N" if c in NORTH else "S", "county": c, "lake": c in LAKE_SIDE and shore_km(y, x) < 16.3, "zones": zones})
     sides = {k: {frozenset(s["zones"][k]) for s in spots[1:]} for k in ("goose", "grouse", "rabbit", "deer")}
     check({"Clark", "Marathon", "Taylor"} <= {s["county"] for s in spots[1:]} and 10 < len(spots) < 30 and all(len(v) > 1 for v in sides.values()) and any(len(q) > 1 for v in sides.values() for q in v), f"OPEN1: the {len(spots)} spots don't cover the zones and both sides of a line")
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
@@ -2595,13 +2597,23 @@ def check_open1():
     def rows_of(page):
         r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [("Open Water Duck Zone" in str(x[1]), "Not in Clark, Marathon or Taylor" in str(x[1])) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
-    lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Near Lena": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False),
+    lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Near Lena": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False), "Brookfield": (False, False), "Near West Bend": (False, False),
              "Superior": (False, False), "43.0000, -87.5500": (True, True), "45.0500, -86.8000": (True, True), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
     shown_ = rows_of(t)
     check(shown_ == list(lake_.values()), f"/seasons/: Open Water ducks and partridge's county note by town: {dict(zip(lake_, shown_))}")
     for w, a_, b_ in (("ducks on the lake for a town far inland", "(s.town?25:16+s.km)/111.2", "99"), ("no ducks far out on the lake", "!(co||countyAt(la,lo))||shore()", "shore()"), ("no ducks on the lake by the lake", "(s.town?25:16+s.km)/111.2", "0"), ("partridge's counties told everywhere", "?{...r,label:''}:r)", "?r:r)"), ("partridge's counties never told", "n=>r.closed_counties.includes(n))?{", "n=>false)?{")):
         check(t.count(a_) == 1 and rows_of(t.replace(a_, b_)) != shown_, f"/seasons/: a broken copy wasn't told: {w}")
     check((x_ := "?'later':'earlier'") in t and beside(t.replace(x_, "?'earlier':'later'"), ("2026-12-20", "Cedarburg", "B", "S"))[0][0] == [by_("Cedarburg", 88, "later")], "/seasons/: a line warning with the wrong direction wasn't told")
+    # The shore only ever takes the lake's ducks away: over every town, "Near" each and a grid, none has them that the counties alone (the rule before) wouldn't give them to.
+    where = [{"wiPlace": w + p[0], "wiRegion": "N" if p[1] in NORTH else "S", "wiZone": sp.zone_of(p[3])} for p in pl_ for w in ("", "Near ")]
+    where += [{"wiPlace": f"{la / 10:.4f}, -{lo / 10:.4f}", "wiRegion": "S", "wiZone": sp.zone_of(lo / 10)} for la in range(425, 471) for lo in range(868, 929)]
+    def ducks(page):
+        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), w] for w in where]}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+        return {w["wiPlace"] for w, x in zip(where, json.loads(r.stdout)[0]) if "Open Water Duck Zone" in str(x[1])} if not r.returncode else check(False, f"/seasons/: the lake's ducks by town: {r.stderr[-300:]}") or set()
+    both_ = "countyNear(s,'lakeco',n=>LAKECO.has(n))&&s.at.some("
+    has_, before, loose = par_map(ducks, [t, t.replace(both_, both_.replace("&&", "||false&&")), t.replace(both_, "s.at.some(")])
+    check(t.count(both_) == 1 and has_ < before and len(has_) > 100 and loose - before and {"Milwaukee", "Green Bay"} <= has_ and not {"Brookfield", "Near West Bend"} & has_,
+          f"/seasons/: the lake's ducks: {len(has_)} places, {len(before)} by the counties alone, new ones {sorted(has_ - before)[:5]}, in the broken copy {len(loose - before)}")
     # A spot within 10 miles of the shore is kept as "Near" its nearest town (by the town's place now, by its ZIP area before Dec 2026): that town is within 15.
     pts, far_ = [[(p[2] + (p[6] / 1e3 if k and len(p) > 6 else 0), -p[3] - (p[7] / 1e3 if k and len(p) > 6 else 0), p[0]) for p in pl_ if k or not (len(p) > 9 and p[9])] for k in (0, 1)], {}
     by_shore = [(la / 50, lo / 50) for la in range(2125, 2276) for lo in range(-4430, -4344) if shore_km(la / 50, lo / 50) <= 16.3]
