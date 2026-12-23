@@ -104,7 +104,8 @@ function tapNext(p){const h=markHits(p);if(meAt(p))h.push('me');h.push('');if(h.
 // place part of the way there (aimAt).
 let MKAIM=null;
 const aimAt=()=>MKAIM||map.getCenter();
-function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR==='move'){map.easeTo({center:e.lngLat},{lm1:true});const a=e.lngLat;MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null});return}
+function aimTo(a){map.easeTo({center:a},{lm1:true});MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null})}
+function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR==='move'){aimTo(e.lngLat);return}
   const h=tapNext(e.point),m=markBy(h);if(m)markShow(m);else if(h==='me')meShow();else show(e.lngLat.lat,e.lngLat.lng,'')}
 
 // ---- a saved spot in the tap sheet ----

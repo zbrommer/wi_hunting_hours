@@ -11,10 +11,11 @@ let MEA=null,MSV=null;
 const meaYd=(a,b)=>cwdKm(a.lat,a.lon,b.lat,b.lon)*1000*YD;
 const meaTxt=yd=>yd<100?`${Math.round(yd)} yd`:yd<3520?`${(Math.round(yd/5)*5).toLocaleString('en-US')} yd`:`${(yd/1760).toFixed(yd<17600?2:1)} mi`;
 const meaAlso=yd=>yd<100?`${Math.round(yd*3)} ft`:yd>=880&&yd<3520?`${(yd/1760).toFixed(2)} mi`:'';
-const meaMid=()=>{const c=map.getCenter();return {lat:c.lat,lon:c.lng}};
+// aimAt: a tapped place counts at once, while the map is still gliding to it.
+const meaMid=()=>{const c=aimAt();return {lat:c.lat,lon:c.lng}};
 const meaSum=p=>p.reduce((s,x,i)=>i?s+meaYd(p[i-1],x):0,0);
 // The saved spot under the cross-hair, or null.
-const meaSpot=()=>{const q=map.project(map.getCenter());let b=null,d=MEA_NEAR;for(const m of MARKS){const p=map.project([m.lon,m.lat]),e=Math.hypot(p.x-q.x,p.y-q.y);if(e<=d){d=e;b=m}}return b};
+const meaSpot=()=>{const q=map.project(aimAt());let b=null,d=MEA_NEAR;for(const m of MARKS){const p=map.project([m.lon,m.lat]),e=Math.hypot(p.x-q.x,p.y-q.y);if(e<=d){d=e;b=m}}return b};
 function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
   if(!markPlace('measure','<div class="seg two" role="group" aria-label="What to measure"><button type="button" class="btn" data-tb="line">Line</button><button type="button" class="btn" data-tb="ring">Ring</button></div>'+
     '<div class="mea"><b id="meabig"></b><span id="measub"></span></div>'+
@@ -25,19 +26,20 @@ function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
   MEA={ring:false,pts:l?[{lat:l.lat,lon:l.lng,me:true}]:[],yd:200,at:null};
   const f=barEnd;barEnd=()=>{f();MEA=null;meaDraw()};$('tbar').onclick=meaClick;meaShow();
   mkSay(`Measuring a line${l?' from where you are':''}. Move the map; Enter adds a point at the cross-hair. Escape ends it.`)}
-// The bar's parts for a line or a ring, then its words and the drawing.
-function meaShow(){const r=MEA.ring;for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
+// The bar's parts for a line or a ring, then its words and the drawing. A taller or shorter bar moves the cross-hair on the
+// screen, so the map moves with it: the place under it stays.
+function meaShow(){const r=MEA.ring,c=aimAt();for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
   for(const b of $('tbar').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(+b.dataset.size===MEA.yd));
-  $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;meaDraw();fitSheet()}
+  $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();const n=map.getCenter();if(!map.isMoving()&&(n.lat!==c.lat||n.lng!==c.lng))map.jumpTo({center:[c.lng,c.lat]},{lm1:true});meaDraw()}
 function meaWords(){const p=MEA.pts,set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
   if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('measub',MEA.at?'every way from where you set it':m?`every way from ${m.label}`:'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
   set('meaadd','Add point');if(!p.length){set('meabig','0 yd');set('measub','Put the cross-hair on the start');return}
   const a=p[p.length-1],c=meaMid(),leg=meaYd(a,c),all=meaSum(p)+leg,dir=leg<1?'':', '+cwdDir(a.lat,a.lon,c.lat,c.lon,true),also=meaAlso(all);
   set('meabig',meaTxt(all));set('measub',(also?also+' · ':'')+(p.length>1?`last leg ${meaTxt(leg)}`:a.me?'from you':'to the cross-hair')+dir)}
-// A point at the cross-hair, or where the map was tapped; the second tap of a double tap adds none.
+// A point at the cross-hair, or where the map was tapped (the map then glides there, so the line ends in it); the second tap of a double tap adds none.
 function meaAdd(c){const p=MEA.pts,l=p[p.length-1];if(l){const a=map.project([l.lon,l.lat]),b=map.project([c.lon,c.lat]);if(Math.hypot(a.x-b.x,a.y-b.y)<MEA_TAP)return}
   p.push(c);meaDraw();mkSay(p.length>1?`Point added. ${meaTxt(meaSum(p))}.`:'The line starts here.')}
-function meaTap(e){if(MEA.ring){map.easeTo({center:e.lngLat},{lm1:true});return}meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng})}
+function meaTap(e){const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
 function meaGo(){if(!MEA.ring){meaAdd(meaMid());return}const m=meaSpot();if(m){meaKeep(m,MEA.yd);return}MEA.at=meaMid();meaDraw();mkSay(`${MEA.yd} yard ring set.`)}
 function meaClick(e){const b=e.target.closest('button');if(!b||!MEA)return;const k=b.dataset.tb;
   if(k==='done'){barHide();$('menubtn').focus()}else if(k==='line'||k==='ring'){MEA.ring=k==='ring';meaShow()}else if(k==='undo'){MEA.pts.pop();meaDraw()}else if(k==='add')meaGo();
@@ -51,8 +53,9 @@ async function meaKeep(m,yd){if(MKBUSY)return;MKBUSY=true;let n=null,err=null;tr
   markSelect(n);saidBar({k:n.kind,h:yd?`${yd} yd ring on ${n.label}`:`No ring on ${n.label}`,s:n.kept===false?'':'Kept on this phone',undo:()=>meaKeep(n,m.ring)})}
 const ringHtml='<h4 class="rgh" id="rgh"></h4><div class="seg rg" id="rgs" role="group" aria-labelledby="rgh">'+[0,...MEA_SIZES].map(y=>`<button type="button" class="btn" data-ring="${y}">${y?y+(y===300?' yd':''):'Off'}</button>`).join('')+'</div><p class="fine" id="rgn" role="status"></p>';
 function ringSync(m){$('rgh').textContent='Distance ring'+(m.ring&&!MEA_SIZES.includes(m.ring)?`: ${m.ring} yd`:'');$('rgn').textContent=m.ring===100?MEA_RULE:'';for(const b of $('rgs').querySelectorAll('[data-ring]'))b.setAttribute('aria-pressed',String(+b.dataset.ring===(m.ring||0)))}
-$('panel').addEventListener('click',async e=>{const b=e.target.closest('[data-ring]'),m=markBy(MKSEL);if(!b||!m||MKBUSY)return;MKBUSY=true;
-  try{ringSync(await markEdit(m,{ring:+b.dataset.ring||null}))}catch(x){$('rgn').textContent=notChanged(m,x)}finally{MKBUSY=false}});
+// The write can take seconds: its answer goes to the sheet only if that still shows this spot; a failed one is always said.
+$('panel').addEventListener('click',async e=>{const b=e.target.closest('[data-ring]'),m=markBy(MKSEL),here=()=>MKSEL===m.id&&!$('spot').hidden&&$('rgn');if(!b||!m||MKBUSY)return;MKBUSY=true;
+  try{const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}catch(x){const t=notChanged(m,x);if(here())$('rgn').textContent=t;else if($('spot').hidden&&!dlg)saidBar({k:m.kind,h:`${m.label} has no new ring`,s:t,bad:true});else mkSay(t)}finally{MKBUSY=false}});
 
 // ---- drawing: every kept ring, and what is being measured; again on every map move ----
 function meaDraw(){if(!map)return;if(MEA)meaWords();const rings=MARKS.filter(m=>m.ring).map(m=>[m,m.ring]);

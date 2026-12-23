@@ -23617,7 +23617,7 @@ t('the words for a distance',meaTxt(62.4)==='62 yd'&&meaAlso(62.4)==='187 ft'&&m
 await reset();LS.clear();clear();meaOpen();await tick();t('no position: the line starts at the first point',BAR==='measure'&&MEA.pts.length===0&&big()==='0 yd'&&!$('cross').hidden);
 map.c=[lo0,la0];bar({tb:'add'});map.c=[lo0,la0+.01];map.fire('move');t('the number follows the cross-hair',big()==='1,215 yd'&&sub()==='0.69 mi · to the cross-hair, N');
 bar({tb:'add'});map.c=[lo0+.001,la0+.01];map.fire('move');t('with a bend: all of it, and the last leg',MEA.pts.length===2&&big()==='1,305 yd'&&/last leg 87 yd, E$/.test(sub()));
-{const n=MEA.pts.length;await tapPx(60,500);const a=MEA.pts.length,c=map.c.join();await tapPx(63,502);t('a tap adds a point there and opens nothing; a double tap adds one',a===n+1&&MEA.pts.length===a&&BAR==='measure'&&!lastShow&&map.c.join()===c)}
+{const n=MEA.pts.length;await tapPx(60,500);const a=MEA.pts.length,c=map.c.join();await tapPx(63,502);t('a tap adds a point there and opens nothing; a double tap adds one',a===n+1&&MEA.pts.length===a&&BAR==='measure'&&!lastShow&&map.isMoving());t('and the line ends in it, during the glide too',/last leg 0 yd$/.test(sub()));await idle();t('then as well',/last leg 0 yd$/.test(sub())&&map.c.join()!==c)}
 bar({tb:'undo'});t('Undo takes the last point',MEA.pts.length===2&&/class="g"/.test(CLK2()));bar({tb:'done'});t('Done clears it',BAR===''&&MEA===null&&CLK2()===''&&$('cross').hidden);
 t('measuring stores, sends and counts nothing',LS.size===0&&CNT.length===0&&ASK.filter(p=>p[0]!=='l').length===0);
 await reset();await here(la0,lo0);clear();LS.clear();meaOpen();await tick();await idle();t('with a fresh position the line starts there',MEA.pts.length===1&&MEA.pts[0].me&&MEA.pts[0].lat===la0&&/from you/.test(sub()));
@@ -23626,19 +23626,22 @@ map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label s
 await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
 {const r=+/class="g"[^>]* r="([\d.]+)"/.exec(CLK2())[1],p=map.project([lo0,la0]),q=map.unproject([p.x+r,p.y]);t('drawn to scale',near(cwdKm(la0,lo0,q.lat,q.lng)*1000*YD,200,.5))}
 bar({size:'100'});t('at 100 yards the rule shows',!$('mearule').hidden&&MEA.yd===100);bar({yd:'25'});t('not at 125',$('mearule').hidden&&MEA.yd===125);for(let i=0;i<9;i++)bar({yd:'-25'});const lo=MEA.yd;for(let i=0;i<60;i++)bar({yd:'25'});t('from 25 to 1,000 yards',lo===25&&MEA.yd===1000&&big()==='1,000 yd');bar({size:'300'});
+{const q=map.unproject([90,300]);await tapPx(90,300);bar({tb:'add'});t('a ring set during the glide is where the map was tapped',map.isMoving()&&near(MEA.at.lat,q.lat,1e-9)&&near(MEA.at.lon,q.lng,1e-9));await idle();MEA.at=null;map.c=[lo0,la0]}
+{const h0=$('tbar').h;$('tbar').h=80;fitSheet();await idle();map.c=[lo0,la0];$('tbar').h=200;bar({size:'100'});await idle();t('a taller bar: the same place under the cross-hair',near(map.c[1],la0,1e-7)&&near(map.c[0],lo0,1e-7)&&padNow.bottom>=200);$('tbar').h=h0;bar({size:'300'});map.c=[lo0,la0]}
 bar({tb:'add'});{const h=CLK2();map.c=[lo0+.001,la0];map.fire('move');t('a set ring stays where it was set',sub()==='every way from where you set it'&&MEA.at.lon===lo0&&CLK2()!==h)}
 map.c=[TAP.lon,TAP.lat+.00005];map.fire('move');t('near a spot it can be kept on it',$('meaadd').textContent==='Keep on Oak ridge');bar({tb:'add'});for(let i=0;i<6;i++)await tick();
 t('kept: stored with the spot, said, and drawn after Done',MARKS[0].ring===300&&MARKS[0].label==='Oak ridge'&&BAR==='said'&&MEA===null&&(CLK2().match(/<circle/g)||[]).length===3);
 t('a ring is never in a sent link or its text',!/300/.test(sendText(MARKS[0])));
 markShow(MARKS[0]);await tick();{const b={dataset:{ring:'100'}},pc=async v=>{b.dataset.ring=v;$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});for(let i=0;i<6;i++)await tick()};await pc('100');t('the sheet’s ring: 100, with the rule',MARKS[0].ring===100&&$('rgn').textContent===MEA_RULE);await pc('0');t('and Off',MARKS[0].ring===null&&$('rgn').textContent===''&&CLK2()==='')}
 MARKS=[{...TAP}];markShow(MARKS[0]);await tick();{const b={dataset:{ring:'200'}};$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});for(let i=0;i<9;i++)await tick();t('a ring the phone didn’t take is said',!MARKS[0].ring&&/isn’t saved/.test($('rgn').textContent))}
+await reset();MARKS=[{...TAP,kept:false},{...GPS,kept:false}];markShow(MARKS[0]);await tick();{const b={dataset:{ring:'100'}},me=markEdit;let go=null;markEdit=async(m,c)=>{await new Promise(f=>go=f);return me(m,c)};$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});await tick();markShow(MARKS[1]);await tick();go();for(let i=0;i<4;i++)await tick();markEdit=me;t('an answer that comes after another spot was opened stays out of its sheet',MARKS[0].ring===100&&$('rgn').textContent==='')}
 await reset();map=null;meaOpen();await tick();t('no map: said',BAR==='said'&&MEA===null);
 """
 FT4_MUTS = [
     ("measuring counted", "MEA={ring:false,", "countEv('map-measure');MEA={ring:false,", "measuring stores, sends and counts nothing"),
     ("a measured line stored", "p.push(c);meaDraw();", "p.push(c);localStorage.setItem('wiLine',JSON.stringify(p));meaDraw();", "measuring stores, sends and counts nothing"),
     ("the ring in the text", "const sendText=p=>`${p.label}: ", "const sendText=p=>`${p.label} ${p.ring}: ", "a ring is never in a sent link or its text"),
-    ("a failed ring shown as kept", "try{ringSync(await markEdit(m,{ring:+b.dataset.ring||null}))}", "try{m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
+    ("a failed ring shown as kept", "const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}", "m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
 ]
 
 

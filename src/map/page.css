@@ -124,7 +124,7 @@ a{color:var(--blazeInk)}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
-.mea{display:flex;align-items:baseline;gap:12px;margin-top:10px}.mea b{flex:none;font:700 38px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.mea span,#meaadd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mea span{flex:1;font-size:15px;color:var(--mute)}
+.mea{display:flex;align-items:baseline;gap:12px;margin-top:10px}.mea b{flex:none;font:700 38px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.mea span,#meaadd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#meaadd{display:block}.mea span{flex:1;font-size:15px;color:var(--mute)}
 /* The bar's height never depends on a name or a number: a taller bar would move the cross-hair. */
 .seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:56px;padding:0 4px}.acts.meab{flex-wrap:nowrap}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;justify-content:center}#mearule{margin-top:8px;color:var(--ink);font-size:14px}
 .rgh{margin:14px 0 6px;font-size:16px}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{min-height:48px;padding:0 4px;justify-content:center}#rgn:empty{display:none}
