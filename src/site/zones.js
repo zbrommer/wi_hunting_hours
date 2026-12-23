@@ -10,26 +10,33 @@ const typed=s=>{const zip=/\d/.test(s);s=s.replace(/^[\s,]*wisc?\.?[\s,]*(?=\d)/
   return zip?s.replace(/^[\s,]*(wisc?|wi|wisconsin)[\s,.]*$/i,'').replace(/^[\s,]*wi[\s,.]+/i,''):s};
 let T=null,asked=null;  // a town: [name, county, area, zone, the zone line it is close to or 0, 1 = near the area line, other spellings]
 const isTown=s=>{const x=norm(s);return !!T&&T.some(t=>[t[0],...(t[6]||'').split('|')].some(v=>v&&norm(v)===x))};
-const load=()=>T||asked||(asked=fetch('towns.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(t=>{T=t;look()})
-  .catch(()=>{asked=null;if(q.value.trim())list.innerHTML='<p>The town list didn’t load. Check your signal, then type again.</p>'}));
+// For a screen reader, once the typing has paused for a second, and only when it changed: how many towns are listed, or the line in their place.
+let sayT;const say=n=>{clearTimeout(sayT);sayT=setTimeout(()=>{const p=list.querySelector('p'),s=p?p.textContent:!n||!list.innerHTML?'':n===1?'1 town found.':n>6?`${n} towns found. The first 6 are listed.`:`${n} towns found.`;if($('say').textContent!==s)$('say').textContent=s},1000)};
+// The list is given up after 10 seconds, wherever it stopped.
+const load=()=>{if(T||asked)return;const ac=new AbortController(),to=setTimeout(()=>ac.abort(),1e4);
+  asked=fetch('towns.json',{signal:ac.signal}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(t=>{T=t;look()})
+    .catch(()=>{asked=null;if(q.value.trim()){list.innerHTML='<p>The town list didn’t load. Check your signal.</p><button type="button" class="r" data-again>Try again</button>';say(0)}}).finally(()=>clearTimeout(to))};
 function look(){
+  say(0);
   // A ZIP or anything else without letters: say what to type (the list has no ZIPs).
   const x=norm(typed(q.value));if(x.length<2){list.innerHTML=/[^a-z.'’\s-]/i.test(q.value)?'<p>Type a town name.</p>':'';return}
   if(!T){list.innerHTML='<p>Loading the town list…</p>';load();return}
   const hits=[];T.forEach((t,i)=>{const n=[t[0],...(t[6]||'').split('|').filter(Boolean)].map(norm);if(n.some(v=>v.startsWith(x)))hits.push([0,i]);else if(n.some(v=>v.includes(x)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||T[a[1]][0].localeCompare(T[b[1]][0]));
-  list.innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" data-i="${i}"><span>${esc(T[i][0])}</span><span>${esc(T[i][1])} Co.</span></button>`).join('')||'<p>No match. Try a nearby town.</p>'}
+  list.innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" data-i="${i}"><span>${esc(T[i][0])}</span><span>${esc(T[i][1])} Co.</span></button>`).join('')||'<p>No match. Try a nearby town.</p>';say(hits.length)}
 const chart=(hash,text)=>{const c=$('tochart');c.setAttribute('href',c.getAttribute('href').split('#')[0]+hash);c.querySelector('span').textContent=text};
 function pick(t){
-  const [name,county,a,z,line,near]=t,add=ADD[z];q.value=name;list.innerHTML='';
+  const [name,county,a,z,line,near]=t,add=ADD[z];q.value=name;list.innerHTML='';say(0);
   ans.innerHTML=`<p><b>${esc(name)}</b> (${esc(county)} Co.): <b>${AREA[a]} area, Zone ${z}</b>. ${add?`Add ${add} minutes to every time on the ${AREA[a]} chart.`:`Use the ${AREA[a]} chart’s times as they are.`}</p>`+
     (line?`<p><b>This is close to a zone line</b> (${line}° W). If you’re hunting on the other side of it, use that zone.</p>`:'')+
     (near?'<p><b>This town is near the line between the Northern and Southern areas</b> (a county line). If you’re hunting in the next county, check its area.</p>':'');
   chart(`#${AREA[a].slice(0,5).toLowerCase()}-${z.toLowerCase()}`,`See the chart for ${AREA[a]} area, Zone ${z}`);
   ans.focus()}
+// A row: a town, or "Try again" (the button goes, so the focus is put back in the box; the words said are cleared, so a second failure is heard too).
+const go=b=>{if(b.dataset.i)return pick(T[+b.dataset.i]);$('say').textContent='';q.focus();load();look()};
 q.addEventListener('focus',load);q.addEventListener('input',()=>{ans.innerHTML='';chart('','See the chart for your zone');look()});
-q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const b=list.querySelector('button');if(b)pick(T[+b.dataset.i])});
-list.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(T[+b.dataset.i])});
+q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const b=list.querySelector('button');if(b)go(b)});
+list.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b)});
 // Arrow keys go through the list, and up from the first town back to the box.
 for(const el of [q,list])el.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,b=[...list.querySelectorAll('button')],i=b.indexOf(document.activeElement)+d;if(!d||!b.length||i<-1)return;e.preventDefault();(i<0?q:b[Math.min(i,b.length-1)]).focus()});
 $('find').hidden=false;

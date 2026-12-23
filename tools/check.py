@@ -1070,6 +1070,8 @@ for(const b of ['#regions [data-r="S"]','#zones [data-z="C"]']){type(q,'48.5, -8
 type(q,'44.5, -89');t('a match clears the answer',seen(q,'qsay')===''&&!!q.$('sugg').querySelector('button'));for(const [x,w] of Object.entries(TOWNS)){type(q,x);const b=q.$('sugg').querySelector('button'),g=b?b.innerHTML.split('<')[0]:/^Type a town name/.test(seen(q,'qsay'))?'':null;t('a town typed with its state or ZIP: '+x,g===w,g)}
 type(q,'e');t('one letter',seen(q,'sugg')+seen(q,'qsay')==='');
 type(q,'eau');q.$('q').focus();const at=['ArrowDown','ArrowDown','ArrowUp','ArrowUp','ArrowUp'].map(k=>(key(k),on()));t('the arrow keys in the town list',JSON.stringify(at)==='[0,1,0,"q","q"]',JSON.stringify(at))}
+{const q=mk(N),pause=()=>new Promise(r=>setTimeout(r,60)),said=[];q.$('asktown').click();for(const w of [['w','wa','wau','wausau'],['eau clai'],['eau clair'],['wa'],['zzzz'],['wausau']]){for(const x of w){type(q,x);if(x!==w[w.length-1]&&seen(q,'qn'))said.push('early '+x)}await pause();said.push(seen(q,'qn'))}
+type(q,'44.5, -89');await pause();const spot=seen(q,'qn');type(q,'eau cl');q.$('sugg').querySelector('button').click();await pause();said.push(seen(q,'qn'));t('a place from typed coordinates is announced',spot==='1 place found.',spot);const n=q.$('qn');t('the towns found are announced once the typing pauses',n.getAttribute('role')==='status'&&!n.hidden&&said.length===7&&said[0]==='2 towns found.'&&said[1]==='1 town found.'&&said[2]===said[1]&&/^\d\d+ towns found\. The first 6 are listed\.$/.test(said[3])&&said[4]===''&&said[5]==='2 towns found.'&&said[6]==='',JSON.stringify(said))}
 {const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
 {const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
 for(const l of ['?area=S','?zone=C','?type=bird','?area=S&zone=X&place=Beloit'])t('a link with half a spot',example(mk(N,{search:l})));
@@ -1106,7 +1108,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=$('standbtn').hidden=first;", "$('standbtn').hidden=first;"), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=$('standbtn').hidden=first;", "$('standbtn').hidden=first;"), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -1181,6 +1183,8 @@ for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentP
   // At 320 px with large text the note would cover how to leave: it waits for that to go, then shows (and is announced).
   const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();for(let i=0;i<200&&p.$('tbnote').hidden;i++)await new Promise(r=>setTimeout(r,1));t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();await wait();p.leave();p.clock.t+=7000;let up='';for(let i=0;i<15;i++){await wait();if(!p.$('tbnote').hidden)up=tx(p,'tbnote')}t('left before a note was due: it is dropped',!up&&/Couldn’t get a location fix/.test(tx(p,'herenote')),up)}
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();const early=!p.$('tbnote').hidden;p.leave();t('left before a new spot was told: told at once',!early&&!p.$('tbnote').hidden&&/^Spot set: Near/.test(tx(p,'tbnote')),tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 // A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
 {let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:44.68,longitude:-90.001,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();await wait();done();const now=!p.$('stand').open&&p.$('settings').open;await wait();await wait();
@@ -1222,6 +1226,7 @@ def check_in11():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
     muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
             "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
+            "left before a note was due": ("here||note(msg)", "note(msg)"), "left before a new spot was told": ("note.out?.();", ""),
             "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
             "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
             "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
@@ -1241,7 +1246,9 @@ timed(check_in11)
 IN5_JS = r"""const {page}=require(process.argv[1]),{pages,spots,cases,plain}=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const at=d=>Date.parse(d+':00-06:00'),NAME={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'};
 const list=(p,i)=>[...p.$(i).innerHTML.matchAll(/<li class="r"><span>(.*?)<\/span><i>(.*?)<\/i><\/li>/g)].map(m=>[...m[1].split('<small>').map(x=>x.replace(/<[^>]+>/g,'')),m[2]]);
-const note=p=>p.$('znote').hidden?'':p.$('znote').textContent;
+const note=p=>p.$('znote').hidden?'':p.$('znote').textContent,HAND='Only an area and a zone are set, so dates for every zone are listed. Pick a town or spot to see only yours.';
+// The day in the worker's copy (data-kept), and what the page says by the season dates.
+const oldSay=(H,now,kept)=>{const p=mk(kept?H.replace('<div id="card"','<div id="card" data-kept="'+at(kept)+'"'):H,at(now),{wiZone:'C',wiRegion:'S',wiPlace:'Madison',wiKind:'big'});return p.$('opener').hidden||p.$('oldnote').hidden?'':p.$('oldnote').textContent};
 const mk=(H,now,ls,o)=>{const p=page(H,{now,ls,...o});p.code.forEach(c=>p.run(c));return p};
 const type=(p,la,lo)=>{p.$('q').value=`${la}, ${lo}`;p.$('q').dispatchEvent({type:'input'});p.$('sugg').querySelector('button').click()};
 // Rows that all open today, so each one that applies is on the list, with a label of its own when its side isn't sure.
@@ -1270,9 +1277,10 @@ for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onl
 // Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
 // isn't in the saved zone) the lists are the ones of a page that knows no zones.
 for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
-  const a=mk(H,at(d+'T12:00'),{...ls,wiKind:kind}),b=mk(plain,at(d+'T12:00'),{...ls,wiKind:kind});t('without a place, the rows as they were',['onlist','oplist'].every(i=>a.$(i).innerHTML===b.$(i).innerHTML)&&!note(a),`${d} ${kind} ${JSON.stringify(ls)}`)}
+  const a=mk(H,at(d+'T12:00'),{...ls,wiKind:kind}),b=mk(plain,at(d+'T12:00'),{...ls,wiKind:kind});t('without a place, the rows as they were',['onlist','oplist'].every(i=>a.$(i).innerHTML===b.$(i).innerHTML)&&(!note(a)||note(a)===HAND&&ls.wiZone&&!ls.wiPlace),`${d} ${kind} ${JSON.stringify(ls)}`)}
 // Picking a zone by hand after a town takes the place away, and with it the zones.
-{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&!note(p),JSON.stringify(list(p,'onlist')))}
+{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&note(p)===HAND&&!note(mk(H,at('2026-12-01T12:00'),{}))&&!note(mk(H,at('2027-04-22T12:00'),{wiZone:'C',wiRegion:'S',wiMode:'turkey',wiKind:'bird'})),JSON.stringify(list(p,'onlist')))}
+{const g=[['2026-12-04T12:00','2026-11-03T12:00'],['2026-12-03T11:00','2026-11-03T12:00'],['2026-12-04T12:00',''],['2027-01-05T12:00','2026-11-03T23:30'],['2026-11-03T12:00','2026-12-04T12:00']].map(x=>oldSay(H,...x));t('a copy over 30 days old says its day',JSON.stringify(g)===JSON.stringify(['Saved on this device Nov 3. Season dates may have changed since.','','','Saved on this device Nov 3, 2026. Season dates may have changed since.','']),JSON.stringify(g))}
 // Nothing more is saved, counted or asked for than by a page that knows no zones. The GPS fix itself is used, and its accuracy.
 {const geo=(acc,la=44.62,lo=-90.30)=>({getCurrentPosition:f=>f({coords:{latitude:la,longitude:lo,accuracy:acc}})}),run=(h,acc,la,lo)=>{const p=mk(h,at('2026-12-01T12:00'),{wiKind:'bird'},{geo:geo(acc,la,lo)});p.$('loc').click();return p},a=run(H,20),b=run(plain,20),c=run(H,3000);
 t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([...b.store])&&JSON.stringify(a.counts)===JSON.stringify(b.counts)&&!/44\.6|90\.3/.test(JSON.stringify([...a.store])),JSON.stringify([...a.store]));
@@ -1360,6 +1368,7 @@ def check_in5():
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
             "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
+            "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
@@ -1678,8 +1687,8 @@ def check_pages():
         check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
         if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
-            check(own.count("fetch('towns.json')") == 1, "/zones/: the town search asks for towns.json and nothing else")
-            own = own.replace("fetch('towns.json')", "")
+            check(own.count("fetch('towns.json',{signal:ac.signal})") == 1, "/zones/: the town search asks for towns.json and nothing else")
+            own = own.replace("fetch('towns.json',{signal:ac.signal})", "")
         check(not outside(own), f"{w}: asks another site for something or counts something: {outside(own)}")
         kept = stored(own.replace(gate.replace("__ROOT__", up), ""))
         check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
@@ -1925,19 +1934,21 @@ timed(check_chart)
 
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
 ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
-const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
+const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s==='p'){const m=/<p>(.*?)<\/p>/.exec(this.innerHTML);return m&&{textContent:m[1]}}if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m?{dataset:{i:m[1]}}:/data-again/.test(this.innerHTML)?{dataset:{again:''}}:null}});
 (async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
   const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
-  const fetch=async u=>{asks.push(u);if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
-  new Function('document','localStorage','Date','fetch','setInterval','addEventListener',js)(doc,st,D2,fetch,()=>0,()=>{});
+  const TM=new Map();let tn=0;const later=(f,ms)=>{TM.set(++tn,[f,ms]);return tn},drop=i=>TM.delete(i),pass=ms=>{for(const [i,[f,m]] of [...TM])if(m<=ms){TM.delete(i);f()}};
+  const fetch=async(u,o)=>{asks.push(u);if(r.stall&&!up)return{ok:true,json:()=>new Promise((k,no)=>o.signal.addEventListener('abort',()=>no(new Error('AbortError'))))};if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
+  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,()=>{},later,drop);
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
   for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
     if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
+    if(s.pass){pass(s.pass);await tick();await tick()}if(s.again){E.list.on.click({target:{closest:()=>({dataset:{again:''}})}});await tick();await tick()}
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
-    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
+    shown.push({told:E.say?E.say.textContent:'',list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
   const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
@@ -2068,6 +2079,22 @@ def check_zones_deer():
     if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
         return
     s, (off, on) = got[0]["shown"], got[1]["shown"]
+    # The list given up after 10 seconds, "Try again", and what a screen reader hears: once typing pauses, not on every key.
+    hear = lambda page, n=99: play(page, [{"towns": towns, "up": False, "stall": 1, "steps": [{"type": "wausau"}, {"pass": 1000}, {"pass": 10000}, {"pass": 1000}, {"up": 1, "again": 1}, {"pass": 1000}, {"type": "e"}, {"type": "ea"}, {"type": "eau"}, {"pass": 1000}, {"type": "wa"}, {"pass": 1000}, {"type": "zzzz"}, {"pass": 1000}, {"pick": i["plain"]}, {"pass": 1000}][:n]}])
+    h, gave = hear(zt), "The town list didn’t load. Check your signal."
+    x = h[0]["shown"] if h else [{}] * 16
+    # A second failure within the second is said again: the words go at the tap and come back.
+    twice = lambda page: [y["told"] for y in (play(page, [{"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"pass": 1000}, {"again": 1}, {"pass": 1000}]}]) or [{"shown": [{"told": ""}] * 4}])[0]["shown"]]
+    check(twice(zt)[1:] == [gave, "", gave] and twice(zt.replace("$('say').textContent='';", ""))[2] == gave, f"/zones/: Try again that fails again at once is announced again: {twice(zt)}")
+    # With one letter typed there is nothing to list yet: the button still asks again.
+    one = play(zt, [{"towns": towns, "up": False, "stall": 1, "steps": [{"type": "w"}, {"focus": 1}, {"pass": 10000}, {"up": 1, "again": 1}, {"type": "wausau"}]}])
+    check(bool(one) and "Try again" in one[0]["shown"][2]["list"] and len(one[0]["asks"]) == 2 and one[0]["shown"][3]["list"] == "" and "Wausau" in one[0]["shown"][4]["list"], "/zones/: Try again with one letter typed asks for the list again")
+    told = [y.get("told") for y in x]
+    check(bool(h) and "Loading the town list…" in x[1]["list"] and told[1] == "Loading the town list…" and x[2]["list"] == f'<p>{gave}</p><button type="button" class="r" data-again>Try again</button>' and told[3] == gave and h[0]["asks"] == ["towns.json"] * 2
+          and "Wausau" in x[4]["list"] and x[4]["at"] == "box" and told[5] == told[6] == told[7] == told[8] == "2 towns found." and re.fullmatch(r"\d towns found\.", told[9]) and re.fullmatch(r"\d\d+ towns found\. The first 6 are listed\.", told[11]) and told[13] == "No match. Try a nearby town." and told[15] == "",
+          f"/zones/: the town list's limit, Try again, or what is announced: {told} {[y.get('list', '')[:60] for y in x[:5]]}")
+    check(zt.count("setTimeout(()=>ac.abort(),1e4)") == 1 and (b := hear(zt.replace("setTimeout(()=>ac.abort(),1e4)", "0"), 4)) and "Try again" not in b[0]["shown"][3]["list"], "/zones/: a town list that never gives up wasn't reported")
+    check('<div id="list"></div><p class="vh" id="say" role="status"></p>' in zt, "/zones/: the search's line for screen readers")
     check(got[0]["before"] == 0 and got[0]["asks"] == ["towns.json"] and got[1]["asks"] == ["towns.json"] * 2 and not got[0]["wrote"] and got[0]["find"] is False, "/zones/: the town list is asked for once, on first use, again after a failure, and nothing is stored")
     check(s[1]["list"] == "" and "Eau Claire" in s[2]["list"] and "No match" in s[8]["list"] and f'data-i="{i["alias"]}"' in s[7]["list"] and "didn’t load" in off["list"] and "Wausau" in on["list"], "/zones/: what the search lists")
     check(s[7]["href"] == s[9]["href"] == "../chart/" and s[7]["say"] == "See the chart for your zone" and s[9]["ans"] == "" and s[11]["ans"] == s[3]["ans"] and s[11]["href"] == s[3]["href"],
@@ -18462,7 +18489,7 @@ def check_ou1():
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
-    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<p class="zn" id="znote" hidden></p>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
+    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<p class="zn" id="znote" hidden></p>\s*<p class="zn" id="oldnote" hidden></p>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
           "OU1: the season lists never read as complete: the line under them says so and links to the DNR's dates")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
@@ -25914,9 +25941,9 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
           "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
-    mark = re.search(r"if \(!t\.includes\('([^']+)'\)\) return;", code)
+    mark = re.search(r"mark = '([^']+)';\s+if \(!t\.includes\(mark\)\) return false;", code)
     check(bool(mark) and (ROOT / "dist" / "index.html").read_text(encoding="utf-8").count(mark.group(1)) == 1, "FT1b: the words the worker knows the hours page by are not in the built page: phones would never store it again")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
@@ -25933,12 +25960,13 @@ const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k
   addAll:async l=>{const V=await Promise.all(l.map(k=>fetch(k)));if(!V.every(v=>v.ok))throw new TypeError('bad');for(const [i,v] of V.entries())m.set(abs(l[i]),new Response(await v.arrayBuffer(),{headers:v.headers}))}}};
 globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
-const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?v.clone().text():''};
+const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?bare(await v.clone().text()):''},bare=s=>s.replace(/ data-kept="\d+"/,'');
 // The network: what each path answers now; every request and its cache mode.
 const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{},LATE=()=>{};
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
 globalThis.fetch=async(q,o={})=>{const u=P(q);const sg=o.signal||(typeof q==='object'&&q.signal);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(v==='stall'||typeof q==='object'&&HOLD===u)return new Promise((k,no)=>{DROP=()=>no(new TypeError('gone'));if(sg)sg.addEventListener('abort',()=>no(new Error('AbortError')))});if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
   if(v==='late')return new Response(new ReadableStream({start(c){const w=x=>c.enqueue(new TextEncoder().encode(x));w('<div id="card">');LATE=()=>{w('home of the new year');c.close()}}}),{headers:{'x-csp':'1'}});
+  if(v&&v.late)return new Response(new ReadableStream({start(c){LATE=()=>{c.enqueue(new TextEncoder().encode(v.late));c.close()}}}));
   if(v==='stuck')return new Response(new ReadableStream({start(c){c.enqueue(new Uint8Array(9))}}),{headers:{'x-csp':'1'}});
   if(v==='cut'){let i=0;const s=new Response(new ReadableStream({pull(c){i++?c.error(new TypeError('network error')):c.enqueue(new Uint8Array(9))}}));return s}
   const s=typeof v==='number'?real('no',{status:v}):real(v);Object.defineProperty(s,'url',{value:O+u});const c=s.clone.bind(s);s.clone=()=>{const x=c();Object.defineProperty(x,'url',{value:O+u});return x};return s};
@@ -25995,24 +26023,29 @@ const HM='<div id="card">home';
 // The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
 await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
 t('a page that never answers does not hold up the install',done&&has('/','/chart/','/zones/','/zones/towns.json','/deer/')&&!has('/questions/'));
-const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()===HM);
+const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&bare(await a.text())===HM);await settle();
 const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
 ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);
 // A day later the kept copies are asked for again; a page that fails keeps the copy that was there, and with no signal nothing is asked.
 const now=Date.now;NET.set('/chart/','corrected');Date.now=()=>now()+9e7;UP=false;ASK.length=0;await get('/');await settle();const quiet=ASK.length===1&&await text('/chart/')==='chart';UP=true;NET.set('/questions/',503);
 await get('/');await settle();t('a corrected page gets here within a day',quiet&&await text('/chart/')==='corrected'&&await text('/questions/')==='questions');
-Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()===HM)}await tick();await expire();await settle();Date.now=now}
+Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&bare(await a.text())===HM)}await tick();await expire();await settle();Date.now=now}
 // A server error shows the kept copy and is never stored; without a copy the error shows, and a 404 stays a 404.
 await fresh('');NET.set('/',HM);NET.set('/privacy.html','privacy');await get('/');await get('/privacy.html');await settle();NET.set('/',503);NET.set('/privacy.html',500);NET.set('/chart/',503);
-{const a=await get('/?place=x'),b=await get('/privacy.html'),c=await get('/chart/');await settle();t('a server error shows the kept copy',a.status===200&&await a.text()===HM&&await b.text()==='privacy'&&c.status===503&&!has('/chart/')&&await text('/')===HM&&await text('/privacy.html')==='privacy');
+{const a=await get('/?place=x'),b=await get('/privacy.html'),c=await get('/chart/');await settle();t('a server error shows the kept copy',a.status===200&&bare(await a.text())===HM&&await b.text()==='privacy'&&c.status===503&&!has('/chart/')&&await text('/')===HM&&await text('/privacy.html')==='privacy');
 NET.set('/privacy.html',404);const d=await get('/privacy.html');await settle();t('a real 404 stays a 404',d.status===404&&await text('/privacy.html')==='privacy')}
 // A kept page answers for one that stops halfway, never finishes, or comes as any error (the site's 404 page is also what a blocked phone gets); without
 // a copy the answer goes to the page as it comes. A page that isn't ours never takes the copy's place.
 for(const [k,v,u] of [['cut halfway','cut','/'],['stuck halfway','stuck','/'],['stuck halfway','stuck','/chart/'],['cut halfway','cut','/chart/'],['a 404',404,'/'],['a 403',403,'/'],['a 429',429,'/']]){await fresh('');NET.set('/',HM);NET.set('/chart/','chart');await get('/');await get('/chart/');await settle();NET.set(u,v);
-  const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await Promise.race([a.text().catch(()=>'cut'),tick().then(()=>'stuck')])===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
+  const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await Promise.race([a.text().then(bare).catch(()=>'cut'),tick().then(()=>'stuck')])===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
 // The copy never hides a newer page for long: one that comes whole after the 4 s is kept, and the next visit shows it.
-{await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await Promise.race([a.text(),tick().then(()=>'')]):'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',was===HM&&await (await get('/')).text()===HM+' of the new year')}
+{await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await Promise.race([a.text(),tick().then(()=>'')]):'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',bare(was)===HM&&bare(await (await get('/')).text())===HM+' of the new year')}
+{const raw=async()=>{const v=STORE.get('wi-v6').get(O+'/');return v?v.clone().text():''},day=s=>(/^<div id="card" data-kept="(\d+)">home$/.exec(s)||[])[1],now=Date.now;Date.now=()=>17e11;await fresh('');NET.set('/',HM);const w=[];H.install({waitUntil:p=>w.push(p)});await Promise.all(w);await settle();const first=day(await raw());
+Date.now=()=>18e11;const a=await (await get('/')).text();await settle();UP=false;const b=await (await get('/')).text();Date.now=now;t('the copy has its day, the page from the network none',first==='1700000000000'&&a===HM&&day(b)==='1800000000000')}
+{await fresh('');NET.set('/','<title>sign in</title>');NET.set('/icons/icon-192.png','icon');const w=[];H.install({waitUntil:p=>w.push(p)});await Promise.all(w);await settle();t('nor kept by a new worker',!has('/')&&has('/icons/icon-192.png'))}
 {await fresh();NET.set('/map/','stuck');const g=get('/map/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]);await settle();site('2');await get('/map/');await settle();t('a map page that stalls does not keep the next one from being stored',!!a&&(await Promise.race([a.text(),tick().then(()=>'')])).includes('<title>1')&&await whole('2'))}
+for(const [u,old,next] of [['/',HM,HM+' two'],['/map/',page('1'),page('2')]]){await fresh('');NET.set(u,{late:old});get(u);await tick();const end=LATE;await settle();if(u==='/')NET.set(u,next);else site('2');await get(u);await settle();const was=await text(u);end();await settle();t('a page older than the kept one, late: not kept ('+u+')',was===next&&await text(u)===next)}
+for(const [v,s] of [[403,200],[429,200],[404,404]]){await fresh();NET.set('/map/',v);const a=await get('/map/');await settle();t('the map on a 403 or 429: the kept map, a 404 as it is',a.status===s&&(s!==200||(await a.text()).includes('<title>1'))&&await whole('1'))}
 {await fresh('');NET.set('/','late');const q=()=>ASK.some(a=>a[0]==='/questions/');const g=get('/');await tick();await tick();const early=q();LATE();await g;await settle();t('the other pages wait until the hours page is whole',!early&&q())}
 await fresh('');NET.set('/','stuck');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nothing kept: the page as it comes',!!a&&a.headers.get('x-csp')==='1')}
 await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','<title>sign in</title>');{const a=await get('/');await settle();t('a page that is not the hours page is never kept',(await a.text()).includes('sign in')&&await text('/')===HM)}
@@ -26032,16 +26065,16 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a request the page gave up on does not stop the keeping": ("  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});", "  if (f) { await f; }"),
         "no signal: the page opens, with a query or a place too": ("new Response(html, { headers: r.headers })", "new Response(html)"),
         "a controlled visit: each file asked for once": ("        FLY.set(p, kept);\n", ""),
-        "the visit address is not stored": ("key === 'map/' ? keepMap(c)", "key === 'map/' ? caches.open(CACHE).then(x => x.put(key, c))"),
+        "the visit address is not stored": ("key === 'map/' ? keepMap(c, null, n)", "key === 'map/' ? caches.open(CACHE).then(x => x.put(key, c))"),
         "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); await", "await"),
         "update, no room for the file: the old pair stays": ("await c.put(p, r); });", "await c.put(p, r).catch(() => {}); });"),
         "update, lost: the next visit has the new pair": ("if (!files.includes(p)) await c.delete(p);", ";"),
         "an update drops only the files the old page named": ("for (const p of was) if (!files.includes(p)) await c.delete(p);", "for (const q of await caches.open(CACHE).then(() => [MAP + 'vendor/add.js', ...was])) if (!files.includes(q)) await c.delete(q);"),
-        "an answer that is not the map page is not kept": ("if (!files.length) return;", ""),
+        "an answer that is not the map page is not kept": ("if (!files.length || n < LAST.map) return;", "if (n < LAST.map) return;"),
         "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
-        "the other pages wait until the hours page is whole": ("  const t = await r.text();\n  if (!t.includes('<div id=\"card\"')) return;", "  extras(); const t = await r.text();\n  if (!t.includes('<div id=\"card\"')) return;"),
+        "the other pages wait until the hours page is whole": ("if (await putHome(r, n)) await extras();", "extras(); await putHome(r, n);"),
         "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
         "a server error shows the kept copy": ("r.status >= 500", "false"),
         "the hours page or the chart cut halfway: the kept copy": ("new Response(await r.blob(), { status", "new Response(r.body, { status"),
@@ -26049,19 +26082,24 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "the hours page or the chart a 404: the kept copy": ("key === './' ? !r.ok : ", ""),
         "nothing kept: the page as it comes": ("if (!k) return show(r);", "if (!k) return show(new Response(await r.blob(), { status: r.status }));"),
         "a map page that stalls does not keep the next one from being stored": ("  if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);\n", ""),
-        "a page that is not the hours page is never kept": ("if (!t.includes('<div id=\"card\"')) return;", ""),
-        "a page that came late is the next visit’s": ("key === './' ? keepHome(c) : ", "key === './' ? 0 : "),
+        "a page that is not the hours page is never kept": ("if (!t.includes(mark)) return false;", ""),
+        "the copy has its day, the page from the network none": (" + ' data-kept=\"' + Date.now() + '\"'", ""),
+        "nor kept by a new worker": ("(p === './' ? fetch(p).then(r => r.ok && putHome(r, n)) : c.add(p))", "c.add(p)"),
+        "a page older than the kept one, late: not kept (/)": ("  if (n < LAST.home) return false;\n", ""),
+        "a page older than the kept one, late: not kept (/map/)": (" || n < LAST.map", ""),
+        "the map on a 403 or 429: the kept map, a 404 as it is": (" || key === 'map/' && (r.status === 403 || r.status === 429)", ""),
+        "a page that came late is the next visit’s": ("key === './' ? keepHome(c, n) : ", "key === './' ? 0 : "),
         "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
-        "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => c.add(p).catch(() => {})))", "c.addAll(CORE)"),
+        "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r, n)) : c.add(p)).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
-        "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode))).catch(() => {})"),
+        "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode, n)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode, n))).catch(() => {})"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"FT1b: sw.js keepMap tests failed: {res[0][1][:900]} {res[0][2][:400]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 34, f"FT1b: {len(res)} of 34 worker runs")
+    check(len(res) == 39, f"FT1b: {len(res)} of 39 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};

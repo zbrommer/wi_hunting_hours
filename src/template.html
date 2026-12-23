@@ -225,6 +225,7 @@ __SITE_HEADER__<main>
   <h2 id="onh"></h2><p class="exs" hidden></p><ul class="rows" id="onlist"></ul>
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
   <p class="zn" id="znote" hidden></p>
+  <p class="zn" id="oldnote" hidden></p>
   <a class="r" href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener"><span class="in">Not every season is listed. <u>See the DNR’s dates</u></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></a>
   <!-- Add to calendar (IN7): real links, because an iPhone opens a file made on the page only from a link that is tapped. The file is made on the tap. -->
   <div id="cal" hidden><a class="r" id="calall" data-cal="*" href="#cal"><span>Add to calendar<small id="calsub"></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg></a>
@@ -267,6 +268,7 @@ __QUESTIONS____SITE_NOTICE__
   <label class="fd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg><input id="q" type="search" autocomplete="off" placeholder="Town or coordinates" aria-label="Town or coordinates" aria-describedby="found"></label>
   <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
   <div id="qsay" role="status"></div>
+  <p class="vh" id="qn" role="status"></p>
   <div class="found" id="found" tabindex="-1"></div>
   <button type="button" class="r" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Use my location</span></button>
   <p class="note" id="winnote" role="status"></p>
@@ -438,7 +440,8 @@ if(window.IntersectionObserver)new IntersectionObserver(l=>{const e=l.at(-1);gon
 let last=null;
 // Shown in the open window when there is one: a window is above the rest of the page.
 // Over the stand countdown it waits until "Tap anywhere to leave" has gone (6 s): on a small phone it would cover it.
-function note(msg){const left=$('stand').open?stAt+7000-Date.now():0;if(left>0&&left<=7000){clearTimeout(note.t);note.t=setTimeout(()=>note(msg),left);return}
+// here: it also stays on the page (hereNote). Leaving the countdown before its turn drops that one and shows any other at once (note.out).
+function note(msg,here){clearTimeout(note.w);note.out=null;const left=$('stand').open?stAt+7000-Date.now():0;if(left>0&&left<=7000){note.out=()=>here||note(msg);note.w=setTimeout(()=>note(msg,here),left);return}
   const n=$('tbnote'),w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);n.textContent=msg;n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,8000)}
 function notify(title,body){
   try{navigator.vibrate?.([400,200,400,200,800])}catch(e){}
@@ -708,7 +711,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);calDraw(now);
+  openers(now);oldNote();calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -786,6 +789,10 @@ function openers(now){
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
 }
+// The worker's copy of this page (sw.js putHome writes the day into it), over 30 days old: these dates may be out of date. The hours are not.
+function oldNote(){
+  const kept=+$('card').dataset.kept||0,old=kept>0&&Date.now()-kept>30*864e5,kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
+  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');}
 // IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
 // DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides: the state's border, the same zone on both]; the goose set does for ducks too. Points
 // are steps of 0.0001 degree. A spot's zone is the side it is on of the nearest line. All of it on the phone: nothing is sent or stored.
@@ -846,8 +853,8 @@ function hereRows(iso){
   if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;
     hid.push(`Your ${K.join(' and ')} zone${one?'':'s'}: ${z}. No more ${K.join(' or ')} dates for ${one?'it':'them'} in our list.`)}
   return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
-// Under the lists: that both sides of a line are shown (rows = those on screen), or every zone (a rough spot, opened again), and a zone with no dates left.
-function zoneNote(rows){const s=spotFor();if(!s)return /^Around /.test(place)&&rows.some(r=>r.zone)?'Your saved spot is a rough one, so dates for every zone are listed. Pick a closer spot to see only yours.':'';
+// Under the lists: that both sides of a line are shown (rows = those on screen), or every zone (a rough spot, opened again; only an area and a zone set), and a zone with no dates left.
+function zoneNote(rows){const s=spotFor();if(!s)return first||!rows.some(r=>r.zone)?'':/^Around /.test(place)?'Your saved spot is a rough one, so dates for every zone are listed. Pick a closer spot to see only yours.':place?'':'Only an area and a zone are set, so dates for every zone are listed. Pick a town or spot to see only yours.';
   const k=new Set(rows.map(r=>r.near).filter(Boolean)),z=['duck','goose','grouse','rabbit'].filter(x=>k.has(x)),w=[z.length&&z.join(' and ')+' zone',k.has('deer')&&'deer unit'].filter(Boolean).join(' and ');
   return [w&&(s.town?`A ${w} line runs near ${s.town}, so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map.`:`Your spot is close to a ${w} line, so dates for either side may be listed. Each row says which.`),...hid].filter(Boolean).join(' ')}
 // IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
@@ -1145,7 +1152,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
-  $('sugg').innerHTML='';qSay('');renderZones();render();
+  $('sugg').innerHTML='';qSay('');qCount(0);renderZones();render();
   // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
   // that has to be read, so the window stays open, with today's times in it.
   if(!edge&&!areaEdge)showAnswer();
@@ -1159,20 +1166,23 @@ function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 // What the search says when it lists no town. It is announced, so it is written only when it changes.
 function qSay(s){if($('qsay').textContent!==s)$('qsay').innerHTML=s&&`<p class="found">${s}</p>`}
+// How many towns are listed, or the place for typed coordinates, for a screen reader: said once the typing has paused for a second, and only when it changed.
+function qCount(n,w='town'){clearTimeout(qCount.t);qCount.t=setTimeout(()=>put('qn',!n||!$('sugg').querySelector('button')?'':n===1?`1 ${w} found.`:n>6?`${n} towns found. The first 6 are listed.`:`${n} towns found.`),1000)}
 function suggest(){
+  qCount(0);
   const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
     if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
     qSay('');
     const best=nearest(lat,lon);
-    $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
+    $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;qCount(1,'place');return}
   // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
   const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML='';qSay(/[^a-z.'’\s-]/i.test(raw)?'Type a town name, or a latitude and longitude.':'');return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
   $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('');
-  qSay(hits.length?'':'No match — try a nearby town, or adjust the area and zone below.');
+  qCount(hits.length);qSay(hits.length?'':'No match — try a nearby town, or adjust the area and zone below.');
 }
 // Room for the list above the phone's keyboard: the window grows to full height while a town is typed, until it closes.
 $('q').addEventListener('focus',()=>$('settings').classList.add('tall'));
@@ -1221,7 +1231,7 @@ function locate(src){
 // What a location request has to say: in the window while it is open, else under the spot in the panel.
 function hereNote(h){const o=$('settings').open;for(const [n,v] of [[$('herenote'),o?'':h],[$('winnote'),o?h:'']])if(n.innerHTML!==v)n.innerHTML=v;
   // The stand countdown covers the page: a request that failed or came back rough says so on it too.
-  const w=$('stand').open&&$('herenote').querySelector('.w');if(w)note(w.textContent)}
+  const w=$('stand').open&&$('herenote').querySelector('.w');if(w)note(w.textContent,true)}
 $('loc').addEventListener('click',()=>locate('loc'));
 $('here').addEventListener('click',()=>locate('here'));
 for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
@@ -1329,7 +1339,7 @@ function letGo(){if(!needWake()&&lock){const l=lock;lock=null;l.release().catch(
 $('standbtn').addEventListener('click',()=>{if(first)return;stAt=Date.now();tick();winOpen('stand');fitStand();try{history.pushState({stand:1},'')}catch(e){}wake()});
 // The second tap of a double tap on the row isn't a tap to leave.
 $('stand').querySelector('.sx').addEventListener('click',e=>{if(Math.abs(Date.now()-stAt)<500)e.stopPropagation()});
-$('stand').addEventListener('close',()=>{stOff=Date.now();letGo();if(history.state?.stand)history.back()});
+$('stand').addEventListener('close',()=>{stOff=Date.now();clearTimeout(note.w);note.out?.();letGo();if(history.state?.stand)history.back()});
 // The second tap of a double tap to leave isn't for the page behind. A key press (a click with detail 0) always works.
 document.addEventListener('click',e=>{if(e.detail&&Math.abs(Date.now()-stOff)<500){e.preventDefault();e.stopPropagation()}},true);
 addEventListener('popstate',()=>{if($('stand').open)winClose('stand')});
