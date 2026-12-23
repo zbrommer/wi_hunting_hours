@@ -4,10 +4,10 @@ const ADD=__ADD__,$=i=>document.getElementById(i),q=$('q'),list=$('list'),ans=$(
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 // What is typed for a town, without a ZIP and the state after it ("Eau Claire, WI 54701"). "wi" by itself is the start of Wild Rose or Winter,
-// unless a ZIP came with it. The hours page has the same function.
-const typed=s=>{const zip=/\d/.test(s);s=s.replace(/\d[\d-]*/g,' ').replace(/[\s,]+$/,'');
-  const m=/^(.*[^\s,])(\s*,\s*|\s+)([a-z]+)\.?$/i.exec(s);if(m&&'wisconsin'.startsWith(m[3].toLowerCase())&&(m[3].length>1||m[2].includes(',')))s=m[1];
-  return zip?s.replace(/^[\s,]*(wi|wisconsin)[\s,.]*$/i,'').replace(/^[\s,]*wi[\s,.]+/i,''):s};
+// unless a ZIP came with it; "Wisconsin" goes only after a comma or with a ZIP ("Lake Wisconsin"). The hours page has the same function.
+const typed=s=>{const zip=/\d/.test(s);s=s.replace(/^[\s,]*wisc?\.?[\s,]*(?=\d)/i,'').replace(/\d[\d-]*/g,' ').replace(/[\s,]+$/,'');
+  const m=/^(.*[^\s,])(\s*,\s*|\s+)([a-z]+)\.?$/i.exec(s);if(m&&'wisconsin'.startsWith(m[3].toLowerCase())&&(zip||m[2].includes(',')||/^wis?c?$/i.test(m[3])))s=m[1];
+  return zip?s.replace(/^[\s,]*(wisc?|wi|wisconsin)[\s,.]*$/i,'').replace(/^[\s,]*wi[\s,.]+/i,''):s};
 let T=null,asked=null;  // a town: [name, county, area, zone, the zone line it is close to or 0, 1 = near the area line, other spellings]
 const load=()=>T||asked||(asked=fetch('towns.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(t=>{T=t;look()})
   .catch(()=>{asked=null;if(q.value.trim())list.innerHTML='<p>The town list didn’t load. Check your signal, then type again.</p>'}));

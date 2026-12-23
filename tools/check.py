@@ -1032,7 +1032,8 @@ timed(check_hp3_questions)
 # copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
 # What people type for a town, on both pages -> the first town listed, "" = say what to type, None = no match.
 TOWN_TYPED = {"WI 54701": "", "54701 WI": "", "54701, wi": "", "Wisconsin 54701": "", "WI 547": "", "54701-1234": "", "Eau Claire, WI": "Eau Claire", "green bay, wi": "Green Bay", "Eau Claire WI 54701": "Eau Claire",
-              "54701 Eau Claire": "Eau Claire", "WI 54701 Eau Claire": "Eau Claire", "eau claire, w": "Eau Claire", "Eau Claire, Wis.": "Eau Claire", "eau claire wisconsin": "Eau Claire", "Eau Claire, WI,": "Eau Claire",
+              "54701 Eau Claire": "Eau Claire", "WI 54701 Eau Claire": "Eau Claire", "eau claire, w": "Eau Claire", "Eau Claire, Wis.": "Eau Claire", "eau claire wisc": "Eau Claire", "Eau Claire, Wisconsin": "Eau Claire", "Eau Claire Wisconsin 54701": "Eau Claire", "Lake Wisconsin": None, "Lake Wiscons": None,
+              "Wis. 54701": "", "Wisc 54701": "", "54701 Wis.": "", "Wis. 54701 Eau Claire": "Eau Claire", "Wisc Dells 53965": "Wisconsin Dells", "Eau Claire, WI,": "Eau Claire",
               "wi": "Wild Rose", "Wi": "Wild Rose", "wil": "Wild Rose", "wild rose, wi": "Wild Rose", "Winter": "Winter", "wint": "Winter", "Winter 54896": "Winter", "Wisconsin": "Wisconsin Dells", "Wisconsin Dells, WI 53965": "Wisconsin Dells",
               "wisconsin r": "Wisconsin Rapids", "St. Croix Falls, WI": "Saint Croix Falls", "zzzz, wi": None}
 
@@ -1448,6 +1449,13 @@ def check_in7():
     from datetime import date
     ids = [r.get("id") for r in SEASONS]
     check(all(re.fullmatch(r"[a-z-]+-20\d\d(-\d)?", i or "") for i in ids) and len(set(ids)) == len(ids), "IN7: every row of season-dates.json needs an id of its own, like gun-deer-2027, that stays when its date moves")
+    # A longer deer season takes the statewide row's place in its units (hereRows). Published apart, those hunters would lose the entry.
+    def apart(rows):
+        big = [r for r in rows if r["kind"] == "big"]
+        return [r["id"] for r in big for s in big if r["status"] != "published" == s["status"] and r["open"] == s["open"] and re.fullmatch(re.escape(s["season"]) + r" \((extended|metro)\)", r["season"])]
+    check(not apart(SEASONS), f"IN7: publish these with the statewide row of the same opening day, or hunters in those units lose it from their calendar: {apart(SEASONS)}")
+    test = [{"id": i, "season": "Gun deer" + m, "kind": "big", "open": o, "status": p} for i, m, o, p in (("all", "", "2027-11-20", "published"), ("metro", " (metro)", "2027-11-20", "expected"), ("later", " (metro)", "2028-11-18", "expected"))]
+    check(apart(test) == ["metro"] and not apart([{**r, "status": "published"} for r in test]) and not apart([{**r, "status": "expected"} for r in test]), "IN7: a longer deer season still expected beside its published statewide row isn't told")
     # The reader itself: a good file passes, each broken one is told.
     ok = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTAMP:20261223T120000Z\r\nDTSTART;VALUE=DATE:20271107\r\nDTEND;VALUE=DATE:20271108\r\nSEQUENCE:1\r\n"
           "SUMMARY:A\\, b\r\nDESCRIPTION:c\\n\r\n d\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
@@ -1464,6 +1472,8 @@ def check_in7():
     want = [("2026-12-23T18:00Z", EC, "turkey", TK), ("2026-12-23T18:00Z", MAD, "big", ["holiday-antlerless-2026"]), ("2026-12-23T18:00Z", EC, "bird", []), ("2026-12-28T18:00Z", MAD, "big", []),
             ("2026-09-01T17:00Z", MAD, "bird", [GS, DS, GS2]), ("2026-09-01T17:00Z", MKE, "bird", [GS, DS, DO, GS2]), ("2026-09-01T17:00Z", LAX, "bird", [GS, GM, DS, GS2]), ("2026-10-12T17:00Z", HAND, "bird", [GS, GM, DS, DO, GS2]),
             ("2026-10-12T17:00Z", MAD, "big", ["cottontail-rabbit-south-2026", "pheasant-2026", "ruffed-grouse-b-2026", "gun-deer-metro-2026", "muzzleloader-deer-2026", "december-antlerless-2026", "holiday-antlerless-2026"]),
+            # Cottontail in Milwaukee County opens with the rest of the South Zone.
+            ("2026-10-12T17:00Z", MKE, "big", ["cottontail-rabbit-south-2026", "pheasant-2026", "ruffed-grouse-b-2026", "gun-deer-metro-2026", "muzzleloader-deer-2026", "december-antlerless-2026", "holiday-antlerless-2026"]),
             # An opening morning: 6:00 AM is before the hours start, 9:30 is not.
             ("2026-12-24T12:00Z", MAD, "big", ["holiday-antlerless-2026"]), ("2026-12-24T15:30Z", MAD, "big", []),
             # 11:30 PM in Wisconsin is the next day in UTC.
