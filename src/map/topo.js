@@ -428,9 +428,10 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
 // it says why: pickNote's reason when it has one (offline, index not read), else NOPACK; an older view note goes. The
 // stored choice stays Topo, and demSave brings Topo back when a pack is saved again.
 const NOPACK='No Topo is saved on this device now, and this connection can’t stream it; showing Map.';
-async function demDrop(f){const on=topoOn();DEMLOST.delete(f);DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
-    if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
-  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
+// hung: the phone already failed to finish a delete, so none is tried; returns whether one didn't finish.
+async function demDrop(f,hung){const on=topoOn();DEMLOST.delete(f);DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
+    if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB||hung)return !!hung;
+  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f&&!hung)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>{hung=slowDb(e);console.warn('Topo: pack not removed:',e&&e.name)})}return !!hung}
 // The style button on the map shows the style on it now (a small drawing, stypic) and opens the choice; with nothing to choose it is hidden.
 // Told that they are off for this browser (?styles=0) it stays, so the way back on is there.
 function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||ph,now=styleOn()?TOPO:'map';$('stylepick').hidden=!ok;

@@ -361,8 +361,9 @@ async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db
   const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
   const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return NAPI.off?'off':'nodb';NAPI.ok.add(sec);NAPI.gone=false;return 'ok'}
 // Removing a county's saved map removes the saved areas that hold its parcels or meet its box.
-async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
-  const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
+// All at once: every area is off the map right away, however long the phone takes over the first delete.
+async function secDropCounty(c){const w=[];for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
+  const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))w.push(secDrop(s))}await Promise.all(w)}
 // An open tab re-reads the manifest (no-store) when it comes back to the front and every NAPI_RECHECK while visible
 // (recheckNames). st: ok (m = the fresh manifest), net (the fetch itself failed or timed out: this tab counts as offline and
 // saved areas follow the 14-day rule) or bad (the server answered, but not with a usable manifest: names from saved areas

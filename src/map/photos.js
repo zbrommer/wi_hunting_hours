@@ -171,6 +171,6 @@ async function satSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Photos: old pack not removed:',e&&e.name));
   if(STYLES&&map&&!on&&photoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();demNote('');topoMark(true);drawStyles();demRestyle()}else drawStyles()}
 // The last pack gone and no streaming: back to Map, and satNote says why under the picker (the choice stays, as Topo's does).
-async function satDrop(f){const on=photoOn();SATP.delete(f);SATLOST.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB)return;
-  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Photos: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=NPACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Photos: pack not removed:',e&&e.name))}}
+async function satDrop(f,hung){const on=photoOn();SATP.delete(f);SATLOST.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB||hung)return !!hung;
+  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Photos: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=NPACKK.exec(k);if(m&&m[1]===f&&!hung)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>{hung=slowDb(e);console.warn('Photos: pack not removed:',e&&e.name)})}return !!hung}
 
