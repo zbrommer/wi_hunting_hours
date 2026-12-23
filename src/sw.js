@@ -89,10 +89,12 @@ async function keepNow(r, mode) {
   for (const p of GLYPHS) await have(c, p);
 }
 // The hours page, only when it is ours and whole: a sign-in page some network answers with never takes the copy's place.
+// The other pages are asked for after it, so on a weak signal they never slow it down.
 async function keepHome(r) {
   const t = await r.text();
   if (!t.includes('<div id="card"')) return;
   await (await caches.open(CACHE)).put('./', new Response(t, { headers: r.headers }));
+  await extras();
 }
 let keeping = Promise.resolve();
 const keepMap = (r, mode) => keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});
@@ -134,7 +136,6 @@ self.addEventListener('fetch', e => {
       return r;
     });
     e.waitUntil(net.catch(() => {}));
-    if (key === './') e.waitUntil(net.then(r => r.ok ? extras() : 0).catch(() => {}));
     // With a copy kept, the page is shown only once all of it is here: one that stops halfway, or isn't whole after 4 s, gives way to the
     // copy. So does a server error, and for the hours page any error (a phone the firewall refuses gets the site's 404 page); a 404
     // elsewhere is shown as it is. Without a copy the answer goes to the page as it comes. The first of these to call show() decides.
