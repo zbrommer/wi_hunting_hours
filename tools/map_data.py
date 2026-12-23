@@ -3518,8 +3518,8 @@ def arcgis(url, where, fields, bbox, tries=None, timeout=120):
         out += feats
         if len(feats) < page and not d.get("exceededTransferLimit") and not d.get("properties", {}).get("exceededTransferLimit"):
             return out
-        if not feats:
-            return out
+        if not feats:   # it says there are more but sends none: an unfinished read, never the whole layer
+            raise Fail("the map service says it has more shapes but sent none")
         off += len(feats)
 
 
@@ -4366,6 +4366,9 @@ ONEIDA_PARK = {
     "rest": "No hunting (Oneida County Forestry)", "page": "https://www.oneidacountywi.gov/departments/fr/hunting/",
     "checked": "2026-12-23",
 }
+# Chippewa, Clark and Price (LA6, second part): Kemper's Woods and Price's Big Falls have the county's own line. Clark's
+# campgrounds and Smith Lake have only a campsite map, so the county land on that map says part of it is closed. Winx
+# Flowage is the code's own description (the east half of a section). Only Big Falls leans out (5 m).
 HAND_CLOSED = {"053": [{
     "name": "Wazee Lake Recreation Area",
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4671,7 +4674,7 @@ HAND_CLOSED = {"053": [{
 }, {
     "name": "Camp Bird Youth Center", **MARINETTE_PARK,
     "rest": "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)",
-    "source": "https://www.marinettecountywi.gov/i_marinette/d/chapter_16.pdf", "map_date": "2018-04-17",
+    "source": "https://www.marinettecountywi.gov/i_marinette/d/Administration/ordinances/chapter_16_-_4.17.18.pdf", "map_date": "2018-04-17",
     "ring": [
             (-88.27249, 45.27372), (-88.26732, 45.27364), (-88.25724, 45.27340), (-88.25726, 45.27223),
             (-88.25719, 45.27150), (-88.25709, 45.27123), (-88.25694, 45.27098), (-88.25671, 45.27074),
@@ -4726,6 +4729,102 @@ HAND_CLOSED = {"053": [{
             (-90.12982, 44.40171), (-90.12871, 44.40082), (-90.12841, 44.40070), (-90.12756, 44.40014),
             (-90.12711, 44.39958), (-90.12658, 44.39922), (-90.12626, 44.39881), (-90.12596, 44.39860),
             (-90.12562, 44.39822), (-90.12483, 44.39821),
+    ],
+}], "017": [{
+    "name": "Kemper's Woods",
+    "rest": "Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)",
+    "page": "https://www.chippewacountywi.gov/648", "source": "https://www.chippewacountywi.gov/DocumentCenter/View/696",
+    "map_date": "2026-12-23", "checked": "2026-12-23",
+    "ring": [
+            (-91.36034, 44.91528), (-91.35778, 44.91529), (-91.35787, 44.91174), (-91.35274, 44.91171),
+            (-91.35283, 44.90807), (-91.36046, 44.90810), (-91.36034, 44.91528),
+    ],
+}], "019": [{
+    "name": "Rock Dam County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_094fcf57beed40c9b1a38d2d10f41153.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.85505, 44.73506), (-90.85505, 44.73365), (-90.85331, 44.73344), (-90.85265, 44.73329),
+            (-90.85135, 44.73278), (-90.84898, 44.73173), (-90.84810, 44.73249), (-90.84797, 44.73266),
+            (-90.84797, 44.73249), (-90.84790, 44.73256), (-90.84775, 44.73285), (-90.84771, 44.73310),
+            (-90.84779, 44.73368), (-90.84882, 44.73360), (-90.84982, 44.73391), (-90.85010, 44.73413),
+            (-90.85022, 44.73430), (-90.85024, 44.73463), (-90.85067, 44.73469), (-90.85127, 44.73503),
+            (-90.85505, 44.73506),
+    ],
+}, {
+    "name": "Sherwood County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_3f344e15b18246b0b62e3097d841e5bf.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.37612, 44.42770), (-90.36844, 44.42768), (-90.36842, 44.43193), (-90.37609, 44.43195),
+            (-90.37612, 44.42770),
+    ],
+}, {
+    "name": "Snyder County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_05b51331217f4e16ade7863f42136c63.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.71853, 44.57642), (-90.71854, 44.57595), (-90.71825, 44.57550), (-90.71826, 44.57533),
+            (-90.71899, 44.57456), (-90.71870, 44.57456), (-90.71841, 44.57483), (-90.71731, 44.57483),
+            (-90.71731, 44.57590), (-90.71712, 44.57590), (-90.71712, 44.58174), (-90.72090, 44.58170),
+            (-90.72090, 44.57987), (-90.72021, 44.57907), (-90.72001, 44.57864), (-90.71974, 44.57887),
+            (-90.71966, 44.57888), (-90.71962, 44.57878), (-90.71988, 44.57850), (-90.71982, 44.57836),
+            (-90.71954, 44.57828), (-90.71934, 44.57834), (-90.71924, 44.57832), (-90.71920, 44.57827),
+            (-90.71941, 44.57814), (-90.71941, 44.57799), (-90.71913, 44.57781), (-90.71901, 44.57766),
+            (-90.71872, 44.57672), (-90.71853, 44.57642),
+    ],
+}, {
+    "name": "Winx Flowage", "rest": "No hunting of migratory birds (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf",
+    "map_date": "2026-12-23",
+    "ring": [
+            (-90.69045, 44.55301), (-90.68017, 44.55293), (-90.68022, 44.53832), (-90.69044, 44.53842),
+            (-90.69045, 44.55301),
+    ],
+}], "099": [{
+    "name": "Big Falls County Park", "rest": "No hunting or trapping (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/104", "map_date": "2024-09-17",
+    "ring": [
+            (-90.63405, 45.40352), (-90.63399, 45.40317), (-90.63365, 45.40282), (-90.63260, 45.40210),
+            (-90.63227, 45.40195), (-90.63188, 45.40147), (-90.63192, 45.40099), (-90.63285, 45.40052),
+            (-90.63311, 45.40069), (-90.63351, 45.40081), (-90.63442, 45.40142), (-90.63492, 45.40223),
+            (-90.63502, 45.40227), (-90.63519, 45.40281), (-90.63562, 45.40320), (-90.63629, 45.40341),
+            (-90.63708, 45.40341), (-90.63772, 45.40315), (-90.63814, 45.40323), (-90.63868, 45.40392),
+            (-90.63912, 45.40436), (-90.63909, 45.40468), (-90.63878, 45.40521), (-90.63880, 45.40556),
+            (-90.63966, 45.40672), (-90.64035, 45.40729), (-90.64078, 45.40782), (-90.64084, 45.40798),
+            (-90.64071, 45.40804), (-90.64067, 45.40817), (-90.64032, 45.40820), (-90.63975, 45.40776),
+            (-90.63967, 45.40766), (-90.63970, 45.40727), (-90.63962, 45.40726), (-90.63939, 45.40704),
+            (-90.63939, 45.40699), (-90.63929, 45.40699), (-90.63925, 45.40688), (-90.63910, 45.40686),
+            (-90.63906, 45.40676), (-90.63896, 45.40676), (-90.63884, 45.40664), (-90.63855, 45.40664),
+            (-90.63851, 45.40675), (-90.63840, 45.40678), (-90.63829, 45.40670), (-90.63768, 45.40672),
+            (-90.63767, 45.40665), (-90.63754, 45.40665), (-90.63745, 45.40652), (-90.63652, 45.40594),
+            (-90.63530, 45.40558), (-90.63479, 45.40500), (-90.63440, 45.40473), (-90.63472, 45.40445),
+            (-90.63472, 45.40438), (-90.63411, 45.40397), (-90.63405, 45.40352),
+    ],
+}, {
+    "name": "Smith Lake County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/12107", "map_date": "2025-01-01",
+    "ring": [
+            (-90.50369, 45.90569), (-90.50369, 45.90038), (-90.50126, 45.90038), (-90.50124, 45.90061),
+            (-90.50113, 45.90071), (-90.50098, 45.90070), (-90.50088, 45.90094), (-90.50088, 45.90110),
+            (-90.50071, 45.90124), (-90.50067, 45.90149), (-90.50049, 45.90156), (-90.50029, 45.90149),
+            (-90.50013, 45.90159), (-90.49937, 45.90230), (-90.49903, 45.90251), (-90.49893, 45.90266),
+            (-90.49895, 45.90281), (-90.49888, 45.90299), (-90.49862, 45.90304), (-90.49858, 45.90316),
+            (-90.49846, 45.90321), (-90.49823, 45.90322), (-90.49801, 45.90344), (-90.49800, 45.90350),
+            (-90.49793, 45.90352), (-90.49807, 45.90382), (-90.49793, 45.90416), (-90.49777, 45.90431),
+            (-90.49778, 45.90440), (-90.49809, 45.90472), (-90.49820, 45.90496), (-90.49866, 45.90524),
+            (-90.49896, 45.90552), (-90.49835, 45.90550), (-90.49811, 45.90559), (-90.49799, 45.90569),
+            (-90.50369, 45.90569),
     ],
 }]}
 

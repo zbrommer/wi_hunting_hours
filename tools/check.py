@@ -619,10 +619,10 @@ for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"),
     check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
 # The whole row, not just its name: the page filters by mode and shows close dates (S1a).
-_SF = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+_SF = ("season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
 check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
       == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, region, kind, mode, open, close, "
+      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, zone, region, kind, mode, open, close, "
       "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
@@ -1211,6 +1211,145 @@ def check_in11():
 
 
 timed(check_in11)
+
+
+# IN5: the seasons for the hunter's own spot. The page runs in Node (tools/page_dom.js).
+IN5_JS = r"""const {page}=require(process.argv[1]),{pages,spots,cases,plain}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const at=d=>Date.parse(d+':00-06:00'),NAME={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'};
+const list=(p,i)=>[...p.$(i).innerHTML.matchAll(/<li class="r"><span>(.*?)<\/span><i>(.*?)<\/i><\/li>/g)].map(m=>[...m[1].split('<small>').map(x=>x.replace(/<[^>]+>/g,'')),m[2]]);
+const note=p=>p.$('znote').hidden?'':p.$('znote').textContent;
+const mk=(H,now,ls,o)=>{const p=page(H,{now,ls,...o});p.code.forEach(c=>p.run(c));return p};
+const type=(p,la,lo)=>{p.$('q').value=`${la}, ${lo}`;p.$('q').dispatchEvent({type:'input'});p.$('sugg').querySelector('button').click()};
+// Rows that all open today, so each one that applies is on the list, with a label of its own when its side isn't sure.
+const T='2026-11-02',R=(season,kind,zone,close)=>({season,kind,zone,label:'Label '+zone,open:T,close,status:'published'});
+const BIG=[R('Ruffed grouse','big','grouse:A','2026-11-20'),R('Ruffed grouse','big','grouse:B','2026-11-21'),R('Cottontail rabbit','big','rabbit:N','2026-11-22'),R('Cottontail rabbit','big','rabbit:S','2026-11-23'),
+  R('Long deer','big','deer:x','2026-11-24'),R('Metro deer','big','deer:m','2026-11-25'),R('Holiday deer','big','deer:h','2026-11-26')],
+  BIRD=[R('Duck','bird','duck:N','2026-11-20'),R('Duck','bird','duck:S','2026-11-21'),R('Canada goose','bird','goose:N','2026-11-22'),R('Canada goose','bird','goose:S','2026-11-23'),R('Canada goose','bird','goose:M','2026-11-24')];
+const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='N'):s==='deer'?l.split(':')[0].includes(c):l===c};
+const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
+const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
+const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
+for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,at(T+'T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind});
+  spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
+    for(const r of rows){const s=r.zone.split(':')[0],own=truth[s],L=[...new Set([own,...near[s]])],hit=L.filter(l=>fits(r.zone,l)).length,g=got.find(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8)));
+      if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
+      else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
+      else{sure.n++;const m=own.split(':')[1],w=s==='deer'?(r.zone==='deer:h'?'Held in your deer unit':m?'Runs longer in your metro unit: '+m:'Runs longer in your deer unit'):`Your ${s} zone: ${s==='duck'?(own==='N'?'North':'South'):NAME[own]}`;
+        t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
+    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
+    // The same spot remembered by its nearest town only: what is true there is still on the list.
+    if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
+      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
+t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
+// Real days in the real table, word for word.
+for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
+// Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
+// isn't in the saved zone) the lists are the ones of a page that knows no zones.
+for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
+  const a=mk(H,at(d+'T12:00'),{...ls,wiKind:kind}),b=mk(plain,at(d+'T12:00'),{...ls,wiKind:kind});t('without a place, the rows as they were',['onlist','oplist'].every(i=>a.$(i).innerHTML===b.$(i).innerHTML)&&!note(a),`${d} ${kind} ${JSON.stringify(ls)}`)}
+// Picking a zone by hand after a town takes the place away, and with it the zones.
+{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&!note(p),JSON.stringify(list(p,'onlist')))}
+// Nothing more is saved, counted or asked for than by a page that knows no zones. The GPS fix itself is used, and its accuracy.
+{const geo=(acc,la=44.62,lo=-90.30)=>({getCurrentPosition:f=>f({coords:{latitude:la,longitude:lo,accuracy:acc}})}),run=(h,acc,la,lo)=>{const p=mk(h,at('2026-12-01T12:00'),{wiKind:'bird'},{geo:geo(acc,la,lo)});p.$('loc').click();return p},a=run(H,20),b=run(plain,20),c=run(H,3000);
+t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([...b.store])&&JSON.stringify(a.counts)===JSON.stringify(b.counts)&&!/44\.6|90\.3/.test(JSON.stringify([...a.store])),JSON.stringify([...a.store]));
+t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]));
+// Opened again, a rough fix is only "Around <town>": every zone's rows, none called the hunter's own. A good one is "Near <town>".
+const back=mk(H,at('2026-12-02T12:00'),Object.fromEntries(c.store)),old=mk(plain,at('2026-12-02T12:00'),Object.fromEntries(c.store));
+t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.test(c.store.get('wiPlace'))&&['onlist','oplist'].every(i=>back.$(i).innerHTML===old.$(i).innerHTML)&&!note(back)&&/^Set from a spot around /.test(back.$('adjfrom').textContent),`${a.store.get('wiPlace')}, ${c.store.get('wiPlace')}: ${JSON.stringify(list(back,'onlist'))} ${back.$('adjfrom').textContent}`);
+const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of a lake county',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
+// Open water for a spot in a lake county kept as its nearest town, which may be in the next county.
+{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
+for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]-lo)*.7)**2;if(d<b){b=d;i=j}});n++;
+  seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}
+t('open water spots were tried',n>100,n)}
+// Cottontail in Milwaukee County is the South Zone's: Oct 17 at 9:00 AM to Feb 28 (NR 10.01 (2) (c) 2.; the DNR's 2026 regulations, pages 3 and 19).
+for(const ll of [[43.0389,-87.9065],[42.99,-87.96],[43.07,-89.4]]){const w=d=>{const p=mk(H,at(d+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,...ll);return p},r=(p,i)=>(list(p,i).find(x=>x[0]==='Cottontail rabbit')||[]).join(' | '),a=w('2026-10-15'),b=w('2027-02-01'),
+g=[r(a,'oplist'),r(a,'onlist'),r(b,'onlist'),/cottontail|Milwaukee/i.test(note(a)+note(b))];t('cottontail in Milwaukee as in the rest of the South Zone',/^Cottontail rabbit \| Your rabbit zone: South \| .*9:00 AM/.test(g[0])&&!g[1]&&g[2]==='Cottontail rabbit | Your rabbit zone: South | to Feb 28'&&!g[3],ll+' '+JSON.stringify(g))}
+return bad};
+console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
+_AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
+_TWIN = "so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map."
+_AR27, _GR = _AR + " | Expected: not yet published, check the DNR regulations | Sep 18, 2027", "Your grouse zone: B. No more grouse dates for it in our list."
+# [day, saved spot, In season, Opens next, the note]: read off the DNR's 2026 maps and dates (regulations pages 3 and 11, the zone maps).
+IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx, n] for d, z, a, p, k, on, nx, n in (
+    ("2026-12-01T12:00", "E", "N", "Eau Claire", "bird", ["Canada goose | Your goose zone: North | to Dec 16"], [], "Your duck zone: North. No more duck dates for it in our list."),
+    # Nothing left for the north: the section stays, with the reason.
+    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your goose zone: North. No more goose dates for it in our list."),
+    ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
+     "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-12-08T12:00", "E", "S", "La Crosse", "bird", ["Canada goose | Mississippi River Goose Zone only | to Jan 5"], ["Canada goose | DNR’s Southern Goose Zone only | Dec 19"], "A goose zone line runs near La Crosse, " + _TWIN),
+    ("2026-12-01T12:00", "C", "S", "Madison", "big", [f"Gun deer | {_XM}Madison | to Dec 9", "Muzzleloader deer | to Dec 9", f"{_AR} | {_XM}Madison | {_X}, 2027"],
+     ["December 4-day antlerless-only deer hunt | Dec 10", "Antlerless-only holiday deer hunt | Held in your deer unit | Dec 24"], ""),
+    ("2026-12-24T12:00", "C", "N", "Wausau", "big", [f"{_AR} | to Jan 3", "Fall turkey | to Jan 3", "Ruffed grouse | Your grouse zone: A | to Jan 3"], [_AR27.replace(" | ", " | Opens again | ", 1)], ""),
+    # Racine and Kenosha counties: metro, so archery runs on, but no holiday hunt. Barron County: the holiday hunt, archery to Jan 3.
+    ("2026-12-24T12:00", "A", "S", "Kenosha", "big", [f"{_AR} | {_XM}Milwaukee | {_X}", "Fall turkey | to Jan 3", "Pheasant | to Jan 3"], [_AR27.replace(" | ", " | Opens again | ", 1)], _GR),
+    ("2026-12-24T12:00", "E", "N", "Rice Lake", "big", ["Antlerless-only holiday deer hunt | Held in your deer unit | to Jan 1", f"{_AR} | No bucks where an antlerless-only hunt is open | to Jan 3", "Fall turkey | to Jan 3"],
+     [_AR27.replace(" | ", " | Opens again | ", 1)], ""))]
+
+
+def check_in5():
+    """IN5: which seasons the hours page shows for the hunter's own spot. The spots of data/season-zones.json, each with the zone the
+    DNR's full shapes give it, against the page (exact spots, and the same spots remembered by town); near a line both sides; real days
+    word for word; no place, no change; nothing saved or counted. The table's zone rows each name a zone the lines have."""
+    import gzip, math
+    import make_season_zones as mz
+    data = json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))
+    has = {s: {c for l, r, *_ in rows for z in (l, r) for c in (z.split(":")[0] + ("m" if ":" in z and "m" not in z.split(":")[0] else "") if s == "deer" else [z])} for s, rows in data["sets"].items()}
+    has["duck"] = {"N", "S", "O"}
+    want = {"Northern Goose": "goose:N", "Southern Goose": "goose:S", "Mississippi River Goose": "goose:M", "Southern Duck": "duck:S", "Northern Duck": "duck:N", "Open Water": "duck:O", "Grouse Zone A": "grouse:A",
+            "Grouse Zone B": "grouse:B", "Northern rabbit": "rabbit:N", "Southern rabbit": "rabbit:S", "Metro sub-units only": "deer:m", "Metro and extended": "deer:x", "Farmland Zone 2 counties": "deer:h"}
+    for r in SEASONS:
+        name, z = f"IN5: season-dates {r['season']!r} ({r['open']})", r.get("zone")
+        w = next((v for k, v in want.items() if k in r["label"]), None)
+        now = data["deer_season"][:4] + "-07" < r["open"] < f"{int(data['deer_season'][:4]) + 1}-07"
+        check(z == w or z is None and w in ("deer:x", "deer:h") and not now, f"{name}: zone {z!r} doesn't go with its label {r['label']!r}")
+        check(not z or z.split(":")[1] in has[z.split(":")[0]], f"{name}: no line of data/season-zones.json has {z!r}")
+        # The extended and holiday counties are picked each year: the shapes in the file are for one season only.
+        check(z not in ("deer:x", "deer:h") or now, f"{name}: the deer units in the zone file are for {data['deer_season']}; make them again (tools/make_season_zones.py), or leave its zone out")
+    # One operator an older phone doesn't know stops the whole script, the hours with it (iOS 13.4 has ?. and ??, not these).
+    new = [f.name for f in (ROOT / "src" / "template.html", ROOT / "src" / "shared.js", *sorted((ROOT / "src" / "site").glob("*.js"))) if re.search(r"(?:\?\?|\|\||&&)=(?!=)", f.read_text(encoding="utf-8"))]
+    check(not new, f"IN5: ??=, ||= or &&= in {new}: write x=x??y, older phones can't read it")
+    page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
+    check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
+    gz = len(gzip.compress(json.dumps(page_sets, separators=(",", ":")).encode(), 9))
+    check(gz < 13_000, f"IN5: the zone lines are {gz} bytes gzipped (13,000 at most: this page has to open on a weak signal)")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN5: Node is missing on the runner")
+    L, spots = {k: mz.unpack(v) for k, v in data["sets"].items()}, []
+    for x, y, *z in [[*q, *(mz.zone_at(*q, L[s])[0] for s in ("goose", "goose", "grouse", "rabbit")), d] for q, d in mz.SPOTS.items()] + data["spots"]:
+        truth, near, clear = dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {}, True
+        for s in truth:
+            d = {}
+            for l, r, pts, *side in L["goose" if s == "duck" else s]:
+                km = 9 if side else math.sqrt(min(mz.seg((x, y), a, b)[0] for a, b in zip(pts, pts[1:]))) * 111.2
+                for q in (l, r):
+                    d[q] = min(km, d.get(q, 9))
+            near[s] = [q for q, km in d.items() if km < .3]
+            clear &= not any(.295 < km < .305 for km in d.values())
+        if clear:
+            spots.append([x, y, truth, near])
+    check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
+    muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
+            "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
+    plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
+    check(plain != html and '"zone": "' not in plain, "IN5: the copy without zones still has them")
+    pages = [html, *(html.replace(o, n) for o, n in muts.values())]
+    def run(h):
+        return subprocess.run([node, "-e", IN5_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": [h], "spots": spots, "cases": IN5_CASES, "plain": plain}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+    res = par_map(run, pages)
+    for r in res:
+        if r.returncode:
+            return check(False, f"IN5: the page failed in Node: {r.stderr.strip()[-500:]}")
+    got, *broken = [json.loads(r.stdout)[0] for r in res]
+    check(not got, f"IN5: {got}")
+    check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN5: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
+
+
+timed(check_in5)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
@@ -4044,12 +4183,17 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Jackson County Forestry & Parks map)'},'no','No hunting here. Closed to hunting.'],   // LA4, HAND_CLOSED
   [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Oneida County Code 14.18)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Wood County Ordinance 600)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
+  [{rest:'Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)'},'restricted',GEN],
+  [{rest:'Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)'},'restricted',GEN],
   [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
   [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
@@ -17808,10 +17952,10 @@ def ou1_runs(node, tp, runs):
     """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, next}. A row on the page is a season, its small notes and
     a date at its end ("to Jan 3"); each is read back into one sentence ("... through Sun, Jan 3, 2027 | note"), with BAD in it when the
     date doesn't say its year though it is in another year and more than 60 days off (HP3)."""
-    a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
+    a, b = tp.index("const esc=s=>"), tp.index("\n// IN5: which seasons apply at the hunter's own spot.")  # no spot here: hereRows() is every row (check_in5 has the rest)
     js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
-const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
+const hm=m=>m+' min',get=()=>[400,1000],hereRows=()=>SEASONS.filter(mine),zoneNote=()=>'';let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
 """ + tp[a:b] + r"""
 let NOW='';const day=x=>{if(x==='today')return NOW;if(x==='tomorrow')return addDays(NOW,1);const m=/^(\w{3}) (\d+)(?:, (\d{4}))?$/.exec(x);if(!m)return '';
   const f=y=>y+'-'+String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1])/3+1).padStart(2,'0')+'-'+m[2].padStart(2,'0'),y=+NOW.slice(0,4),d=m[3]?f(m[3]):f(y)<NOW?f(y+1):f(y);
@@ -18022,14 +18166,14 @@ def check_ou1():
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
-    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
+    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<p class="zn" id="znote" hidden></p>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
           "OU1: the season lists never read as complete: the line under them says so and links to the DNR's dates")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
     muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "2027-01-04T06:00"),
             ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
-            ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
+            ("expected rows called open", "if(r.status==='published'&&", "if(", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
             ("no qualifier", "${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}", "", "2027-01-04T06:00"),
             ("only the first zone named", "o.label.push(r.label)", "0", "2026-11-10"),
@@ -18046,15 +18190,15 @@ def check_ou1():
             ("a full list of openers beside the open ones", "r.open<=addDays(now.iso,30)||r.open===next[0].open", "true", "next 2026-12-21"),
             ("one of the openers that share a day", "||r.open===next[0].open", "", "next 2026-09-16"),
             ("in both lists on opening day", "&&!(r.status==='published'&&begun(r,now))", "", "next 2026-12-24T12:00"),
-            ("a limited season vanishes on its opening day", "(deer(r)||r.fresh)", "deer(r)", "2026-10-17T09:00 S"),
-            ("a metro deer season is cut after its opening day", "(deer(r)||r.fresh)", "(al(r)||r.fresh)", "2026-11-24"),
+            ("a limited season vanishes on its opening day", "(deer(r)||r.fresh||r.near)", "deer(r)", "2026-10-17T09:00 S"),
+            ("a metro deer season is cut after its opening day", "(deer(r)||r.fresh||r.near)", "(al(r)||r.fresh)", "2026-11-24"),
             ("an opener of today is cut", "i<room||r.open===now.iso", "i<room", "next 2026-09-12T06:39"),
             ("the extended row loses its units", "[r.where&&esc(r.where),", "['',", "2027-01-31T12:00"),
             ("extended archery told twice on opening day", "&&!L.some(b=>b.top&&longer(r,b))", "", "2026-09-12T12:00"),
             ("one opener beside four or five open rows", "top.length>2?2:3", "Math.max(1,5-top.length)", "next 2026-09-12"),
             ("a zone-only season pushes out a statewide one", "a.rank-b.rank||", "", "2026-12-22"),
             ("deer isn't first among the statewide ones", "?0:1}", "?1:1}", "2026-10-17T09:00"),
-            ("the antlerless-only hunt is cut while the deer rows point at it", "(deer(r)||r.fresh)", "r.fresh", "2026-12-31T12:00"),
+            ("the antlerless-only hunt is cut while the deer rows point at it", "(deer(r)||r.fresh||r.near)", "r.fresh", "2026-12-31T12:00"),
             ("nothing about extended archery", "!x.top&&longer(x,r)", "false", "2026-12-22"),
             ("extended archery without its units", "${esc(x.where.replace(/ only$/,''))}: to", "To", "2026-12-22"),
             ("an open season's next opener reads as closed", "again&&'Opens again',", "", "next 2026-12-31"),
@@ -23176,6 +23320,12 @@ def check_dnr2():
         for code in (401, 403, 404, 498, 499):
             check(read([], then=err(code))[1] == 2, f"DNR2: error {code} (gone or not allowed) is tried twice, not for minutes")
         check(read([], then=b'{"features": []}') == (0, 1), "DNR2: an empty list of shapes is an empty layer, asked once")
+        # A page without shapes that still says there are more is an unfinished read, not the end of the layer.
+        for more in ({"exceededTransferLimit": True}, {"properties": {"exceededTransferLimit": True}}):
+            page = json.dumps({"features": [{"properties": {}, "geometry": None}], **more}).encode()
+            got = read([page], then=json.dumps({"features": [], **more}).encode())
+            check(got[1] == 2 and "more shapes" in str(got[0]), f"DNR2: an empty page that says there are more fails the read: {got}")
+            check(read([page]) == (2, 2), f"DNR2: a page that says there are more is followed by the next one: {read([page])}")
         got = read([], then=err(400))[0]
         check('400 "Invalid or missing input parameters."' in got, f"DNR2: the log has the service's own code and message: {got}")
         got = read([], then=err(500, "No https://gis.example.test/arcgis/rest/x?token=1 at gis.example.test/arcgis\n::error::x " + "y" * 300))[0]
@@ -29377,7 +29527,10 @@ def check_la4():
                    "Long Slide Falls County Park": (16.8, 45.6861, -87.9320), "Camp Bird Youth Center": (131.7, 45.2700, -88.2700)},
            "085": {"Almon County Park": (66, 45.5879, -89.4116), "Perch Lake County Park": (5.1, 45.6328, -89.5734),
                    "Enterprise County Forest Campground": (14.3, 45.4898, -89.3982)},
-           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}}
+           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}, "017": {"Kemper's Woods": (32.2, 44.9100, -91.3560)},
+           "019": {"Rock Dam County Park": (11.3, 44.7327, -90.8508), "Sherwood County Park": (28.7, 44.4302, -90.3722),
+                   "Snyder County Park": (15.2, 44.5795, -90.7185), "Winx Flowage": (131.3, 44.5457, -90.6854)},
+           "099": {"Big Falls County Park": (16.3, 45.4035, -90.6345), "Smith Lake County Park": (20.8, 45.9030, -90.5005)}}
     for fips, want in la6.items():
         got = {h["name"]: h["ring"] for h in m.HAND_CLOSED[fips]}
         check(set(got) == set(want) and len(m.HAND_CLOSED[fips]) == len(want) and all(
@@ -29387,11 +29540,19 @@ def check_la4():
     cb = [h["ring"] for h in m.HAND_CLOSED["075"] if h["name"] == "Camp Bird Youth Center"]
     check(all(m._in_rings(x, y, cb) for y, x in ((45.2680, -88.2624), (45.2645, -88.2600), (45.2702, -88.2567)))
           and not any(m._in_rings(x, y, cb) for y, x in ((45.2720, -88.2550), (45.2645, -88.2700))), "LA6: Camp Bird is what the county's code describes")
+    # Rock Dam's west loops and far north loop, Smith Lake's drain field, firewood stop and last campsites: on the county's maps.
+    part = {n: [h["ring"] for f in ("019", "099") for h in m.HAND_CLOSED[f] if h["name"] == n] for n in ("Rock Dam County Park", "Smith Lake County Park")}
+    check(all(m._in_rings(x, y, part[n]) for n, pts in (
+        ("Rock Dam County Park", ((44.73409, -90.85326), (44.73396, -90.85423), (44.73389, -90.85194), (44.73345, -90.85137), (44.73463, -90.85105))),
+        ("Smith Lake County Park", ((45.9030, -90.5011), (45.90387, -90.50112), (45.9012, -90.5022)))) for y, x in pts),
+          "LA6: the campsites and facilities on the county's map are inside the area that says part of it is closed")
     # Land that stays out: Tower Ridge (hunting in season), forest south of Big Falls, private land north-west of Wilderness, the
-    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd.
+    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd;
+    # private land next to Kemper's, south of Rock Dam's road, west of Winx and of Smith Lake, forest around Price's Big Falls.
     check(not any(m._in_rings(x, y, [h["ring"]]) for f in la6 for h in m.HAND_CLOSED[f] for y, x in (
         (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
-        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320))), "LA6: land the counties leave open stays out")
+        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320), (44.9135, -91.3550), (44.7310, -90.8525), (44.5457, -90.6950),
+        (45.9010, -90.5055), (45.4070, -90.6280), (45.4010, -90.6380))), "LA6: land the counties leave open stays out")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"

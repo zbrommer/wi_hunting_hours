@@ -317,7 +317,7 @@ def main():
     t = t.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields.
     seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-    keep = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+    keep = ("season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
@@ -326,6 +326,8 @@ def main():
     # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
     co = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
     t = t.replace("__COUNTIES__", json.dumps({"a": co["arcs"], "c": co["counties"]}, separators=(",", ":")))
+    # IN5: the lines between the DNR's zones, to show only the seasons of the hunter's own (tools/make_season_zones.py).
+    t = t.replace("__ZONES__", json.dumps(json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))["sets"], separators=(",", ":")))
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
