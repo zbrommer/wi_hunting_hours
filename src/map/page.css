@@ -1,13 +1,13 @@
 /* Land map (Map Step B; statewide card mbC1; MP1, the owner's design of Dec 22, docs/land-map.md "Page: layout"). System fonts only (no font requests).
    The map draws with MapLibre from the county files on our own domain (range reads, or whole files saved in IndexedDB);
    everything else is plain HTML so screen readers get the answer from the panel (#panel, aria-live), not the canvas. */
-:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
+:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0f1a16);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
 /* MP1: the design's other colors. --edge: outlines (3:1), --sel: a pressed choice, --go / --ongo: the one filled button, --on: a switch that is on
    and the "public" tick, --sh: what lifts a control off the map. Night is dim red, with nothing bright: its filled button is dark. --p*, --s*: the style pictures. */
 :root{--head:light-dark(#13201b,#0b1310);--onhead:#fff;--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#efede5,#24372f);--go:#ff5f00;--ongo:#18211d;--on:light-dark(#2f6b46,#7fc79a);--sh:0 2px 12px rgba(20,30,25,.22);
   --p1:light-dark(#efeadd,#22312b);--p2:light-dark(#c3d9ae,#2f4a37);--p3:light-dark(#9cc3dc,#3d6072);--p4:light-dark(#fff,#55685f);--p5:light-dark(#8a5a2b,#c79a66);--s1:#4d5b34;--s2:#a08d5c;--s3:#7d8a4c;--s4:#24361f;--s5:#d8cfb4;--s6:#ffe9a8;--s7:#fff}
-html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#120100;--go:#3b0e08;--ongo:#e8553f;--on:#b4250f;--sh:0 0 0 1px #3b0e08;
+html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#1c0300;--go:#3b0e08;--ongo:#e8553f;--on:#b4250f;--sh:0 0 0 1px #3b0e08;
   --p1:#120100;--p2:#2a0703;--p3:#5c1a10;--p4:#3b0e08;--p5:#a33525;--s1:#1c0300;--s2:#3b0e08;--s3:#2a0703;--s4:#0a0000;--s5:#5c1a10;--s6:#7a2417;--s7:#a33525}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
 /* The map fills the whole screen, under the header, the bottom bar and the safe areas; everything floats over it. --hdh: the header; --barh: the
@@ -25,12 +25,12 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 /* The header, as on the hours page. In the iPhone app and a Home Screen web app it also fills the status bar's band. */
 .hd{position:fixed;z-index:30;left:0;right:0;top:0;display:grid;min-height:var(--hd0);padding-top:var(--st);background:var(--head);color:var(--onhead);container-type:inline-size}
-.hd>div{display:flex;align-items:center;column-gap:8px;padding:0 calc(var(--sr) + 16px) 0 calc(var(--sl) + 16px)}
+.hd>div{display:flex;align-items:center;column-gap:8px;width:100%;max-width:1192px;margin:0 auto;padding:0 max(16px,var(--sr)) 0 max(16px,var(--sl))}
 .logo{display:flex;align-items:center;gap:9px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto;overflow:hidden}.logo svg{flex:none}.logo span{max-height:2.1em;overflow:hidden}.logo i{font-style:normal;display:block;white-space:nowrap}
 .hd nav{display:flex;align-self:stretch;min-width:min-content}.hd nav a{min-width:min-content;display:flex;align-items:center;padding:0 9px;font:600 15px/1.1 var(--sans);text-align:center;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px 0 currentColor}
 /* Large text: the picture alone stands for the name (still read out), so the links and the moon keep their room. */
 @container (max-width:17em){.logo span{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-.moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;margin-right:-8px;cursor:pointer}.moon[aria-checked=true]{background:var(--sel)}.moon[aria-checked=true] svg{fill:currentColor}
+.moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;margin-right:-8px;cursor:pointer}.moon[aria-checked=true]{background:var(--sel)}
 .hd :focus-visible{outline-color:currentColor;outline-offset:-3px}
 @media (max-width:359.98px){.hd>div{column-gap:4px}.logo{gap:6px}.hd nav a{padding:0 5px;font-size:13px}}
 .mapwrap{position:fixed;inset:0;background:var(--card)}
@@ -232,6 +232,7 @@ button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mu
 #stylenote,#stylecov,#styleoff{margin:12px 0 0}#stylenote.fail{color:var(--ink);padding-left:10px;border-left:3px solid var(--blazeInk)}
 /* Tools: one row per tool. */
 .rw{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:600 16px/1.3 var(--sans);cursor:pointer}.body>.rw:first-of-type{border-top:0}.rw svg{flex:none;width:24px;height:24px}.rw span{flex:1}.rw small{display:block;font-size:15px;font-weight:400;line-height:1.35;color:var(--mute)}
+.night :is(.flist li[aria-selected=true],.flist li[aria-selected=true] small,.rw[aria-pressed=true] small){color:var(--ink)}/* --mute is 4.3:1 on a picked row at night */
 .rw[aria-pressed=true]{padding-left:10px;padding-right:10px;border-radius:10px;background:var(--sel)}
 .rwi{position:relative}.rwi>svg{position:absolute;left:0;top:16px;width:24px;height:24px;pointer-events:none}.rwi .rw{padding-left:36px}.rwi:not(:has(button:not([hidden]))){display:none}
 .about summary{list-style:none}.about summary::-webkit-details-marker{display:none}.about summary>svg:last-child{width:20px;height:20px;color:var(--mute)}.about[open] summary>svg:last-child{transform:rotate(180deg)}.body .about{border-bottom:1px solid var(--line);margin-bottom:12px}.about .fine{margin:0 0 12px}
@@ -283,7 +284,7 @@ button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mu
 @media (min-width:900px) and (min-height:620px){
   .dlg-open :is(#spot,#gobar){display:flex}
   :root{--hd0:calc(64px + var(--st));--barh:0px;--topb:calc(var(--hdh) + 64px)}
-  .hd>div{padding:0 calc(var(--sr) + 24px) 0 calc(var(--sl) + 24px)}.logo{font-size:22px}.logo i{display:inline}.hd nav a{padding:0 16px;font-size:17px}.moon{margin-left:8px}
+  .logo{font-size:22px}.logo i{display:inline}.hd nav a{padding:0 16px;font-size:17px}
   .toprow{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 16px);right:auto;width:380px}
   .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:max(84px,2.9em);min-height:0;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
   .bar-place .bar{display:grid}

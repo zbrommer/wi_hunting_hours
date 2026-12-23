@@ -61,7 +61,8 @@ $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   zoomHint();
   countEv('map-layer-'+l.key,'Map layer: '+l.label)});
 // The moon in the header: one tap, for the stand.
-function drawNight(){$('nightbtn').setAttribute('aria-checked',night())}
+const THEMES=[...document.querySelectorAll('meta[name=theme-color]')],THEMED=THEMES.map(m=>m.content);// the address bar, black at night as on the hours page
+function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);THEMES.forEach((m,i)=>m.content=n?'#000000':THEMED[i])}
 // LY7: a restyle that throws takes the switch back (class, stored setting, the switch), logs and says so; counted only
 // once it worked.
 function toggleNight(){const n=!night(),set=v=>{document.documentElement.classList.toggle('night',v);try{localStorage.setItem('wiNight',v?'1':'0')}catch(e){}drawNight();drawToggles()};
