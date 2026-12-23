@@ -99,6 +99,17 @@ DNR_MAX_AGE_DAYS = 30
 # tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
 LAND_ZOOMS = (7, 15)
 PARCEL_ZOOMS = (10, 15)
+# mbC2t: a parcel or ownership shape is in the tiles of these zooms only from this many hectares of true area; from
+# FULL_Z on every one is. A 512 px tile shows 56 m a pixel at z10 and 28 m at z11 (43 N), so a shape under about 3.6 px
+# square was a grey smear nobody could read or tap, and a Milwaukee z10 tile held 3.6 MB of them (parcel + own, Dec 23).
+# An open MFL parcel stays at any size: its access rule is read from the parcel. Label points (ownpt) start at FULL_Z
+# (the page reads them from map zoom 12.5). By area only, so nothing here follows a name or the removal list. The land
+# map page must say "Zoom in closer", not "No parcel here", where a tap below FULL_Z meets no parcel.
+# How: one filtered input and one tippecanoe run per zoom, tile-joined (zoom_runs), not a per-feature minzoom (above)
+# and not --drop-*-as-needed, which thins only dense tiles, so what a tap finds would vary by tile.
+LOW_KEEP = ((10, 4.0), (11, 1.0))   # (tile zoom, least hectares)
+FULL_Z = LOW_KEEP[-1][0] + 1
+LOW_TILE_MAX = 350_000   # bytes: a county's largest z10 / z11 tile, parcel + own together, stays under this (warned)
 # Land layers merged by property before tiling (QA M6/M10): the DNR, county forest and BCPL layers come as 40-acre pieces
 # (Black River State Forest = 2,028), which drew a grid and made the tap highlight a grid too. Pieces are merged only when
 # EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
@@ -2447,14 +2458,61 @@ OWN_META_MAX = 1 << 20   # bytes of (compressed) PMTiles metadata read at most
 OWNV = {True: 2, False: 3}   # manifest county ownv: 2 = no owner points, merged; 3 = no owner points, unmerged
 
 
-def own_tile_cmd(dst, src, pts, keep):
-    """Pure: the tippecanoe call that tiles the own file. Keeps only OWN_TILE_KEYS, writes no tilestats, -r1 keeps every
-    label point at every zoom (so the lowest zoom's tiles hold every point: verify_own_tiles reads them). The ownpt layer
-    only when there is a point (a county without public land has none since S126A)."""
+def low_keep(area, cls, ha):
+    """Pure (mbC2t): does a shape of this many square metres and tax-roll class (None: an ownership shape) stay in the
+    tiles of a zoom that keeps shapes from ha hectares?"""
+    return area >= ha * 10000 or cls == "mfl-open"
+
+
+def zoom_runs(src, work, tag):
+    """mbC2t: the tippecanoe runs of a parcel or ownership input (GeoJSON lines): [(first zoom, last zoom, input file)],
+    one per LOW_KEEP zoom with its own filtered copy of src (whole lines, nothing added; a zoom that keeps no shape has
+    no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres."""
+    files = []
+    try:
+        for z, ha in LOW_KEEP:
+            f = work / f"{tag}-z{z}.geojson"
+            files.append([open(f, "w", encoding="utf-8"), f, z, ha, 0])
+        with open(src, encoding="utf-8") as lines:
+            for line in lines:
+                line = line.strip().lstrip("\x1e")
+                if not line:
+                    continue
+                ft = json.loads(line)
+                area, cls = area_m2(polygons(ft.get("geometry"))), (ft.get("properties") or {}).get("cls")
+                for x in files:
+                    if low_keep(area, cls, x[3]):
+                        x[0].write(line + "\n")
+                        x[4] += 1
+    finally:
+        for x in files:
+            x[0].close()
+    return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
+
+
+OWN_TILE_NAME = ("-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12")
+
+
+def own_tile_cmd(dst, src, pts, keep, z0=FULL_Z, z1=PARCEL_ZOOMS[1]):
+    """Pure: one tippecanoe call for the own file (own_tiles joins them). Keeps only OWN_TILE_KEYS, writes no tilestats,
+    -r1 keeps every label point at every zoom of the run (so the FULL_Z tiles hold every point: verify_own_tiles reads
+    them). The ownpt layer only in a run that starts at FULL_Z, and only when there is a point (a county without public
+    land has none since S126A)."""
     return (["tippecanoe", "-o", str(dst), *keep, "--no-tile-stats", *[x for k in OWN_TILE_KEYS for x in ("-y", k)],
-             f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
-             "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
-             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if pts.stat().st_size else []))
+             f"-Z{z0}", f"-z{z1}", *OWN_TILE_NAME,
+             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if z0 >= FULL_Z and pts.stat().st_size else []))
+
+
+def own_tiles(dst, src, pts, keep, work):
+    """Tiles the own file (mbC2t): zoom_runs' tippecanoe runs, then one tile-join into dst, without tilestats (which
+    tile-join would add back: C3). Returns the runs' .mbtiles (their sizes are logged)."""
+    parts = []
+    for z0, z1, f in zoom_runs(src, work, "own"):
+        parts.append(work / f"own-z{z0}.mbtiles")
+        run(own_tile_cmd(parts[-1], f, pts, keep, z0, z1))
+    run(["tile-join", "-o", str(dst), "--force", "--quiet", "--no-tile-size-limit", "--no-tile-stats", *OWN_TILE_NAME,
+         *map(str, parts)])
+    return parts
 
 
 def pm_each(path, tid_end=None):
@@ -2494,8 +2552,9 @@ def verify_own_tiles(path, deep=False):
     """S126A (C3, C4): the check on a built own-<fips>.pmtiles ITSELF, before it is tiled into a fragment, before the
     assemble job moves it into the map data and stamps ownv, and before a restore keeps a deployed copy. The PMTiles
     metadata lists only the layers own (fields exactly {o}) and ownpt (fields within {c, f, g, d, b}) and has no
-    tilestats; and the tiles themselves carry no other layer or property key: every tile of the file's lowest zoom
-    (with -r1 those hold every label point), or with deep=True every tile of the file (the county job). So a file with
+    tilestats; and the tiles themselves carry no other layer or property key: every tile up to FULL_Z, where the label
+    points start (mbC2t; with -r1 its tiles hold every one; a listed ownpt layer not met by then is refused), or with
+    deep=True every tile of the file (the county job). So a file with
     a parcel ID p on a point (one built before the cut, or by a wrong keep list) never passes, whatever a manifest says
     about it. Raises Fail (fixed words); returns how many tiles it read."""
     try:
@@ -2513,7 +2572,7 @@ def verify_own_tiles(path, deep=False):
         raw = gzip.decompress(raw) if head[97] == 2 else raw
         meta = json.loads(raw.decode("utf-8"))
         seen, n = {}, 0
-        for _, tile in pm_each(path, None if deep else pm_tileid(head[100] + 1, 0, 0)):
+        for _, tile in pm_each(path, None if deep else pm_tileid(max(head[100], FULL_Z) + 1, 0, 0)):
             n += 1
             for name, keys in mvt_layer_keys(tile).items():
                 seen.setdefault(name, set()).update(keys)
@@ -2536,6 +2595,8 @@ def verify_own_tiles(path, deep=False):
         raise Fail("ownership tiles: the own file has no ownership tile at its lowest zoom")
     if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):
         raise Fail("ownership tiles: a tile carries a layer or property other than own {o} and ownpt {c, f, g, d, b}")
+    if "ownpt" in listed and "ownpt" not in seen:   # points this read never met can't be vouched for
+        raise Fail("ownership tiles: the own file lists label points that none of the tiles read hold")
     return n
 
 
@@ -2750,8 +2811,8 @@ def rows_gate(lbls, work, say, label=""):
 def own_selftest(work, keep):
     """S126A (A2), with the real GDAL and tippecanoe, where the own files are built: in unmerged mode nothing in the
     built own FILE comes from names, the removal list or an owner group. A tiny fake county (six square parcels: one
-    owner's touching pair, a second owner, a state pair) is built to its own.pmtiles three times through build_own +
-    own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
+    owner's touching pair, a second owner, a state pair; each about 3.5 ha, so only the state pair is in the z10 run) is
+    built to its own.pmtiles three times through build_own + own_tiles, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
     hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
     files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
     reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
@@ -2782,7 +2843,7 @@ def own_selftest(work, keep):
                                     key="selftest", info=info)
             if info.get("merged") is not False:
                 raise Fail("the self-test built in merged mode")
-            run(own_tile_cmd(d / "own.pmtiles", src, pts, keep))
+            own_tiles(d / "own.pmtiles", src, pts, keep, d)
             verify_own_tiles(d / "own.pmtiles", deep=True)
             got.append((d / "own.pmtiles").read_bytes())
             lab.append(sorted(rows_l))
@@ -4862,20 +4923,37 @@ def parcel_count(mbtiles, probe=PARCEL_PROBE):
     return sum(len(L.get("features") or []) for L in d.get("features") or [] if L.get("type") == "FeatureCollection")
 
 
-def biggest_tiles(mbtiles, zooms=(10, 11, 12)):
-    """{zoom: largest tile in bytes} of an .mbtiles file (sqlite, stdlib), or {} if it can't be read. Count-only log:
+def biggest_tiles(*mbtiles, zooms=(10, 11, 12)):
+    """{zoom: largest tile in bytes} over .mbtiles files (sqlite, stdlib), a tile in several files counted as one (what a
+    phone loads for that spot: the parcel runs and the own runs together), or {} if one can't be read. Count-only log:
     Milwaukee and Dane hold ~10x Jackson's parcels, and their z10-12 city tiles are what a phone has to draw."""
     import sqlite3
+    sizes = {}
     try:
-        con = sqlite3.connect(f"file:{mbtiles}?mode=ro", uri=True)
-        try:
-            q = (f"SELECT zoom_level, MAX(LENGTH(tile_data)) FROM tiles WHERE zoom_level IN "
-                 f"({','.join('?' * len(zooms))}) GROUP BY zoom_level")
-            return {int(z): int(b) for z, b in con.execute(q, list(zooms)) if b is not None}
-        finally:
-            con.close()
+        for m in mbtiles:
+            con = sqlite3.connect(f"file:{m}?mode=ro", uri=True)
+            try:
+                for z, x, y, b in con.execute(f"SELECT zoom_level, tile_column, tile_row, LENGTH(tile_data) FROM tiles WHERE "
+                                              f"zoom_level IN ({','.join('?' * len(zooms))})", list(zooms)):
+                    sizes[(z, x, y)] = sizes.get((z, x, y), 0) + (b or 0)
+            finally:
+                con.close()
     except Exception:
         return {}
+    big = {}
+    for (z, _, _), b in sizes.items():
+        big[int(z)] = max(big.get(int(z), 0), int(b))
+    return big
+
+
+def big_line(big):
+    """The logged sizes of biggest_tiles' answer: "largest z10 0.13 MB, z11 ..."; plain words when nothing was measured."""
+    return "largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())) if big else "sizes not measured"
+
+
+def low_over(big):
+    """Pure (mbC2t): is a tile under FULL_Z bigger than LOW_TILE_MAX?"""
+    return any(z < FULL_Z and b > LOW_TILE_MAX for z, b in big.items())
 
 
 def county_key(name):
@@ -5704,10 +5782,11 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         basemap(cfg, cache, a.protomaps_build, out / r_base)
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
-    land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
-    parts = [parcel_mb]
-    cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
-    run(cmd)
+    land_mb, parcel_parts = work / "land.mbtiles", []
+    for z0, z1, f in zoom_runs(parcel, work, "parcel"):   # mbC2t: z10 and z11 without the shapes too small to see there
+        parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
+        run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])
+    parts, parcel_mb = list(parcel_parts), parcel_parts[-1]   # the last run has every parcel (the check tile is in it)
     probe = PARCEL_PROBES.get(fips)
     n = parcel_count(parcel_mb, probe) if probe else None
     if probe is None:
@@ -5716,9 +5795,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         print(f"parcel tiles: {n} parcels in the check tile (need {probe[3]})")
         if n < probe[3]:
             raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
-    big = biggest_tiles(parcel_mb)
-    if big:
-        print("parcel tiles: largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())))
+    print(f"parcel tiles: {big_line(biggest_tiles(*parcel_parts))}")
     # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
     layers = dict(layers)
     # MFL1: open MFL parcels merged into one area per tract (mfla), filled by the page instead of per tax parcel.
@@ -5784,9 +5861,16 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             ok = own_selftest(work, keep)
             if ok is not True:
                 raise Fail(f"the ownership self-test didn't pass: {ok}")
-            run(own_tile_cmd(own_mb, own_src, own_pt, keep))
+            own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)
             verify_own_tiles(own_mb, deep=True)
             r["own"], r["ownm"] = own_mb, 1 if own_mode else 0
+            # mbC2t: the tile sizes, for the assemble job's log (print_lines: a line here would follow the removal list)
+            sz = {f"own{z}": b for z, b in biggest_tiles(*own_parts).items()}
+            sz.update({f"all{z}": b for z, b in biggest_tiles(*parcel_parts, *own_parts).items()})
+            if multi:
+                lines.append({"k": "own-tiles", **sz})
+            else:
+                print(own_sizes([(cfg["name"], sz)]))
         except Exception as e:
             own_mb.unlink(missing_ok=True)
             say(f"::warning::map data:{label} couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
@@ -6096,12 +6180,28 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     return st
 
 
-LINE_KINDS = {"dry", "own-dry", "own"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
+LINE_KINDS = {"dry", "own-dry", "own", "own-tiles"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
 def counties(n):
     return f"{n} count{'y' if n == 1 else 'ies'}"
+
+
+def own_sizes(sizes):
+    """The log lines of the own files' largest tiles (mbC2t), over counties [(name, {"own10": bytes, "all10": ...})]:
+    own = the ownership file, all = with the county's parcel tiles at the same spot. The largest at each zoom with its
+    county, and a warning naming the counties over LOW_TILE_MAX under FULL_Z. Sizes of public files: per tax parcel they
+    don't follow the removal list at all, and shapes are merged by owner only while that list is empty (S126A)."""
+    def top(k):
+        big = [max(((d[f"{k}{z}"], n) for n, d in sizes if f"{k}{z}" in d), default=None) for z in (10, 11, 12)]
+        return ", ".join(f"z{z} {x[0] / 1e6:.2f} MB ({x[1]})" for z, x in zip((10, 11, 12), big) if x) or "not measured"
+    none = [n for n, d in sizes if not d]
+    over = [n for n, d in sizes if low_over({int(k[3:]): v for k, v in d.items() if k.startswith("all")})]
+    return (f"ownership tiles ({counties(len(sizes))}): largest {top('own')}; with the parcels: {top('all')}"
+            + (f"\n::warning::ownership tiles: not measured in {counties(len(none))}" if none else "")
+            + (f"\n::warning::map tiles: over {LOW_TILE_MAX / 1e6:.2f} MB under z{FULL_Z} (parcels + ownership in one tile) in "
+               f"{', '.join(sorted(over))}: slow on a phone; raise LOW_KEEP" if over else ""))
 
 
 def print_lines(results, all_pass=False, totals=True):
@@ -6110,7 +6210,7 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot, mv, trim = {}, [0, 0], {}
+    tot, mv, trim, sizes = {}, [0, 0], {}, []
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
@@ -6130,6 +6230,9 @@ def print_lines(results, all_pass=False, totals=True):
                 continue
             if not totals:
                 continue
+            if ln["k"] == "own-tiles":
+                sizes.append(((r.get("cfg") or {}).get("name") or "?", {k: v for k, v in ln.items() if k != "k"}))
+                continue
             t = tot.setdefault(ln["k"], {"counties": 0})
             t["counties"] += 1
             for k, v in ln.items():
@@ -6146,6 +6249,8 @@ def print_lines(results, all_pass=False, totals=True):
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
+    if sizes:
+        print(own_sizes(sizes))
     for name in TRIM:
         if name in trim:
             print(f"land trim (totals): {trim_line(name, trim[name])}")
