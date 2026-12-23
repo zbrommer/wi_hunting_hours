@@ -25966,7 +25966,7 @@ def check_mp1():
     check("else if(checking&&map&&!$('spot').hidden&&$('spot').contains(document.activeElement)){e.preventDefault();map.getCanvas().focus({preventScroll:true})}else if(checking){" in mp_src
           and "at=m.label.toLowerCase().includes(tn.toLowerCase())?m.label:`${m.label} near ${tn}`" in mp_src and "'Go to '+at" in mp_src and "'Hours for '+at" in mp_src,
           "MP2: Esc in a card checked by keyboard goes back to the map, the check still on; the buttons in My spots name the place")
-    css2 = css_of(mp_src)
+    css2 = mp_src[:mp_src.index('</style>')]
     check(re.search(r"\.grab\{[^}]*height:44px;margin:0 auto -20px", css2) is not None and re.search(r"\.wtag\{[^}]*min-height:44px", css2) is not None and ".panel .lc a{padding:13px 0}" in css2,
           "MP2: the card's handle, the wind tag and the links in the land answer are 44 px to tap")
     run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
