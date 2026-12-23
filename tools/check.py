@@ -4068,7 +4068,7 @@ _dl = {L[0]: L for L in map_data.LAYERS}
 check("closed" in _dl and _dl["dnr"][3].get("tt") == "TRANS_TYPE_CODE" and "FUNCTION_MGT_CODE" not in _dl["dnr"][3].values()
       and _dl["closed"][1].endswith("WM_CLOSED_RESTRICTED_AREAS_WTM_Ext/MapServer/0") and map_data.DNR_CACHE_VERSION >= 3,
       "map_data.py: dnr layer requests TRANS_TYPE_CODE (not FUNCTION_MGT_CODE), closed/restricted areas layer, DNR cache version bumped")
-check("for(const q of by('closed'))" in mp_src and mp_src.index("for(const q of by('closed'))") < mp_src.index("for(const q of by('dnr'))")
+check("for(const q of czOrder(by('closed')))" in mp_src and mp_src.index("for(const q of czOrder(by('closed')))") < mp_src.index("for(const q of by('dnr'))")
       and "'Restrictions: '+esc(q.rest)" in mp_src and "'Closed: '+esc(q.closed)" in mp_src and "esc(val(q.name)?q.name:'DNR closed area')" in mp_src
       and "const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov','www.fws.gov'];" in mp_src
       and "const u=dnrHref(q.url)||dnrHref(q.auth)" in mp_src and "N:'No public entry.'" in mp_src and "L:'Limited entry." in mp_src
@@ -30189,8 +30189,8 @@ timed(check_pl4g_mutants2)
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}", "if(false){}"),
-    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?by('closed').filter(q=>closedState(q)):[];", "if(false){const z=[];"),
-    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?by('closed').filter(q=>closedState(q)):[];", "const z=[];"),
+    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "if(false){const z=[];"),
+    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "const z=[];"),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
@@ -30750,7 +30750,7 @@ def check_off1():
     check(gate > 0 and mp_src.count("No public land here") - mp_src.count('"No public land here') == 1 and mp_src.count("No parcel here in the") == 1
           and lh.find("card('No public land here'") > gate and lh.find("No parcel here in the") > gate,
           "OFF1: 'No public land here' and 'No parcel here' are each said in one place, after the land-data gate in landHtml")
-    fz = "if(map.getZoom()<12){const z=ovLoaded()?by('closed').filter(q=>closedState(q)):[];"
+    fz = "if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];"
     check(0 < lh.find(fz) < lh.find("L.push(dnrCard("), "map page: below z12 a spot with no parcel under it says 'Zoom in closer' before any land card is judged")
     # LY6 review: landWait tells a coarser tile's shape by MapLibre's private _z (the tile a queried feature came from).
     check(len(re.findall(r'this\.type="Feature",this\._vectorTileFeature=(\w+),this\._x=\w+,this\._y=\w+,this\._z=\w+,this\.properties=\1\.properties',
