@@ -22589,7 +22589,7 @@ t('unknown type dropped, appt has no name or hours',CWD.s.length===3&&CWD.s[1].n
 const h=cwdHtml(44.6,-89.5);
 t('nearest sampling + disposal',h.includes('Nearest CWD sampling<')&&h.includes('Nearest deer disposal<')&&h.includes('data-cwd="0"')&&h.includes('data-cwd="2"'));
 t('escaped',!h.includes('<b>Kiosk</b>')&&h.includes('&lt;b&gt;Kiosk&lt;/b&gt;, Town'));
-t('distance and direction: short in the row, in words for screen readers',/<span class="ds">6\.9 mi S<svg/.test(h)&&/aria-label="Nearest CWD sampling: [^"]*, about 6\.9 miles south\. Show it on the map"/.test(h));
+t('distance and direction: short in the row, in words for screen readers',/<span class="ds"><span aria-hidden="true">6\.9 mi S<\/span><svg/.test(h)&&!/<button[^>]*aria-label/.test(h)&&/<span class="vh">, about 6\.9 miles south\. Show it on the map<\/span>/.test(h));
 t('capitals-only names in title case for display, abbreviations kept, mixed case left alone',tcName('EAU CLAIRE DNR SERVICE CENTER')==='Eau Claire DNR Service Center'
   &&tcName('PEPIN CO. RECYCLING-WAUBEEK SITE')==='Pepin Co. Recycling-Waubeek Site'&&tcName('McDonald STATION')==='McDonald STATION'&&tcName('US HWY 53 VFW II')==='US Hwy 53 VFW II'&&tcName('ST.CROIX FALLS')==='St.Croix Falls');
 t('appt label: near the city, approximate',cwdLabel(CWD.s[1])==='by appointment, near Appt'&&!cwdCard(CWD.s[1]).includes('Leak')
@@ -24700,6 +24700,8 @@ def check_mp1():
           f"MP1: the header is the hours page's (src/site/header.html): the same parts, words and drawings, and large text takes the links and the moon to a second row together: {mine} {hd(hhd)}")
     check("--hd0:calc(56px + var(--st))" in css and "--hd0:calc(64px + var(--st))" in css and ".logo{font-size:22px}" in css and tc(mp_src) == tc(html) and "m.content=n?'#000000':THEMED[i]" in mp_src,
           "MP1: the header's height (56 px, 64 on a computer) and the address bar's colors, the same on both pages")
+    check("--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px))" in hcss and ".hd>div{padding:0 max(24px,var(--sr),calc(50% - 596px)) 0 max(24px,var(--sl),calc(50% - 596px))}" in css, "MP1: on a computer the header's words stand where the hours page's do")
+    check(".meab .rul{width:100%}" in css, "MP1: Measure's orange button gives its words the whole button (.rul alone is as wide as its unseen word)")
     # Six text sizes, two corners (and the small ones inside them), and orange only on the main button, legal light, the pin and the logo.
     flat = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     sizes = {float(x) for x in re.findall(r"font-size:([\d.]+)px|font:(?:\d00 )?([\d.]+)px", flat) for x in x if x}
@@ -25235,7 +25237,7 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
     alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore')),brows:new Set([...document.querySelectorAll('.go1>.btn')].map(e=>e.offsetTop)).size,
-    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...document.querySelectorAll('.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
+    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...document.querySelectorAll(PEEKROWS)].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -25277,7 +25279,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       // The case starts with an empty status line. On a busy runner the page's own "couldn't load" line can land in the middle of
       // it and move the layout (DX40: failed 1 of 16 runs): then the case is measured again, up to 4 times; the last one counts.
       const measure=()=>ev(`(async()=>{__at(${y},${hh},${mm});document.getElementById('mstat').textContent='';document.getElementById('retry').hidden=true;document.getElementById('zoomhint').hidden=false;
-        setChecking(false);if(${chk})setChecking(true);show(44.5115,${lng},${JSON.stringify(why)},12);document.getElementById('land').innerHTML=${JSON.stringify(LAND)};await new Promise(r=>setTimeout(r,20));${big?'__big();':''}
+        setChecking(false);if(${chk})setChecking(true);show(44.5115,${lng},${JSON.stringify(why)},12);document.getElementById('land').innerHTML=${JSON.stringify(LAND)};await new Promise(r=>setTimeout(r,20));${big?'__big();fitSheet();':''}
         for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));return {...__probe(),said:document.getElementById('mstat').textContent}})()`);
       let d=await measure();for(let i=0;i<4&&d.said;i++)d=await measure();
       const why_=[],W=WANT[lab];
@@ -25287,7 +25289,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(W.day&&!d.day.startsWith(W.day))why_.push(`state: heading '${d.day}'`);
       if(!!W.est!==d.est)why_.push(`state: estimated ${d.est}`);if(!!W.gps!==d.gps)why_.push(`state: Update ${d.gps}`);if(!!W.warn!==d.warn)why_.push(`state: warning ${d.warn}`);
       if(!(W.alt||/ close \d/).test(d.alt)||d.altin||d.altn!==1&&w===390&&!big)why_.push(`other close: '${d.alt}' on ${d.altn} lines`);
-      if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!big&&w<560&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
+      if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!d.line1)why_.push('the land’s first line is not in sight');if(!big&&w<900&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
       if(d.ntimes!==2)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
@@ -25320,8 +25322,8 @@ def check_in3_1():
     if not node or not pm:
         return
     pf = pm.group(0)
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';const RS={setProperty:(k,v)=>{V=k+' '+v}},topY=()=>TB;
-let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},$=id=>id==='panel'?PN:{classList:{contains:()=>FULL}};
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:()=>FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,PEEKROWS='';
+let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},$=id=>id==='panel'?PN:{classList:SC};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
 t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(300)==='--peekh 180px');
@@ -25333,8 +25335,13 @@ ROWS=[[380,402],[418,460]];t('a row a little too low: the card is taller',go(844
 ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)==='--peekh 473px'&&!cut());
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
+// Large text: the buttons stand over the card only while the land's first line shows above them.
+ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
+// A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
+{let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
 console.log(JSON.stringify(r));""")
-    muts = {"room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
+    muts = {"large text, the first line under the buttons: they go to the end of the card": ("lineOne()>edge()-6", "false"),
+            "room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
             "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", "")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
@@ -25350,13 +25357,14 @@ console.log(JSON.stringify(r));""")
         check(not on_gh_linux, "IN3-1: the peek layout guard needs Chrome on Linux GitHub runners (pr-check, site, map data; set CHROME)")
         print("note: IN3-1 peek layout NOT measured: no Chrome found (set CHROME); peekFit's Node cases still ran")
         return
-    vps = [([390, 844], 0), ([375, 667], 0), ([320, 568], 0), ([667, 375], 0), ([1280, 800], 0), ([390, 844], 1), ([320, 568], 1), ([1280, 800], 1)]
+    vps = [([390, 844], 0), ([375, 667], 0), ([320, 568], 0), ([667, 375], 0), ([1280, 800], 0), ([390, 844], 1), ([360, 740], 1), ([320, 568], 1), ([1280, 800], 1)]
     # name: (viewport, twice the text, css, only these cases, the reason every one of them must give)
     MUTS = {
         "buttons scroll away": ([390, 844], 0, ".go1{position:static!important}", ["gps"], "button 0: "),
         "the land under the hours": ([390, 844], 0, "#panel{display:flex!important;flex-direction:column}#lead{order:9}", ["legal", "gps"], "the land: "),
         "times side by side at any size": ([320, 568], 1, ".hrs .t{grid-template-columns:1fr 1fr!important}", ["legal", "closed-tomorrow"], "cut: "),
         "the bottom bar of one height": ([390, 844], 1, "#lowbar{height:64px!important;overflow:hidden}", ["legal"], "cut: "),
+        "large text, the buttons over the land": ([320, 568], 1, "#spot.golow .go1{position:sticky!important;max-height:66vh!important}", ["legal"], "first line is not in sight"),
         "a card over the search box": ([375, 667], 0, "#spot{height:92vh!important;max-height:92vh!important}", ["legal"], "title: covered by INPUT"),
     }
     runs = ([{"name": "main", "vp": v, "big": g} for v, g in vps]
@@ -25378,8 +25386,8 @@ console.log(JSON.stringify(r));""")
     print(f"IN3-1 card layout (Chrome): {len(bad)} failing of {len(main)}; {blocked} outside requests blocked; card heights "
           + ", ".join(f"{x['vp']} {x['lab']} {x['pct']}%" for x in main if x["lab"] in ("legal", "bird-after-close")))
     harness = [x["why"] for x in rows if x["run"] == "harness"]
-    check(rc == 0 and len(main) >= 64 and not bad and not harness and blocked > 0,
-          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 64), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
+    check(rc == 0 and len(main) >= 72 and not bad and not harness and blocked > 0,
+          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 72), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
     for name, (vp, _, _, only, hit) in MUTS.items():
         mr = [x for x in rows if x["run"] == name]
         red = {x["lab"] for x in mr if not x["ok"] and hit in " ".join(x["why"])}
@@ -26532,6 +26540,11 @@ for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('
  ON=[];for(let i=0;i<20;i++)rivDraw();t('never more tries than places',SET-s3<=3*RIVTRY);
  // A jump ends before the new place's tiles are here: the list made then is made again once they are.
  MID=[4000,0];rivDraw(mv);t('a jump: nothing of the old place',RIV.features.length===0);F=[R('New River',z,x=>[x+4000,x*.2])];rivDraw();t('a jump: the new place has its names',RIV.features.length===1&&RIV.features[0].properties.t==='New River')}
+// A saved spot in the middle of the river holds the middle: some place of the name is clear of it, its own half width and the marker's away.
+for(const [n,f] of [['straight',x=>[x,x*.1]],['winding',wave(30,40)]]){const z=12;N([R('Wisconsin River',z,f,-150,150)],z);const P=RIVP.get('Wisconsin River').map(p=>px(z,p.at)),far=p=>Math.hypot(p[0]-P[0][0],p[1]-P[0][1])>=rivLen('Wisconsin River',z)/2+25;t('a '+n+' river with a spot on its middle: a place clear of it is tried: '+P.map(p=>p.map(Math.round)).join(' '),P.some(far)&&P.length<=RIVTRY)}
+// A creek's line that runs on through a lake: its name isn't put on the lake.
+{const z=13,k=R('Black Creek',z,x=>[x,x*.1]),wet=([x])=>x>-60,v={...sight(z),wet};fresh();let o=rivNames([k],z,v).features;t('a creek through a lake: named beside the lake',o.length===1&&(o[0].geometry.type==='Point'?[o[0].geometry.coordinates]:o[0].geometry.coordinates).every(c=>!wet(px(z,c))));
+ fresh();t('all of it in the lake: no name',rivNames([k],z,{...v,wet:()=>true}).features.length===0);fresh();t('a river may be drawn as water itself: still named',rivNames([R('Black River',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1)}
 console.log(JSON.stringify(r));"""
 
 
@@ -27011,7 +27024,7 @@ t('asked once, after a spot opened',SENT.length===1&&SENT[0][0]==='https://wisho
 t('west wind: the line',!EL.wind.hidden&&text(EL.wind.innerHTML)==='W wind, 9 mph, gusts 16 Now, scent goes east');
 t('west wind: read out',EL.wind.innerHTML.includes('<span class="vh">Now: Wind from the west, 9 miles an hour, gusts 16. Your scent goes east. </span>'));
 t('west wind: arrows east',!EL.wind.innerHTML.includes('rotate(')&&EL.windmore.innerHTML.includes('rotate(90 8 8)')&&!/rotate\((?!90 )/.test(EL.windmore.innerHTML));
-t('west wind: the tag, at the spot: '+tagT(),tagT()==='Wind from W 9 mph'&&tag()[0].p.join()==='-90.5,44.98'&&tag()[0].o.element.attr['aria-label']==='Now: Wind from the west, 9 miles an hour, gusts 16. Your scent goes east. Hour by hour.'&&!tag()[0].o.element.innerHTML.includes('rotate('));
+t('west wind: the tag, at the spot: '+tagT(),tagT()==='Wind from W 9 mph'&&tag()[0].p.join()==='-90.5,44.98'&&tag()[0].o.element.attr['aria-label']==='Wind from W 9 mph, gusts 16. Your scent goes east. Hour by hour.'&&!tag()[0].o.element.innerHTML.includes('rotate('));
 // The tag keeps clear of the pin and of the buttons, with its whole touch area (6 px more on each side), and stays on screen.
 {const box=()=>{const [x,y]=tag()[0].off,X=AT.x+x,Y=AT.y+y;return{left:X-61,right:X+61,top:Y-24,bottom:Y+24}},hit=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom,pin=()=>pinAt?{left:AT.x-17,right:AT.x+17,top:AT.y-44,bottom:AT.y+4}:{left:AT.x-13,right:AT.x+13,top:AT.y-13,bottom:AT.y+13};
  for(const sv of [null,{}])for(const x of [30,195,380])for(const B of [[],[{left:x+20,right:x+80,top:186,bottom:296}]]){pinAt=sv;AT={x,y:200};RECTS=B;windPlace();const b=box();t('tag clear of the pin, the buttons and the edge ('+[!!sv,x,B.length]+')',!hit(b,pin())&&!B.some(q=>hit(b,q))&&b.left>=-3&&b.right<=393)}
@@ -27116,7 +27129,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "the tag over a button": ("free(p.x+q[0],p.y+q[1])", "true", "tag clear of the pin"),
         "a direction on the tag in light wind": ("L=wxLight(r),s=", "L=false,s=", "light: no direction on the tag"),
         "an old forecast not said on the line": ("${v.age.old?`<span class=\"wo\">${v.age.text}</span>`:''}", "", "an old forecast says so"),
-        "an old forecast not said on the tag": ("${v.age.old?', old':''}", "", "an old forecast says so"),
+        "an old forecast not said on the tag": ("${v.age.old?', old':''}</small>", "</small>", "an old forecast says so"),
         "list arrow turned round": ("rotate(${Math.round(wxTo(r))} 8 8)", "rotate(${Math.round(r.from)} 8 8)", "west wind: arrows east"),
         "arrow drawn pointing down": ("M8 14V2M4.8 5.2 8 2l3.2 3.2", "M8 2v12M4.8 10.8 8 14l3.2-3.2", "the arrow is drawn pointing up"),
         "east and west swapped": ("e+=w*Math.sin(a)", "e-=w*Math.sin(a)", "west wind: the line"),
