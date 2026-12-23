@@ -21,9 +21,9 @@ const DNR_ADM={WM:'DNR Wildlife Management',FM:'DNR Fisheries Management',WR:'DN
 const DNR_TT={'1':'Owned by the DNR','2':'DNR easement on private land: stay on the easement.','5':'Leased by the DNR for public hunting','7':'Leased by the DNR','9':'Leased by the DNR'};
 const PAL='<a href="https://dnr.wisconsin.gov/topic/fl/RealEstate/PAL" target="_blank" rel="noopener">DNR public access lands maps</a>';
 // Closed / restricted areas: PUBLIC_ENTRY N, L, Y (anything else reads as restricted). The DNR's text is escaped; links only
-// to DNR / statute hosts.
+// to DNR, statute and U.S. Fish and Wildlife Service hosts.
 const ENTRY={N:'No public entry.',L:'Limited entry. Check the rules before you go in.',Y:'Restricted area: check the rules before you hunt.'};
-const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];
+const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov','www.fws.gov'];
 function dnrHref(u){try{const x=new URL(String(u||'').trim());return /^https?:$/.test(x.protocol)&&LINK_HOSTS.includes(x.hostname)?x.href:''}catch(e){return ''}}
 const warnTxt=t=>`<span class="no">${t}</span>`;
 // What a closed / restricted area means for hunting (QA MB2, QA Gate 3, mbC2b). The DNR's RESTRICTIONS / CLOSED text is cut
@@ -118,7 +118,7 @@ function closedLead(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=
   if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then. Check the rules below.`
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
-function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
@@ -415,7 +415,7 @@ function landHtml(lat,lng){
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(card(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
+    L.push((cz?stopCard:card)(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[cz?warnTxt(esc(CZ_LINE[cz])):'','Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(card(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
@@ -573,7 +573,7 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
     if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
   // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
-  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}}
+  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet()}
 new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
 // OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
 // now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay

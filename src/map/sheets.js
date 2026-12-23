@@ -33,9 +33,15 @@ function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('p
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 // The tap card's height on a phone: 60 % of the screen (the design), less where that would leave no room for the search box, the pin and Here
 // over it; with Check a spot on, at most what keeps the cross-hair, in the clear map's middle, under the search box. The land comes first
-// in the card and its buttons stay at its bottom, so both always show.
-function peekFit(open,wide){const H=innerHeight,tb=topY();RS.setProperty('--peekh',open&&!wide?Math.round(Math.max(180,Math.min(.6*H,H-tb-120,checking?H-2*(tb+25):H)))+'px':'60vh')}
-function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
+// in the card and its buttons stay at its bottom, so both always show. That height never ends in the middle of a line: where one of the card's rows would be cut, the card is up to
+// 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size).
+let PEEKX=0,TOP0=false;
+function peekFit(open,wide){if(!open||wide){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',v+'px'),p=$('panel'),g=p.querySelector('.go1');
+  if(!g||p.scrollTop||$('spot').classList.contains('full')){set(h+(g?PEEKX:0));return}
+  PEEKX=0;set(h);const y=Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom);
+  for(const e of p.querySelectorAll('.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2){const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);break}}
+  if(PEEKX)set(h+PEEKX)}
+function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');RS.setProperty('--barh',low+'px');if($('hd').offsetHeight)RS.setProperty('--hdh',$('hd').offsetHeight+'px');peekFit(open,wide);
@@ -99,8 +105,9 @@ if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin();w
 addEventListener('resize',()=>{if(!map)fitSheet()});
 function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now();fitSheet();panPin()}
 // The card's first height (peekFit) or full height, by the handle at its top; a new spot opens at the first. Back to it (Show less, a new spot) scrolls the
-// panel to its top so the land and the hours show (BUG-TP2-1); Show more keeps the scroll.
-function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
+// panel to its top so the land and the hours show (BUG-TP2-1); Show more keeps the scroll. A panel nobody can see doesn't take a new scroll (closed, or under another
+// panel), so fitSheet does it once the card is on screen (TOP0), whatever opened it.
+function spotFull(f){if(!f)TOP0=true;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").

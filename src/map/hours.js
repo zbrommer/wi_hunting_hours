@@ -121,7 +121,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div>${windBox}${mk?'<div id="mkbox"></div>':''}${cwdHit?cw:''}<button type="button" class="row" id="landbtn" aria-expanded="${FOLD}" aria-controls="landmore"><span>Land details<small id="landsub"></small></span>${mkSvg(ICN.down)}</button>`+
     `<div id="landmore"${FOLD?'':' hidden'}><div id="land"></div><div class="facts" id="hmore">${moreRows(v)}</div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p><p class="wide" id="hend"${v.ended?'':' hidden'}>${v.ended}</p></div>${cwdHit?'':cw}</div>`+
-    `<p class="nsv">Not a survey. Signs on the ground override this map. <button type="button" class="qbtn" id="credgo">Map credits</button></p>`+
+    `<p class="nsv"><span>Not a survey. Signs on the ground override this map.</span> <button type="button" class="qbtn" id="credgo">Map credits</button></p>`+
     `<div class="go1">${mk?'':`<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">${mkSvg(ICN.spot)}<span>Save spot</span></button>`}<a class="btn" data-hrs href="${esc(use)}">${mkSvg(ICN.clock)}Use for hours</a></div>`;
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();

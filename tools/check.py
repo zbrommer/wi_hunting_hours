@@ -3289,7 +3289,7 @@ check("closed" in _dl and _dl["dnr"][3].get("tt") == "TRANS_TYPE_CODE" and "FUNC
       "map_data.py: dnr layer requests TRANS_TYPE_CODE (not FUNCTION_MGT_CODE), closed/restricted areas layer, DNR cache version bumped")
 check("for(const q of by('closed'))" in mp_src and mp_src.index("for(const q of by('closed'))") < mp_src.index("for(const q of by('dnr'))")
       and "'Restrictions: '+esc(q.rest)" in mp_src and "'Closed: '+esc(q.closed)" in mp_src and "esc(val(q.name)?q.name:'DNR closed area')" in mp_src
-      and "const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];" in mp_src
+      and "const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov','www.fws.gov'];" in mp_src
       and "const u=dnrHref(q.url)||dnrHref(q.auth)" in mp_src and "N:'No public entry.'" in mp_src and "L:'Limited entry." in mp_src
       and "Y:'Restricted area:" in mp_src,
       "map page: closed-area card above the DNR card, DNR text escaped, links only to DNR / statute hosts, N/L/Y labels")
@@ -9101,7 +9101,7 @@ def check_mbc1_client():
     _md = re.search(r'<meta name="description" content="([^"]*)">', mp_src).group(1)
     check(_mt == "Wisconsin Hunting Land Map: Public Land, Property Lines" and len(_mt) <= 60 and 70 <= len(_md) <= 160 and f'property="og:title" content="{_mt}"' in mp_src and f'property="og:description" content="{_md}"' in mp_src
           and '<meta property="og:image" content="https://wishootinghours.com/icons/og.png">' in mp_src and '<meta name="application-name" content="WI Shooting Hours">' in mp_src
-          and '<meta name="apple-mobile-web-app-title" content="WI Hours">' in mp_src and "d:'From county tax maps, up close; not a survey'" in mp_src,
+          and '<meta name="apple-mobile-web-app-title" content="WI Hours">' in mp_src and "d:'From county tax maps; not a survey'" in mp_src,
           "map page: the search title and description, the same in the share tags, the shared picture, the saved app's name (WI Hours, not the title), and 'not a survey' beside Property lines")
     check( 'aria-label="Land map of Wisconsin"' in mp_src
           and '<h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>' in mp_src
@@ -22827,7 +22827,8 @@ for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn',
 EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});for(const d of ['laysheet','menusheet','stysheet','spotsheet','marksheet','namesheet'])mk(d,{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
-const panel=mk('panel',{childNodes:[],scrollTop:0,querySelector:()=>null});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
+// Like a browser: a panel nobody can see (empty, its card closed, or under another panel on a phone) keeps its scroll whatever is written to it.
+let PST=0;const panel=mk('panel',{childNodes:[],querySelector:()=>null});Object.defineProperty(panel,'scrollTop',{get:()=>PST,set(v){if(panel.childNodes.length&&!EL.spot.hidden&&(WIDE_ON||!document.documentElement.classList.contains('dlg-open')))PST=v}});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
 // The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
 // padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
@@ -22944,20 +22945,26 @@ panel.scrollTop=300;EL.spotmore._h.click();t('show less: back to the top',!EL.sp
 EL.spotmore._h.click();panel.scrollTop=300;tap(195,340);await tick();settle();
 t('a new spot from full: top, at peek',!EL.spot.hidden&&!EL.spot.classList.contains('full')&&panel.scrollTop===0);
 panel.scrollTop=120;tap(195,360);await tick();settle();t('a new spot from peek: top',!EL.spot.hidden&&panel.scrollTop===0);
+// Every way a card opens, it opens at its top (qa, Dec 23: scrolled, closed with ×, another spot: "Open to hunting" was out of sight).
+panel.scrollTop=82;EL.spotx._h.click();await tick();settle();tap(195,320);await tick();settle();t('after a scrolled card was closed: top',!EL.spot.hidden&&panel.scrollTop===0);
+panel.scrollTop=82;EL.spotx._h.click();await tick();settle();tap(195,320);await tick();settle();t('the same spot again after ×: top',!EL.spot.hidden&&panel.scrollTop===0);
+panel.scrollTop=90;EL.laybtn._h.click({currentTarget:EL.laybtn});tap(195,345);await tick();settle();EL.laysheet._h.click({target:{closest:s=>s==='[data-close]'?{}:null}});settle();t('a spot opened under a panel, then seen: top',!EL.spot.hidden&&panel.scrollTop===0);
 console.log(JSON.stringify(r));
 })().catch(x=>{console.log(JSON.stringify(['threw '+x.stack]))});""")
     # BUG-TP2-1 mutants of the real sheet code: each must turn exactly its assertions red.
-    _rs = "function spotFull(f){if(!f)$('panel').scrollTop=0;"
+    _rs = "function spotFull(f){if(!f)TOP0=true;"
     _ck = "$('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));"
     _fr = "if(fresh||!has)spotFull(false);"
+    _op = ["after a scrolled card was closed: top", "the same spot again after ×: top", "a spot opened under a panel, then seen: top"]
     _lm1m = {
         "no scroll reset": ([(_rs, "function spotFull(f){")],
-                            ["show less: back to the top", "a new spot from full: top, at peek", "a new spot from peek: top"]),
-        "reset on expand too": ([(_rs, "function spotFull(f){$('panel').scrollTop=0;")], ["more keeps the scroll"]),
-        "reset only for a new spot": ([(_rs, "function spotFull(f){"), (_fr, "if(fresh||!has){spotFull(false);$('panel').scrollTop=0}")],
+                            ["show less: back to the top", "a new spot from full: top, at peek", "a new spot from peek: top", *_op]),
+        "reset on expand too": ([(_rs, "function spotFull(f){TOP0=true;")], ["more keeps the scroll"]),
+        "reset while the card is out of sight": ([(_rs, "function spotFull(f){if(!f)$('panel').scrollTop=0;")], _op),
+        "reset only for a new spot": ([(_rs, "function spotFull(f){"), (_fr, "if(fresh||!has){TOP0=true;spotFull(false)}")],
                                       ["show less: back to the top"]),
-        "reset only on Show less": ([(_rs, "function spotFull(f){"), (_ck, "$('spotmore').addEventListener('click',()=>{const f=!$('spot').classList.contains('full');if(!f)$('panel').scrollTop=0;spotFull(f)});")],
-                                    ["a new spot from full: top, at peek", "a new spot from peek: top"]),
+        "reset only on Show less": ([(_rs, "function spotFull(f){"), (_ck, "$('spotmore').addEventListener('click',()=>{const f=!$('spot').classList.contains('full');if(!f)TOP0=true;spotFull(f)});")],
+                                    ["a new spot from full: top, at peek", "a new spot from peek: top", *_op]),
     }
     def _mut(subs):
         b = blk
@@ -22972,7 +22979,7 @@ console.log(JSON.stringify(r));
     for _k, (rc, so, se) in zip(_lm1m, _lr[1:]):
         check(rc == 0 and so == json.dumps(_lm1m[_k][1], separators=(",", ":"), ensure_ascii=False),
               f"LM1 (BUG-TP2-1) mutant '{_k}' should turn exactly {_lm1m[_k][1]} red: {so[:300]} {se[:200]}")
-    check(len(_lr) == 1 + len(_lm1m) == 5, f"LM1 (BUG-TP2-1): {len(_lr)} of 5 sheet runs")
+    check(len(_lr) == 1 + len(_lm1m) == 6, f"LM1 (BUG-TP2-1): {len(_lr)} of 6 sheet runs")
     # UX-TP2 (round 2): show() inside Wisconsin, as written, with the spot within tolerance of the zone line (90.005° W) and
     # the area line: two hours rows, both line warnings inside the hours block, the title "Near <town>" in #sph, the hidden
     # live sentence with area and zone; with no hours for the date, the one "No shooting hours" row. Each assertion has a
@@ -22998,7 +23005,7 @@ console.log(JSON.stringify(r));
                 + show_src + r"""
 show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
 t('two hours rows',/<ul class="hrs" id="hrows"><li id="hli0">.*?<\/li><\/ul>/.test(h)&&/id="landmore" hidden>.*id="hmore"><h3>Waterfowl & spring turkey<\/h3><p id="hli1">/.test(h.replace(/&amp;/g,'&')));
-t('the notice stays out of the fold',/<\/div><\/div><p class="nsv">Not a survey\. Signs on the ground override this map\. /.test(h)&&h.includes('id="landbtn" aria-expanded="false"'));
+t('the notice stays out of the fold',/<\/div><\/div><p class="nsv"><span>Not a survey\. Signs on the ground override this map\.<\/span> /.test(h)&&h.includes('id="landbtn" aria-expanded="false"'));
 t('both line warnings inside the hours block',blk.includes('Zone C starts about 430 yd east. Its hours run 4 minutes earlier.')&&blk.includes('from the Northern/Southern Area line'));
 t('the title is Near <town>',EL.sph.innerHTML.startsWith('<h2>Near Eleva</h2>'));
 t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">Near Eleva: Northern Area, Zone D. '));
@@ -24446,7 +24453,7 @@ MP1_MUTS = [
     ("typed numbers saved as a tap", "gps:me||why===TYPED,", "gps:me,", "typed numbers can be where someone is: saved as such"),
 ]
 MP1_LEAD = r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
   contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},children:P,querySelector:()=>({textContent:P[0].textContent,parentNode:P[0]})}})}
@@ -24475,6 +24482,7 @@ t('the search box counts',tagRects().map(x=>x.n).join()==='row,hd,toprow');dlg=b
 credMap();HK.movestart({});t('the page moving the map folds nothing',F===0&&!BEG.has('begun'));HK.click();HK.click();t('the first tap folds the credits, once',F===1&&BEG.has('begun'));credMap();HK.movestart({originalEvent:1});t('so does the first move by hand',F===2);
 {const f=(t,x,y,r)=>({geometry:{type:'Point',coordinates:[x,y]},properties:{t,r}}),v=[-90.6,44.2,-90.4,44.4],n=(o,k)=>o.features.filter(q=>q.properties.t===k).length,P=[];for(let i=0;i<9;i++)for(let j=0;j<9;j++)P.push(f('FOREST',-90.6+i*.025,44.2+j*.025,2),f('A',-90.6+i*.025,44.2+j*.025,0));
  const pts=o=>o.features.filter(q=>q.properties.r).map(q=>q.geometry.coordinates.join()).join('|'),a=lblThin({features:P},13,v);t('a block in sight has one or two names, never none: '+n(a,'FOREST'),n(a,'FOREST')>=1&&n(a,'FOREST')<=2);
+ {const U=LBLUP,Q=[0,1,2,3,4].map(i=>f('Eau Claire\nCounty Forest',-90.59+i*.045,44.21+i*.045,1)),o=lblThin({features:Q},13,v,x=>x);t('a forest of five blocks says its name once in sight',o.features.length===1);LBLUP=U}
  const v2=v.map((x,i)=>i%2?x:x+.04),b=lblThin({features:P},13,v2),first=pts(a).split('|')[0];t('a label that is up stays up',pts(b).includes(first)||!(+first.split(',')[0]>=v2[0]));LBLUP=new Set();
  const c=lblThin({features:P},16,v);t('from z16 every lot keeps its owner, public land is still thin',n(c,'A')===81&&n(c,'FOREST')<81);const s=lblThin({features:[f('SMALL',-90.55,44.25,1),f('FAR',-89,44,1)]},13,v);t('a small block and one out of sight keep theirs',s.features.length===2);
  const X=[f('STATE',-90.5,44.3,2),f('STATE',-90.5+250/(512*2**16/360),44.3,2)],w=[-90.51,44.295,-90.49,44.305],two=(x)=>x>-90.5?2:1;t('two blocks side by side each keep their name, one block does not say it twice',lblThin({features:X},16,w,two).features.length===2&&lblThin({features:X},16,w,()=>1).features.length===1&&lblThin({features:X},16,w,()=>null).features.length===1);LBLUP=new Set();
@@ -25067,7 +25075,8 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     loc:$('loc').getClientRects().length?[Math.round(loc.top),Math.round(loc.bottom),Math.round($('toprow').getBoundingClientRect().bottom),Math.round(r.top),Math.round(r.right),Math.round(loc.left)]:null,
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
-    alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore'))}}`;
+    alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore')),brows:new Set([...document.querySelectorAll('.go1>.btn')].map(e=>e.offsetTop)).size,
+    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...document.querySelectorAll('.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -25119,6 +25128,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(W.day&&!d.day.startsWith(W.day))why_.push(`state: heading '${d.day}'`);
       if(!!W.est!==d.est)why_.push(`state: estimated ${d.est}`);if(!!W.gps!==d.gps)why_.push(`state: Update ${d.gps}`);if(!!W.warn!==d.warn)why_.push(`state: warning ${d.warn}`);
       if(!(W.alt||/ close \d/).test(d.alt)||d.altin||d.altn!==1&&w===390&&!big)why_.push(`other close: '${d.alt}' on ${d.altn} lines`);
+      if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!big&&w<560&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
       if(d.ntimes!==2)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
@@ -25141,7 +25151,7 @@ console.log(JSON.stringify(out));process.exit(0)})();
 
 
 def check_in3_1():
-    pm = re.search(r"\nfunction peekFit\(open,wide\)\{[^\n]*\}\n", mp_src)
+    pm = re.search(r"\nlet PEEKX=0,TOP0=false;\nfunction peekFit\(open,wide\)\{.*?\n  if\(PEEKX\)set\(h\+PEEKX\)\}\n", mp_src, re.S)
     check(bool(pm) and "peekFit(open,wide);" in mp_src and "max-height:var(--peekh)" in mp_src
           and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}\n  windTick()}" in mp_src,
           "IN3-1, MP1: the card's height on a phone comes from peekFit(); a tick's refit runs in its own try")
@@ -25152,18 +25162,25 @@ def check_in3_1():
         return
     pf = pm.group(0)
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';const RS={setProperty:(k,v)=>{V=k+' '+v}},topY=()=>TB;
+let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},$=id=>id==='panel'?PN:{classList:{contains:()=>FULL}};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
 t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(300)==='--peekh 180px');
 t('closed: the design height',go(844,false)==='--peekh 60vh');t('beside the map: the same',go(844,true,true)==='--peekh 60vh');
-checking=true;t('Check a spot: the cross-hair stays under the search box',go(667)==='--peekh 377px');
+checking=true;t('Check a spot: the cross-hair stays under the search box',go(667)==='--peekh 377px');checking=false;
+// Never ends in the middle of a line. The buttons' top is 70 px over the card's bottom, so at 506 px a row over 436 is cut.
+G={getBoundingClientRect:()=>({top:+V.replace(/\D/g,'')-70})};const cut=()=>ROWS.some(([a,b])=>a<G.getBoundingClientRect().top-1&&b>G.getBoundingClientRect().top+1);
+ROWS=[[380,402],[418,460]];t('a row a little too low: the card is taller',go(844)==='--peekh 538px'&&!cut());
+ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)==='--peekh 473px'&&!cut());
+ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
+ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
 console.log(JSON.stringify(r));""")
-    muts = {"room for the search box, the pin and Here": (",H-tb-120,", ","), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
-            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H")}
+    muts = {"room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
+            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", "")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
-        check(rc == 0 and so == json.dumps([k]), f"IN3-1 mutant for '{k}' must turn exactly it red: {so[:200]} {se[:200]}")
+        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 2, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
@@ -26320,21 +26337,57 @@ console.log(JSON.stringify({same:JSON.stringify(st)===was&&o.layers.every((l,i)=
 timed(check_ly6c)
 
 
+WL1_RIV = r"""
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};console.warn=x=>r.push(x);let map=null,SI=null;const lblSight=()=>SI;
+/*CODE*/
+// A river from screen px (x to the right, y down, 0,0 = the middle) at a zoom, near the middle of the state.
+const LO=-90,LA=44.5,K=z=>512*2**z/360,my=y=>-Math.log(Math.tan(Math.PI/4+y*Math.PI/360))*180/Math.PI,ll=(z,[x,y])=>[LO+x/K(z),Math.atan(Math.sinh(-(my(LA)+y/K(z))*Math.PI/180))*180/Math.PI],px=(z,[x,y])=>[(x-LO)*K(z),(my(y)-my(LA))*K(z)];
+const sight=(z,w=145,h=300,dx=0)=>{const a=ll(z,[-w+dx,h]),b=ll(z,[w+dx,-h]);return [a[0],a[1],b[0],b[1]]},R=(n,z,f,a=-400,b=400)=>{const c=[];for(let x=a;x<=b;x+=3)c.push(ll(z,f(x)));return {properties:{name:n},geometry:{type:'LineString',coordinates:c}}};
+const fresh=()=>{RIVAT=new Map();RIVN=new Map();RIVC=new Map()},N=(fs,z,v)=>{fresh();return rivNames(fs,z,v||sight(z)).features},wave=(a,l)=>x=>[x,a*Math.sin(x/l*2*Math.PI)];
+// How sharply the letters' line turns within 18 px, and how long it is.
+const bend=(f,z)=>{const p=f.geometry.coordinates.map(c=>px(z,c));let m=0,l=0;for(let i=1;i<p.length;i++)l+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);for(let i=6;i<p.length;i++){const g=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]),d=Math.abs(g(p[i-3],p[i])-g(p[i-6],p[i-3]))*180/Math.PI;m=Math.max(m,Math.min(d,360-d))}return [m,l]};
+for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('z'+z+' straight: once, along it',o.length===1&&o[0].geometry.type==='LineString'&&bend(o[0],z)[1]>='Straight River'.length*o[0].properties.s*.6);
+  o=N([R('Bent River',z,wave(9,70))],z);t('z'+z+' winding: along it, on a line no letter breaks on',o.length===1&&o[0].geometry.type==='LineString'&&bend(o[0],z)[0]<=25);
+  o=N([R('Hairpin River',z,wave(30,40))],z);t('z'+z+' too winding: level beside it, in sight',o.length===1&&o[0].geometry.type==='Point'&&['left','right','bottom'].includes(o[0].properties.a)&&px(z,o[0].geometry.coordinates).every((c,i)=>Math.abs(c)<=[145,300][i]+1));
+  o=N([R('One River',z,x=>[x,20],-400,-20),R('One River',z,x=>[x,20],-40,400),R('One River',z,x=>[x,200])],z);t('z'+z+' in pieces: once',o.length===1);
+  t('z'+z+' out of sight: nothing',N([R('Far River',z,x=>[x,900])],z).length===0)}
+{const c=R('Duck Creek',11,x=>[x,0]);t('a creek waits for zoom 12, a river of that name does not',N([c],11).length===0&&N([R('Duck Creek River',11,x=>[x,0])],11).length===1&&N([R('Duck Creek',12,x=>[x,0])],12).length===1&&N([R('Early River',8,x=>[x,0])],8).length===0);
+ const [k]=N([R('Duck Creek',14,x=>[x,0])],14),[v]=N([R('Duck River',14,x=>[x,0])],14);t('a creek has smaller letters, closer together',k.properties.s<v.properties.s&&k.properties.c===1&&v.properties.c===0)}
+{const at=x=>N([R('Side River',14,y=>[x,y].map((q,i)=>i?q:q+60*Math.sin(y/25)),-300,300)],14)[0];t('beside it, toward the middle of the screen',N([R('Short River',14,y=>[-130,y],-20,20)],14)[0].properties.a==='left'&&N([R('Short River',14,y=>[130,y],-20,20)],14)[0].properties.a==='right'&&!!at(0))}
+{const f=R('Long River',14,x=>[x,x*.2],-900,900),z=14;fresh();const a=px(z,rivNames([f],z,sight(z)).features[0].geometry.coordinates[0]),b=px(z,rivNames([f],z,sight(z,145,300,25)).features[0].geometry.coordinates[0]);t('a small move: the name stays where it is',Math.hypot(a[0]-b[0],a[1]-b[1])<45)}
+// The second look: a name nothing drew goes to its next place, as often as it has places, then rests.
+{const z=14;let SET=0,ON=[],BASE=true;SI=sight(z);fresh();RIVK='';const F=[R('Long River',z,x=>[x,x*.2]),R('Other River',z,x=>[x,150])];
+ map={getSource:k=>k==='riv'?{setData:()=>{SET++}}:null,isSourceLoaded:k=>k==='base'?BASE:true,getZoom:()=>z,getBounds:()=>({getWest:()=>SI[0],getSouth:()=>SI[1],getEast:()=>SI[2],getNorth:()=>SI[3]}),querySourceFeatures:()=>F,queryRenderedFeatures:()=>ON.map(n=>({properties:{t:n}}))};
+ BASE=false;rivDraw();t('the base map not in yet: nothing',SET===0);BASE=true;rivDraw();const p0=JSON.stringify(RIV.features[0].geometry),q0=JSON.stringify(RIV.features[1].geometry);t('drawn',SET===1&&RIV.features.length===2);
+ ON=['Long River','Other River'];rivDraw();rivDraw();t('all of them up: nothing more to do',SET===1);ON=['Other River'];rivDraw();t('one without room tries its next place, the other stays',SET===2&&JSON.stringify(RIV.features[0].geometry)!==p0&&JSON.stringify(RIV.features[1].geometry)===q0);
+ for(let i=0;i<9;i++)rivDraw();t('never more tries than places',SET<=RIVTRY)}
+console.log(JSON.stringify(r));"""
+
+
 def check_wl1():
     """WL1 (owner, Dec 23: labels on lakes and rivers): one plain test of the two water name layers in the real style source: from the base map's tiles only, rivers along
     their line and lakes at their point, a pool or a fountain never named, their place in the order (over the street names, under deer unit, owner and town names and the
     hunter's spots, which are placed first), Satellite's and Hybrid's rule for names, no tap on them, and a color that reads and isn't another name's."""
     st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
-    river, lake = (st[st.index("{id:'%s-label'" % k):].split("\n      {id:")[0].split("\n      //")[0] for k in ("river", "water"))
-    check(all("type:'symbol',source:'base','source-layer':'water'" in x and "'text-allow-overlap'" not in x and "'text-ignore-placement'" not in x and "'text-color':C.wtext" in x and "'text-field':name" in x for x in (river, lake))
-          and "['geometry-type'],'LineString'" in river and "'symbol-placement':'line'" in river and "keep-upright" not in river and "minzoom:9," in river and "['any',['>=',['zoom'],12],['!',creek]]" in river
+    lake = st[st.index("{id:'water-label'"):].split("\n      {id:")[0]
+    river = st[st.index("riv=(g,x)=>"):st.index("// Every county file through one source")] + st[st.index("{id:'river-label'"):st.index("      {id:'water-label'")]
+    check("type:'symbol',source:'base','source-layer':'water'" in lake and "type:'symbol',source:'riv',minzoom:9," in river
+          and all("allow-overlap" not in x and "ignore-placement" not in x and "'text-color':C.wtext" in x for x in (river, lake))
+          and "{id:'river-label',...riv('LineString'," in river and "{id:'river-side',...riv('Point'," in river and "'symbol-placement':'line-center'" in river and "keep-upright" not in river and "riv:{type:'geojson',data:RIV,buffer:256}" in st
           and "['geometry-type'],'Point'" in lake and "['!',kindIs('swimming_pool','fountain')]" in lake and "minzoom:7," in lake and "'symbol-sort-key':wmz" in lake,
-          "WL1: rivers are named along their line and lakes at their point, larger ones first, in the water color, giving way to other names")
-    order = [st.index("{id:'" + k + "'") for k in ("road-label", "river-label", "water-label", "dmu-label", "own-label-axis", "own-label", "places")] + [st.index("...markLayers()")]
+          "WL1: rivers are named along their line or beside it and lakes at their point, larger ones first, in the water color, giving way to other names")
+    # Each river once per screen (water.js): the real picker and its second look, on made-up rivers.
+    a = mp_src.index("const RIVSTEP=")
+    wjs = mp_src[a:mp_src.index("\n", mp_src.index("console.warn('River names: not drawn", a))]
+    check(not re.search(r"fetch\(|countEv|localStorage|indexedDB|https?:", wjs), "WL1: the river names ask for nothing, count nothing and keep nothing")
+    if node:
+        rc, so, se = node_many(node, [WL1_RIV.replace("/*CODE*/", wjs)])[0]
+        check(rc == 0 and so == "[]", f"WL1: river names: {so[:900]} {se[:300]}")
+    order = [st.index("{id:'" + k + "'") for k in ("road-label", "river-label", "river-side", "water-label", "dmu-label", "own-label-axis", "own-label", "places")] + [st.index("...markLayers()")]
     check(order == sorted(order), "WL1: MapLibre places the last layer first: spots, towns, owner and deer unit names keep their place, then lakes, rivers, streets")
     hit = re.search(r"const HIT=\[(.*?)\]", mp_src, re.S).group(1)
     base = re.search(r"const PH_BASE=\[(.*?)\]", mp_src).group(1)
-    check("water" not in hit and "'river-label'" in base and "'water-label'" in base, "WL1: a water name is never what a tap reads, and both kinds follow Satellite's rule for names")
+    check("water" not in hit and "'river-label','river-side'" in base and "'water-label'" in base, "WL1: a water name is never what a tap reads, and both kinds follow Satellite's rule for names")
     ph = re.search(r"const PHOTO=\{\s*day:\{(.*?)\}", mp_src, re.S).group(1)
     look = lambda body: dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
     for mode, c in (("day", look(_co.group(1))), ("night", look(_co.group(2)))):
@@ -26404,7 +26457,7 @@ def check_ly6_switch():
     r, m = res
     check(r["n"] == 132 and min(r["layers"]) > 40 and not r["bad"] and not r["err"],
           f"LY6 switch: after a style switch the map must be the same as a fresh load of that style ({r['n']} of 132 switches): {r['bad'][:4]} {r['err'][:3]}")
-    check(m["n"] == 132 and "Satellite > Map: roads-case zoom, roads zoom, river-label zoom, water-label zoom, places zoom" in m["bad"] and all(re.search(r"^Satellite( at night)? > ", x) for x in m["bad"]),
+    check(m["n"] == 132 and "Satellite > Map: roads-case zoom, roads zoom, river-label zoom, river-side zoom, water-label zoom, places zoom" in m["bad"] and all(re.search(r"^Satellite( at night)? > ", x) for x in m["bad"]),
           f"LY6 switch: the mutant without an explicit maxzoom must lose the roads and town names after Satellite: {m['bad'][:3]}")
 
 
@@ -27566,6 +27619,30 @@ for(const n of [ROUGH,'Hatchet Creek Wildlife Area','Rem-Tainter Lake Spawning M
 console.log(JSON.stringify(r));"""
     rc, so, se = node_many(node, [js])[0]
     check(rc == 0 and so == "[]", f"LA1: open-MFL and hatchery tests failed: {so[:900]} {se[:300]}")
+    # MP1: the card's first lines and its picture (landLead) from the real cards, one case per state: the tick only on DNR land that reads as open.
+    states = _pl4_pre(mp_src) + r"""
+const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=>D({...HQ,name:n}),FE=hit('fed',{name:'TEST REFUGE',agency:'USFWS'}),CL=e=>hit('closed',{name:'Marsh',entry:e}),CF=hit('cfl',{name:'TEST FOREST'});
+const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
+t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
+console.log(JSON.stringify([r,[
+ O('private land',[PA(null)],'stop','Private land',"Ask the owner's permission"),O('DNR land, open',[D(),PA('state')],'open','Test HQ'),
+ O('a hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery','No hunting here.'),O('a rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station','check with the DNR before you hunt here'),
+ O('the lists disagree',[PA('mfl-closed'),MF('O',10,0)],'stop','MFL land: the two official lists disagree',ACT),O('they may disagree',[PA('mfl-closed'),MF('B',10,0)],'stop','MFL land: the two official lists may disagree',ACT),
+ O('DNR land where the lists disagree',[D(),PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),O('county forest where the lists disagree',[CF,PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),
+ O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
+ O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
+ O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.')]]));"""
+    rc, so, se = node_many(node, [states])[0]
+    got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
+    check(got[0] == [] and len(got[1]) == 13, f"LA1 / MP1: the cards of each state: {got[0]}")
+    ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
+    lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
+for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
+  t(n+': its words in the first lines, in order ('+w.slice(0,200)+')',at.every((x,i)=>x>=0&&(!i||x>at[i-1])));t(n+': every word of the cards',w===strip(h))}
+console.log(JSON.stringify(r));"""
+    rc, so, se = node_many(node, [lead])[0]
+    check(rc == 0 and so == "[]", f"LA1 / MP1: the short verdict of each state: {so[:900]} {se[:300]}")
 
 
 timed(check_la1)
