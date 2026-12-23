@@ -2458,17 +2458,106 @@ OWN_META_MAX = 1 << 20   # bytes of (compressed) PMTiles metadata read at most
 OWNV = {True: 2, False: 3}   # manifest county ownv: 2 = no owner points, merged; 3 = no owner points, unmerged
 
 
-def low_keep(area, cls, ha):
+def low_keep(area, cls, ha, near=False):
     """Pure (mbC2t): does a shape of this many square metres and tax-roll class (None: an ownership shape) stay in the
-    tiles of a zoom that keeps shapes from ha hectares?"""
-    return area >= ha * 10000 or cls == "mfl-open"
+    tiles of a zoom that keeps shapes from ha hectares? near: it lies in or by a public fill it doesn't agree with
+    (fill_near), so a tap there must still find it."""
+    return area >= ha * 10000 or cls == "mfl-open" or near
 
 
-def zoom_runs(src, work, tag):
+# mbC2t review: the page judges a DNR or county forest card by the parcels under the tap and within its NEAR_M (45 m), so
+# a small private lot in such land must be in the z10 and z11 tiles too, or the card reads open where it said "treat it as
+# private" (iOS 1.1.5 has the page without the "Zoom in closer" answer). LOW_AGREE: the classes a card takes as its own
+# land (the page's DNR_AGREE / CFL_AGREE); every other parcel there stays. LOW_NEAR_M: NEAR_M and about 15 m for how far
+# a z10 tile rounds the two shapes. Tested against the DNR's shapes as read, before the merge, the clip and the cut (PL4g):
+# those only take land away, so nothing the page can show is missed, whatever becomes of the cut.
+LOW_AGREE = {"dnr": ("state", "cfl"), "cfl": ("cfl", "county", "state")}
+LOW_NEAR_M = 60
+LOW_CELL_M = 200
+
+
+def _seg_near(a, b, c, d, r2):
+    """Pure: do the segments a-b and c-d (metres) cross or come within sqrt(r2) of each other?"""
+    def pt(p, q, s):
+        dx, dy = s[0] - q[0], s[1] - q[1]
+        n = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / n)) if n else 0.0
+        return (p[0] - q[0] - t * dx) ** 2 + (p[1] - q[1] - t * dy) ** 2 <= r2
+    if pt(a, c, d) or pt(b, c, d) or pt(c, a, b) or pt(d, a, b):
+        return True
+    side = lambda p, q, s: (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def fill_near(layers):
+    """mbC2t: near(polys, cls): is a parcel (polygon coordinates, tax-roll class) in, over or within LOW_NEAR_M of an owned
+    DNR unit or county forest it doesn't agree with (LOW_AGREE)? layers: {layer: GeoJSON lines file}."""
+    index = {}
+    for name in LOW_AGREE:
+        src = layers.get(name)
+        polys = []
+        if src and src.stat().st_size:
+            with open(src, encoding="utf-8") as lines:
+                for line in lines:
+                    ft = json.loads(line) if line.strip() else {}
+                    if name != "dnr" or dnr_owned(ft.get("properties")):
+                        polys += polygons(ft.get("geometry"))
+        if not polys:
+            continue
+        lat0 = sum(p[0][0][1] for p in polys) / len(polys)
+        kx, ky = 111320 * math.cos(math.radians(lat0)), 110574
+        cell = lambda v: math.floor(v / LOW_CELL_M)
+        edges, boxes = {}, {}   # cell -> edges by their box; TRIM_CELL cell -> polygons by their box
+        for poly in polys:
+            poly = [[(p[0] * kx, p[1] * ky) for p in ring] for ring in poly]
+            for ring in poly:
+                for i in range(len(ring)):
+                    a, b = ring[i - 1], ring[i]
+                    if a == b:
+                        continue
+                    for cx in range(cell(min(a[0], b[0])), cell(max(a[0], b[0])) + 1):
+                        for cy in range(cell(min(a[1], b[1])), cell(max(a[1], b[1])) + 1):
+                            edges.setdefault((cx, cy), []).append((a, b))
+            b, big = _box([poly]), LOW_CELL_M * 10
+            for cx in range(math.floor(b[0] / big), math.floor(b[2] / big) + 1):
+                for cy in range(math.floor(b[1] / big), math.floor(b[3] / big) + 1):
+                    boxes.setdefault((cx, cy), []).append((b, poly))
+        index[name] = (kx, ky, edges, boxes, big)
+
+    def hit(name, polys):
+        kx, ky, edges, boxes, big = index[name]
+        lot = [[(p[0] * kx, p[1] * ky) for p in ring] for poly in polys for ring in poly]
+        r = LOW_NEAR_M
+        for ring in lot:
+            x, y = ring[0]   # one corner inside a unit, or an edge near a unit's edge: every way the two can be close
+            for b, poly in boxes.get((math.floor(x / big), math.floor(y / big)), ()):
+                if b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_rings(x, y, poly):
+                    return True
+            for i in range(len(ring)):
+                a, b = ring[i - 1], ring[i]
+                x0, x1, y0, y1 = min(a[0], b[0]) - r, max(a[0], b[0]) + r, min(a[1], b[1]) - r, max(a[1], b[1]) + r
+                for cx in range(math.floor(x0 / LOW_CELL_M), math.floor(x1 / LOW_CELL_M) + 1):
+                    for cy in range(math.floor(y0 / LOW_CELL_M), math.floor(y1 / LOW_CELL_M) + 1):
+                        for c, d in edges.get((cx, cy), ()):
+                            if (min(c[0], d[0]) <= x1 and max(c[0], d[0]) >= x0 and min(c[1], d[1]) <= y1
+                                    and max(c[1], d[1]) >= y0 and _seg_near(a, b, c, d, r * r)):
+                                return True
+        xs, ys = [p[0] for ring in lot for p in ring], [p[1] for ring in lot for p in ring]
+        for cx in range(math.floor(min(xs) / LOW_CELL_M), math.floor(max(xs) / LOW_CELL_M) + 1):   # a unit inside the lot
+            for cy in range(math.floor(min(ys) / LOW_CELL_M), math.floor(max(ys) / LOW_CELL_M) + 1):
+                if any(_in_rings(c[0], c[1], lot) for c, _ in edges.get((cx, cy), ())):
+                    return True
+        return False
+
+    return lambda polys, cls: bool(polys) and any(cls not in LOW_AGREE[n] and hit(n, polys) for n in index)
+
+
+def zoom_runs(src, work, tag, near=None):
     """mbC2t: the tippecanoe runs of a parcel or ownership input (GeoJSON lines): [(first zoom, last zoom, input file)],
     one per LOW_KEEP zoom with its own filtered copy of src (whole lines, nothing added; a zoom that keeps no shape has
-    no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres."""
-    files = []
+    no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres. near:
+    fill_near's test, for the parcels; the ownership shapes go by area alone."""
+    files, small = [], dict.fromkeys((z for z, _ in LOW_KEEP), 0)
     try:
         for z, ha in LOW_KEEP:
             f = work / f"{tag}-z{z}.geojson"
@@ -2479,14 +2568,21 @@ def zoom_runs(src, work, tag):
                 if not line:
                     continue
                 ft = json.loads(line)
-                area, cls = area_m2(polygons(ft.get("geometry"))), (ft.get("properties") or {}).get("cls")
+                polys, cls = polygons(ft.get("geometry")), (ft.get("properties") or {}).get("cls")
+                area, by = area_m2(polys), False
+                if near and not all(low_keep(area, cls, x[3]) for x in files):
+                    by = near(polys, cls)
                 for x in files:
-                    if low_keep(area, cls, x[3]):
+                    if low_keep(area, cls, x[3], by):
                         x[0].write(line + "\n")
                         x[4] += 1
+                        small[x[2]] += not low_keep(area, cls, x[3])
     finally:
         for x in files:
             x[0].close()
+    if near:   # from the raw roll and the DNR's shapes only, so it says nothing about removals
+        print("parcel tiles: small lots kept in or by DNR and county forest land: "
+              + ", ".join(f"z{z} {n}" for z, n in small.items()))
     return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
 
 
@@ -5804,7 +5900,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_parts = work / "land.mbtiles", []
-    for z0, z1, f in zoom_runs(parcel, work, "parcel"):   # mbC2t: z10 and z11 without the shapes too small to see there
+    for z0, z1, f in zoom_runs(parcel, work, "parcel", fill_near(layers)):   # mbC2t: z10 and z11 without the lots too small to see
         parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
         run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])
     parts, parcel_mb = list(parcel_parts), parcel_parts[-1]   # the last run has every parcel (the check tile is in it)
