@@ -182,6 +182,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 #land.all,.led>.land,.led>h3:has(+.land){display:none}
 .row{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:600 17px/1.3 var(--sans);cursor:pointer}.row>span{flex:1}.row small{display:block;font-size:15px;font-weight:400;color:var(--mute)}.row svg{flex:none;width:20px;height:20px;color:var(--mute)}.row[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}.row:focus-visible{outline-offset:-3px}
 #land,.facts{display:grid;grid-template-columns:fit-content(56%) minmax(0,1fr);line-height:1.3}:is(#land,.facts)>:not(h3){overflow-wrap:anywhere}#land>*,.facts>*{grid-column:2;text-align:right}#land>h3,.panel .facts>h3{grid-column:1;margin:0;padding:12px 16px 12px 0;border-top:1px solid var(--line);color:var(--ink);font:600 17px/1.3 var(--sans);text-align:left}#land>h3+*,.facts>h3+*{margin:0;padding:12px 0 0;border-top:1px solid var(--line)}#land>.lc,.facts>h3+*{padding-bottom:12px}#land>.lc b{font-weight:400}#land .rm{justify-self:end}
+#land>h3+p:not(.sub){min-height:calc(2.6em + 13px)}.panel .ownlk a{display:inline-flex;align-items:center;min-height:44px}
 #land>:is(details,.rm~p,p:only-child,.warn,.warn+.qbtn),.facts>.wide{grid-column:1/-1;text-align:left}.facts>.wide{padding:0 0 12px;font-size:15px;color:var(--mute)}.facts p{margin:0}.facts small{display:block;font-size:15px;color:var(--mute)}
 .led>:is(.warn,.warn+.qbtn),#landmore:not([hidden]):has(#land>details)~.nsv>span{display:none}.nsv{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0!important;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--mute)}
 @container (max-width:15em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
@@ -304,7 +305,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   <div class="shead"><div class="sph" id="sph"></div><button type="button" class="x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="panel" id="panel" tabindex="-1"></div>
 </section>
-<p class="vh" id="landsay" role="status"></p>
+<p class="vh" id="landsay" role="status"></p><p class="vh" id="ownsay" role="status"></p>
 <section class="sheet tbar" id="tbar" aria-label="Map tool" hidden></section>
 <section class="sheet tbar" id="gobar" aria-label="Way back" hidden>
   <div class="tbr"><span class="goc" aria-hidden="true"><svg id="goarr" viewBox="0 0 24 24" hidden><path d="M12 2.5 19.5 20 12 16.2 4.5 20z" fill="currentColor"/></svg><b id="godir"></b></span><div class="tbt" id="got" tabindex="-1"><b id="gonm"></b><span class="god" id="god"></span><small id="goh"></small></div><button type="button" class="btn" id="gostop">Stop</button></div>
@@ -1150,7 +1151,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={slow:false,gone:false,gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
+const NAPI={w:new Map(),slow:false,gone:false,gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
 const HOLD_M=101.1;
 const gpsHold=(lng,lat,acc)=>{const m=acc>0&&acc<=HOLD_M?acc*1.01:0;for(const z of [14,15,16]){const n=2**z,o=tileXY(lng,lat,z);NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);if(!m)continue;
     const fx=(lng+180)/360*n,fy=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n,q=m*n/(40075016.7*Math.cos(lat*Math.PI/180));
@@ -1239,9 +1240,13 @@ function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=
   for(const s of SECS)if(secUsable(s)&&Object.prototype.hasOwnProperty.call(s.names,pid))return okNames(s.names[pid]);return null}
 const napiKnown=pid=>!NAPI.on||NAPI.off||!napiAsk(pid)||!!napiName(pid)||(NAPI.t.has(pid)&&Date.now()-NAPI.t.get(pid).at<NAPI_TTL);
 const napiDown=()=>NAPI.mine?NAPI_DOWN.mine:NAPI.down==='net'||!NAPI.fresh?NAPI_DOWN.net:NAPI_DOWN.busy;
-async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
-  const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
-  if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
+function napiHave(pid,lat,lng,cls){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return true;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return true;
+  const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));if(!s)return false;
+  NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return true}
+const OWN_SLOW=4e3,OWN_WAIT=['Looking up the owner…','Still looking up the owner…'];
+function napiWait(pid,on){let e=NAPI.w.get(pid);if(on){if(e){e.n++;return}e={n:1,slow:0};NAPI.w.set(pid,e);const q=e;setTimeout(()=>{if(NAPI.w.get(pid)===q){q.slow=1;ownPut()}},OWN_SLOW);return}
+  if(e&&!--e.n)NAPI.w.delete(pid);ownPut()}
+async function napiTap(pid,lat,lng,mine,cls,cur){if(napiHave(pid,lat,lng,cls))return;const [x,y]=tileXY(lng,lat,13);
   if(mine)return;
   const tap=x+'/'+y+'/'+encodeURIComponent(pid);let a;NAPI.tp++;
   try{a=await napiGet('p',1,tap);
@@ -1573,14 +1578,18 @@ function forestLook(){if(!map||!LBLS||!LBLR||LBLR.err||!LBLFOR.length||LBLNT>2||
     no=LBLFOR.filter(q=>{const p=px(q.at);return q.more&&!on.some(([t,o])=>t===q.t&&Math.hypot(o.x-p.x,o.y-p.y)<20)});if(!no.length)return;
   LBLNT++;for(const q of no)LBLNO.add(q.id);LBLR=null;refreshLabels()}
 function ownerOf(pid){const n=nameOf(pid);
-  return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()}
+  return n?n.map(String).join(' & '):napiKnown(pid)?'Private':NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()}
 function publicOwner(cls,cn=COUNTY){return cls==='county'?(cn?cn+' County':'County land'):cls==='cfl'?(cn?cn+' County Forest':'County forest'):({state:'State of Wisconsin',fed:'United States'})[cls]||''}
 function pidKind(pid){if(noFips(pid))return 'nocode';const m=/^\d{3}\s*([A-Z][A-Z .&\/'\u2019-]*)$/i.exec(String(pid||'').trim());if(!m)return '';const t=m[1].toUpperCase();
   return /\bPVT\b|\bPRIVATE\b/.test(t)?'':/\bRAIL|\bRR\b/.test(t)?'rail':/\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER|\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b/.test(t)?'water':/\bSTATE\b|\bPUBLIC\b|\bNWR\b|\bDNR\b|\bCOUNTY\b|\bFEDERAL\b|\bNATIONAL\b/.test(t)?'pub':''}
-function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
+let OWNB=null;
+const ownBox=b=>`<p>${esc(ownerOf(b.pid))}</p>`+(b.g?grantLink(b.g):''),ownEl=()=>{const l=$('land');return OWNB&&l?l.querySelector(':scope>h3+p'):null};
+function ownPut(){const b=OWNB,p=ownEl();if(!p)return;const h=ownBox(b);if(h!==b.h){const k=p.nextElementSibling;if(k&&k.className==='ownlk')k.remove();p.outerHTML=h;HTM0=HTM0.replace(b.h,()=>h);b.h=h}ownSay()}
+function ownerHtml(pid,cls,tribal,g){const pub=publicOwner(cls),pk=pidKind(pid);
   if(tribal)return `<h3>Owner</h3><p>Tribal or trust land</p>`+(pid&&pk!=='nocode'?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   if(pk&&!((pk==='nocode'||pk==='pub')&&pub))return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':pk==='rail'?'Railroad (private)':pk==='pub'?'Listed as public land (not a tax parcel)':pk==='nocode'?'No owner on file (not a county tax parcel number)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
-  return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
+  if(!pub){OWNB={pid,g:g||null};OWNB.h=ownBox(OWNB)}
+  return `<h3>Owner</h3>${pub?`<p>${esc(pub)}</p>`:OWNB.h}`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
     `<p class="sub">Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}.</p><p class="sub">${REMOVAL_SHORT}</p>`+
     `<details class="rmhow"><summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>`):'')}
@@ -1844,9 +1853,9 @@ function grantOwner(pid){const n=nameOf(pid),s=String(n&&n[0]||'').toUpperCase()
   return s?GRANTORS.find(o=>o[0].some(x=>s.startsWith(x)))||null:null}
 const GRANT_ON=true;
 const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
-function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
-  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
-    u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}
+function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner's hunting rules</a></p>`:''}
+function grantCard(){
+  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
 function landHtml(lat,lng){
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
   const uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
@@ -1905,11 +1914,11 @@ function landHtml(lat,lng){
     pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
     card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
   if(trl)L.unshift(tribalCard(ta.n));
-  let priv=false;
+  let priv=false,gl=null;
   if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?grantCard(under,cz):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
     if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
   else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
@@ -1925,6 +1934,7 @@ function landHtml(lat,lng){
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   return landOut(L.join(''));
 }
+let HTM0='';const READING='<p class="sub">Reading the land data for this spot…</p>';
 let landTok=0;
 let PLAIN=false;
 const MAPZ={minZoom:7.5,maxZoom:17};
@@ -1953,12 +1963,10 @@ function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textConte
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
 function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2,wet=false;
-  const unasked=()=>{if(!NAPI.on||!left||mine||quiet||tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid=pidAt(lat,lng);if(!pid||pid===PID0)return false;
-    const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&String((f.properties||{}).pid)===pid&&landHere(f,lat,lng))};
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=new Set();
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
-  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;try{highlight({})}catch(x){}}
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;try{highlight({})}catch(x){}}
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
@@ -1966,12 +1974,12 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}else if(f&&!NAMES.has(f))await ensureNames(f);
-    await settle()};
-  const settle=async()=>{if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))await end();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},
-      chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
-  const end=async()=>{if(!unasked()){draw();return}PID0=pidAt(lat,lng);if(await napiTap(PID0,lat,lng,false,parcelAt(lat,lng).cls,()=>tok===landTok))left--;await end()};
-  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
+    if(tok!==landTok||!$('land'))return;if(ovLoaded()||landOwn(lat,lng))return end();if(!own||!$('land').textContent)$('land').innerHTML=READING;
+    let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)};
+  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
+    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask)napiWait(pid,false)}};
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML=READING;landIdle(run,false,()=>landOwn(lat,lng))}}
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
 function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
@@ -2621,15 +2629,18 @@ const credFold=()=>{if($('cbar').contains(document.activeElement)){clearTimeout(
 function credMap(){credSet(true);let on=true;const f=credOnce=()=>{if(on){on=false;credFold()}};map.once('load',()=>{if(on)CREDT=setTimeout(f,8e3)});map.on('movestart',e=>{if(e.originalEvent)credBegin()});map.on('click',credBegin)}
 $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});
-$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
+$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(!FOLD)$('ownsay').textContent='';if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
 
-let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
+let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^Reading the land data/;
 function cardWords(e){if(!e)return '';const d=document.createElement('div');d.innerHTML=e.innerHTML.replace(/<(button|svg)[\s\S]*?<\/\1>/g,'').replace(/<\/(?:p|div|h\d|li|b|small|summary)>/g,'$& ');return d.textContent.replace(/\s+/g,' ').trim()}
-function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG)$('landsay').textContent='';
+function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG){$('landsay').textContent='';$('ownsay').textContent=OWSX=''}
   if(!g){SAYG=null;SAYX='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
   SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
     if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
-    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+let OWSX='';
+function ownSay(){const g=$('panel').firstChild,b=OWNB,n=$('ownsay');if(!g||SAYG!==g)return;const k=!!b&&napiKnown(b.pid),s=b&&ownEl()&&!NAPI.mine&&(k||!NAPI.w.has(b.pid))?(k?'Owner: ':'')+ownerOf(b.pid)+'.':'';
+  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD)n.textContent=s},150)}
 new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});
 const FIND_MAX=6,TYPED='typed numbers';
 const findNorm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
