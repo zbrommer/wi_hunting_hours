@@ -59,10 +59,13 @@ async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(
 // also ended. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait. A head
 // script that didn't run is no early answer.
 async function manifest(db){const w=typeof wiEarly==='undefined'?null:wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;if(w)wiEarly=null;
+  // FIRST (MW2): no manifest was kept here when the page opened. Asked before this open's own is written; no storage, or one that fails (full: it would never keep one), is no first visit.
+  // done: the write failed or was given up (WAIT.open), and a count that answers after that says nothing.
+  let done=false;FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=!done&&n===0},()=>{});
   const ask=async()=>{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);return r.text()};
   try{const text=await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man).catch(e=>{ac.abort(e);if(w)w.off(e);throw e});
     const m=JSON.parse(text);
-    if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{});
+    if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{FIRST=false;done=true});
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(x=>{if(slowDb(x))DBSLOW=true;return null});if(have)return JSON.parse(await have.blob.text());throw e}
 }
@@ -166,22 +169,45 @@ const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'coun
 // directories, which the library reads under a signal of its own). Anything but a plain piece of the same file (another ETag, a whole file, 416) is left to the library's read.
 const MOVED=new WeakMap(),clock=()=>performance.now();let MOVEH=0;
 async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig&&MOVED.has(sig))MOVED.set(sig,clock());else MOVEH=clock()},
-    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:{range:`bytes=${at}-${at+n-1}`}});on();
-  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:new Headers({range:`bytes=${at}-${at+n-1}`})});on();
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;if(r.status===206)PIECED=true;
   if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
   if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
   const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
   const all=new Uint8Array(len);for(const c of b){all.set(c,i);i+=c.length}
   return {data:all.buffer,etag:e||undefined,cacheControl:r.headers.get('Cache-Control')||undefined,expires:r.headers.get('Expires')||undefined}}
-function noted(pm){const s=pm.source;if(s&&s.getBytes){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);
-  const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}return pm}
 // p, given up only when nothing has come in for ms: a slow line that moves is waited for. A timer that comes late (the device slept) starts the wait over.
 const quiet=(p,sig,ms)=>new Promise((ok,no)=>{let t=clock(),h=0,due=Infinity;const go=()=>{if(clock()-due>5e3)t=clock();const left=Math.max(t,MOVEH,MOVED.get(sig)||0)+ms-clock();if(left<=0)no(new Error('quiet'));else{due=clock()+left+5;h=setTimeout(go,left+5)}};go();
   p.then(v=>{clearTimeout(h);ok(v)},e=>{clearTimeout(h);no(e)})});
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,noted(new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12))));return REMOTE.get(f)}
+// MW2: a file read piece by piece from our server. Each piece has an address of its own (&r=<start>-<length>; the server ignores it): Chrome lets only one
+// request at a time through to one address, so 12 pieces of one file took 7.2 s on a slow line and 1.8 s this way (qa, Dec 23). The library still sees one
+// file (getKey, and one ETag for all its pieces); once the file has changed under it (mustReload), every piece is read past the browser's cache.
+// Not in the iPhone app (inShell): its page isn't on our domain, so WebKit may ask the server's permission once per address (a second request per piece). Untested there.
+// The first screen of a first visit (FIRST) in order: the middle of the screen (its base map, land and property lines: what a hunter looks at and taps), then the rest of the base
+// map, then the rest of the land and lines. With every piece at once they shared the line and all came late (qa, Dec 23, to the end of the base map and to the answer of a tap: 14.3 s
+// and 14.8 s, in order 10.6 s and 9.5 s). MapLibre asks for the tiles nearest the middle first, so the first tile asked of each source is the middle one (turn, from lostTile, for tiles above the low
+// zooms). Only a tile's own piece over 16 KB waits, never a file's header or its lists (they come without the tile's signal), and ORDER_MS at most from the first tile; then the
+// order is over for good. A later visit has most of it in the browser's cache, where waiting only made the answer later: no order.
+let FIRST=false,ORDER=null;const TURN=new WeakMap(),ORDER_MS=4000;
+// Tells a tile (its source k, its request's signal) its place; the caller calls what it gives back once the tile is in, failed or was dropped.
+function turn(k,sig){if(!FIRST)return ()=>{};
+  if(!ORDER){const gate=()=>{let go;const p=new Promise(r=>go=r);return {p,go,n:0}};ORDER={mid:gate(),base:gate(),seen:new Set()};setTimeout(orderEnd,ORDER_MS)}
+  const o=ORDER,g=!o.seen.has(k)?o.mid:k==='base'?o.base:null;o.seen.add(k);if(g)g.n++;
+  if(g!==o.mid)TURN.set(sig,g?o.mid.p:Promise.all([o.mid.p,o.base.p]));
+  return ()=>{if(g)g.n--;if(!o.mid.n){o.mid.go();if(!o.base.n)orderEnd()}}}
+function orderEnd(){FIRST=false;ORDER.mid.go();ORDER.base.go()}
+// ours: a file of the map itself (remote), read by rangeRead, in the app too (there on the plain address); photos and heights by the library.
+function streamed(url,ours){const pm=new pmtiles.PMTiles(url),s=pm.source,app=inShell();if(!s||!s.getBytes||app&&!ours)return pm;
+  if(ours){const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}
+  if(app){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);return pm}
+  s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n),own=p.getBytes.bind(p);
+    p.mustReload=s.mustReload;return (ours?rangeRead(p,own,at,n,sig,tag):own(at,n,sig,tag)).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
+    const w=n>16384&&sig&&TURN.get(sig);return w?w.then(go):go()};return pm}
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),true));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
+// PIECED: a part of a file came from our server on this open (rangeRead, from the answer's first line: on a slow line the rest can take long; pieceCheck in pieces.js).
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
-let PROBEWHY='';
+let PROBEWHY='',PIECED=false;
 async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
   catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
@@ -194,8 +220,8 @@ function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm
 // OFF1c: the map opened with a fresh manifest but without range reads (RANGE false: the probe failed in a signal gap, or
 // the host has none), so only downloaded counties show. When the browser says the connection is back, the probe runs
 // again (reprobe, one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
-// (a reload streams every county). RANGE itself is only set by start(): the Save paths, the status lines and Topo's
-// source were all built for the answer it got. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
+// (a reload streams every county). RANGE is set by start() (a fresh manifest: the map opens as if parts of files work, SPD2) and turned off by
+// noPieces (pieces.js) when they don't, never turned on later: the Save paths, the status lines and Topo's source were all built without it. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
 // On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
 // The first request after a reconnect often fails, and no second online event comes: the probe also runs after a map
 // move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
