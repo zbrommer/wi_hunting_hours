@@ -4716,10 +4716,10 @@ const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const H=[46.43884,-90.17660];
 t('hurley outline is the cause',!inLand(H[0],-H[1]));
 t('hurley in state',inState(H[0],H[1]));
-// Just past a county's simplified border: below z12, where a small lot may not be in the tiles, "zoom in"; from z12, or well away from the border, "outside".
+// Just past a county's simplified border: below LOTZ, where a small lot may not be in the tiles, "zoom in"; from there, or well away from the border, "outside".
 let E=null;for(let d=0;d<400&&!E;d++){const x=H[1]+d*5e-5;if(!inState(H[0],x))E=x}
 const say=(la,ln)=>{const s=edgeSay(la,ln);return s===null?'outside':/Zoom in closer/.test(s)?'zoom':s};
-for(const [z,want] of [[8,'zoom'],[10,'zoom'],[11.9,'zoom'],[12,'outside'],[14,'outside']]){map={getZoom:()=>z,getLayer:()=>null};t('state edge at z'+z,!!E&&!inState(H[0],E)&&say(H[0],E)===want);t('Michigan at z'+z,say(46.50,-90.10)==='outside')}
+for(const [z,want] of [[8,'zoom'],[10,'zoom'],[12.9,'zoom'],[13,'outside'],[14,'outside']]){map={getZoom:()=>z,getLayer:()=>null};t('state edge at z'+z,!!E&&!inState(H[0],E)&&say(H[0],E)===want);t('Michigan at z'+z,say(46.50,-90.10)==='outside')}
 // Zoomed in, but the spot's tile isn't there: never "outside" (loading, not read yet, failed).
 OV=false;t('state edge, land tiles loading',say(H[0],E)==='nd wait');OV=true;ST='wait';t('state edge, tile not read',say(H[0],E)==='nd wait');t('Michigan, tile not read',say(46.50,-90.10)==='outside');ST='failed';t('state edge, tile failed',say(H[0],E)==='nd Iron failed');ST='ok';
 map=null;
@@ -29152,8 +29152,8 @@ W=H=4000;for(const z of ZS){Z=z;let l;
   l=tap([PA(null),PA(null,'035ROW',[35,0]),MF(40,5)])[0];t('z'+z+': 40 m off on a road is here',LK.test(l));
   // The tap itself on a road, water, an unknown shape or no parcel: a point in someone's real parcel is not here, one outside any is.
   for(const pid of ['035ROW','035WATER','035UNKNOWN',null]){const u=pid?[PA(null,pid)]:[];
-    // MP1: below z12 a spot with no parcel under it says only to zoom in (the tiles may leave small lots out): stricter than any answer here.
-    if(!pid&&z<12){HITS=[MF(40,5)];const h=landHtml(LAT0,LNG0);t('z'+z+' no parcel: zoom in, no land answer',h.includes('Zoom in closer to see the land')&&!LK.test(h)&&!OPEN.test(h));continue}
+    // MP1, MW1: below LOTZ a spot with no parcel under it says only to zoom in (the tiles may leave small lots out): stricter than any answer here.
+    if(!pid&&z<LOTZ){HITS=[MF(40,5)];const h=landHtml(LAT0,LNG0);t('z'+z+' no parcel: zoom in, no land answer',h.includes('Zoom in closer to see the land')&&!LK.test(h)&&!OPEN.test(h));continue}
     l=tap([...u,PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in a real parcel 40 m off is not here',!LK.test(l)&&LANDK!=='mfl-open');
     l=tap([...u,MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in no parcel 40 m off is here',LK.test(l))}
   // A copy of the point at a neighbor tile's edge, its own tile not in: not here, near or in the parcel, open or closed.
@@ -30238,8 +30238,12 @@ timed(check_pl4g_mutants2)
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}", "if(false){}"),
-    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "if(false){const z=[];"),
-    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "const z=[];"),
+    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(false){const ok=ovLoaded();"),
+    "zoom 12 answers from a tile without its small lots (MW1)": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(map.getZoom()<12){const ok=ovLoaded();"),
+    "a closed area with no parcel in the tile isn't said": ("closedOnly(ok?by('closed'):[],", "closedOnly([],"),
+    "past every county's outline a closed area isn't said (MW1)": ("landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')", "[]"),
+    "past every county's outline, land tiles on their way: no second look (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded()||landWait(lat,lng));else z="),
+    "past every county's outline a coarser tile's closed area is read (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded())LANDC=true;else z="),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
@@ -30478,7 +30482,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   // 5. The tile at the spot was never read: another zoom's tile, a neighbouring tile, a base tile, an aborted read.
   reset();T('nothing read yet: still loading, no verdict',NOD(txt(),'The land data for this spot is still loading.')&&txt().includes('Try again'));
   await read(12);T('only the z12 tile read at z13: still loading',NOD(txt(),'still loading'));
-  Z=12.9;T('the z12 tile at z12.9: answered',EMPTY(txt()));Z=13.4;
+  Z=12.9;T('the z12 tile at z12.9: read, and small lots may be missing: zoom in closer (MW1)',txt().includes('Zoom in closer to see the land')&&!/still loading|No parcel|No public/.test(txt()));Z=13.4;
   reset();{const [x,y]=tileXY(LNG0,LAT0,13);await wiTile({url:`wi://ov/13/${x+1}/${y}?g=${GEN}`},AC)}T('the next tile over read: still loading',NOD(txt(),'still loading'));
   reset();await read(13,'base');T('only the base tile read: still loading',NOD(txt(),'still loading'));
   reset();V123.v='abort';T('aborted read: wiTile throws',!(await read()));T('aborted read: nothing marked for it, still loading',landState(VERNON,LAT0,LNG0)==='wait'&&NOD(txt(),'still loading'));
@@ -30487,12 +30491,21 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   reset();await read();SRC=false;T('source loading, nothing under the tap: still loading',NOD(txt(),'The land data for this spot is still loading.'));
   HITS=[hit('fed',{name:'TEST REFUGE'})];{const h=txt();T('source loading, a land card: the card, and no "No parcel here"',h.includes('Federal land')&&h.includes('The parcel map for this spot is still loading.')&&!h.includes('No parcel here'))}
   SRC=true;{const h=txt();T('source loaded, a land card: "No parcel here" as before',h.includes('Federal land')&&h.includes('No parcel here in the Vernon County parcel map.'))}
-  // 6b. Below z12 the tiles may leave parcels out: no parcel under the tap says "Zoom in closer" and nothing about the land, with or without a land card.
+  // 6b. Below LOTZ (13) the tiles may leave parcels out: no parcel under the tap says "Zoom in closer" and nothing about the land, with or without a land card.
   const CLOSER=h=>h.includes('Zoom in closer to see the land, deer unit and owner for this spot.')&&!/No parcel|No public|Treat it|permission|Open to|Federal|DNR land/i.test(h);
-  for(const [z,tz] of [[10,10],[10.9,10],[11.99,11]])for(const hs of [[],[hit('fed',{name:'TEST REFUGE'})],[hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]]){reset();Z=z;await read(tz);HITS=hs;T('z'+z+', no parcel, '+(hs.length?'a land card':'nothing')+': zoom in closer',CLOSER(txt()));SRC=false;T('z'+z+', the same still loading: says so',NOD(txt(),'still loading'))}
+  for(const [z,tz] of [[10,10],[10.9,10],[11.99,11],[12,12],[12.99,12]])for(const hs of [[],[hit('fed',{name:'TEST REFUGE'})],[hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]]){reset();Z=z;await read(tz);HITS=hs;T('z'+z+', no parcel, '+(hs.length?'a land card':'nothing')+': zoom in closer',CLOSER(txt()));SRC=false;T('z'+z+', the same still loading: says so',NOD(txt(),'still loading'))}
   reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'}),hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})];T('z11, no parcel, a closed area: said, with zoom in closer and nothing open',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt())&&!/No parcel|No public land|Open to|DNR land/i.test(txt()));
   reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'})];T('z11, no parcel, an area that closes only some trapping: zoom in closer',CLOSER(txt())&&!/Closed|Trapping/.test(txt()));
-  reset();Z=12;await read(12);T('z12, no parcel: the full answer',EMPTY(txt()));
+  reset();Z=12.5;await read(12);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'})];T('z12.5, no parcel, a closed area: said, with zoom in closer',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt()));
+  reset();Z=13;await read(13);T('z13, no parcel: the full answer',EMPTY(txt()));
+  // 6c. MW1: past every county's outline (CN '': Green Bay's water) a refuge is said before "No land data here"; not off a coarser tile or before the tiles are in (then once more, LANDC).
+  {const NL="No land data here. Check the DNR's maps.",RF={name:'TEST REFUGE AREA',entry:'N'},out=(z,hs)=>{reset();CN='';Z=z;HITS=hs;LANDC=false;return txt()};
+    for(const z of [10.5,12.5,16]){const h=out(z,[hit('closed',RF),hit('closed',RF),hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]);
+      T('z'+z+', past the outlines, a refuge: its card once, then no land data',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*No land data here\. Check the DNR's maps\./.test(h)&&h.split('TEST REFUGE').length===2&&!/Open to|DNR land|Zoom in|No parcel|No public land/.test(h)&&!LANDC)}
+    for(const [w,hs] of [['nothing',[]],['an area that closes only some trapping',[hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'})]]]){const h=out(14,hs);T('past the outlines, '+w+': no land data, as before',h.includes(NL)&&!/restricted|Marten/.test(h)&&!LANDC)}
+    {const h=out(9.5,[hit('closed',RF)]);T('below PZ, past the outlines: nothing read from the map, as before',!h.includes('REFUGE')&&!LANDC)}
+    {const h=out(14,[{...hit('closed',RF),_z:12}]);T('past the outlines, only a coarser tile in: not read, looked at once more',h.includes(NL)&&!h.includes('REFUGE')&&LANDC)}
+    {out(14,[hit('closed',RF)]);SRC=false;LANDC=false;const h=txt();T('past the outlines, tiles on their way: looked at once more',h.includes(NL)&&!h.includes('REFUGE')&&LANDC);SRC=true}CN='Vernon'}
   reset();Z=11;await read(11);HITS=[hit('parcel',{pid:'123000000001',cls:'private',_z:11})];T('z11, a parcel there: answered as before',/Private land/.test(txt())&&txt().includes('Zoom in to check exact boundaries.'));
   // 7. A parcel from the spot's own tile (_z) is the data itself: answered whatever the marks say.
   reset();HITS=[{...hit('parcel',P(null,'123000000001')),_z:13}];T('a parcel under the tap: answered',txt().includes('Private land')&&!txt().includes('still loading'));
@@ -30799,8 +30812,8 @@ def check_off1():
     check(gate > 0 and mp_src.count("No public land here") - mp_src.count('"No public land here') == 1 and mp_src.count("No parcel here in the") == 1
           and lh.find("card('No public land here'") > gate and lh.find("No parcel here in the") > gate,
           "OFF1: 'No public land here' and 'No parcel here' are each said in one place, after the land-data gate in landHtml")
-    fz = "if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];"
-    check(0 < lh.find(fz) < lh.find("L.push(dnrCard("), "map page: below z12 a spot with no parcel under it says 'Zoom in closer' before any land card is judged")
+    fz = "if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly("
+    check(0 < lh.find(fz) < lh.find("L.push(dnrCard("), "map page: below LOTZ a spot with no parcel under it says 'Zoom in closer' before any land card is judged")
     # LY6 review: landWait tells a coarser tile's shape by MapLibre's private _z (the tile a queried feature came from).
     check(len(re.findall(r'this\.type="Feature",this\._vectorTileFeature=(\w+),this\._x=\w+,this\._y=\w+,this\._z=\w+,this\.properties=\1\.properties',
                          (ROOT / "src" / "map" / "vendor" / "maplibre-gl.js").read_text(encoding="utf-8"))) == 1,
