@@ -157,9 +157,9 @@ const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
 function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden;if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
-  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on)svPlace(true);if(!focus)return;$('svnm').focus({preventScroll:true});
-  // In the card it is under the fold: up with it when Saved is tapped (the card opens in full where the box needs that), and at once when the phone's place was weak.
-  const p=$('panel'),g=p.querySelector('.go1');if((on||y>MK_WEAK)&&g&&x.parentNode!==g){const w=!on&&x.querySelector('.weak');if(!WIDE.matches&&p.clientHeight-g.offsetHeight<x.offsetHeight)spotFull(true);p.scrollTop+=w?w.getBoundingClientRect().bottom+8-g.getBoundingClientRect().top:x.getBoundingClientRect().top-p.getBoundingClientRect().top}}
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;svPlace(true)}if(!focus)return;$('svnm').focus({preventScroll:true});
+  // Up with it when Saved is tapped or a keyboard is used; a weak place's warning always.
+  svShow(on||VIRT)}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
   if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
   MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}
