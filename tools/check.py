@@ -4709,7 +4709,7 @@ if node:
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
            + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
               else "const inState=()=>false;\n") + mp_src[mp_src.index("let EDGEQ=false;"):mp_src.index("// A date with no hours for either hunt type")])
-    _js = """let map=null,OV=true,ST='ok';const PZ=10,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
+    _js = """let map=null,OV=true,ST='ok';const PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 edgeNoData=(la,ln)=>ST==='failed'?['Iron',ST]:null;\n""" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
@@ -6435,7 +6435,7 @@ for _cnt, _fl, _ok, _nf, _why in (
         check(_why is not None, f"map_data.guard (NA7bc): refused a good names API county {_cnt} ({_e})")
 # Page: ownership lines are the property lines when present (tax parcels faint from TAXZ 15, no grid), the tapped
 # ownership shape gets the dashed property outline, owner labels only from the verified names file.
-check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom:PZ," in mp_src and "{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ," in mp_src
+check("const PZ=10,TAXZ=15,OWNZ=13,LOTZ=13;" in mp_src and "filter:['!',ownIn()],minzoom:PZ," in mp_src and "{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ," in mp_src
       and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,filter:['>',['get','o'],0]," in mp_src
       and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own)," in mp_src
       and "OWNF=new Set(have.filter(c=>apiOn(c)&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';" in mp_src and "const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);" in mp_src
