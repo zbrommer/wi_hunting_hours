@@ -32,13 +32,13 @@ const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...P
 // label: the count's title and the name in the docs, never changed; name and d: what the Layers panel says (g: its group). d never says more than the
 // tap card does about who may hunt there.
 const LAYERS=[
- {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land, easements, leases; some is closed',ids:['dnr-fill','bcpl-fill']},
+ {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land and easements; some closed',ids:['dnr-fill','bcpl-fill']},
  {key:'cfl',label:'County forest',g:'Public land and open land',name:'County forest',d:'Each county has its own rules',ids:['cfl-fill']},
- {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'Forests, refuges and more; federal rules apply',ids:['fed-fill']},
+ {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'Forests and more; federal rules apply',ids:['fed-fill']},
  {key:'mfl',label:'MFL likely open',g:'Public land and open land',name:'MFL land, likely open',d:'Private forest listed as open; on foot only',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
  {key:'vpa',label:'VPA / THAP',g:'Public land and open land',name:'VPA and THAP land',d:'Private, by program; THAP is turkey only',ids:['vpa-fill']},
- {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Some closed to hunting or entry; rules vary',ids:['closed-fill']},
- {key:'parcel',label:'Property lines',g:'Limits and lines',name:'Property lines',d:'From county tax maps, up close; not a survey',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
+ {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Hunting or entry closed or limited',ids:['closed-fill']},
+ {key:'parcel',label:'Property lines',g:'Limits and lines',name:'Property lines',d:'From county tax maps; not a survey',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
  {key:'dmu',label:'Deer units (DMU)',g:'Deer',name:'Deer units',d:'The DNR’s deer management units',ids:['dmu-line','dmu-label']},
  {key:'cwd',label:'CWD stations',g:'Deer',name:'CWD stations',d:'Sampling kiosks and carcass drop-off',ids:['cwd-pt']}];
 // CWD sampling and carcass-disposal stations (card IN2): the DNR's station list, statewide, in the manifest's "cwd"
@@ -188,14 +188,14 @@ function style(){
     noEdge={'fill-antialias':false,'fill-outline-color':'rgba(0,0,0,0)'},
     land=(id,src,key,col)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24,...noEdge}}],
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
-    // WL1: how early a water is named (the base map's own min_zoom: 7 the Great Lakes, 10 Lake Winnebago, 16 a pond), and the running waters whose names wait for zoom 12:
-    // the base map tags them as rivers from zoom 9 like the Wisconsin River, so only the name tells them apart.
-    wmz=['coalesce',['get','min_zoom'],16],creek=['all',['!',['in',' River',['to-string',name]]],['any',...[' Creek',' Brook',' Run',' Slough',' Coulee',' Ditch',' Branch'].map(w=>['in',w,['to-string',name]])]],
+    // WL1: how early a water is named (the base map's own min_zoom: 7 the Great Lakes, 10 Lake Winnebago, 16 a pond).
+    wmz=['coalesce',['get','min_zoom'],16],
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6},
+    riv=(g,x)=>({type:'symbol',source:'riv',minzoom:9,filter:['==',['geometry-type'],g],layout:{...lbl(['get','s']),'text-field':['get','t'],'text-letter-spacing':['case',['==',['get','c'],1],.01,.04],'text-padding':4,'symbol-sort-key':['get','c'],...x},paint:{...txt,'text-color':C.wtext}}),
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
   return zoomed(satStyle({version:8,glyphs:GLYPHS,
-    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
+    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},riv:{type:'geojson',data:RIV,buffer:256},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:lblTurned(),buffer:256}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
@@ -250,10 +250,11 @@ function style(){
       ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}},
-      // WL1: names on the water, all from the base map's tiles. Rivers and creeks along their line (turning with it, never upside down); lakes, flowages and ponds in the water,
-      // the largest first and in larger letters. Under every other name but the streets': town, owner and deer unit names and the hunter's spots are placed first.
-      {id:'river-label',type:'symbol',source:'base','source-layer':'water',minzoom:9,filter:['all',['==',['geometry-type'],'LineString'],['any',['>=',['zoom'],12],['!',creek]]],
-        layout:{...lbl(['interpolate',['linear'],['zoom'],9,12,14,14]),'text-field':name,'symbol-placement':'line','symbol-spacing':400,'text-max-angle':30,'text-letter-spacing':.04,'text-padding':6},paint:{...txt,'text-color':C.wtext}},
+      // WL1: names on the water, all from the base map's tiles. Rivers and creeks once per screen, at the places water.js picks (rivNames): along a smoothed line of the river (turning
+      // with it, never upside down), or level beside it where the river bends too much; lakes, flowages and ponds in the water, the largest first and in larger letters. Under every
+      // other name but the streets': town, owner and deer unit names and the hunter's spots are placed first.
+      {id:'river-label',...riv('LineString',{'symbol-placement':'line-center','text-max-angle':60})},
+      {id:'river-side',...riv('Point',{'text-max-width':20,'text-anchor':['get','a'],'text-offset':['match',['get','a'],'left',['literal',[.7,0]],'right',['literal',[-.7,0]],['literal',[0,-.5]]]})},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:7,filter:['all',['==',['geometry-type'],'Point'],['!',kindIs('swimming_pool','fountain')]],
         layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':name,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},

@@ -94,6 +94,7 @@ async function start(){plainEnd();
   fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
   map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});
+  map.on('idle',rivDraw);map.on('moveend',e=>{if(!folMove(e))rivDraw()});
   liveDraw();drawSave();secRefreshAll().catch(()=>{});
   map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);
   demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));

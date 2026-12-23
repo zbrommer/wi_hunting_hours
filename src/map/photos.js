@@ -87,7 +87,7 @@ function topoLots(st){const zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
 // (Satellite) or are drawn thin and see-through (Hybrid: a road line can be 5-15 m off the photo's road); stronger land
 // fills; a black edge under every line (the tapped block's outline has its own light one). Colors come from pal(). Everything else (hit layers, owner labels, switches,
 // highlights, spots) is style()'s own, untouched.
-const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','river-label','water-label','places'];
+const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','river-label','river-side','water-label','places'];
 const PH_CASED=['roads-minor','roads-path','parcel-line','own-line','county-line','area-line','zone-line','dmu-line'];
 function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=TOPO==='hybrid'||SBARE,n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
     wide=(w,d)=>Array.isArray(w)?w.map((v,i)=>i>3&&i%2===0?v+d:v):w+d,
