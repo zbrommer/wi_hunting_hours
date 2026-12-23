@@ -30953,7 +30953,8 @@ OFF1_MUTANTS = {
     "a bare spot is judged by a finer tile's lot": ("some(f=>f._z===landZ()&&landHere(", "some(f=>landHere("),
     "a bare spot with no lot in sight is judged": ("{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}", "{layers:['hit-parcel']}).every(()=>true)}"),
     "a bare spot whose tile wasn't read is judged": ("&&!landFar(f))&&landState(c,lat,lng)==='ok'&&borderKm(", "&&!landFar(f))&&borderKm("),
-    "a bare spot at a county line is judged": ("&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM\n", "\n"),
+    "a bare spot at a county line is judged": ("&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM&&!landEdge", "&&!landEdge"),
+    "a bare spot at its tile's edge is judged": ("&&!landEdge(lat,lng,p,nearPx(lat))\n", "\n"),
     "a bare spot is judged while the map moves": ("return !!c&&!map.isMoving()&&map.getZoom()>=LOTZ", "return !!c&&map.getZoom()>=LOTZ"),
     "a bare spot is judged where lots are left out": ("&&map.getZoom()>=LOTZ&&landHits(", "&&landHits("),
     "a coarser tile's deer unit counts as the spot's own": ("==='hit-dmu'&&!landFar(f))", "==='hit-dmu')"),
@@ -31380,6 +31381,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      for(const [k,hs,o] of [['its tile not read',[LOT()],{unread:1}],['only a neighbour tile’s lot in sight',[LOT(13,1)]],['only the coarser tile there',[LOT(12)]],['only a finer tile kept there',[LOT(14)]],['only another county’s lot in sight',[LOT(13,0,'091000000001')]],['no lot in sight',[]],['the lot far off',[LOT(13,0,'123000000007',2000)]],['at a county line',[LOT()],{edge:1}],['the map moving',[LOT()],{mv:1}],['below the zoom that has every lot',[at(LOT(),12)],{z:12.4}],['public land there',[LOT(),at(hit('dnr',HQ),13)]],['a deer unit from the coarser tile',[LOT(),at(hit('dmu',{unit:'TEST'}),12)]]])T('a bare spot, '+k+': no answer yet',await bare(hs,o));
      const w=await bare([LOT(),DMU()]);T('a bare spot, its own tile in, a neighbour’s late: answered on that frame',!w&&said().includes('No public land here')&&said().includes('No parcel here in the Vernon')&&PID==='');
      const h=EL.innerHTML;SRC=true;T1(LAND_FOL);await tick();await REN();T('... and the same once every tile is in',EL.innerHTML===h);
+     // An open MFL point within 45 m counts at a spot with no parcel: with the tile's edge that near, the next tile is waited for.
+     {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],x0=pj([LNG0,LAT0]).x,side=d=>{map.project=c=>Math.abs(c[0]-E)<1e-9?{x:x0+d,y:pj(c).y}:pj(c)};side(5);const a=await bare([LOT(),DMU()]);side(20);const b=await bare([LOT(),DMU()]);map.project=pj;T('a bare spot under 45 m from its tile’s edge waits for the next tile; farther in it is answered',a&&!b&&said().includes('No public land here'))}
      HITS=[LOT()];SRC=false;MV=true;T('a bare spot drawn while the map moves: still loading',NOD(txt(),LATE));MV=false}
     napiTap=LT;[map.on,map.off,map.loaded,map.getLayer,map.isSourceLoaded]=S0;delete map.isMoving;OWN='';OWNF.delete('123')}
    // LY6f: the parcel to draw after the wait isn't the one that was looked up (or none was): it is looked up then, once.
