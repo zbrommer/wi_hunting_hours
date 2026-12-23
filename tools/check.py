@@ -24952,7 +24952,7 @@ def check_ft1():
     check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
           "FT1: the hours page shows the name as text, only for the place it came with, and drops it when another is chosen")
-    check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 5 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
+    check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 4 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
           "FT1: a list read before the style loads is drawn when it has (both maps); every start that ends without a map draws the plain one")
     lv = mp_src[mp_src.index("function watchOn(){"):mp_src.index("function watchOff(){")]
     check(mp_src.count("watchPosition") == 1 == lv.count("navigator.geolocation.watchPosition(") and mp_src.count("getCurrentPosition(") == 2,
@@ -29709,7 +29709,7 @@ timed(check_mw2)
 
 
 SPD2_MUTANTS = {
-    "the map waits for the check, as before": ("  RANGE=!!MAN.fresh;", "  RANGE=!!MAN.fresh&&await probeRange();"),
+    "the map waits for the check, as before": ("  RANGE=!!MAN.fresh;", "  RANGE=!!MAN.fresh&&await within(probeRange(),300).catch(()=>false);"),
     "the check reads a file the view doesn't need": ("  return [v&&v[2]<(l?l.max+1:0)?lo:f,lo,", "  return [on[0].overlays,lo,"),
     "a saved county's file is asked for": ("c&&!PACKS.has(c.overlays)?c.overlays:''", "c?c.overlays:''"),
     "a lost signal counts as no parts": ("if(await askPlain()&&!over())", "if(!over())"),
@@ -29750,7 +29750,7 @@ const CSEEN=new Set(),MAPZ={},landRedraw=()=>{},drawSave=()=>{},drawStyles=()=>{
 const LOST=new Map(),lostDraw=()=>{},lostTile=(p,ac)=>wiTile(p,ac);
 // The site: every request in order. MODE for parts: ok, whole (200, the whole file), refuse (rejected, as the iPhone app would see it), hang; GAP: nothing at all gets through; BAD: files with a 403.
 let REQ=[],MODE='ok',GAP=false,HOLD=0;const BAD=new Set(),n=f=>REQ.filter(x=>x===f).length;
-globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await sleep(HOLD);
+globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await (HOLD.then?HOLD:sleep(HOLD));
   if(GAP)throw new TypeError('Failed to fetch');if(!m)return new Response('{}',{status:200});if(BAD.has(f))return new Response('',{status:403});
   if(MODE==='refuse')throw new TypeError('Load failed');if(MODE==='hang'&&!OKF.has(f))return new Promise(()=>{});
   if(MODE==='whole')return new Response(ARCH,{status:200,headers:{'content-length':'9000000'}});const B=ARCH.slice(+m[1],+m[2]+1);return new Response(MODE==='drip'?new ReadableStream({async pull(c){await sleep(400);c.enqueue(B);c.close()}}):B,{status:206})};const OKF=new Set();
@@ -29769,7 +29769,7 @@ const reset=(v,o={})=>{++PIECEG;PIECED=false;NOPIECE=false;MAN={fresh:true,low:{
   VIEW=v;map=null;MAPS=0;PLAINS=0;SAVES=[];SAVEOK=true;SAVET=0;SAVING=false;TOPO='map';STY=0;DEMSAID=DEMSB=DEMNK='';OFFLEAD='';OFFCN=null;TILES=[];for(const k in EL)Object.assign(EL[k],{textContent:'',hidden:true});PIECE.ms=60;PIECE.gap=[25]};
 const MKE=[-87.95,43.05,12.4],DANE=[-89.4,43.07,12.4],go=()=>start(),idle=ms=>sleep(ms||140);
 (async()=>{
-  reset(MKE);HOLD=40;{const p=go();await sleep(15);T('the first tiles are asked for while the check is still unanswered',MAPS===1&&n('bK')===1);T('the check reads the start of a file the view needs, once',n('oK')===1&&n('oJ')===0);await p;await idle(200);T('parts work: streaming, nothing downloaded, nothing said',RANGE===true&&!SAVES.length&&MST.textContent===''&&!NOPIECE&&n('manifest.json')===0);T('parts work: no read beyond the tiles’ own (a start and a tile per file)',REQ.length===4)}
+  reset(MKE);{let open;HOLD=new Promise(f=>open=f);const p=go();for(let i=0;i<60&&!(n('bK')&&n('oK'));i++)await sleep(5);T('the first tiles are asked for while the check is still unanswered',MAPS===1&&n('bK')===1);T('the check reads the start of a file the view needs, once',n('oK')===1&&n('oJ')===0);HOLD=0;open();await p;await idle(200);T('parts work: streaming, nothing downloaded, nothing said',RANGE===true&&!SAVES.length&&MST.textContent===''&&!NOPIECE&&n('manifest.json')===0);T('parts work: no read beyond the tiles’ own (a start and a tile per file)',REQ.length===4)}
   reset([-89,44.5,8]);await go();await idle();T('zoomed out: the statewide file',n('oJ')===0&&n('lowO')===2&&RANGE===true);
   reset(null);await go();await idle();T('no view kept: the first county, where the map opens',n('oJ')===2&&n('oK')===0&&REQ.length===4);
   for(const [m,w,pr] of [['whole','a server that sends whole files','https:'],['refuse','reads refused in the iPhone app','capacitor:'],['hang','reads that never answer','https:']]){reset(DANE);location.protocol=pr;MODE=m;await go();T(w+': the map is made at once',MAPS===1);await idle(320);location.protocol='https:';
