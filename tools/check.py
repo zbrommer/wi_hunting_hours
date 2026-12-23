@@ -1045,6 +1045,15 @@ if(!p.$('settings').open)p.$('asktown').click();
 p.$('pickbtn').click();p.$('mapsvg').dispatchEvent(new Ev('keydown',{key:'ArrowUp'}));t('share while the map is tried',example(p)&&!p.$('mapuse').hidden);
 p.root.querySelector(X).click();t('share after a map look',example(p));
 p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();type(p,'zzzz');p.root.querySelector(X).click();p.$('asktown').click();t('share after a hunt pick and a town not found',example(p));
+// An area or a zone alone is half a spot: the other half is still the example's. Both, in either order, are one.
+for(const [name,A,B,ask] of [['area','#regions [data-r="S"]','#zones [data-z="C"]','zone'],['zone','#zones [data-z="C"]','#regions [data-r="S"]','area']]){const q=mk(N),on=i=>q.$(i).querySelectorAll('[aria-pressed="true"]').length,sent=[];q.w.navigator.clipboard={writeText:async u=>sent.push(u)};
+q.$('asktown').click();t('nothing pressed for the example',on('regions')+on('zones')===0&&seen(q,'need')==='');
+q.root.querySelector(A).click();t(`${name} alone`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`&&on('regions')+on('zones')===1&&!q.root.querySelector('.exlbl').hidden&&/^An example/.test(seen(q,'adjfrom'))&&/no (area|zone) yet$/.test(seen(q,'adjnow')));
+q.root.querySelector(X).click();q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
+q.root.querySelector(B).click();q.$('share').click();await wait();t(`${name}, then the other`,q.store.get('wiZone')==='C'&&q.store.get('wiRegion')==='S'&&seen(q,'need')===''&&on('regions')===1&&on('zones')===1&&/area=S&zone=C/.test(sent[0]||'')&&!q.$('spotbox').classList.contains('first'))}
+{const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
+{const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
+for(const l of ['?area=S','?zone=C','?type=bird','?area=S&zone=X&place=Beloit'])t('a link with half a spot',example(mk(N,{search:l})));
 type(p,'wausau');p.$('sugg').querySelector('button').click();p.$('spotbtn').click();p.$('share').click();await wait();
 t('share of a picked town',!p.$('share').hidden&&sent.length===1&&/zone=C/.test(sent[0])&&/place=Wausau/.test(sent[0]))}
 // Lines that say a time isn't the plain one: each shown on its day, and not on a plain day.
@@ -1078,7 +1087,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)

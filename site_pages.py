@@ -220,8 +220,8 @@ def chart(ctx: dict) -> Page:
 
 
 # /zones/: the map is drawn here, from the same outline, county and area lines as the hours page's small map (its units, times 4).
-# Its cities, and where each name goes from the dot: right of it, or left and lower where the right edge is near.
-MAP_TOWNS = {"Superior": (13, 11), "Hudson": (13, 11), "Eau Claire": (13, 11), "Wausau": (13, 11), "Green Bay": (-13, 14), "La Crosse": (13, 11), "Madison": (13, 11), "Milwaukee": (-10, 42)}
+# Its cities, and where each name goes from the dot: right of it, or left where the shore on the right would be hidden.
+MAP_TOWNS = {"Superior": (13, 11), "Hudson": (13, 11), "Eau Claire": (13, 11), "Wausau": (13, 11), "Green Bay": (-13, 14), "La Crosse": (13, 11), "Madison": (13, 11), "Milwaukee": (13, 11)}
 geo = lambda f: json.loads((ROOT / "data" / f).read_text(encoding="utf-8"))
 MX, MY = (lambda lon: (lon + 92.95) * 113.6), (lambda lat: (47.15 - lat) * 160)   # lon negative west
 
@@ -259,7 +259,7 @@ def zone_map(places: list) -> str:
     lines = "".join(f'<path class="zl" d="M{MX(x):.0f} -84V842"/><text class="m" x="{MX(x):.0f}" y="872">{-x}° W</text>' for x in ends[1:-1])
     at = {p[0]: (MX(-p[3]), MY(p[2])) for p in places if p[0] in MAP_TOWNS and p[4] < 3}
     towns = "".join(f'<circle cx="{at[t][0]:.0f}" cy="{at[t][1]:.0f}" r="7"/><text class="in{" e" if dx < 0 else ""}" x="{at[t][0] + dx:.0f}" y="{at[t][1] + dy:.0f}">{t}</text>' for t, (dx, dy) in MAP_TOWNS.items())
-    return ('<svg class="zmap" viewBox="-14 -90 734 970" role="img" aria-labelledby="mapt" aria-describedby="mapd"><title id="mapt">Map of Wisconsin’s shooting hours areas and zones</title>'
+    return ('<svg class="zmap" viewBox="-14 -90 764 970" role="img" aria-labelledby="mapt" aria-describedby="mapd"><title id="mapt">Map of Wisconsin’s shooting hours areas and zones</title>'
             f'<defs><clipPath id="wi"><path d="{land}"/></clipPath></defs><path class="land" d="{land}"/><g clip-path="url(#wi)"><path class="north" d="{north}"/><path class="cl" d="{inner}"/>'
             f'<path class="al" d="{line(area)}"/></g><path class="ol" d="{land}"/>{lines}{letters}<text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text>{towns}</svg>')
 
