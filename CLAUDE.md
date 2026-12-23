@@ -10,7 +10,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | Doc | Read it when you… |
 |---|---|
 | `docs/data-and-build.md` | change `build.py`, the DNR PDFs, `season-dates.json`, the estimated years (`SUN_FIT`), the town list, area line, outline or county outlines, or hit a chart-parsing quirk |
-| `docs/home-page.md` | change `src/template.html`, `shared.js`, `seo.json`, `privacy.html`, `sw.js`, the manifest / icons, 404 / robots / sitemap, the `wiApp` app-privacy gate, or any home-page feature (top bar, Notify, spot panel, times card, install banner, footer) |
+| `docs/home-page.md` | change `src/template.html`, `site_pages.py`, `src/site/`, `shared.js`, `seo.json`, `privacy.html`, `sw.js`, the manifest / icons, 404 / robots / sitemap, the `wiApp` app-privacy gate, or any home-page feature (top bar, Notify, spot panel, times card, install banner, footer) |
 | `docs/mini-map.md` | change the home page's inline SVG map (`#mapsvg`): taps, zoom, gestures, keys, labels |
 | `docs/site-deploy.md` | touch `site.yml`, `tools/site_deploy.py`, cache / content-type rules, CSP / security headers, CloudFront, S3, DNS or `assetlinks.json` |
 | `docs/ios-app.md` | touch `app/`, `ios.yml`, `widget-preview.yml`, the widget, the Live Activity, or the template's `NATIVE` / `liveSync` code |
@@ -25,8 +25,9 @@ This file is the index: what each part of the repo is, the rules every change ke
 ## Repo map
 
 - `data/`: the DNR 2026 and 2027 Northern / Southern Area PDFs (source of truth): `{year}-{northern|southern}-shooting-hours.pdf` (deer, bear, small game, fall turkey) and `{year}-{northern|southern}-waterfowl-shooting-hours.pdf` (waterfowl, spring turkey); `season-dates.json` (openers); geometry (`area-line.json`, `wi-outline.json`, `wi-counties.json`, `wi-tribal.json`); `map-counties.json` (land map counties); `layers-dem.json` (USGS 3DEP sources pinned for the Topo DEM, LY3); `layers-naip.json` (USDA NAIP 2024 photos pinned for the aerial photos, LY5); `api-contract-names-v1.json` (names API contract, pinned).
-- `build.py`: PDFs + town list (`pip install pypdf zipcodes`) → `dist/index.html`, `dist/map/index.html`, `app/widget/hours.json`; adds 2 computed (estimated) years after the newest chart.
-- `src/`: `template.html` (home page; CSS/JS inline), `shared.js` (code shared by home page and land map), `seo.json`, `privacy.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `robots.txt`, `sitemap.xml`, `404.html`, `.well-known/assetlinks.json`, `map/` (land map `/map/`: its page source in several files that `build.py` joins in `MAP_PARTS` order, and `vendor/`).
+- `build.py`: PDFs + town list (`pip install pypdf zipcodes`) → `dist/index.html`, `dist/questions/index.html`, `dist/map/index.html`, `app/widget/hours.json`; adds 2 computed (estimated) years after the newest chart.
+- `site_pages.py`: the plain pages (`/questions/`) in one shared frame, `src/site/`; build.py runs it. How to add a page: `docs/home-page.md` (Plain pages).
+- `src/`: `template.html` (home page; CSS/JS inline), `site/` (the plain pages' frame, header, footer, style), `shared.js` (code shared by home page and land map), `seo.json`, `privacy.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `robots.txt`, `sitemap.xml`, `404.html`, `.well-known/assetlinks.json`, `map/` (land map `/map/`: its page source in several files that `build.py` joins in `MAP_PARTS` order, and `vendor/`).
 - `dist/`: the built site, committed; deploy the whole folder. `dist/map/data/` is gitignored and built in CI only.
 - `app/`: iOS app (Capacitor, `com.wishootinghours.app`), widget and Live Activity.
 - `tools/`: `check.py` (all checks), `map_data.py` + `mapdata_s3.py` (land map data), `names_publish.py` (names API), `layers_s3.py` + `layers_dem.py` + `layers_naip.py` (map layers, `docs/layers.md`), `site_deploy.py`, `make_*.py` generators (icons, outline, area line, counties, tribal; stdlib), `contour_spike/` (LY2 local contour harness, `docs/layers.md`).

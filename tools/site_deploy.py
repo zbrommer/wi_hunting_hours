@@ -43,6 +43,7 @@ RULES = [
     ("map/vendor/*.js", "text/javascript; charset=utf-8", "public, max-age=86400"),
     ("map/vendor/*.css", "text/css; charset=utf-8", "public, max-age=86400"),
     ("map/vendor/*.pbf", "application/x-protobuf", "public, max-age=86400"),
+    ("map/vendor/*.woff2", "font/woff2", "public, max-age=86400"),
     ("map/vendor/*.txt", "text/plain; charset=utf-8", "public, max-age=86400"),
 ]
 
@@ -50,11 +51,11 @@ RULES = [
 # it can't carry per-build inline-script hashes: inline scripts are allowed by 'unsafe-inline', while every script,
 # style, font, fetch, beacon and image host is pinned to our own origin, Google Fonts and GoatCounter (the only third
 # parties, web only). connect-src names the Google Fonts hosts because sw.js fetches fonts (a service worker's fetches
-# follow sw.js's own CSP); img-src names GoatCounter for count.js's image fallback. frame-ancestors works only as a header.
+# follow sw.js's own CSP); font-src 'self' is the land map's own Barlow files (map/vendor/fonts/, MP1); img-src names GoatCounter for count.js's image fallback. frame-ancestors works only as a header.
 CSP = ("default-src 'self'; "
        "script-src 'self' 'unsafe-inline' https://gc.zgo.at; "
        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; "
+       "font-src 'self' https://fonts.gstatic.com; "
        "img-src 'self' data: blob: https://wishootinghours.goatcounter.com; "
        "connect-src 'self' https://wishootinghours.com https://wishootinghours.goatcounter.com "
        "https://fonts.googleapis.com https://fonts.gstatic.com; "
