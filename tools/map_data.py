@@ -3289,19 +3289,21 @@ def run(cmd, quiet=False, timeout=None):
 # s, under 4 minutes in all like get()'s; only codes for "gone" or "not allowed" stop after BODY_NEVER_TRIES.
 BODY_TRIES, BODY_WAIT = 12, (5, 3, 15)   # first wait, factor, cap (seconds), plus up to 20% jitter
 BODY_NEVER, BODY_NEVER_TRIES = {401, 403, 404, 498, 499}, 2
+BODY_SECS = 600   # one question's time limit: with get()'s own tries inside, a slow and busy service could take an hour
 
 
 def ask(url, key=None, tries=None, timeout=120):
     """One JSON answer from an ArcGIS service, with a list under `key` if one is named. An error body, something that isn't
     JSON or a missing list is asked again (BODY_TRIES, or `tries`), then raises Fail with the service's own code and
-    message, never the address: it is never an empty answer. Network errors have get()'s own tries."""
-    first, factor, cap = BODY_WAIT
+    message, never the address: it is never an empty answer. Network errors have get()'s own tries; no new try starts
+    after BODY_SECS."""
+    (first, factor, cap), start = BODY_WAIT, time.monotonic()
     for i in range(tries or BODY_TRIES):
         code, body = None, get(url, tries, timeout)[0]
         try:
             d = json.loads(body)
         except ValueError:
-            d, why = None, "the map service's answer isn't JSON"
+            d = None
         if isinstance(d, dict) and "error" not in d and (key is None or isinstance(d.get(key), list)):
             return d
         if isinstance(d, dict) and "error" in d:
@@ -3309,9 +3311,9 @@ def ask(url, key=None, tries=None, timeout=120):
             code = e.get("code") if type(e.get("code")) is int else None
             msg = " ".join(re.sub(r"[^\w .,'()-]", "", w) for w in str(e.get("message") or "").split() if "/" not in w and "::" not in w)
             why = f"map service error {'without a code' if code is None else code}" + (f' "{msg[:80]}"' if msg else "")
-        elif d is not None:   # a 200 answer without the list isn't an empty layer (LA2 review)
-            why = "no list of shapes from the map service" if key else "the map service's answer isn't a description"
-        if i + 1 >= min(tries or BODY_TRIES, BODY_NEVER_TRIES if code in BODY_NEVER else BODY_TRIES):
+        else:   # a 200 answer without the list isn't an empty layer (LA2 review)
+            why = "no list of shapes from the map service" if isinstance(d, dict) else "the map service's answer isn't JSON we can read"
+        if time.monotonic() - start > BODY_SECS or i + 1 >= min(tries or BODY_TRIES, BODY_NEVER_TRIES if code in BODY_NEVER else BODY_TRIES):
             f = Fail(f"{why}, {i + 1} tries")
             f.host = urllib.parse.urlsplit(url).hostname
             raise f

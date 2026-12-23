@@ -22888,7 +22888,7 @@ def check_dnr2():
     m, box, waits, sent = map_data, (-91.0, 44.0, -90.0, 45.0), [], []
     meta, good = b'{"objectIdField": "OBJECTID", "maxRecordCount": 1000}', b'{"features": [{"properties": {}, "geometry": null}]}'
     err = lambda code, msg="Invalid or missing input parameters.": json.dumps({"error": {"code": code, "message": msg, "details": []}}).encode()
-    saved = m.get, m._sleep
+    saved, clock = (m.get, m._sleep, m.time), [0, 0]   # clock: now, seconds one answer takes
 
     def read(bodies, tries=None, then=good, first=meta):
         """arcgis() where the query gets `bodies` one by one, then `then` for good: (shapes or the printed failure, queries sent)."""
@@ -22900,6 +22900,7 @@ def check_dnr2():
             if "/query?" not in u:
                 return first, {}
             sent.append(u)
+            clock[0] += clock[1]
             return (left.pop(0) if left else then), {}
         m.get, m._sleep = get, waits.append
         try:
@@ -22907,9 +22908,10 @@ def check_dnr2():
         except m.Fail as e:
             return m.where(e), len(sent)
     try:
+        m.time = type("T", (), {"monotonic": staticmethod(lambda: clock[0])})
         for what, bad in (("the busy answer of Dec 23 (400)", err(400)), ("a 500 body", err(500)), ("an error without a code", b'{"error": {}}'),
                           ("a web page", b"<html>busy</html>"), ("an empty answer", b""), ("bytes that aren't text", b"\xff\xfe\xff"),
-                          ("a bare list", b"[]"), ("no list of shapes", b"{}"), ("shapes that aren't a list", b'{"features": {}}')):
+                          ("a bare list", b"[]"), ("the word null", b"null"), ("no list of shapes", b"{}"), ("shapes that aren't a list", b'{"features": {}}')):
             got = read([bad] * 6)
             check(got == (1, 7) and len(waits) == 6, f"DNR2: {what} six times, then a good answer, must be read: {got}")
             got = read([], then=bad)
@@ -22924,9 +22926,13 @@ def check_dnr2():
         got = read([], then=err(500, "No https://gis.example.test/arcgis/rest/x?token=1 at gis.example.test/arcgis\n::error::x " + "y" * 300))[0]
         check("://" not in got and "/" not in got and "token" not in got and "\n" not in got and "::" not in got and len(got) < 200,
               f"DNR2: no address, new line or workflow command from the service reaches the log: {got}")
+        clock[1] = 260   # each answer takes 260 s (two timeouts first)
+        got = read([], then=err(400))
+        check(got[1] == 3 and "400" in got[0], f"DNR2: a service that is slow and busy stops after BODY_SECS, not after 12 slow tries: {got}")
+        clock[1] = 0
         check(read([], first=err(500))[1] == 0, "DNR2: a layer description that is an error body fails before any shapes are asked for")
     finally:
-        m.get, m._sleep = saved
+        m.get, m._sleep, m.time = saved
 
 
 timed(check_dnr2)
