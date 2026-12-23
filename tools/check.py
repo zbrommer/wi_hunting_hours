@@ -3369,7 +3369,7 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
-check("const mp=mflLines(pts," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+check("const mp=mflLines(pts.filter(f=>mflHere(f,lat,lng,parcel))," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
       and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
       and "'line-opacity':parcelOp()," in mp_src,
       "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
@@ -26888,7 +26888,10 @@ def _pl4_pre(src):
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({_z:f._z,properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
-            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
+            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():atPt(f,g)))};\n"
+            # A point query at the tap: every shape without at. Elsewhere (LA1): the shapes there, half a side = f.half m (30).
+            "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
+            "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
@@ -26898,7 +26901,7 @@ def _pl4_pre(src):
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
-const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
+const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at,...(l==='mfl'?{geometry:{type:'Point',coordinates:ll(...(at||[0,0]))}}:{})}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
 const OPEN=/open to hunting|lists this parcel open|Easement open/i,HEDGE='Maps disagree: treat as private',HEDGEM='Maps disagree: not DNR land',LEAD=CLASH_LEAD.priv;
 const tap=hs=>{HITS=hs;const h=landHtml(LAT0,LNG0),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
 const HQ={name:'Test HQ',code:6779,ease:'1111',adm:'ZZ',tt:1},P=(cls,pid='035000000001')=>{const q={pid};if(cls!==undefined)q.cls=cls;return q};
@@ -27175,6 +27178,54 @@ def check_pl4d():
 
 
 timed(check_pl4d)
+
+
+# LA1 (land-answers audit, Dec 23): a DNR open-lands point spoke for every tap within 14 px (380 m at z12, 1.5 km at z10), also
+# over the tax roll's "closed"; and DNR hatcheries read "open to hunting". The real landHtml in the PL4a harness.
+def check_la1():
+    if not node:
+        check(False, "LA1: Node is needed for the open-MFL distance tests")
+        return
+    js = _pl4_pre(mp_src) + r"""
+const MF=(...at)=>hit('mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},at),BIG4=(cls,half=400,pid)=>({...PA(cls,pid),half}),LK=/Likely open MFL land/,DISAG='the two official lists disagree';
+const ZS=[10,11,12,13,14,15,16,16.9];
+W=H=4000;for(const z of ZS){Z=z;let l;
+  // Off the parcel: 40 m counts, 60 m doesn't, at every zoom; the same with no parcel at the tap.
+  for(const c of [null,'mfl-closed']){
+    l=tap([PA(c),MF(60,0)])[0];t('z'+z+' '+c+': a point 60 m off in other land is not here',!LK.test(l)&&!l.includes(DISAG)&&l.includes(c?'MFL land closed to the public':'Private land')&&LANDK==='private');
+    l=tap([PA(c),MF(0,300)])[0];t('z'+z+' '+c+': 300 m off is not here',!LK.test(l)&&!l.includes(DISAG))}
+  l=tap([PA(null),MF(40,0)])[0];t('z'+z+': 40 m off is here',LK.test(l)&&LANDK==='mfl-open');
+  // In the tapped parcel: up to the far corner of its 40 (285 m), not farther.
+  l=tap([BIG4(null),MF(150,150)])[0];t('z'+z+': in the parcel, 212 m off: here',LK.test(l));
+  l=tap([BIG4(null),MF(0,280)])[0];t('z'+z+': in the parcel, 280 m off: here',LK.test(l));
+  l=tap([BIG4(null),MF(0,295)])[0];t('z'+z+': in a big parcel, 295 m off: another 40, not here',!LK.test(l)&&l.includes('Private land'));
+  // The tax roll's own "open" needs no point.
+  l=tap([PA('mfl-open'),MF(0,300)])[0];t('z'+z+': the tax roll says open',LK.test(l)&&!/order ends/.test(l));
+  // Closed on the tax roll, open on the DNR's list: say so, never "likely open".
+  for(const hs of [[PA('mfl-closed'),MF(10,0)],[BIG4('mfl-closed'),MF(0,200)],[PA(null),PA('mfl-closed','035000000002'),MF(5,5)]]){l=tap(hs)[0];
+    t('z'+z+': the lists disagree',l.includes(DISAG)&&l.includes("Get the owner's permission")&&l.includes('class="lc stop"')&&!LK.test(l)&&!/order listed/.test(l)&&!l.includes('Private land')&&LANDK==='private')}}
+Z=16.5;
+// A parcel that can't be told apart (no ID, a road or a no-code placeholder) keeps to the 45 m; so does a point with no place.
+for(const pid of ['','035ROW','999'])t('no real parcel ID '+pid,!LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+{const f=MF(0,0);delete f.geometry;t('a point with no place is not here',!LK.test(tap([PA(null),f])[0]))}
+{const f=[BIG4(null),MF(30,200)];t('a point in the neighbor is not in the parcel',!LK.test(tap([PA(null),PA(null,'035000000002',[10,180]),MF(30,200)])[0])&&LK.test(tap(f)[0]))}
+// DNR land over closed MFL with a point: the DNR card treats it as private, the MFL card disagrees.
+{const [l]=tap([D(),PA('mfl-closed'),MF(5,0)]);t('DNR land, closed MFL, a point',PRIV(l)&&l.includes(DISAG)&&!LK.test(l))}
+// Hatcheries and rearing stations (real DNR names), on every access code and over every kind of parcel: never open.
+const HN=n=>({...HQ,name:n}),ROUGH='Horicon Rough Fish Station';
+for(const n of ['Nevin Hatchery','Osceola Hatchery','Gov. Tommy G. Thompson Hatchery','Strawberry Creek State Hatchery','Statewide New Hatcheries','LAKE MILLS HATCHERY'])for(const e in EASE){
+  const [l]=tap([D({...HN(n),ease:e}),PA('state')]);t(n+' '+e+': no hunting',l.includes('No hunting here.')&&!OPEN.test(l)&&l.includes('class="lc stop"'))}
+for(const n of ['Trump Coulee Rearing Station','Winding Creek Rearing Station','Langlade rearing station'])for(const e of ['1111','1112','2212','','9'])for(const c of ['state',null,'county','fed']){
+  const [l]=tap([D({...HN(n),ease:e}),PA(c)]);t(n+' '+e+' on '+c+': ask the DNR',!OPEN.test(l)&&l.includes('class="lc stop"')&&(c===null?PRIV(l):l.includes('check with the DNR before you hunt here')))}
+{const [l]=tap([D({...HN('Albion Rearing Station'),ease:'1222'}),PA('state')]);t('a no-hunting code keeps its line',l.includes(EASE['1222'][1])&&!l.includes('Fish rearing'))}
+{const [l]=tap([hit('closed',{name:'x',entry:'N'}),D(HN('Heart Lake Rearing Station')),PA('state')]);t('a closed area over it: no hunting',l.includes(CZ_LINE.no)&&!OPEN.test(l))}
+for(const n of [ROUGH,'Hatchet Creek Wildlife Area','Rem-Tainter Lake Spawning Marsh',null])t('unrelated name '+n,OPEN.test(tap([D(HN(n)),PA('state')])[0]));
+console.log(JSON.stringify(r));"""
+    rc, so, se = node_many(node, [js])[0]
+    check(rc == 0 and so == "[]", f"LA1: open-MFL and hatchery tests failed: {so[:900]} {se[:300]}")
+
+
+timed(check_la1)
 
 
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
