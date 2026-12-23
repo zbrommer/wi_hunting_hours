@@ -27979,8 +27979,8 @@ def check_la4():
         old.write_text('{"a":1}\n', encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             f = m.with_hand_closed({"closed": old, "dnr": old}, "053", tmp)
+            ln = f["closed"].read_text(encoding="utf-8").splitlines()
             none = m.with_hand_closed({}, "053", tmp)["closed"].read_text(encoding="utf-8")
-        ln = f["closed"].read_text(encoding="utf-8").splitlines()
         check(ln[0] == '{"a":1}' and len(ln) == 2 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
                   ("name", "name"), ("rest", "rest"), ("url", "page"))} and old.read_text(encoding="utf-8") == '{"a":1}\n'
               and f["dnr"] == old and none.count("\n") == 1 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
