@@ -24036,7 +24036,7 @@ globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{construct
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,WATW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
 const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.boom)throw new Error('boom');if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
@@ -28114,7 +28114,8 @@ for(const pid of ['035ROW PVT','035PRIVATE ROAD']){const [l]=tap([D(),PA(null,pi
  {const h=go([]);t('dry land: as before',h.includes(NP)&&h.includes('Treat it as private')&&!h.includes(W1))}
  {const h=go(wt('lake',PA(null,'035000000009')));t('water in a private parcel: private',h.includes('Private land')&&!h.includes(W1))}
  {const h=go(wt('lake',D()));t('water in DNR land: the DNR card',h.includes('DNR land')&&!h.includes(W1))}
- WATER=false;{const h=go(wt('lake'));t('a style without the water layer: as before',h.includes(NP))}WATER=true}
+ {const w=wt('lake');w[0]._z=12;const h=go(w);t('only a coarser tile says water: its shore is simplified, so not yet',h.includes(NP)&&WATW)}WATW=false;
+ WATER=false;{const h=go(wt('lake'));t('a style without the water layer: as before',h.includes(NP)&&!WATW)}WATER=true}
 {HITS=[PA(null,'035RAILROAD')];const h=strip(landHtml(LAT0,LNG0));t('rail alone: Railroad card, no right-of-way',h.includes('Railroad (private)')&&!/right-of-way/i.test(h)&&!/open/i.test(h.split('Owner')[0]))}
 // The card and the owner block never contradict: an open line never sits above an owner block reading Private.
 for(const pid of ['035000000001','035UNKNOWN','035NEEDS PID','035GAP','035ISLAND','035MARSH','035 LEVEE','035STATE','035PUBLIC LAND','035RAILROAD','035ROW PVT','035DEEDED ROW','035WATER','999'])
@@ -28169,6 +28170,12 @@ for(const tt of [2,'2',5,7,'9'])for(const c of [null,'county']){const q=Object.a
   EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();landTok++;SRC=true;[...LS].forEach(f=>f());
   t('a newer tap drops the waiting draw',!EL.innerHTML.includes(HEDGE)&&!EL.innerHTML.includes('DNR land'));LS.clear();
   napiTap=async()=>{};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();t('source loaded: drawn at once',EL.innerHTML.includes(HEDGE)&&!LS.size);
+   // MP2: a tap on a lake before the base map's tile is in: the card is written again when it comes, once.
+   {const o={on:map.on,off:map.off,il:map.isSourceLoaded,mv:map.isMoving},RF=new Set(),h0=HITS;let B=false;globalThis.document={activeElement:null};map.on=(e,f)=>{if(e==='render')RF.add(f);else o.on(e,f)};map.off=(e,f)=>{RF.delete(f);o.off(e,f)};map.isSourceLoaded=k=>k==='base'?B:o.il(k);map.isMoving=()=>false;
+    HITS=[];EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();const h1=EL.innerHTML;HITS=[{layer:{id:'water'},properties:{kind:'lake'}}];[...RF].forEach(f=>f());const h2=EL.innerHTML;B=true;[...RF].forEach(f=>f());
+    t('a lake whose tile comes after the tap: said once it is in',h1.includes('No public land here')&&h2===h1&&EL.innerHTML.includes('The map shows water here')&&!RF.size);
+    HITS=[];B=false;EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();const c0=COUNTS.length;B=true;[...RF].forEach(f=>f());t('dry land: the same card, nothing counted twice',EL.innerHTML===h1&&COUNTS.length===c0&&!RF.size);
+    Object.assign(map,{on:o.on,off:o.off,isSourceLoaded:o.il,isMoving:o.mv});HITS=h0}
   NAPI.on=false;
   console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
 
