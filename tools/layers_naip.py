@@ -6,10 +6,14 @@ Archives (all in the set folder naip2024-<NAIP_SET>/, names end in the first 12 
   low    z5-14 for the build area, from the photos' 4.8 m overview; plus one Save pack z8-14 per county of the area.
   chunk  z15-16 for one whole z9 tile (about 55 km square), from the 1.2 m overview. A chunk is the same whatever the
          area, so the ones the Jackson pilot made are kept by the statewide run.
+  close  z17 for one z9 tile (LY5c), from the full 0.6 m photos: z17-9-<x>-<y>, its own file beside the chunk. Built
+         only on request (area pilot-z17 or all-z17), onto photos of the same set that are already published; low, packs
+         and chunks are never rebuilt or renamed for it, and a plain pilot / all run never builds it.
 A chunk that failed is simply not in the index's "chunks": its key is listed in "missing" (a recorded gap) and the page
 draws z14 there. Steps, one per CI job:
   --plan    reads the live public index.json: which chunks (and low) of this area the set still lacks -> job outputs.
-  --low / --chunk X-Y   builds one part folder: the archives + part.json. No AWS rights, no secrets.
+  --low / --chunk 9-X-Y (z17-9-X-Y = its close-up file)   builds one part folder: the archives + part.json. No AWS
+            rights, no secrets.
   --join    checks the parts and writes layer.json for tools/layers_s3.py --publish (which merges it into the live index).
 
 Source: data/layers-naip.json pins every photo of the state (name, size, ETag: one per 3.75-minute quarter quad).
@@ -17,7 +21,8 @@ NAIP_SET (layers.yml env) must equal set_hash() of that file: ids + sizes + RECI
 re-uploads the same photos needs a new pin but keeps the set (and every chunk already published).
 Each photo is a cloud-optimized GeoTIFF with its overviews stored in one piece each, so a job reads only the header and
 the one overview it needs (two HTTPS range reads, If-Match the pinned ETag) into a sparse file of the original size: the
-rest stays a hole, and a read that strays into it fails to decompress. GDAL (GDAL_IMAGE, by digest) runs on those files
+rest stays a hole, and a read that strays into it fails to decompress. A close-up job reads the full-size picture the
+same way, and of a photo that only partly lies in its z9 tile just the rows it needs. GDAL (GDAL_IMAGE, by digest) runs on those files
 with --network none. Reads are anonymous; if the host ever wants a token, the public anonymous SAS token is fetched and
 masked in the log first.
 Checks: every tile the photos should cover is written, no pixel inside the covered area is empty (HOLE_MAX_PX), our own
@@ -45,13 +50,15 @@ INDEX_URL = "https://wishootinghours.com/map/layers/index.json"
 CREDIT = "Imagery: USDA NAIP 2024"
 UA = "wi-layers-build/1"
 TILE, ZMIN, LOW_MAX, ZMAX, CHUNK_Z, PACK_ZMIN = 256, 5, 14, 16, 9, 8
+CLOSE_Z, FULL = 17, -1       # LY5c: the close-up files' one zoom; the full-size picture as an "overview" index
+CLOSE_PAD, ROW_MARGIN = 0.003, 500   # degrees around a z9 tile to take photos from; metres kept around it in each photo
 RECIPE = {"v": 1, "format": "webp", "quality": 75, "method": 6, "tile": TILE, "min": ZMIN, "low_max": LOW_MAX,
           "max": ZMAX, "chunk_z": CHUNK_Z, "pack_min": PACK_ZMIN,
           "overview": {"low": 2, "chunk": 0},   # COG overview index: 2 = 8x (4.8 m), 0 = 2x (1.2 m)
           "resampling": {"base": "lanczos", "down": "average"}}
 AREAS = {"pilot": ["053"]}   # pilot: Jackson; all: every county in data/map-counties.json
 DRY_CHUNKS = 6               # a dry run builds at most this many chunks, spread over the area (a size / time sample)
-STREAMS = {0: 6, 2: 12}      # photo downloads at once in one job, by overview (the 8x reads are small: ~5 MB each)
+STREAMS = {0: 6, 2: 12, FULL: 6}      # photo downloads at once in one job, by overview (the 8x reads are small: ~5 MB each)
 HOLE_MAX_PX = 256            # empty pixels allowed inside the covered area, per archive (the first builds: see the docs)
 NAME_RE = re.compile(r"m_(\d{2})(\d{3})(\d{2})_(ne|nw|se|sw)_(1[56])_060_(2024\d{4})")
 ETAG_RE = re.compile(r"0x[0-9A-F]{8,20}")
@@ -255,10 +262,20 @@ def sample(keys, n=DRY_CHUNKS):
 HEAD = 1 << 16
 
 
-def overview_range(head, level):
-    """(first byte, end) of one overview's tile data, from a little-endian BigTIFF's first 64 KB. The photos are standard
-    GDAL COGs: the image directories sit at the front, full size first, then each overview half as big. Fail if this one
-    isn't laid out like that."""
+def photo_rows(ph, box, height):
+    """The pixel rows [top, bottom) of a photo's full-size picture that a lon / lat box needs, with ROW_MARGIN to spare: the
+    picture is centred on its quarter quad (measured), 0.6 m a pixel, north up. Too few rows can't pass unseen: what
+    wasn't read doesn't decompress."""
+    _, s, _, n = cell_bbox(ph["cell"])
+    row = lambda lat: height / 2 - (lat - (s + n) / 2) * 111130 / 0.6
+    return max(0, int(row(box[3]) - ROW_MARGIN / 0.6)), min(height, int(row(box[1]) + ROW_MARGIN / 0.6) + 1)
+
+
+def overview_range(head, level, rows=None):
+    """(first byte, end) of one overview's tile data (FULL: the full-size picture's), from a little-endian BigTIFF's first
+    64 KB. The photos are standard GDAL COGs: the image directories sit at the front, full size first, then each overview
+    half as big. Fail if this one isn't laid out like that. rows(height) -> (top, bottom): only the tile rows holding
+    those pixel rows (tiles are stored row by row)."""
     try:
         if head[:4] != b"II+\0" or struct.unpack_from("<HH", head, 4) != (8, 0):
             raise Fail("a photo isn't a little-endian BigTIFF")
@@ -287,6 +304,14 @@ def overview_range(head, level):
                 offs, sizes = values(324), values(325)
                 if len(offs) != len(sizes) or not all(sizes):
                     raise Fail("a photo's overview has empty tiles")
+                if rows:
+                    (w,), (h,), (tw,), (th,) = values(256), values(257), values(322), values(323)
+                    across, down = -(-w // tw), -(-h // th)
+                    top, bottom = rows(h)
+                    if len(offs) != across * down or not 0 <= top < bottom <= h:
+                        raise Fail("a photo's tile rows don't add up")
+                    part = slice(top // th * across, -(-bottom // th) * across)
+                    offs, sizes = offs[part], sizes[part]
                 a, b = min(offs), max(o + s for o, s in zip(offs, sizes))
                 if b - a > sum(sizes) + 64 * len(offs) + 4096:
                     raise Fail("a photo's overview isn't stored in one piece")
@@ -363,15 +388,16 @@ class Source:
                 self.pause(3 * 2 ** i)
         raise Fail(f"photo {ph['name']}: read failed after {self.tries} tries ({last})")
 
-    def fetch(self, ph, level, dest):
-        """The photo's header + one overview into a sparse file of the original size. Returns the bytes read."""
+    def fetch(self, ph, level, dest, box=None):
+        """The photo's header + one overview into a sparse file of the original size (box: only the rows that lon / lat
+        box needs). Returns the bytes read."""
         head = bytearray()
 
         def to_head(at, buf):
             del head[at:]
             head.extend(buf)
         self.range(ph, 0, min(HEAD, ph["size"]), to_head)
-        a, b = overview_range(bytes(head), level)
+        a, b = overview_range(bytes(head), level, box and (lambda height: photo_rows(ph, box, height)))
         if b > ph["size"]:
             raise Fail(f"photo {ph['name']}: its overview reaches past the end of the file")
         a = max(0, a - 16)   # a COG keeps each tile's length just before it
@@ -387,13 +413,14 @@ class Source:
         return len(head) + b - a
 
 
-def fetch_all(photos, level, folder, src=None):
-    """Every photo's overview into folder/<name>.tif, STREAMS[level] at a time. Any failure stops the job."""
+def fetch_all(photos, level, folder, src=None, box=None):
+    """Every photo's overview into folder/<name>.tif, STREAMS[level] at a time (box: see Source.fetch). Any failure stops
+    the job."""
     src = src or Source()
     folder.mkdir(parents=True)
     t0, total = time.time(), 0
     with concurrent.futures.ThreadPoolExecutor(STREAMS[level]) as pool:
-        futs = [pool.submit(src.fetch, p, level, folder / f"{p['name']}.tif") for p in photos]
+        futs = [pool.submit(src.fetch, p, level, folder / f"{p['name']}.tif", box) for p in photos]
         try:
             for i, f in enumerate(concurrent.futures.as_completed(futs), 1):
                 total += f.result()
@@ -404,7 +431,7 @@ def fetch_all(photos, level, folder, src=None):
                 f.cancel()
             raise
     s = max(time.time() - t0, 0.1)
-    log(f"read {len(photos)} photo(s), overview {level}: {total / 1e9:.2f} GB in {s:.0f} s ({total / 1e6 / s:.0f} MB/s); "
+    log(f"read {len(photos)} photo(s), {'full size' if level == FULL else f'overview {level}'}: {total / 1e9:.2f} GB in {s:.0f} s ({total / 1e6 / s:.0f} MB/s); "
         f"{src.asked} request(s), {sum(src.failed.values())} failed and retried"
         + (f" ({', '.join(f'{k} x{v}' for k, v in sorted(src.failed.items()))})" if src.failed else ""))
     return total
@@ -530,38 +557,41 @@ def workdir(out, need_bytes):
     return out, work
 
 
-SHARE = {0: 0.215, 2: 0.0145}   # an overview's share of a photo's bytes (measured: 2x 20-21%, 8x 1.4%)
+SHARE = {0: 0.215, 2: 0.0145, FULL: 0.76}   # an overview's share of a photo's bytes (measured: 2x 20-21%, 8x 1.4%, full 73-76%)
 
 
 def finish(out, work, part, t0):
     shutil.rmtree(work, ignore_errors=True)
     (out / "part.json").write_text(json.dumps({"v": 1, **part}, indent=1, sort_keys=True), encoding="utf-8")
-    refs = [r for r in [part.get("low"), part.get("chunk"), *(part.get("packs") or {}).values()] if r]
+    refs = part_refs(part)
     log(f"{part['part']} {part.get('key') or part.get('area')}: {len(refs)} archive(s), "
         f"{sum(r['size'] for r in refs) / 1e6:.1f} MB in {time.time() - t0:.0f} s")
     return part
 
 
-def build_chunk(key, out, env=os.environ, src=None):
-    """One chunk: z15-16 of a z9 tile. Warped in z12 blocks (4096 px), so memory stays small."""
+def build_chunk(key, out, env=os.environ, src=None, close=False):
+    """One chunk: z15-16 of a z9 tile, or (close) its close-up file: z17 only. Warped in blocks of 4096 px, so memory stays
+    small."""
     t0 = time.time()
     x, y = key_xy(key)
     pin, set_name, image, pm = tools_ready(env)
     box = (LD.x2lon(x, CHUNK_Z), LD.y2lat(y + 1, CHUNK_Z), LD.x2lon(x + 1, CHUNK_Z), LD.y2lat(y, CHUNK_Z))
-    photos = photos_for(pin["photos"], box)
+    photos = photos_for(pin["photos"], box, CLOSE_PAD) if close else photos_for(pin["photos"], box)
     cells = {p["cell"] for p in pin["photos"]}
     if not covered(cells, CHUNK_Z, (CHUNK_Z, x, y)):
         raise Fail(f"no photo covers chunk {key}")
-    level = RECIPE["overview"]["chunk"]
+    level, top, base, kind = (FULL, CLOSE_Z, CLOSE_Z, "close") if close else (RECIPE["overview"]["chunk"], LOW_MAX + 1, ZMAX, "chunk")
     out, work = workdir(out, SHARE[level] * sum(p["size"] for p in photos))
-    log(f"chunk {key}: {len(photos)} photo(s)")
-    fetch_all(photos, level, work / "src", src)
-    blocks = [(12, bx, by) for bx in range(x << 3, (x + 1) << 3) for by in range(y << 3, (y + 1) << 3)]
-    want, _ = run_tiles(image, work, tile_job(photos, blocks, ZMAX, LOW_MAX + 1, LOW_MAX + 1, cells))
+    log(f"{kind} {key}: {len(photos)} photo(s)")
+    fetch_all(photos, level, work / "src", src, box if close else None)
+    bz = base - 4
+    d = bz - CHUNK_Z
+    blocks = [(bz, bx, by) for bx in range(x << d, (x + 1) << d) for by in range(y << d, (y + 1) << d)]
+    want, _ = run_tiles(image, work, tile_job(photos, blocks, base, top, top, cells))
     log(f"tiles written ({time.time() - t0:.0f} s)")
     keys = [(z, a, b) for z, ts in want.items() for a, b in ts]
-    ref = archive(out, set_name, f"c9-{x}-{y}", keys, work / "tiles", f"chunk {key}", pm)
-    return finish(out, work, {"part": "chunk", "set": set_name, "key": key, "chunk": ref}, t0)
+    ref = archive(out, set_name, f"{'z17-9' if close else 'c9'}-{x}-{y}", keys, work / "tiles", f"{kind} {key}", pm)
+    return finish(out, work, {"part": kind, "set": set_name, "key": key, kind: ref}, t0)
 
 
 def build_low(area, out, env=os.environ, counties=None, src=None):
@@ -616,18 +646,20 @@ def live_index(url=INDEX_URL, opener=None, pause=time.sleep, tries=4):
     raise Fail(f"couldn't read the live layers index ({last}); nothing built")
 
 
-def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, revoke=()):
+def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, revoke=(), close=False):
     """{"low": bool, "chunks": [keys], "have": n, "all": n}: what this area still needs, given the live index. The same
     refusals as the publish (a narrower area, photos switched off, a revoked set, a bad revoke name), made before hours
     of building; and one more: with nothing to build no publish runs, so a run that asks for something only a publish
-    does (revoke, narrowing the area) stops instead of ending green without it."""
+    does (revoke, narrowing the area) stops instead of ending green without it. close (LY5c, area pilot-z17 / all-z17):
+    only the close-up files the live set lacks, keys "z17-9/x/y"; stops when that set isn't published for the area."""
     keys = area_chunks(area, counties, pin["photos"])
     set_name = f"naip2024-{set_hash(pin)}"
     try:
         L.check_index(live or {"v": 1})
         cur = (live or {}).get("naip")
-        if cur is not None and not dry:
-            L.may_replace("naip", cur, {"area": area, "stub": False}, override)
+        same = cur is not None and not cur["stub"] and cur["set"] == set_name
+        if cur is not None and not (dry or close):   # a close-up publish leaves the live entry's area as it is
+            L.may_replace("naip", cur, {"area": area, "stub": False, "close": cur.get("close") if same else None}, override)
         if L.is_off(live or {}, "naip") and not (switch_on or dry):
             raise L.off_refusal("naip", live, None)
         if any(not L.valid_set(x) for x in revoke):
@@ -638,7 +670,17 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, 
             L.merge_revoked(live or {}, "naip", {"set": set_name}, override, revoke, False)
     except L.Fail as e:
         raise Fail(str(e)) from None
-    same = cur is not None and not cur["stub"] and cur["set"] == set_name
+    if close:
+        if not dry and not (same and cur["area"] in (area, "all")):
+            raise Fail(f"close-up photos go onto published photos of the same set ({set_name}), and the live index has none "
+                       f"for area {area}: run what=naip area={area} first")
+        have = set((cur.get("close") or {}).get("chunks") or ()) if same else set()
+        todo = [k for k in keys if k not in have]
+        if not (todo or dry) and revoke:
+            raise Fail("every close-up file of this area is already published, so this run would publish nothing. To revoke "
+                       "a photo set, give revoke to a what=dem run (area=all) or to what=off")
+        return {"low": False, "chunks": [f"z17-{k}" for k in (sample(todo) if dry else todo)],
+                "have": len(keys) - len(todo), "all": len(keys)}
     have = set(cur["chunks"]) if same else set()
     todo = [k for k in keys if k not in have]
     low = not (same and cur["area"] in (area, "all"))
@@ -650,13 +692,14 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, 
 
 
 def part_refs(part):
-    return [r for r in [part.get("low"), part.get("chunk"), *(part.get("packs") or {}).values()] if r]
+    return [r for r in [part.get("low"), part.get("chunk"), part.get("close"), *(part.get("packs") or {}).values()] if r]
 
 
-def join(area, parts_dir, out, env=os.environ, counties=None, now=None):
+def join(area, parts_dir, out, env=os.environ, counties=None, now=None, close=False):
     """parts_dir/<artifact>/part.json + archives -> out/layer.json + archives for layers_s3 --publish. The entry's low is
     None when no low part was built (the publish takes the live one); "missing" lists every chunk of the area this run
-    didn't build (the publish takes off the ones the live index already has)."""
+    didn't build (the publish takes off the ones the live index already has). close (LY5c): the parts are close-up files
+    only, and the entry holds nothing else: the publish takes the rest from the live entry."""
     import datetime
     pin = load_pin()
     set_name = f"naip2024-{set_hash(pin)}"
@@ -670,11 +713,11 @@ def join(area, parts_dir, out, env=os.environ, counties=None, now=None):
     for d in dirs:
         try:
             part = json.loads((d / "part.json").read_text(encoding="utf-8"))
-            ok = part["v"] == 1 and part["set"] == set_name and part["part"] in ("low", "chunk")
+            ok = part["v"] == 1 and part["set"] == set_name and part["part"] in (("close",) if close else ("low", "chunk"))
         except (OSError, ValueError, KeyError, TypeError):
             raise Fail(f"a downloaded part has no readable part.json ({d.name[:40]})") from None
         if not ok:
-            raise Fail(f"part {d.name[:40]} isn't from this set ({set_name})")
+            raise Fail(f"part {d.name[:40]} isn't from this set ({set_name}) or this kind of run")
         if part["part"] == "low":
             if low or part.get("area") != area:
                 raise Fail(f"two low parts, or one built for another area than {area}")
@@ -682,7 +725,7 @@ def join(area, parts_dir, out, env=os.environ, counties=None, now=None):
         else:
             if part.get("key") not in keys or part["key"] in chunks:
                 raise Fail("a chunk part isn't one of the area's chunks, or came twice")
-            chunks[part["key"]] = part["chunk"]
+            chunks[part["key"]] = part[part["part"]]
         for r in part_refs(part):
             name = Path(r["file"]).name
             (d / set_name / name).rename(out / set_name / name)   # same disk: no copy
@@ -692,11 +735,13 @@ def join(area, parts_dir, out, env=os.environ, counties=None, now=None):
     entry = {"set": set_name, "credit": CREDIT, "tile": TILE, "min": ZMIN, "max": ZMAX, "low": low, "chunk_z": CHUNK_Z,
              "chunks": chunks, "missing": sorted(k for k in keys if k not in chunks), "packs": packs, "area": area,
              "stub": False}
+    if close:
+        entry.update(chunks={}, missing=[], close={"max": CLOSE_Z, "chunk_z": CHUNK_Z, "chunks": chunks})
     layer = {"v": 1, "kind": "naip", "area": area, "stub": False, "entry": entry, "files": files,
              "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")}
     (out / "layer.json").write_text(json.dumps(layer, indent=1, sort_keys=True), encoding="utf-8")
-    log(f"joined {len(dirs)} part(s): {len(chunks)} of the area's {len(keys)} chunk(s) built in this run, low "
-        f"{'built' if low else 'taken from the live index'}, {len(files)} archive(s), "
+    log(f"joined {len(dirs)} part(s): {len(chunks)} of the area's {len(keys)} {'close-up file' if close else 'chunk'}(s) "
+        f"built in this run, low {'built' if low else 'taken from the live index'}, {len(files)} archive(s), "
         f"{sum(f['size'] for f in files) / 1e6:.1f} MB")
     return layer
 
@@ -754,7 +799,8 @@ def _block(args):
     n = TILE << (base - bz)
     x0, y0, x1, y1 = LD.rect_merc((bx, by, bx, by), bz)
     st = {"zooms": {}, "hole_px": 0, "hole_tiles": []}
-    dss = [gdal.OpenEx(f"{src}/{p}.tif", open_options=[f"OVERVIEW_LEVEL={b['level']}"]) for p in b["photos"]]
+    opts = [] if b["level"] == FULL else [f"OVERVIEW_LEVEL={b['level']}"]
+    dss = [gdal.OpenEx(f"{src}/{p}.tif", open_options=opts) for p in b["photos"]]
     a = gdal.Warp("", dss, format="MEM", outputBounds=(x0, y0, x1, y1), width=n, height=n, dstSRS="EPSG:3857",
                   srcBands=[1, 2, 3], dstBands=[1, 2, 3], dstAlpha=True, resampleAlg="lanczos", overviewLevel="NONE",
                   outputType=gdal.GDT_Byte, warpMemoryLimit=512).ReadAsArray()
@@ -784,7 +830,7 @@ def tiles_main(path):
     import multiprocessing
     import numpy as np
     job = json.loads(Path(path).read_text(encoding="utf-8"))
-    level = RECIPE["overview"]["low" if job["base"] == LOW_MAX else "chunk"]
+    level = FULL if job["base"] == CLOSE_Z else RECIPE["overview"]["low" if job["base"] == LOW_MAX else "chunk"]
     bz = job["blocks"][0]["block"][0]
     keep = job["top"] < bz
     zooms, holes, hole_tiles, ras = {}, 0, [], {}
@@ -828,13 +874,14 @@ def main(argv=None):
     g.add_argument("--chunk", metavar="KEY")
     g.add_argument("--join", metavar="PARTS")
     g.add_argument("--tiles", metavar="JOB")
-    ap.add_argument("--area", default="")
+    ap.add_argument("--area", default="", help="pilot or all; pilot-z17 or all-z17: only the close-up files (LY5c)")
     ap.add_argument("--out", default="")
     ap.add_argument("--dry-run", action="store_true", help="plan: at most DRY_CHUNKS chunks, spread over the area")
     ap.add_argument("--replace-statewide", action="store_true", help="plan: as layers_s3.py --publish")
     ap.add_argument("--switch-on", action="store_true", help="plan: as layers_s3.py --publish")
     ap.add_argument("--revoke", default="", help="plan: as layers_s3.py --publish")
     a = ap.parse_args(argv)
+    a.area, close = L.photo_area(a.area)
     try:
         if a.tiles:
             tiles_main(a.tiles)
@@ -848,9 +895,9 @@ def main(argv=None):
             if os.environ.get("NAIP_SET", "").strip() != set_hash(pin) or pin["recipe"] != RECIPE:
                 raise Fail("NAIP_SET, data/layers-naip.json and RECIPE don't match; re-pin and update NAIP_SET together")
             p = plan(a.area, live_index(), counties_now(), pin, a.replace_statewide, a.dry_run, a.switch_on,
-                     [x.strip() for x in a.revoke.split(",") if x.strip()])
-            log(f"area {a.area}: {p['all']} chunk(s), {p['have']} already published; building {len(p['chunks'])}"
-                f"{' (dry run: a sample)' if a.dry_run else ''} and low: {'yes' if p['low'] else 'no, already published'}")
+                     [x.strip() for x in a.revoke.split(",") if x.strip()], close)
+            log(f"area {a.area}: {p['all']} {'close-up file' if close else 'chunk'}(s), {p['have']} already published; building {len(p['chunks'])}"
+                f"{' (dry run: a sample)' if a.dry_run else ''} and low: {'yes' if p['low'] else 'no, already published' if not close else 'no'}")
             work = bool(p["low"] or p["chunks"])
             if not work:
                 log("::notice::map layers: every photo archive of this area is already published; nothing to do")
@@ -861,11 +908,14 @@ def main(argv=None):
         elif not a.out:
             raise Fail("--out is required")
         elif a.join:
-            join(a.area, a.join, a.out)
+            join(a.area, a.join, a.out, close=close)
         elif a.low:
+            if close:
+                raise Fail("a close-up run (area ...-z17) builds no low part")
             build_low(a.area, a.out)
         else:
-            build_chunk(a.chunk.replace("-", "/"), a.out)   # the matrix writes 9-x-y
+            c = a.chunk.removeprefix("z17-")   # the matrix writes 9-x-y, or z17-9-x-y for its close-up file
+            build_chunk(c.replace("-", "/"), a.out, close=c != a.chunk)
         return 0
     except Fail as e:
         print(f"::error::map layers photos: {e}")
