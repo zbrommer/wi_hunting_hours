@@ -5,13 +5,14 @@ main p+p{margin-top:8px}
 .key{list-style:none;padding:0}.key li{margin-top:8px}
 .ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
 .half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
-/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time. */
-table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
+/* The same columns in every month. With large text AM and PM go under the time; a time itself never breaks. A month still too wide for the
+   screen scrolls in its own box (.wide, chart.js; not always, because its headings would stop sticking to the screen). */
+table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
 caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
-th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
-tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}
+th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
+tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}.wide{overflow-x:auto}
 /* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
-thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
+thead th{width:26%;position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
 .mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
 .po{display:none}
 /* Paper: the area and zone picked, two pages (Letter with margins up to 15 mm too), black on white whatever the screen shows; each page says what it is */

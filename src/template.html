@@ -190,7 +190,7 @@ __SITE_HEADER__<main>
 <div class="hi">
   <h1>__SEO_H1__</h1>
   <button type="button" class="wh" id="spotbtn" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.4 7-11.5a7 7 0 0 0-14 0C5 14.6 12 21 12 21zM12 7.5a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4"/></svg><span class="vh">Change spot: </span><span id="spotsum"></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-  <div class="ask"><p><b>Where are you hunting?</b> <span>Hours differ by area and zone, so set yours first.</span></p>
+  <div class="ask"><p id="askp"><b>Where are you hunting?</b> <span>Hours differ by area and zone, so set yours first.</span></p>
     <button type="button" class="go" id="loc"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="locl">Use my location</span></button><button type="button" class="btn" id="asktown" aria-haspopup="dialog">Type a town</button></div>
   <p class="note" id="herenote" role="status"></p>
   <div id="card" role="group" aria-live="polite" aria-label="Hours">
@@ -381,6 +381,8 @@ function renderZones(){
   const Z=ZONES.find(z=>z.z===zone);
   $('zonehint').textContent=unset('z')?'':`Zone ${Z.z}: ${Z.lon} longitude — e.g. ${Z[region]}.`;
   put('need',first&&half.size?`Now pick your ${unset('z')?'zone':'area'}.`:'');
+  // With the window closed the panel says it too, and its button goes back to the half that is missing.
+  if(first&&half.size){put('askp',`<b>${unset('z')?(region==='N'?'Northern':'Southern')+' area':'Zone '+zone} picked.</b> <span>Now pick your ${unset('z')?'zone':'area'} to see your hours.</span>`,1);put('asktown',`Pick your ${unset('z')?'zone':'area'}`)}
   for(const b of document.querySelectorAll('#regions button'))b.setAttribute('aria-pressed',b.dataset.r===region&&!unset('r'));
   for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===hunt);
   $('kindhint').textContent=(hunt==='big'?'Deer, bear, small game and fall turkey: ':'Hours run ')+KINDS[hunt].rule+'.'+(hunt==='bird'?' Early teal: sunrise to sunset.':hunt==='turkey'?' Fall turkey uses deer hours.':'');
@@ -1104,7 +1106,8 @@ function suggest(){
     if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
-  const q=norm(raw);if(q.length<2){$('sugg').innerHTML='';return}
+  // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
+  const q=norm(raw);if(q.length<2){$('sugg').innerHTML=/[^a-z.'’\s-]/i.test(raw)?'<div class="found">Type a town name, or a latitude and longitude.</div>':'';return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
   $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
@@ -1180,6 +1183,8 @@ $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link 
 function navHref(){const s=spotExact;spotExact=false;try{const [h,t]=landHref();return t==='Land map here'?h.split('#')[0]:h}finally{spotExact=s}}
 // Where the saved place is: its exact spot this session, saved coordinates, or its town ([lat, lon °W]; null when unknown or in another zone).
 function placePt(){const h=/#([\d.]+),-([\d.]+),/.exec(landHref()[0]);return h&&zoneFor(+h[2])===zone?[+h[1],+h[2]]:null}
+// Arrow keys go through the list, and up from the first town back to the box.
+for(const el of [$('q'),$('sugg')])el.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,b=[...$('sugg').querySelectorAll('button')],i=b.indexOf(document.activeElement)+d;if(!d||!b.length||i<-1)return;e.preventDefault();(i<0?$('q'):b[Math.min(i,b.length-1)]).focus()});
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});
 $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');let near;
   if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);near=choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
