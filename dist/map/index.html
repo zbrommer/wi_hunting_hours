@@ -115,7 +115,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .dlg{z-index:25;max-height:calc(100vh - var(--hdh) - 12px);max-height:min(82dvh,calc(100dvh - var(--hdh) - 12px))}
 @keyframes sheetup{from{transform:translateY(24px);opacity:.5}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
-.grab{flex:none;display:grid;place-items:center;width:100%;height:24px;padding:0;border:0;border-radius:16px 16px 0 0;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:25%;right:25%;top:0;height:44px}.grab:focus-visible{outline-offset:-3px}
+.grab{flex:none;display:grid;place-items:center;width:50%;height:44px;margin:0 auto -20px;padding:0 0 20px;border:0;border-radius:16px;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:-50%;right:-50%;top:0;height:24px}.grab:focus-visible{outline-offset:-3px}
 .shead{flex:none;display:flex;align-items:flex-start;gap:10px;padding:0 calc(var(--sr) + 16px) 10px calc(var(--sl) + 16px)}.dlg .shead{padding-top:20px}.shead>div{flex:1;min-width:0}.shead h2{overflow-wrap:anywhere}.shead h2:focus{outline:none}
 .x{flex:none;width:44px;height:44px;margin:-8px -8px -8px 0;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:var(--ink);cursor:pointer;position:relative;z-index:1}.x svg{width:22px;height:22px}
 .sph:empty{visibility:hidden}.sph p{margin:1px 0 0;font-size:15px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -172,7 +172,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .panel:has(>.go1){padding-bottom:0!important}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
-#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
+#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1 1 5.5em;min-width:0;margin:0;outline:none}.svt>span{display:flex;gap:0 14px}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
 #spot.golow .go1{position:static;max-height:none}#spot.golow .ll{display:none}#spot.golow #panel{scroll-padding-bottom:12px}
 #lead{position:relative;min-height:44px;font-size:15px;line-height:1.4}#lead:is(.open,.stop,.info){padding-left:34px}#lead>svg{position:absolute;left:0;top:0;width:24px;height:24px;color:var(--mute)}#lead.open>svg{color:var(--ok)}#lead.stop>svg{color:var(--no)}
@@ -206,7 +206,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .wt{width:100%;margin-top:6px;border-collapse:collapse;font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums}.wt caption{padding:4px 0;text-align:left;font-size:13px;color:var(--mute)}
 .wt th,.wt td{padding:8px 0;border-top:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}.wt td:nth-child(3){font-weight:600}.cap{display:inline-block}.cap::first-letter{text-transform:uppercase}.wt thead th{padding:4px 0 4px 4px;border:0;vertical-align:bottom;white-space:normal;font-size:13px;color:var(--mute)}.wt :is(th,td):nth-child(-n+2){text-align:left}.wt :is(th,td):nth-child(2){padding-left:10px}
 .wt .wa{width:16px;height:16px;margin-right:7px;vertical-align:-3px;color:var(--mute)}.cmp-on .wt .wa{transform:rotate(var(--turn,0deg))}
-.wtag{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border:0;border-radius:10px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;max-width:calc(100vw - 24px);cursor:pointer}
+.wtag{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px 4px 8px;border:0;border-radius:10px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;max-width:calc(100vw - 24px);cursor:pointer}
 .wtag::after{content:'';position:absolute;inset:-6px}.wtag svg{flex:none;width:18px;height:18px}.wtag small{display:block;font:400 13px/1.2 var(--sans);color:var(--mute)}
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
 .qbtn svg{width:18px;height:18px;flex:none}#sph .qbtn{position:relative;min-height:0;padding:0}#sph .qbtn::after{content:'';position:absolute;inset:-12px -6px}
@@ -241,7 +241,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
 .panel .no{color:var(--no);font-weight:600}
-.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
+.panel .lc a{position:relative}.panel .lc a::after{content:'';position:absolute;inset:-13px 0}.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:15px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
 .panel summary span{margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
 .spot-open .sty,.spot-full .col.low,.spot-full .lbot,.spot-open .maplibregl-ctrl-top-right{display:none}
@@ -296,13 +296,14 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   <button type="button" class="fab sty" id="stybtn" aria-label="Map style: Map" aria-haspopup="dialog" aria-controls="stysheet" aria-expanded="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use id="stypic" href="#sp-map"/></svg><span id="stylbl">Map</span></button>
   <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg><svg class="cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5 15 15l-3-1.8L9 15z" fill="currentColor"/></svg>Here</button>
 </div>
-<div class="lbot"><div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its land and hours</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot in Tools, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
+<div class="lbot"><div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its land and hours</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot in Tools, move the map with the arrow keys and press Enter; Esc goes back from the answer to the map.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar open" id="cbar"><button type="button" class="inf" id="credbtn" aria-label="Map credits and notices" aria-expanded="true" aria-controls="cbar"><i aria-hidden="true">i</i></button><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span> · <a href="../privacy.html">Privacy</a></p><p class="credits notes">Not an official Wisconsin DNR tool. Not a survey; signs on the ground override this map.</p></div></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
   <button type="button" class="grab" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="Show more"></button>
   <div class="shead"><div class="sph" id="sph"></div><button type="button" class="x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
+  <div class="panel" id="panel" tabindex="-1"></div>
 </section>
+<p class="vh" id="landsay" role="status"></p>
 <section class="sheet tbar" id="tbar" aria-label="Map tool" hidden></section>
 <section class="sheet tbar" id="gobar" aria-label="Way back" hidden>
   <div class="tbr"><span class="goc" aria-hidden="true"><svg id="goarr" viewBox="0 0 24 24" hidden><path d="M12 2.5 19.5 20 12 16.2 4.5 20z" fill="currentColor"/></svg><b id="godir"></b></span><div class="tbt" id="got" tabindex="-1"><b id="gonm"></b><span class="god" id="god"></span><small id="goh"></small></div><button type="button" class="btn" id="gostop">Stop</button></div>
@@ -530,14 +531,28 @@ const offMsg=(n,names,fresh,slow)=>slow?`${slowLead(n,SLOWALL)}, so its land isn
 let OFFLEAD='',OFFCN=null;
 function offNote(){if(RANGE||!map||!MAN)return;const m=$('mstat').textContent,mine=!!OFFLEAD&&m.startsWith(OFFLEAD);if(!mine)OFFLEAD='';
   const ce=map.getCenter(),n=countyAt(ce.lat,ce.lng),near=map.getZoom()>=PZ,key=n+'|'+near,moved=key!==OFFCN;OFFCN=key;
-  const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n),names=MAN.counties.filter(x=>hasData(x)&&PACKS.has(x.overlays)).map(x=>x.name),un=!!c&&!PACKS.has(c.overlays);
+  const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n),names=MAN.counties.filter(x=>hasData(x)&&PACKS.has(x.overlays)).map(x=>x.name),
+    un=!!c&&!PACKS.has(c.overlays)&&!(mine&&slowC(c)&&m.includes(SLOWLOAD,OFFLEAD.length));
   if(mine){const lead=un?offMsg(n,names,MAN.fresh,slowC(c)):names.length?savedMsg(names,MAN.fresh):OFFLEAD;if(lead!==OFFLEAD){say(lead+m.slice(OFFLEAD.length));OFFLEAD=lead}}
   else if(un&&moved&&!SAVING){OFFLEAD=offMsg(n,names,MAN.fresh,slowC(c));say(OFFLEAD)}}
 const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date on this device. Update it from Save offline in Tools.`
   :`${n.length} of your saved county maps aren’t up to date on this device. Update them from Save offline in Tools.`;
 const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'county maps'} couldn’t all be opened on this device: property lines may be missing. ${SLOWLOAD}`
   :!n.length?`Any map saved on this device couldn’t be opened. ${SLOWLOAD}`:n.length===1?`${slowLead(n[0])}. ${SLOWLOAD}`:`${n.length} of your saved county maps couldn’t be opened on this device. ${SLOWLOAD}`;
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
+const MOVED=new WeakMap(),clock=()=>performance.now();let MOVEH=0;
+async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig&&MOVED.has(sig))MOVED.set(sig,clock());else MOVEH=clock()},
+    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:{range:`bytes=${at}-${at+n-1}`}});on();
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+  if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
+  if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
+  const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
+  const all=new Uint8Array(len);for(const c of b){all.set(c,i);i+=c.length}
+  return {data:all.buffer,etag:e||undefined,cacheControl:r.headers.get('Cache-Control')||undefined,expires:r.headers.get('Expires')||undefined}}
+function noted(pm){const s=pm.source;if(s&&s.getBytes){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);
+  const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}return pm}
+const quiet=(p,sig,ms)=>new Promise((ok,no)=>{let t=clock(),h=0,due=Infinity;const go=()=>{if(clock()-due>5e3)t=clock();const left=Math.max(t,MOVEH,MOVED.get(sig)||0)+ms-clock();if(left<=0)no(new Error('quiet'));else{due=clock()+left+5;h=setTimeout(go,left+5)}};go();
+  p.then(v=>{clearTimeout(h);ok(v)},e=>{clearTimeout(h);no(e)})});
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,noted(new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12))));return REMOTE.get(f)}
 let PROBEWHY='';
 async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
@@ -671,26 +686,31 @@ function saveLine(c,only,tot,xs,tail){const x=xs.filter(q=>q[1]),ok=x.filter(q=>
     up=t=>t[0].toUpperCase()+t.slice(1),why=[...new Set(bad.map(q=>q[2]))].join('; '),miss=`its ${nm(bad)} didn’t save: ${why}.`;
   if(!bad.length)return `${only?`${up(nm(ok))} for ${c.name} County`:`${c.name} County map`} saved on this device (${MB(tot)})${tail}.`;
   return !only?`${c.name} County map saved on this device, but ${miss}`:ok.length?`${up(nm(ok))} for ${c.name} County saved on this device, but ${miss}`:`${up(nm(bad))} for ${c.name} County didn’t save: ${why}.`}
+const REMV=new Set();
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);
   if(savedSet().has(c.fips)){say(`Couldn’t remove the ${c.name} County map from this device. Try again.`);return}
-  await secDropCounty(c);
+  REMV.add(c.fips);say(`Removing the ${c.name} County map…`);drawSave();const own=[c.base,c.overlays,c.own,c.names].filter(Boolean);let left=!DB,hung=false;
+  try{await secDropCounty(c);
   NEEDUP.delete(c.fips);SLOWC.delete(c.fips);BADSAID.delete(c.fips);
-  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
-  await demDrop(c.fips);
-  await satDrop(c.fips);
-  let left=!DB;if(DB)try{const ks=await tx(DB,'readonly',st=>st.getAllKeys()),own=[c.base,c.overlays,c.own,c.names];left=ks.some(k=>own.includes(k)||new RegExp(`^layers.*/pack-${c.fips}-`).test(k))}catch(e){left=true}
+  for(const f of own){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f)}
+  for(const f of own)if(DB&&!hung)await tx(DB,'readwrite',st=>st.delete(f)).catch(e=>{hung=slowDb(e)});
+  hung=await demDrop(c.fips,hung);
+  hung=await satDrop(c.fips,hung);
+  if(hung)left=true;else if(DB)try{const ks=await tx(DB,'readonly',st=>st.getAllKeys());left=ks.some(k=>own.includes(k)||new RegExp(`^layers.*/pack-${c.fips}-`).test(k))}catch(e){left=true}
+  }finally{REMV.delete(c.fips)}
   say(left?`${c.name} County is off your saved list, but this device hasn’t deleted all its files yet. The map tries again the next time you open it.`:`${c.name} County map removed from this device.`);retile();drawSave()}
+const noRead=(c,any)=>slowC(c)||!DB&&DBSLOW||any&&(DEMLOST.has(c.fips)||SATLOST.has(c.fips)||DEMWHY==='slow'||SATWHY==='slow');
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
-function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${esc(n)}</small></span>`},c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,sm=c&&sv.has(c.fips)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
-  $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
+function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${esc(n)}</small></span>`},c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)&&!noRead(c)?demNeed(c):null,sm=c&&sv.has(c.fips)&&!noRead(c)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
+  $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||REMV.has(c.fips)||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
     const pt=!up&&(dm||sm),ph=pt?sm:satNeed(c);rowTxt(b,up?`Update ${c.name} County offline`:pt?`${(!dm||DEMP.has(c.fips))&&(!sm||SATP.has(c.fips))?'Update':'Save'} ${[dm&&'Topo',sm&&'aerial photos'].filter(Boolean).join(' and ')} for ${c.name} County offline`:RANGE?`Save ${c.name} County offline`:`Download ${c.name} County to see its land`,
       pt?MB((dm?dm.size:0)+(sm?sm.size:0)):MB(n)+(ph?', with its photos':''))}
-  const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
+  const list=MAN?MAN.counties.filter(x=>hasData(x)&&(sv.has(x.fips)||REMV.has(x.fips))):[];
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
   if(!sb.hidden)rowTxt(sb,'Save owner names here',`An area about ${secMi(SECN,ce.lat)} miles across`);
-  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County${REMV.has(x.fips)||noRead(x,true)?'':' · '+MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}"${REMV.has(x.fips)?' disabled>Removing…':'>Remove'}</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
       return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}),NAPI.gone&&NAPI.on&&!NAPI.off?['<p class="svrow"><span>This device was slow to open; save your owner name areas again.</span></p>']:[]);
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
@@ -1298,8 +1318,8 @@ async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db
   if(SECS.some(s=>s.sec===sec))return 'have';
   const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
   const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return NAPI.off?'off':'nodb';NAPI.ok.add(sec);NAPI.gone=false;return 'ok'}
-async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
-  const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
+async function secDropCounty(c){const w=[];for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
+  const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))w.push(secDrop(s))}await Promise.all(w)}
 async function namesFilesDrop(){if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^names-/.test(k))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){napiLog('names-file-delete')}}
 async function recheckNames(){if(!MAN)return;const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
   let m=null,st='net';
@@ -1854,7 +1874,7 @@ function landHtml(lat,lng){
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   if(mo){
-    L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,...mp,
+    L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
   else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
     'Treat it as closed: get the owner\'s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
@@ -1965,12 +1985,13 @@ function zoomHint(){if(!map)return;
   b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+2})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;document.documentElement.classList.toggle('checking',on);$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
-  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
+  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`;mkSay(CHECK_MSG)}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
-function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
+function checkCenter(kb){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair');if(!kb)return;const g=spotGen;
+  setTimeout(()=>{if(g===spotGen)headFocus()},0)}
 $('check').addEventListener('click',()=>{const on=!checking;if(on)countEv('map-crosshair','Map check a spot');if(dlg)closeDlg(!on);setChecking(on)});
-$('checkgo').addEventListener('click',checkCenter);
-$('mapwrap').addEventListener('keydown',e=>{if(!checking||e.target.closest&&e.target.closest('.wtag'))return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
+$('checkgo').addEventListener('click',()=>checkCenter(VIRT));
+$('mapwrap').addEventListener('keydown',e=>{if(!checking||e.target.closest&&e.target.closest('.wtag'))return;if(e.key==='Enter'){e.preventDefault();checkCenter(true)}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
 function hereAt(f,w){const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);if(!good)folEnd(false);
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
   folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
@@ -1987,7 +2008,7 @@ $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive
         :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.');hereWait(c)},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
 function meShow(){const f=FIX;MET=f.t;MEAWAY=fixAge()>=LV_OLD;show(f.lat,f.lng,'your location',f.acc);liveDraw()}
 function gpsNote(m,busy){const o=$('gpsnote');if(o)o.remove();const f=$('panel').firstElementChild;if(!f)return;
-  f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`)}
+  f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`);mkSay(m)}
 function gpsUpdate(){$('panel').focus();const ev=new MouseEvent('click');ev.fresh=true;$('loc').dispatchEvent(ev)}
 $('sph').addEventListener('click',e=>{if(e.target.closest('#gpsup'))gpsUpdate();else if(e.target.closest('#gpsoff')){liveOff(true);const b=$('gpsup');if(b)b.focus()}});
 $('panel').addEventListener('click',e=>{if(e.target.closest('#gpsretry'))gpsUpdate()});
@@ -2247,9 +2268,9 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
   :e&&(e.message==='readback'||e.message==='idb stuck'||/^(Unknown|InvalidState|Abort|TransactionInactive|DataClone)Error$/.test(e.name))?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
   :'check your signal and press Save again';
 const NOPACK='No Topo is saved on this device now, and this connection can’t stream it; showing Map.';
-async function demDrop(f){const on=topoOn();DEMLOST.delete(f);DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
-    if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
-  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
+async function demDrop(f,hung){const on=topoOn();DEMLOST.delete(f);DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
+    if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB||hung)return !!hung;
+  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f&&!hung)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>{hung=slowDb(e);console.warn('Topo: pack not removed:',e&&e.name)})}return !!hung}
 function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||ph,now=styleOn()?TOPO:'map';$('stylepick').hidden=!ok;
   $('stybtn').setAttribute('aria-label','Map style: '+STN[now]);$('stylbl').textContent=STN[now];$('stypic').setAttribute('href','#sp-'+now);$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]')){const k=b.dataset.style;b.hidden=k==='topo'?!dm:isPh(k)?!ph:false;b.setAttribute('aria-pressed',String(k===now))}
@@ -2384,8 +2405,8 @@ async function satSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const on=photoOn(),old=SATP.get(c.fips);SATP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Photos: old pack not removed:',e&&e.name));
   if(STYLES&&map&&!on&&photoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();demNote('');topoMark(true);drawStyles();demRestyle()}else drawStyles()}
-async function satDrop(f){const on=photoOn();SATP.delete(f);SATLOST.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB)return;
-  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Photos: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=NPACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Photos: pack not removed:',e&&e.name))}}
+async function satDrop(f,hung){const on=photoOn();SATP.delete(f);SATLOST.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB||hung)return !!hung;
+  for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Photos: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=NPACKK.exec(k);if(m&&m[1]===f&&!hung)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>{hung=slowDb(e);console.warn('Photos: pack not removed:',e&&e.name)})}return !!hung}
 
 const RIVSTEP=6,RIVSM=6,RIVTRY=6,RIVTURN=20,RIVBEND=95,RIVOFF=12,CREEK=/ (?:Creek|Brook|Run|Slough|Coulee|Ditch|Branch)\b/;
 let RIV={type:'FeatureCollection',features:[]},RIVK='',RIVG=0,RIVP=new Map(),RIVC=new Map(),RIVAT=new Map();
@@ -2420,7 +2441,7 @@ function rivDraw(ev){const s=map&&map.getSource('riv');if(!s||!map.isSourceLoade
       RIV={...RIV,features:RIV.features.map(f=>{const n=f.properties.t,i=(RIVC.get(n)||0)+1,p=!on.has(n)&&(RIVP.get(n)||[])[i];if(!p)return f;ch=true;RIVC.set(n,i);RIVAT.set(n,[...p.at,p.f.properties.a]);return p.f})};if(ch)s.setData(RIV);return}
     RIVK=ev&&ev.type==='moveend'?'':k;RIVC=new Map();RIV=rivNames(map.querySourceFeatures('base',{sourceLayer:'water',filter:['all',['==',['geometry-type'],'LineString'],['has','name']]}),z,v);s.setData(RIV)}
   catch(e){RIVK=k;console.warn('River names: not drawn ('+(e&&e.name||'Error')+')')}}
-const LOST=new Map(),LOSTF=new Map(),LOSTA=new Map(),LOST_HUNG={ms:6e4},LOSTG={base:-1,ov:-1,own:-1},LOST_MS=[3e3,1e4,2e4,4e4,6e4],LOST_MAX=10,SLOW={ms:1e4};let LOSTT=0,LOSTN=0,LOSTR=0,LOSTB=false,LOSTX=()=>{},LOSTW=false,LOSTS=false,SLOWOFF=()=>{};
+const LOST=new Map(),LOSTF=new Map(),LOSTA=new Map(),LOST_HUNG={ms:6e4},LOST_QUIET={ms:2e4,tap:12e4},LOSTG={base:-1,ov:-1,own:-1},LOST_MS=[3e3,1e4,2e4,4e4,6e4],LOST_MAX=10,SLOW={ms:1e4};let LOSTT=0,LOSTN=0,LOSTR=0,LOSTB=false,LOSTX=()=>{},LOSTW='',LOSTQ=[],LOSTS=false,SLOWOFF=()=>{};
 const lostId=q=>[q.k,q.z,q.x,q.y].join('/');
 const lostBetter=(q,r)=>!q.bad||(r.bad||[]).length<q.bad.length&&(r.bad||[]).every(f=>q.bad.includes(f));
 async function lostTile(p,mac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)/.exec(p.url),q=m&&{k:m[1],z:+m[2],x:+m[3],y:+m[4],g:+m[5]};if(!q)return wiTile(p,mac);
@@ -2439,21 +2460,23 @@ function lostSeen(){if(!LOST.size||!map||!map.style)return [];
 function lostDraw(){const b=$('lostbtn'),n=lostSeen().length;if(!n){LOSTS=false;LOSTN=0;clearTimeout(LOSTT);LOSTT=0}
   const t=!n||!LOSTS?'':onLine()?'Part of the map didn’t load. Tap to try again.':'Part of the map isn’t here: no signal. It loads when the signal is back.';if(b.textContent!==t)b.textContent=t;b.hidden=!t}
 function lostDue(){if(!LOSTT&&!LOSTB&&LOSTN<LOST_MAX)LOSTT=setTimeout(()=>lostTry(),LOST_MS[Math.min(LOSTN,LOST_MS.length-1)])}
-async function lostTry(now){clearTimeout(LOSTT);LOSTT=0;if(LOSTB){if(now){LOSTW=true;LOSTX()}return}if(now)LOSTN=0;const all=lostSeen();if(!all.length||LOSTN>=LOST_MAX){lostDraw();return}
+async function lostTry(now){
+  clearTimeout(LOSTT);LOSTT=0;if(LOSTB){if(now){LOSTW=now;LOSTX()}return}if(now)LOSTN=0;const all=lostSeen();if(!all.length||LOSTN>=LOST_MAX){lostDraw();return}
   if(document.hidden||!onLine()){LOSTS=true;lostDraw();return}
   const s=all.filter(q=>{const f=LOSTF.get(lostId(q));if(!f)return true;if(Date.now()-f.t<LOST_HUNG.ms)return false;if(now)f.ac.abort(new Error('hung'));else LOSTS=true;return !!now});if(!s.length){lostDraw();if(lostSeen().length)lostDue();return}
   LOSTB=true;LOSTN++;LOSTA.clear();const again=l=>{for(const k of new Set(l.map(q=>q.k)))if(map&&map.style&&map.getSource(k))map.refreshTiles(k,l.filter(q=>q.k===k&&q.g===LOSTG[k]&&LOST.has(lostId(q))&&!LOSTF.has(lostId(q))).map(({z,x,y})=>({z,x,y})))},
     test=(q,ac)=>{const note=[];return Promise.race([wiTile({url:`wi://${lostId(q)}?g=${q.g}`,note},ac),new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(new Error('ended'))))]).then(r=>{if(!lostBetter(q,r))throw new Error('part');if(q.g===LOSTG[q.k]&&LOST.has(lostId(q)))LOSTA.set(lostId(q),{g:q.g,r,note})})},
-    part=s.filter(q=>q.bad),none=s.filter(q=>!q.bad),n=Math.min(4,none.length),t=Array.from({length:n},(_,i)=>none[(LOSTR+i)%none.length]),bad=new Set(),a1=new AbortController(),a2=new AbortController(),fail=()=>{LOSTS=true;lostDraw()};LOSTR+=n;LOSTX=()=>{a1.abort();a2.abort()};
-  await Promise.all([within(Promise.all(part.map(q=>test(q,a1).then(()=>again([q]),fail))),3e4).catch(fail),
-    n&&within(Promise.any(t.map(q=>test(q,a2).catch(e=>{bad.add(q);throw e}))),2e4).then(()=>{const l=none.filter(q=>!bad.has(q));a2.abort();again(l)},fail)]);
-  LOSTX();LOSTB=false;if(LOSTW){LOSTW=false;return lostTry(true)}lostDraw();if(lostSeen().length)lostDue()}
-const baseIn=()=>{try{return !map||map.isSourceLoaded('base')}catch(e){return true}},slowSay=t=>{const n=$('slownote');if(n.textContent!==t)n.textContent=t};
-function slowDue(){SLOWOFF();if(baseIn())slowSay('');SLOWOFF=limit(()=>{if(!baseIn()&&$('lostbtn').hidden)slowSay('The map is still loading. Your signal may be weak.')},SLOW.ms)}
+    part=s.filter(q=>q.bad),none=s.filter(q=>!q.bad),n=Math.min(4,none.length),t=Array.from({length:n},(_,i)=>none[(LOSTR+i)%none.length]),bad=new Set(),a1=new AbortController(),a2=new AbortController(),fail=()=>{LOSTS=true;lostDraw()};LOSTR+=n;LOSTQ=[...part,...t].map(lostId);LOSTX=()=>{a1.abort();a2.abort()};
+  const ms=now==='tap'?LOST_QUIET.tap:LOST_QUIET.ms;
+  await Promise.all([quiet(Promise.all(part.map(q=>test(q,a1).then(()=>again([q]),fail))),a1.signal,ms).catch(fail),
+    n&&quiet(Promise.any(t.map(q=>test(q,a2).catch(e=>{bad.add(q);throw e}))),a2.signal,ms).then(()=>{const l=none.filter(q=>!bad.has(q));a2.abort();again(l)},fail)]);
+  LOSTX();LOSTB=false;if(LOSTW){const w=LOSTW;LOSTW='';return lostTry(w)}lostDraw();if(lostSeen().length)lostDue()}
+const mapIn=()=>{try{return !map||['base','ov'].every(k=>!map.getSource(k)||map.isSourceLoaded(k))}catch(e){return true}},slowSay=t=>{const n=$('slownote');if(n.textContent!==t)n.textContent=t};
+function slowDue(){SLOWOFF();if(mapIn())slowSay('');SLOWOFF=limit(()=>{if(!mapIn()&&$('lostbtn').hidden)slowSay('The map is still loading. Your signal may be weak.')},SLOW.ms)}
 function lostHooks(){LOST.clear();LOSTF.clear();LOSTA.clear();LOSTG.base=LOSTG.ov=LOSTG.own=-1;LOSTN=0;LOSTS=false;lostDraw();slowDue();
-  map.on('moveend',()=>{lostDraw();if(lostSeen().length)lostDue();slowDue()});map.on('idle',()=>{if(baseIn()){SLOWOFF();slowSay('')}})}
-$('lostbtn').addEventListener('click',()=>lostTry(true));
-addEventListener('online',()=>lostTry(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)lostTry(true)});
+  map.on('moveend',()=>{lostDraw();const l=lostSeen();if(LOSTB&&!l.some(q=>LOSTQ.includes(lostId(q))))LOSTX();if(l.length)lostDue();slowDue()});map.on('idle',()=>{if(mapIn()){SLOWOFF();slowSay('')}})}
+$('lostbtn').addEventListener('click',()=>lostTry('tap'));
+addEventListener('online',()=>lostTry('back'));document.addEventListener('visibilitychange',()=>{if(!document.hidden)lostTry('back')});
 const DOCK=matchMedia('(min-width:900px) and (min-height:620px)'),WIDE=matchMedia('(min-width:900px) and (min-height:620px),(min-width:560px) and (max-height:619.98px)'),RS=document.documentElement.style;
 let padNow=null,seen=null,pinDue=0,pinAim=0,dlg=null,dlgFrom=null,padWait=false,headOf=null;
 let BAR='',barEnd=null,dlgEnd=null,pinAt=null;
@@ -2463,7 +2486,8 @@ function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;
 function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hidden=true;$('cross').hidden=!checking;if(f)f();fitSheet()}
 const topY=()=>$('toprow').getBoundingClientRect().bottom||$('hd').getBoundingClientRect().bottom;
 function lowFit(bar){const lo=document.querySelector('.col.low');if(!bar||!lo||!lo.offsetHeight||lo.getBoundingClientRect().top>=topY()+8)return false;document.documentElement.classList.add('low-tight');return true}
-function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn()}
+const headFocus=()=>{const h=$('sph').querySelector('h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}};
+function spotHead(t,m){const s=$('sph'),on=s.querySelector('h2:focus');s.innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn();if(on)headFocus()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
 function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
@@ -2547,7 +2571,7 @@ document.addEventListener('keydown',e=>{
     if(!f.length)return;const i=f.indexOf(document.activeElement);
     if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&(i<0||i===f.length-1)){e.preventDefault();f[0].focus()}return}
   if(e.key!=='Escape'||e.defaultPrevented)return;
-  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
+  if(dlg){e.preventDefault();closeDlg()}else if(checking&&map&&!$('spot').hidden&&$('spot').contains(document.activeElement)){e.preventDefault();map.getCanvas().focus({preventScroll:true})}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 let CREDT=0,credOnce=()=>{};
 const credBegin=()=>{document.documentElement.classList.add('begun');credOnce()};
@@ -2557,6 +2581,15 @@ function credMap(){credSet(true);let on=true;const f=credOnce=()=>{if(on){on=fal
 $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});
 $('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
+
+let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
+function cardWords(e){if(!e)return '';const d=document.createElement('div');d.innerHTML=e.innerHTML.replace(/<(button|svg)[\s\S]*?<\/\1>/g,'').replace(/<\/(?:p|div|h\d|li|b|small|summary)>/g,'$& ');return d.textContent.replace(/\s+/g,' ').trim()}
+function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG)$('landsay').textContent='';
+  if(!g){SAYG=null;SAYX='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
+  SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
+    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
+    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});
 const FIND_MAX=6,TYPED='typed numbers';
 const findNorm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 let FINDON=null,FINDNP=null,FINDL=[],FINDI=-1,FINDAT=null;
@@ -2700,7 +2733,7 @@ async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastSho
   await markSave('other',{lat,lon:lng,gps:me||why===TYPED,acc:me?acc:null,card:lastShow})}
 const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
 function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden,p=$('panel'),s0=p.scrollTop,t0=b.getBoundingClientRect().top;if(SVB&&(on||SVB.id===SVID)&&Math.abs(s0-SVB.at)>2&&(on||s0<p.scrollHeight-p.clientHeight-2)){SVB.top=s0;SVB.full=false}if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';const B=SVB;SVB=null;if(on&&B){if(B.full&&$('spot').classList.contains('full'))spotFull(false);p.scrollTop=B.top}return}
-  const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
+  const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><span><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></span></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
   x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;if(!SVB||SVB.id!==SVID)SVB={id:SVID,top:s0,full:false,at:s0};svPlace(true);
     if(s0&&$('spot').classList.contains('golow'))p.scrollTop+=b.getBoundingClientRect().top-t0}if(!focus){svAt();return}$('svnm').focus({preventScroll:true});
@@ -2836,10 +2869,10 @@ function marksList(){goCheck();bkList();const box=$('mklist');box.textContent=''
   if(!MARKS.length){if(MKREAD==='ok'&&!MKBAD)p('No spots yet. When you park, tap Mark, then Truck. It works with no signal.');return}
   const fx=fixOk(),l=[...MARKS].sort(fx?(a,b)=>ydOf(a)-ydOf(b):(a,b)=>b.t-a.t),ul=document.createElement('ul');ul.className='mklist';
   if(fx&&Date.now()-FIX.t>12e4)p(`Distances are from where you were ${Math.round((Date.now()-FIX.t)/6e4)} min ago.`);
-  for(const m of l){const li=document.createElement('li');li.innerHTML=`<button type="button" data-id="${esc(m.id)}">${plate(m.kind)}<span><b></b><small></small></span></button>`;
-    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.textContent='Go';li.append(g)}
-    li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+PLACES[nearest(m.lat,-m.lon)][0];
-    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.textContent='Hours';li.append(a)}ul.append(li)}
+  for(const m of l){const li=document.createElement('li'),tn=PLACES[nearest(m.lat,-m.lon)][0],at=m.label.toLowerCase().includes(tn.toLowerCase())?m.label:`${m.label} near ${tn}`;li.innerHTML=`<button type="button" data-id="${esc(m.id)}">${plate(m.kind)}<span><b></b><small></small></span></button>`;
+    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+at);g.textContent='Go';li.append(g)}
+    li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+tn;
+    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+at);a.textContent='Hours';li.append(a)}ul.append(li)}
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
 $('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
   if(e.target.closest('[data-mkread]')){marksLoad();return}const g=e.target.closest('button[data-go]'),t=g&&markBy(g.dataset.go);if(t){goStart(t);return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
