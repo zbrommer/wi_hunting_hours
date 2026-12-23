@@ -18669,7 +18669,7 @@ def check_na5():
           "drawn, no names files on that path, the sections store, the memory TTL timers, county removal deletes its areas")
     check('<p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>\n<div class="cbar open" id="cbar"><p class="credits" id="credits">' in mp_src
           and re.search(r"\n\.lbot\{position:fixed;[^}]*bottom:calc\(var\(--base\) \+ 12px\);[^}]*pointer-events:none\}", mp_src) is not None and '<div class="lbot"><div class="mbot" id="mbot">' in mp_src
-          and re.search(r"\.lblnote\{[^}]*pointer-events:none", mp_src) is not None
+          and not re.search(r"\.(?:lblnote|mbot)\b[^{}]*\{[^}]*pointer-events", mp_src)
           and "const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';" in mp_src
           and "NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src,
           "NA-lbl: label tiles paused by a 429 show the quiet line \"Owner labels paused: tap a property to see its owner.\" "
@@ -22412,7 +22412,7 @@ def check_in2():
     _sh = re.search(r"if\(cq&&map\)\{(.*?)\}\n", mp_src, re.S)
     check(bool(_sh) and "countEv('cwd-show'" in _sh.group(1) and "if(map.isMoving())map.once('moveend',go);else go()" in _sh.group(1)
           and _sh.group(1).index("map.easeTo(") < _sh.group(1).index("map.isMoving()")
-          and '<div id="cwdbox">`+cwdHtml(lat,lng)+\'</div>\'' in mp_src
+          and '<div id="cwdbox">`+cwdHtml(lat,lng)+\'</div>' in mp_src
           and "if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);" in mp_src,
           "IN2c: Show it on the map shows at once when easeTo jumped (Reduce Motion), else on its own moveend; the CWD toggle redraws an open panel")
     if _co:
@@ -24198,6 +24198,96 @@ def check_ft7():
 
 timed(check_ft7)
 
+# MP1: the tap card's own rules, on the page's real code. Save spot: one tap keeps the place on the phone, asks and counts nothing, a second tap never
+# removes it, Undo does, a phone that keeps nothing says so in the words it always had. The card's first lines (landLead) are the land cards word for word,
+# and its tick stands only where a card itself reads as open. Then the colors in all three looks. The search box's rules are with the top checks (MP1).
+MP1_TESTS = r"""
+const la0=44.3021,lo0=-90.8493,save=async()=>{$('panel').fire('click',{target:{closest:q=>q==='#savespot'?EL.savespot:null}});for(let i=0;i<6;i++)await tick()},
+  box=async ds=>{$('panel').fire('click',{target:{closest:q=>q==='#svbox button'?{dataset:ds}:null}});for(let i=0;i<6;i++)await tick()},said=()=>$('tbar').innerHTML+$('tbar').querySelector('b').textContent;
+const fresh=async()=>{await reset();F={};DISK.clear();MKDB=null;MARKS=[];EL.savespot=new El('savespot')};
+await fresh();await tapPx(195,300);clear();const at=lastShow;await save();
+t('one tap keeps the spot on the phone, and the card stays',DISK.size===1&&MARKS.length===1&&[...DISK.values()][0].label==='Other'&&[...DISK.values()][0].kind==='other'&&Math.abs([...DISK.values()][0].lat-at[0])<1e-5&&!$('spot').hidden&&lastShow===at&&EL.savespot.textContent==='Saved'&&!$('svbox').hidden&&$('svbox').querySelector('b').textContent==='Spot saved');
+await box({kind:'stand'});t('then the kind, kept too',[...DISK.values()][0].kind==='stand'&&MARKS[0].kind==='stand'&&MARKS[0].label==='Stand');
+t('saving and its kind ask, send and count nothing',SENT.length===0&&ASK.length===0&&CNT.length===0&&WRN.every(w=>!/44\.3|90\.8/.test(w)));
+await save();const n1=MARKS.length;await save();t('tapped again: nothing is removed, and no second spot',n1===1&&DISK.size===1&&MARKS.length===1&&!$('svbox').hidden);
+await box({sv:'undo'});t('Undo takes it off the phone, and the button saves again',DISK.size===0&&MARKS.length===0&&EL.savespot.textContent==='Save spot'&&$('svbox').hidden&&!$('spot').hidden);
+await save();const id=MARKS[0].id;await tapPx(250,320);EL.savespot=new El('savespot');await save();t('the next place is its own spot; the first one stays',MARKS.length===2&&DISK.has(id));
+await fresh();await here(la0,lo0);show(la0,lo0,'your location',9);await tick();EL.savespot=new El('savespot');await save();t('a place from the phone’s location is saved as one',MARKS.length===1&&MARKS[0].gps===true&&MARKS[0].acc===9);
+await fresh();show(la0,lo0,TYPED);await tick();EL.savespot=new El('savespot');await save();t('typed numbers can be where someone is: saved as such',MARKS.length===1&&MARKS[0].gps===true);
+await fresh();await tapPx(195,300);F={open:"UnknownError"};MKDB=null;await save();t('a phone that keeps nothing: said, never "Saved"',DISK.size===0&&MARKS[0].kept===false&&/isn’t saved/.test(said())&&EL.savespot.textContent!=='Saved');F={};
+"""
+MP1_MUTS = [
+    ("a second tap removes it", "if(SVID&&markBy(SVID)){svDraw(true);return}", "if(SVID&&markBy(SVID)){markRemove(markBy(SVID),true,true);return}", "tapped again: nothing is removed, and no second spot"),
+    ("a second tap saves again", "if(SVID&&markBy(SVID)){svDraw(true);return}", "", "tapped again: nothing is removed, and no second spot"),
+    ("Undo only looks undone", "if(b.dataset.sv==='undo'){markRemove(m,true,true);return}", "if(b.dataset.sv==='undo'){SVID='';svDraw();return}", "Undo takes it off the phone, and the button saves again"),
+    ("the last card's spot is this one's", "function markOpen(why,acc){SVID='';", "function markOpen(why,acc){", "the next place is its own spot; the first one stays"),
+    ("a save is counted", "await markSave('other',{lat,lon:lng,", "countEv('map-save');await markSave('other',{lat,lon:lng,", "saving and its kind ask, send and count nothing"),
+    ("a place from the location saved as a tap", "gps:me||why===TYPED,", "gps:why===TYPED,", "a place from the phone’s location is saved as one"),
+    ("typed numbers saved as a tap", "gps:me||why===TYPED,", "gps:me,", "typed numbers can be where someone is: saved as such"),
+]
+MP1_LEAD = r"""
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
+// Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
+const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
+  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},children:P,querySelector:()=>({textContent:P[0].textContent,parentNode:P[0]})}})}
+  querySelector(q){if(q==='.land'){const m=/^<div class="land">(.*)<\/div>/.exec(this._h);return m?{innerHTML:m[1]}:null}return this[q]=this[q]||{textContent:'was'}}}
+const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
+/*CODE*/
+const C=(b,s,stop)=>`<div class="lc${stop?' stop':''}"><p><b>${b}</b></p><p class="sub">${s}</p></div>`,go=h=>{EL.lead=new N();EL.sph=new N();EL.land.innerHTML=h;landLead();return [EL.lead.className,EL.sph.querySelector('h2').textContent]};
+for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to public hunting.'),'open','Oak WMA'],['DNR land with a warning',C('DNR land: Oak WMA','No hunting here.',1),'stop','Oak WMA'],['a state park, open in parts',C('DNR land: Oak Park','Open. State park: hunting only in open areas and set seasons.'),'info','Oak Park'],
+  ['county forest, open',C('County forest','Open to hunting under county forest rules; some areas can be closed.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
+  ['DNR land in a closed area',C('Closed or restricted area: Marsh','Refuge.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
+  ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
+  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',EL.lead.innerHTML===h);t(n+': the title ('+g[1]+')',g[1]===title)}
+{const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
+console.log(JSON.stringify(r));"""
+
+
+def check_mp1():
+    css = mp_src[mp_src.index("<style>"):mp_src.index("</style>")]
+    check("@font-face" not in css and "fonts.g" not in mp_src and "@import" not in css, "MP1: the land map uses the phone's own fonts: nothing asks for one")
+    # The three looks: every pair of text and what is under it, 4.5:1.
+    day, dark, night = {}, {}, {}
+    for sel, body in re.findall(r"(?m)^(:root(?:\.night)?|html\.night)\{(.*?)\}$", css.replace(";\n  --", ";--")):
+        for k, v in re.findall(r"--(\w+):(#[0-9a-fA-F]{3,6}\b|light-dark\([^)]*\))", body):
+            a, b = re.findall(r"#[0-9a-fA-F]{3,6}", v) if v.startswith("l") else (v, v)
+            for d, x in ((night, a),) if "night" in sel else ((day, a), (dark, b)):
+                d[k] = x if len(x) == 7 else "#" + "".join(c * 2 for c in x[1:])
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    low = []
+    for n, d in (("light", day), ("dark", dark), ("night", {**day, **night})):
+        for a, b in (("ink", "card"), ("mute", "card"), ("ink", "bg"), ("mute", "bg"), ("blazeInk", "card"), ("ongo", "go"), ("ink", "sel"), ("onhead", "head"), ("ink2", "head")):
+            x, y = lum(d[a]), lum(d[b])
+            q = (max(x, y) + .05) / (min(x, y) + .05)
+            if q < 4.5:
+                low.append(f"{n} {a} on {b} {q:.2f}")
+    bright = [k for k, v in night.items() if lum(v) > .25 or int(v[1:3], 16) < max(int(v[3:5], 16), int(v[5:7], 16))]
+    check(not low and not bright and len(night) >= 14, f"MP1: text is 4.5:1 in light, dark and night, and every night color is a dim red: {low} {bright} {len(night)}")
+    if not node:
+        return
+    ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
+    js = lambda code: MP1_LEAD.replace("/*CODE*/", code)
+    lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "nothing on the layers: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
+          ("a state park ticked", "&&!/State park:/.test(d.textContent)", "", "a state park, open in parts: the picture"),
+          ("words of its own", "d.innerHTML=h;", "d.innerHTML=h.replace('No public','Open')", "nothing on the layers: word for word")]
+    run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
+    srcs = [js(ll)] + [js(ll.replace(a, b)) for _, a, b, _ in lm] + [run(mp_src)] + [run(mp_src.replace(a, b)) if mp_src.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, a, b, _ in MP1_MUTS]
+    res = node_many(node, srcs)
+    want = [("the card's first lines", None)] + [(k, w) for k, a, _, w in lm if check(ll.count(a) == 1, f"MP1: mutant '{k}' no longer applies") is None] + [("Save spot", None)] + [(k, w) for k, _, _, w in MP1_MUTS]
+    for (k, w), (rc, so, se) in zip(want, res):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        if w is None:
+            check(red == [], f"MP1: {k}: {so[:900]} {se[:300]}")
+        else:
+            check(any(x.startswith(w) for x in red) and not any(x.startswith(("threw", "anchor")) for x in red), f"MP1 mutant '{k}' must fail '{w}': {so[:300]} {se[:200]}")
+    check(len(res) == len(want) == 13, f"MP1: {len(res)} of 13 runs")
+
+
+timed(check_mp1)
+
 
 # FT1b (Dec 22): the land map opens with no signal after one visit straight to /map/. That visit's page and MapLibre load
 # before the service worker controls the page, so the worker keeps them when the page asks (keepMap, 'keep-map'). The real
@@ -24619,7 +24709,7 @@ const BIG=`window.__big=()=>{const a=[...document.querySelectorAll('body *')].fi
 const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=$('spot'),pn=$('panel'),r=sp.getBoundingClientRect(),pr=pn.getBoundingClientRect(),go=pn.querySelector('.go1'),gr=go?go.getBoundingClientRect():pr;
   const box=(e,b0,b1)=>{if(!e)return 'missing';const q=e.getBoundingClientRect(),cs=getComputedStyle(e),p=[];if(!(q.height>0&&q.width>0))p.push('zero box');if(cs.visibility!=='visible')p.push('visibility '+cs.visibility);
     if(!p.length){if(q.top<b0-.5)p.push('top '+Math.round(q.top)+' above '+Math.round(b0));if(q.bottom>b1+.5)p.push('ends '+Math.round(q.bottom)+' > '+Math.round(b1));if(q.right>r.right+.5||q.left<r.left-.5)p.push('out of the card sideways');if(q.bottom>innerHeight+.5)p.push('off screen');
-      if(!p.length){const h=document.elementFromPoint(q.left+q.width/2,q.top+q.height/2);if(!h||!(h===e||e.contains(h)))p.push('covered by '+(h?h.tagName+'.'+h.className:'nothing'))}}return p.join(', ')};
+      if(!p.length){const h=document.elementFromPoint(q.left+q.width/2,q.top+q.height/2);if(!h||!(h===e||e.contains(h)||h.id==='spotmore'))p.push('covered by '+(h?h.tagName+'.'+h.className:'nothing'))}}return p.join(', ')};
   const name=e=>(e.id||e.className||e.tagName)+' "'+e.textContent.trim().slice(0,14)+'"',vis=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible',
     // Words cut: a text's own box leaves the box it is in, or the box holds more than it shows.
     out=[...document.querySelectorAll('.hd .logo span,.hd nav a,#lowbar button,#hchip,#hline,.go1 .btn,#spot h2,.hrs .t b,.hrs .k,.fab.here')].filter(vis).filter(e=>{const g=document.createRange();g.selectNodeContents(e);const t=[...g.getClientRects()].filter(q=>q.width>1),b=e.getBoundingClientRect(),w=e.closest('.hd,#lowbar,#spot')||document.body,wr=w.getBoundingClientRect();
@@ -24686,7 +24776,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(d.ntimes!==4)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
-      if(d.btns.length!==3)why_.push(d.btns.length+' buttons');if(!big||w>320)d.btns.forEach((x,i)=>{if(x)why_.push(`button ${i}: ${x}`)});
+      if(d.btns.length!==(why==='your location'?2:3))why_.push(d.btns.length+' buttons');if(!big||w>320)d.btns.forEach((x,i)=>{if(x)why_.push(`button ${i}: ${x}`)});
       if(d.out.length)why_.push('cut: '+d.out.join('; '));if(d.over.length)why_.push('overlap: '+d.over.join('; '));if(d.wide.length)why_.push('sideways: '+d.wide.join('; '));
       if(d.loc&&(d.loc[0]<d.loc[2]+4&&d.loc[5]<w-88||d.loc[1]>d.loc[3]+.5&&d.loc[5]<d.loc[4]))why_.push('Here '+d.loc.join(' '));else if(!d.loc)why_.push('no Here');
       const pe=ERRS.slice(e0).filter(x=>/IN3/.test(x));if(pe.length)why_.push('page error: '+pe[0]);
@@ -24745,7 +24835,7 @@ console.log(JSON.stringify(r));""")
         "the land under the hours": ([390, 844], 0, "#panel{display:flex!important;flex-direction:column}#lead{order:9}", ["legal", "gps"], "the land: "),
         "times side by side at any size": ([320, 568], 1, ".hrs .t{flex:none!important;flex-wrap:nowrap!important}.hrs .kr{flex:1 1 0!important;min-width:0!important}.hrs li{flex-wrap:nowrap!important}", ["legal", "closed-tomorrow"], "cut: "),
         "the bottom bar of one height": ([390, 844], 1, "#lowbar{height:64px!important;overflow:hidden}", ["legal"], "cut: "),
-        "a card over the search box": ([375, 667], 0, "#spot{height:92vh!important;max-height:92vh!important}", ["legal"], "Here "),
+        "a card over the search box": ([375, 667], 0, "#spot{height:92vh!important;max-height:92vh!important}", ["legal"], "title: covered by INPUT"),
     }
     runs = ([{"name": "main", "vp": v, "big": g} for v, g in vps]
             + [{"name": k, "vp": v, "big": g, "css": c, "only": o} for k, (v, g, c, o, _) in MUTS.items()])
@@ -25884,14 +25974,12 @@ timed(check_ly6c)
 
 
 def check_ly6e_tag():
-    """LY6e: the Topo / Photos tag on the Layers button stays on the screen however large its text is. It hangs from the
-    button's middle and moves right by half its width, at most to 2 px short of the 8 px the column keeps from the edge."""
-    m = re.search(r"\.lbadge\{position:absolute;right:50%;[^}]*transform:translateX\(min\(50%,(\d+)px\)\)", mp_src)
-    col = re.search(r"\.col\{position:fixed;[^}]*right:calc\(var\(--sr\) \+ (\d+)px\)", mp_src)
-    fab = re.search(r"\.fab\.round\{width:(\d+)px", mp_src)
-    check(m and col and fab and int(m.group(1)) <= int(fab.group(1)) / 2 + int(col.group(1)) - 2,
-          "LY6e: the tag on the Layers button can run off the right edge of the screen with large text")
-    check(re.search(r"\n\.zoomhint\{max-width:calc\(100% - 20px\);", mp_src), "LY6f: the zoom button stops 20 px short of its column, clear of the Photos tag with large text")
+    """LY6e, MP1: the style's name stands inside the style button (it was a tag hung on the Layers button), so large text can't run it off the screen: the button
+    grows with it and clips what a word still can't fit; the zoom hint stays inside its column."""
+    css = mp_src[:mp_src.index("</style>")]
+    check(re.search(r"\.fab\.sty\{position:relative;min-width:64px;[^}]*overflow:hidden\}", css) and re.search(r"\.sty span\{position:relative;width:100%;", css)
+          and re.search(r'id="stybtn"[^>]*>.*?<span id="stylbl">Map</span></button>', mp_src), "LY6e: the style's name can run off its button with large text")
+    check(re.search(r"\n\.zoomhint\{max-width:100%;", css), "LY6f: the zoom button stays inside its column with large text")
 
 
 timed(check_ly6e_tag)

@@ -531,13 +531,13 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 // MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Looking up the owner…"), as landHtml
 // wrote them in #land, word for word; there they are then not shown a second time (.led), and Deer unit, Owner and the notices stay. A picture says what kind of
-// answer it is: the tick only where today's card itself reads as open (DNR land, county forest) and no card here is a warning; the warning
+// answer it is: the tick only where today's card itself reads as open (DNR land, county forest; not a state park, open in parts) and no card here is a warning; the warning
 // one also where a card without the warning colors asks for permission. For a place with no name of its own the
 // card's title is the land's ("Coon Fork County Forest", "Private land"). Runs after every write in the panel (the observer), so no caller can forget it.
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML:l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
-  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',open=!!box&&!stop&&/^(DNR land: |County forest$)/.test(t);
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',open=!!box&&!stop&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
   d.className=box?open?'open':stop||/permission/.test(d.textContent)?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
     if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
