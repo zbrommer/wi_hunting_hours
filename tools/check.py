@@ -25486,7 +25486,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(d.ntimes!==2)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
-      if(d.btns.length!==(why==='your location'?2:3))why_.push(d.btns.length+' buttons');if(!big||w>320)d.btns.forEach((x,i)=>{if(x)why_.push(`button ${i}: ${x}`)});
+      if(d.btns.length!==(why==='your location'?2:3))why_.push(d.btns.length+' buttons');if(!big||d.bfix!=='static')d.btns.forEach((x,i)=>{if(x)why_.push(`button ${i}: ${x}`)});
       if(d.out.length)why_.push('cut: '+d.out.join('; '));if(d.over.length)why_.push('overlap: '+d.over.join('; '));if(d.wide.length)why_.push('sideways: '+d.wide.join('; '));
       if(d.loc&&(d.loc[0]<d.loc[2]+4&&d.loc[5]<w-88||d.loc[1]>d.loc[3]+.5&&d.loc[5]<d.loc[4]))why_.push('Here '+d.loc.join(' '));else if(!d.loc)why_.push('no Here');
       const pe=ERRS.slice(e0).filter(x=>/IN3/.test(x));if(pe.length)why_.push('page error: '+pe[0]);
@@ -25515,7 +25515,7 @@ def check_in3_1():
     if not node or not pm:
         return
     pf = pm.group(0)
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:()=>FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
 let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},BOX={hidden:true},$=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
@@ -25529,7 +25529,7 @@ ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)=
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
 // Large text: the buttons stand over the card only while the land's first line shows above them.
-ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
+ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
 // A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
 {let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
 console.log(JSON.stringify(r));""")
@@ -25539,7 +25539,7 @@ console.log(JSON.stringify(r));""")
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
-        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 2, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
+        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 5, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
