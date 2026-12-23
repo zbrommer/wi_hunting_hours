@@ -38,7 +38,7 @@ function peekFit(open,wide){const H=innerHeight,tb=topY();RS.setProperty('--peek
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
-  RS.setProperty('--lcolh',(lc?lc+8:0)+'px');peekFit(open,wide);
+  RS.setProperty('--lcolh',(lc?lc+8:0)+'px');RS.setProperty('--barh',low+'px');if($('hd').offsetHeight)RS.setProperty('--hdh',$('hd').offsetHeight+'px');peekFit(open,wide);
   const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&side?Math.ceil(r.right):0;let sh=0;
   // up: what covers the map's bottom: the card (over the bottom bar), or a tool bar and the bottom bar under it.
   const up=()=>{sh=r&&!side?Math.ceil((open?sp:be).getBoundingClientRect().height)+(open?0:low):0;RS.setProperty('--base',(sh||low)+'px')};up();
@@ -85,7 +85,7 @@ function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$
   if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
   if(has&&BAR)barHide();if(!has&&!pinAt)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
 new MutationObserver(spotSync).observe($('panel'),{childList:true});
-if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','tbar','gobar','lowbar','mbot','lcol'])ro.observe($(id))}
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','tbar','gobar','hd','lowbar','mbot','lcol'])ro.observe($(id))}
 // Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});

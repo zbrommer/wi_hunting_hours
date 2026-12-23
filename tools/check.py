@@ -22554,14 +22554,14 @@ def check_lm1():
           and 'class="wrap"' not in body and '<header class="hd" id="hd">' in body,
           "LM1: the map fills the viewport (fixed, inset 0, no page scroll), viewport-fit=cover, the hours page's header over it (MP1)")
     check(all(f"env(safe-area-inset-{k},0px)" in css for k in ("top", "right", "bottom", "left"))
-          and "--hdh:calc(60px + var(--st))" in css and "--barh:calc(64px + var(--sb))" in css and "height:var(--hdh);padding-top:var(--st);background:var(--head)" in rule(".hd")
-          and "height:var(--barh);padding:0 var(--sr) var(--sb) var(--sl)" in rule(".bar") and "right:calc(var(--sr) + 12px)" in rule(".col") and "left:calc(var(--sl) + 12px)" in rule(".toprow")
+          and "--hd0:calc(60px + var(--st))" in css and "--bar0:calc(64px + var(--sb))" in css and "min-height:var(--hd0);padding-top:var(--st);background:var(--head)" in rule(".hd")
+          and "min-height:var(--bar0);padding:0 var(--sr) var(--sb) var(--sl)" in rule(".bar") and "right:calc(var(--sr) + 12px)" in rule(".col") and "left:calc(var(--sl) + 12px)" in rule(".toprow")
           and "calc(var(--sb) + 16px)" in rule(".sheet .panel,.sheet .body") and "calc(var(--sb) + 12px)" in rule(".go1"),
           "LM1: every floating control uses the safe-area insets; the header fills the status bar's band and the bottom bar the home indicator's")
     check("bottom:calc(var(--base) + 12px)" in rule(".col") and "RS.setProperty('--base',(sh||low)+'px')" in mp_src and "position:sticky" in rule(".go1") and "bottom:0" in rule(".go1"),
           "MP1: Here, the map style and the credits stand on the bottom bar or an open card (--base), and the card's buttons stick to its bottom")
     check("max-height:calc(100dvh - var(--topb) - 12px - var(--lcolh))" in rule(".sheet.full") and "max-height:var(--peekh)" in rule(".sheet")
-          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px')" in mp_src and "for(const id of ['spot','tbar','gobar','lowbar','mbot','lcol'])ro.observe($(id))" in mp_src
+          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px')" in mp_src and "for(const id of ['spot','tbar','gobar','hd','lowbar','mbot','lcol'])ro.observe($(id))" in mp_src
           and "HC.toggle('spot-full',open&&sp.classList.contains('full'))" in mp_src,
           "LM1: a full tap card leaves room for the search box and the status line / Try again / zoom hint (--lcolh), and .spot-full holds only while the card shows")
     fab, rnd = rule(".fab"), rule(".x")
