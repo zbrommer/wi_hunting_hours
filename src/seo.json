@@ -25,6 +25,8 @@
     "hours page": "/",
     "{year} shooting hours chart": "/chart/",
     "DNR's hunting regulations": "https://dnr.wisconsin.gov/topic/hunt/regulations.html",
+    "charts for deer, bear, small game and fall turkey": "https://dnr.wisconsin.gov/node/119961",
+    "charts for waterfowl and spring turkey": "https://dnr.wisconsin.gov/node/119966",
     "DNR regulations": "https://dnr.wisconsin.gov/topic/hunt/regulations.html",
     "that year's regulations": "https://dnr.wisconsin.gov/topic/hunt/regulations.html",
     "the hunting regulations": "https://dnr.wisconsin.gov/topic/hunt/regulations.html",
@@ -110,7 +112,7 @@
       "show": "both",
       "group": "Zones and charts",
       "q": "Where are the DNR shooting hours charts?",
-      "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. The hours page shows the times from those charts and adds your zone's minutes for you. It isn't an official DNR tool. For the official charts and zone map, see the DNR's hunting regulations."
+      "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. One page has the charts for deer, bear, small game and fall turkey, another the charts for waterfowl and spring turkey. The hours page shows the times from those charts and adds your zone's minutes for you, and the {year} shooting hours chart lists every one. This isn't an official DNR site. For the official zone map, see the DNR's hunting regulations."
     },
     {
       "show": "both",

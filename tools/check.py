@@ -1200,7 +1200,7 @@ const fs=require('fs'),[src,runs,years,page]=JSON.parse(fs.readFileSync(0,'utf8'
 const cut=(html,mk)=>{const S=[],T=html.split(/(<span class="(?:yr|z|ad)">[^<]*<\/span>|<a href="#[ns]\d+">)/).map(x=>{const m=/^<span class="(\w+)">([^<]*)/.exec(x),h=/^<a href="([^"]*)"/.exec(x);if(!m&&!h)return x;
   const e=mk(m?{cls:'.'+m[1],textContent:m[2]}:{cls:'.ms a',set:{href:h[1]}});S.push(e);return e});return {of:q=>S.filter(e=>e.cls===q),text:()=>T.map(e=>typeof e==='string'?e:e.cls==='.ms a'?`<a href="${e.set.href}">`:e.textContent).join('')}};
 const part=a=>page.slice(page.indexOf(`<section class="ar" id="area${a}">`)).split('</section>')[0],top=page.slice(page.indexOf('<main>')).split('<section class="ar"')[0];
-for(const [hash,saved,clicks] of runs){
+for(const [hash,saved,clicks,now='2027-06-15T17:00Z'] of runs){
   const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
   let at='',writes=0,printed=0,hashed;const get=i=>els[i]??=mk({id:i});
   const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
@@ -1211,9 +1211,9 @@ for(const [hash,saved,clicks] of runs){
   const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
   const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
   const net=()=>{throw new Error('a request')};
-  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net});
+  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator','Date',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net},class extends Date{constructor(...a){a.length?super(...a):super(now)}});
   const on=k=>B.filter(b=>b.dataset[k]&&b.set['aria-pressed']==='true').map(b=>b.dataset[k]).join();
-  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
+  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,today:get('yt').hidden?'':get('yt').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
     on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
   const s=[snap()];for(const c of clicks){at='';const m=/^m(\d+)$/.exec(c);  // a button's value, a month link of the area shown, a changed address, or Print
     if(m)P[snap().area].of('.ms a')[m[1]-1].on.click({preventDefault(){}});else if(c[0]==='#'){location.hash=c;hashed()}else if(c==='print')get('pr').on.click();else B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
@@ -1322,6 +1322,10 @@ def check_chart():
     check(st(o0) == ("N", "A", new) and "saved spot" not in o0["now"] and st(o1) == ("N", "D", new) and (o2["at"], o2["hash"]) == ("n5", f"#north-d-{new}-5")
           and (st(o3), o3["at"]) == (("S", "B", ys[0]), "s7") and [table(b) for b in o3["rows"]] == [want(ys[0], "S", m, 4) for m in range(12)] and not labels(o3["ar"], ys[0], "S", "B", 4)
           and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month link, a changed address or the Print button")
+    # The line by the year buttons: only until the newest year starts (Chicago), and gone once today's year is picked.
+    if len(ys) > 1:
+        hint = play(t, [["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, [], f"{new}-01-01T06:01Z"]])
+        check(hint and [s["today"] for r in hint for s in r] == [f"For today’s times, pick {ys[0]}.", "", ""], f"/chart/: the line that says where today's times are: {hint and [s['today'] for r in hint for s in r]}")
     # Deliberately broken: one caption whose zone is plain text.
     head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
     broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])

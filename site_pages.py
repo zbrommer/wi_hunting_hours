@@ -187,15 +187,15 @@ def chart(ctx: dict) -> Page:
     group = lambda label, bs: f'<div class="g" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
-        f'<div class="top"><h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Pick your zone and the minutes are added for you.</p>'
+        f'<div class="top"><h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p>'
         f'<noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</p></noscript></div>',
         '<div id="pick" hidden>' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
         + group("Zone", [button("zone", z, f"{z} <small>+{n} min</small>", z == "A") for z, n, _ in zs])
-        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) if len(years) > 1 else "")
+        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)] + ['<p class="nt" id="yt" hidden></p>']) if len(years) > 1 else "")
         + '<p id="now" role="status"></p><button type="button" id="pr">Print</button></div>',
         f'<details class="zn"><summary><h2>Which area and zone am I in?</h2>{src("arrow-down.svg").strip()}</summary>'
         "<p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p>"
-        '<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to both times</th></tr></thead><tbody>'
+        '<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
         + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} minutes</td></tr>' for z, n, w in zs) + "</tbody></table>"
         '<p><a href="../">Find your zone by town</a> on the hours page.</p></details>',
         '<section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li>'
