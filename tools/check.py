@@ -25913,6 +25913,7 @@ def check_wx1():
                    "any weather service. The file is based on public forecast data from NOAA’s National Weather Service, which we download ourselves. Your device keeps "
                    "the latest copy so it works without signal, and deletes a forecast that has run out the next time you open the land map.</p>") == 1,
           "WX1: privacy.html has the wind paragraph sent to the owner, word for word")
+    check(".bar-open .maphelp{display:none}" in mp_src, "WX1c: the first-visit tip 'Tap any spot' is hidden while a bar (Mark, Measure) is open: a tap does something else there")
     # WX1c: the arrow of a day-old forecast is solid grey: it reads on the pale map and on dark woods in photos, and isn't the fresh one's colour.
     old, fresh = [re.search(r"(?m)" + s + r"path\{fill:(#[0-9a-f]{6})", mp_src).group(1) for s in (r"^\.wmk \.wf ", r"^\.wmk ")]
     check(all(ratio(old, bg) >= 3 for bg in ("#f0eee6", "#2b3a26", fresh)) and not re.search(r"\.wf[^{}]*\{[^}]*opacity", mp_src), "WX1c: the old arrow must read on any map and differ from the fresh one")
@@ -25943,7 +25944,7 @@ const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf
   v.setUint32(len-4,crc(b,len-4),true);return buf};
 // The page around it.
 const EL={},mkEl=()=>({hidden:true,innerHTML:'',attr:{},setAttribute(k,v){this.attr[k]=String(v)},focus(){},scrollIntoView(){}}),$=id=>EL[id]||null;let CLICK=null,FITS=0,FULL=0,MO=null;
-EL.panel={addEventListener:(k,f)=>{CLICK=f}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
+EL.panel={addEventListener:(k,f)=>{CLICK=f},scrollTop:0,querySelector:s=>s==='.go1'?{getBoundingClientRect:()=>({top:700+(EL.wind&&!EL.wind.hidden?90:0)-EL.panel.scrollTop})}:null};const rowY=()=>EL.panel.querySelector('.go1').getBoundingClientRect().top;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
 let VIS=null;globalThis.document={activeElement:null,hidden:false,createElement:()=>({setAttribute(){},innerHTML:''}),addEventListener:(k,f)=>{if(k==='visibilitychange')VIS=f}};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
 const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++;SHEET=true};let SHEET=false;EL.spot={classList:{contains:()=>SHEET}};
 globalThis.location={protocol:PROTO,href:'https://wishootinghours.com/map/?styles=1#44.98,-90.5'};
@@ -26037,6 +26038,9 @@ WXTRY=0;NET=make({run:NOW-H});await open(44.98,-90.5);shut();{const s=SENT.lengt
 // Room under the pin while an arrow is shown or may still come.
 t('no spot: no room asked',windDn()===12);WXTRY=0;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48);await p;t('arrow shown: room',windDn()===48);const w=EL.wind;delete EL.wind;t('spot just closed, arrow not yet gone: no room asked',windDn()===12);EL.wind=w}
 {const w=WX;WX=null;windPaint();NAV.onLine=false;WXTRY=0;t('no signal, no copy: no room asked',windDn()===12);NAV.onLine=true;WXTRY=NOW;t('asked a moment ago: no room asked',windDn()===12);WX=w;windPaint();WXTRY=0}
+// Wind that comes late, the sheet scrolled or not.
+WX=null;WXTRY=0;NET=make({run:NOW-H});{let p=open(44.98,-90.5);EL.panel.scrollTop=300;const y=rowY();await p;t('late wind, sheet scrolled: the buttons stay on screen where they were',!EL.wind.hidden&&rowY()===y&&EL.panel.scrollTop===390);
+ EL.panel.scrollTop=0;WX=null;WXTRY=0;p=open(44.98,-90.5);await p;t('not scrolled: the sheet starts at its top',!EL.wind.hidden&&EL.panel.scrollTop===0)}
 // The off file.
 NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);NOW+=9e5;t('off: no room asked, also when it is time to ask again',windDn()===12);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
 NOW+=9e5;await open(44,-90);t('off: stays hidden',EL.wind.hidden);
@@ -26084,9 +26088,10 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a copy that ran out waits for a spot": ("\nwindSweep();", "", "page opened, no spot: a copy that ran out is deleted"),
         "ran out before the open: nothing said": ("if(e!=='0')WXRAN=true;", "", "a copy ran out before the map opened, no data: said"),
         "not swept when looked at again": ("if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()", "", "back in front, no spot: a copy that ran out is deleted"),
+        "the buttons pushed down": ("if(d)p.scrollTop+=d", "", "late wind, sheet scrolled: the buttons stay"),
         "a day-old forecast called now": ("&&age.old<2", "", "24 hours and older doesn’t look current"),
         "off ignored": ("if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
-        "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)fitSheet();return", "if(!box.hidden){windHide();fitSheet()}return", "no file: hidden"),
+        "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)stay();return", "if(!box.hidden){windHide();stay()}return", "no file: hidden"),
         "one failed read is final": ("const k=await windKept();WXREAD=true;", "WXREAD=true;const k=await windKept();", "storage that failed once is asked again"),
         "a withdrawn copy shown again": ("if(wxEnd()==='0')return null;", "", "off, not deleted: never shown again"),
         "another tab's newer copy deleted": ("if(k&&k.end>=Date.now()){WX=k;return}", "", "ran out here, another tab kept a newer one: used, not deleted"),

@@ -128,9 +128,12 @@ function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng)WX
 // Each minute with a spot open (liveTick): the hour, the age, the end of the copy, a newer file.
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windArrow(null)}
+// A sheet the hunter has scrolled: the button row stays where it is on screen when the line above it comes, grows or goes.
+function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('.go1'),y=g?g.getBoundingClientRect().top:0;
+  return()=>{fitSheet();const d=g?g.getBoundingClientRect().top-y:0;if(d)p.scrollTop+=d}}
 function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!more)return;
   try{const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);
-    if(!v){const was=!box.hidden;windHide();if(was)fitSheet();return}
+    const stay=windStay();if(!v){const was=!box.hidden;windHide();if(was)stay();return}
     let h,m='';if(v.msg)h=`<p class="wl old">${v.msg}</p>`;
     else{const [a,b]=wxWords(v);m=wxTable(v);
       h=`<button type="button" class="wl${['',' old',' old2'][v.age.old]}" id="windbtn" aria-expanded="false" aria-controls="windmore">${wxIcon(v.r)}<span class="wx"><b${b?' aria-hidden="true"':''}>${a}</b>${b?`<span class="vh">${b} </span>`:''}<small>${wxLight(v.r)?'':'Arrow shows where your scent goes. '}${v.age.text}</small></span><svg class="wc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`}
@@ -139,7 +142,7 @@ function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!mor
     if(diff){box.innerHTML=h;box.wxh=h;if(inBtn&&$('windbtn'))$('windbtn').focus()}
     if(more.wxh!==m){more.innerHTML=m;more.wxh=m}
     const bt=$('windbtn');if(bt)bt.setAttribute('aria-expanded',!!m&&WXOPEN);
-    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r,!v.msg&&v.age.old>1);if(diff||was)fitSheet()}
+    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r,!v.msg&&v.age.old>1);if(diff||was)stay()}
   catch(e){windHide(e)}}
 // Hours left open under a sheet that was made small again: the tap shows them, it doesn't close them.
 function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!(WXOPEN&&(WIDE.matches||$('spot').classList.contains('full')));windPaint();
