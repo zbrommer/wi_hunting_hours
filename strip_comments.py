@@ -1,4 +1,4 @@
-"""Takes the comments out of a built page (build.py runs it on /map/, whose source is a quarter comments). Only comments go: in
+"""Takes the comments out of a built page (build.py runs it on the hours page and on /map/, whose source is a quarter comments). Only comments go: in
 JavaScript everything that can hold a "//" or a "/*" without being one (strings, templates and the code inside them, regular
 expressions) is read as what it is, and where a "/" could be a division or a regular expression and this file can't tell, the
 build stops. tools/check.py (check_strip) compares the code before and after, token by token, with a real parser."""
@@ -11,7 +11,8 @@ _TOK = re.compile(r"""(?P<space>[ \t\r]+)|(?P<nl>\n)|(?P<line>//[^\n]*)|(?P<bloc
 _RE = re.compile(r"/(?![/*])(?:[^/\\\[\n]|\\[^\n]|\[(?:[^\]\\\n]|\\[^\n])*\])+/\w*")
 _TPL = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))*", re.S)
 # A "/" after one of these words starts a regular expression; after any other word, a number or a closing bracket it divides.
-_BEFORE_RE = set("return typeof case in of delete void throw new else do instanceof yield await".split())
+_BEFORE_RE = set("return typeof case in delete void throw new else do instanceof".split())
+_EITHER = {"of", "await", "yield"}   # a word of the language in one place and a name in another
 _HEADS = {"if", "while", "for", "with"}   # "if(x) /re/": the ")" of these ends a head, not a value
 
 
@@ -51,7 +52,8 @@ def js(s: str) -> str:
             i = template(i + 1)
             continue
         if c == "/" and s[i + 1:i + 2] not in ("/", "*"):
-            if last == "}" or last in ("++", "--"):
+            # "." too: the end of a number (1./2), or of "..." before a regular expression.
+            if last in ("}", "++", "--", ".") or last in _EITHER and prev not in (".", "?."):
                 _stop(s, i, 'a "/" that could be a division or a regular expression (put it after a bracket or a name)')
             # After a value it divides: a name, a number, a string, a template, a regular expression ("re"), or what "]" or ")" closed.
             if last[:1] in ("`", "]", "'", '"') or last == ")" and ended != "h(" \
