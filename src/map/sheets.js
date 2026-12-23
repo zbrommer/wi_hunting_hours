@@ -35,16 +35,16 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // over it; with Check a spot on, at most what keeps the cross-hair, in the clear map's middle, under the search box. The land comes first
 // in the card and its buttons stay at its bottom, so both always show. That height never ends in the middle of a line: where one of the card's rows would be cut, the card is up to
 // 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size). On a phone on its side
-// the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow).
-const PEEKROWS='.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span';
+// the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
+function peekRows(p){return p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')}
 // Where the first line of the land's answer ends, in px from the top of the screen.
 function lineOne(){const l=$('lead'),a=l&&[...l.querySelectorAll('.lc p')].find(x=>!x.classList.contains('vh'))||l;if(!a)return 0;const g=document.createRange();g.selectNodeContents(a);
   const q=[...g.getClientRects()].filter(x=>x.width>2&&x.height>2);return q.length?Math.min(...q.map(x=>x.bottom)):0}
 let PEEKX=0,TOP0=false;
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',v+(wide?'':'px')),p=$('panel'),g=p.querySelector('.go1'),
-    edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of p.querySelectorAll(PEEKROWS)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
+    edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
   if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
-  PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');C.remove('golow');C.toggle('golow',lineOne()>edge()-6);const y=edge(),q=row(y);if(!q)return;
+  PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}const y=edge(),q=row(y);if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
   const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);
   if(PEEKX)set(h+PEEKX)}

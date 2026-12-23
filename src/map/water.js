@@ -9,8 +9,8 @@ let RIV={type:'FeatureCollection',features:[]},RIVK='',RIVG=0,RIVP=new Map(),RIV
 const rivCreek=n=>CREEK.test(n)&&!/ River\b/.test(n),rivPx=(n,z)=>rivCreek(n)?12:Math.min(14,Math.max(12,12+(z-9)*.4)),rivLen=(n,z)=>n.length*rivPx(n,z)*(rivCreek(n)?.56:.6)+8;
 // A line in screen px: one point every RIVSTEP px along it.
 function rivEven(l){const o=[l[0]];let d=0;for(let i=1;i<l.length;i++){const [x0,y0]=l[i-1],[x1,y1]=l[i],s=Math.hypot(x1-x0,y1-y0);let t=RIVSTEP-d;for(;t<=s;t+=RIVSTEP)o.push([x0+(x1-x0)*t/s,y0+(y1-y0)*t/s]);d=s-(t-RIVSTEP)}return o}
-// The places for one river's name, best first: at most two along the river, then the ones beside it, each clear of the ones before by more than half the name, so that what holds the middle (a saved spot) can't hold them all. ls: its lines in px, b: the px box in sight, w: the name's length, was: where it is now ([x, y, beside: a]).
-function rivPlaces(ls,b,w,was){const inn=p=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3],cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,near=(p,s)=>was&&!was[2]===!s&&Math.hypot(p[0]-was[0],p[1]-was[1])<40?Math.hypot(p[0]-was[0],p[1]-was[1])-300:0,away=(p,o,d)=>Math.hypot(o.at[0]-p[0],o.at[1]-p[1])>=d,ln=[],side=[];
+// The places for one river's name, best first: at most two along the river, then the ones beside it, each clear of the ones before by more than half the name, so that what holds the middle (a saved spot) can't hold them all. ls: its lines in px, b: the px box in sight, w: the name's length, wet: is this place on open water (a creek's line runs on through a lake, and its name isn't put there; not for a slough, which is water itself), was: where it is now ([x, y, beside: a]).
+function rivPlaces(ls,b,w,was,wet){const inn=p=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3],cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,near=(p,s)=>was&&!was[2]===!s&&Math.hypot(p[0]-was[0],p[1]-was[1])<40?Math.hypot(p[0]-was[0],p[1]-was[1])-300:0,away=(p,o,d)=>Math.hypot(o.at[0]-p[0],o.at[1]-p[1])>=d,ln=[],side=[];
   for(const l of ls){if(l.length<2)continue;const e=rivEven(l);if(e.length<2)continue;
     // Beside it: over a river that runs across the screen where the name fits there, else toward the middle of the screen, so it never runs off the edge.
     for(let i=0;i<e.length;i+=2)if(inn(e[i])){const p=e[i],q=e[Math.max(0,i-3)],o=e[Math.min(e.length-1,i+3)];side.push([Math.hypot(p[0]-cx,p[1]-cy)*(near(p,1)?0:1)+near(p,1),p,Math.abs(o[0]-q[0])>Math.abs(o[1]-q[1])&&Math.abs(p[0]-cx)+w/2<=(b[2]-b[0])/2+40?'bottom':p[0]<cx?'left':'right'])}
@@ -22,8 +22,8 @@ function rivPlaces(ls,b,w,was){const inn=p=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&
         if(q>=i+3&&(q-i)%3===0){const c=Math.atan2(m[q][1]-m[q-3][1],m[q][0]-m[q-3][0])*180/Math.PI;if(a0!==null){const t=((c-a0+540)%360)-180;if(Math.abs(t)>RIVTURN)ok=false;a+=t;lo=Math.min(lo,a);hi=Math.max(hi,a)}a0=c}}
       if(!ok||hi-lo>RIVBEND)continue;const p=m[(i+j)>>1],c=(hi-lo)+off*3+Math.hypot(p[0]-cx,p[1]-cy)*.15+near(p);ln.push([c,p,m,i,j])}}
   const out=[];ln.sort((x,y)=>x[0]-y[0]);side.sort((x,y)=>x[0]-y[0]);
-  for(const [,p,m,i,j] of ln)if(!out.length||away(p,out[0],w*.75)){const l=m.slice(i,j+1);out.push({at:p,line:l[0][0]>l[l.length-1][0]?l.reverse():l});if(out.length>1)break}
-  for(const [,p,a] of side){if(out.length>=RIVTRY)break;if(out.every(o=>o.line||away(p,o,w/2+30)))out.push({at:p,a})}
+  for(const [,p,m,i,j] of ln)if(!out.length||away(p,out[0],w*.75)){const l=m.slice(i,j+1);if(wet&&l.some((q,k)=>(k%4===0||k===l.length-1)&&wet(q)))continue;out.push({at:p,line:l[0][0]>l[l.length-1][0]?l.reverse():l});if(out.length>1)break}
+  for(const [,p,a] of side){if(out.length>=RIVTRY)break;if(out.every(o=>o.line||away(p,o,w/2+30))&&!(wet&&wet(p)))out.push({at:p,a})}
   return out}
 // The names for one screen. fs: the base map's water lines, z: the zoom, v: what is in sight: its middle at [lng, lat], half its width and height in px, and the map's bearing b
 // (turned with "ahead is up"), so all of it is worked out in screen px. RIVP keeps every river's places, the one its name has now first.
@@ -32,9 +32,7 @@ function rivNames(fs,z,v){const k=512*2**z/360,my=y=>-Math.log(Math.tan(Math.PI/
   for(const f of fs){const q=f.properties||{},n=q['name:en']||q.name,g=f.geometry;if(!n||z<9||z<12&&rivCreek(n)||!g)continue;
     for(const l of g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]){const p=l.map(px);let a=Infinity,m=Infinity,d=-Infinity,e=-Infinity;for(const [x,y] of p){a=Math.min(a,x);d=Math.max(d,x);m=Math.min(m,y);e=Math.max(e,y)}
       if(a<=b[2]&&d>=b[0]&&m<=b[3]&&e>=b[1]){const o=by.get(n);if(o)o.push(p);else by.set(n,[p])}}}
-  for(const [n,ls] of by){const was=RIVAT.get(n),at=was&&[...px(was),was[2]];let P=rivPlaces(ls,b,rivLen(n,z),at);
-    // A creek's line runs on through a lake: no place on the water there (a creek is never drawn as water itself).
-    if(v.wet&&rivCreek(n))P=P.filter(q=>!(q.line||[q.at]).some((p,i)=>i%6===0&&v.wet(p)));if(!P.length)continue;const i=at?P.findIndex(q=>!q.a===!at[2]&&Math.hypot(q.at[0]-at[0],q.at[1]-at[1])<40):0;if(i>0)P.unshift(...P.splice(i,1));
+  for(const [n,ls] of by){const was=RIVAT.get(n),at=was&&[...px(was),was[2]],P=rivPlaces(ls,b,rivLen(n,z),at,/ (?:Creek|Brook|Coulee)$/.test(n)&&v.wet);if(!P.length)continue;const i=at?P.findIndex(q=>!q.a===!at[2]&&Math.hypot(q.at[0]-at[0],q.at[1]-at[1])<40):0;if(i>0)P.unshift(...P.splice(i,1));
     RIVP.set(n,P.map(p=>({at:ll(p.at),f:{type:'Feature',properties:{t:n,s:rivPx(n,z),c:rivCreek(n)?1:0,...(p.a?{a:p.a}:{})},geometry:p.line?{type:'LineString',coordinates:p.line.map(ll)}:{type:'Point',coordinates:ll(p.at)}}})));
     up.set(n,[...RIVP.get(n)[0].at,P[0].a]);out.push(RIVP.get(n)[0].f)}
   RIVAT=up;return {type:'FeatureCollection',features:out}}

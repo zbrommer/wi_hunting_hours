@@ -23701,7 +23701,7 @@ class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
   append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}scrollIntoView(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
 const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr'||/^wind/.test(id))return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
-globalThis.document={hidden:false,activeElement:null,documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
+globalThis.document={hidden:false,activeElement:null,createRange:()=>({selectNodeContents(){},getClientRects:()=>[]}),documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
 for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','sendsheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
 const esc0=k=>{const e={key:k,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},target:{}};for(const f of LI.keydown||[])f(e)};
@@ -25430,7 +25430,7 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
     alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore')),brows:new Set([...document.querySelectorAll('.go1>.btn')].map(e=>e.offsetTop)).size,
-    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...document.querySelectorAll(PEEKROWS)].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
+    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...peekRows(document.getElementById('panel'))].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -25515,8 +25515,8 @@ def check_in3_1():
     if not node or not pm:
         return
     pf = pm.group(0)
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:()=>FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,PEEKROWS='';
-let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},$=id=>id==='panel'?PN:{classList:SC};
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:()=>FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
+let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},BOX={hidden:true},$=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
 t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(300)==='--peekh 180px');
@@ -25529,7 +25529,7 @@ ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)=
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
 // Large text: the buttons stand over the card only while the land's first line shows above them.
-ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
+ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
 // A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
 {let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
 console.log(JSON.stringify(r));""")
@@ -26737,6 +26737,7 @@ for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('
 for(const [n,f] of [['straight',x=>[x,x*.1]],['winding',wave(30,40)]]){const z=12;N([R('Wisconsin River',z,f,-150,150)],z);const P=RIVP.get('Wisconsin River').map(p=>px(z,p.at)),far=p=>Math.hypot(p[0]-P[0][0],p[1]-P[0][1])>=rivLen('Wisconsin River',z)/2+25;t('a '+n+' river with a spot on its middle: a place clear of it is tried: '+P.map(p=>p.map(Math.round)).join(' '),P.some(far)&&P.length<=RIVTRY)}
 // A creek's line that runs on through a lake: its name isn't put on the lake.
 {const z=13,k=R('Black Creek',z,x=>[x,x*.1]),wet=([x])=>x>-60,v={...sight(z),wet};fresh();let o=rivNames([k],z,v).features;t('a creek through a lake: named beside the lake',o.length===1&&(o[0].geometry.type==='Point'?[o[0].geometry.coordinates]:o[0].geometry.coordinates).every(c=>!wet(px(z,c))));
+ fresh();o=rivNames([k],z,{...v,wet:([x,y])=>Math.abs(x)<100&&Math.abs(y)<100}).features;t('a lake in the middle: named where the creek is dry',o.length===1);fresh();t('a slough is water itself: still named',rivNames([R('Duck Slough',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1);
  fresh();t('all of it in the lake: no name',rivNames([k],z,{...v,wet:()=>true}).features.length===0);fresh();t('a river may be drawn as water itself: still named',rivNames([R('Black River',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1)}
 console.log(JSON.stringify(r));"""
 
@@ -27239,7 +27240,7 @@ CLICK(TAP);SHEET=false;CLICK(TAP);t('open, sheet made small, tapped: shown again
    t(k+' '+d.iso+': the right hours',want.length>2&&d.rows.map(q=>q.min).join()===want.join());t(k+' '+d.iso+': the right legal times',d.t.join()===[o,c].join())})}
  WXDAY='2026-12-24';windPaint();t('after 48 hours: every third hour, rain left blank',WX.at(44,-90).filter(q=>q.time>t0+48*H).every(q=>q.rain===null)&&EL.windmore.innerHTML.includes('not given'));WXDAY='';windPaint();
  const e=windView(WX,WXAT,t0+10*H+59*6e4);t('evening: the next morning, named',e.when==='7 AM tomorrow'&&e.days[0].iso==='2026-12-23');
- {const x=windView(WX,{...WXAT,iso:'2026-12-23'},t0+10*H+59*6e4),y=windView(WX,{...WXAT,iso:'2026-12-22'},t0+10*H+59*6e4);t('evening, the card shows tomorrow: the day is only read out',x.when==='7 AM'&&wxWords(x)[1].startsWith('At 7 AM, ')&&wxWords(x)[2].startsWith('7 AM tomorrow: ')&&y.when==='7 AM tomorrow')}
+ {const x=windView(WX,{...WXAT,iso:'2026-12-23'},t0+10*H+59*6e4),y=windView(WX,{...WXAT,iso:'2026-12-22'},t0+10*H+59*6e4);t('evening, the card shows tomorrow: the day is only read out',x.when==='7 AM'&&wxWords(x)[1].startsWith('At 7 AM, ')&&wxWords(x)[2].startsWith('7 AM tomorrow: ')&&y.when==='7 AM tomorrow');windTag(x);t('... on the tag too: '+tag()[0].o.element.attr['aria-label'],/^Wind from \w+ \d+ mph, 7 AM, tomorrow|^Light wind under 5 mph, 7 AM, tomorrow/.test(tag()[0].o.element.attr['aria-label']))}
  {const x=windView({...wxDecode(make({run:t0-24*H})),fetched:NOW},{...WXAT,iso:'2026-12-23'},t0+8*H+50*6e4);t('today’s hour under tomorrow’s card says so: '+x.when,/^\d+ [AP]M today$/.test(x.when)&&x.full===x.when)}
  t('an hour the file does not have is never "now"',(()=>{const g={...wxDecode(make({run:t0,hrs:[1,2,3,8]})),fetched:NOW},w=h=>windView(g,WXAT,t0+h*H).when;return w(3.4)==='Now'&&w(5)==='4 PM'&&w(7.6)==='Now'})());
  t('nothing past the last hour',!windView(WX,WXAT,t0+72*H).msg&&windView(WX,WXAT,t0+72*H+6e4).msg==='No current forecast. Open the map with signal to get one.')}
