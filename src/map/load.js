@@ -300,7 +300,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if(!PACKS.has(f))PIECED=true}
+    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if(REMOTE.get(f)===pm)PIECED=true}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
