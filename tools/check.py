@@ -23812,7 +23812,7 @@ const pose=(mag,tilt=30,ang=0,roll=0)=>{const h=mag*R,p=tilt*R,a=ang*R,q=roll*R,
   const b=Math.asin(Math.max(-1,Math.min(1,Y[2])));return {absolute:true,alpha:(Math.atan2(-g*Y[0],g*Y[1])/R+360)%360,beta:g>0?b/R:180-b/R,gamma:Math.atan2(-g*X[2],g*zz)/R}};
 const ios=(mag,ang=0,acc=10,tilt=30,roll=0,p=pose(mag,tilt,ang,roll))=>({...p,absolute:false,alpha:123,webkitCompassHeading:(360-p.alpha)%360,webkitCompassAccuracy:acc}),screenTo=a=>{screen.orientation.angle=a;globalThis.orientation=a>180?a-360:a};
 const face=async(e,n=20)=>{for(let i=0;i<n;i++){NOW+=100;ev(e)}await tick()},arrow=()=>$('goarr').hasAttribute('hidden')?null:+/rotate\((.*)deg/.exec($('goarr').style.transform)[1],settle=async e=>{for(let i=0;i<4;i++){await face(e,6);map.end()}};
-const fresh=async()=>{if(AHEAD)aheadEnd();await reset();LS.clear();CMOK=false;cmpOff();HANDS.clear();screenTo(0);CMBAD=false;CMW=CMJ=CML=0;ASKED=0;clear()},goN=async()=>{await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);await tick()};
+const fresh=async()=>{if(AHEAD)aheadEnd();await reset();LS.clear();CMOK=false;cmpOff();HANDS.clear();screenTo(0);CMBAD=false;CMW=CMJ=CML=CMR=0;ASKED=0;clear()},goN=async()=>{await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);await tick()};
 // ---- the switch: from the address, which stays as the page cleans its own; never in a link that is sent
 {const sw=q=>/[?&]try=compass(&|$)/.test(q);t('the switch',COMPASS&&document.documentElement.classList.contains('cmp-on')&&['?try=compass','?names=api&try=compass','?try=compass&x=1'].every(sw)&&!['','?try=compassx','?xtry=compass','?try=','?try'].some(sw));
  await reset();const rs=history.replaceState,U=[];history.replaceState=(a,b,u)=>U.push(u);HASHV=null;location.hash='#44.30210,-90.84930,15,truck';for(const f of LI.hashchange||[])f();await tick();location.hash='';history.replaceState=rs;t('a link opened in the page: its place is taken out of the address, the switch stays: '+U,U.length===1&&U[0]==='/map/?try=compass');
@@ -23847,11 +23847,20 @@ await walk(0,0,15);t('agreeing for 15 seconds of walking: not yet',CMBAD&&near(a
 await goN();await walk(45,0,25);t('45 degrees off for 25 seconds: the compass still',!CMBAD&&near(arrow(),-45,2.6));await walk(45,0,10);t('45 degrees off for over 32: out',near(arrow(),0)&&goi()===GO_OFF);
 await goN();await walk(20,0,90);t('20 degrees off: a hand held a little aside, never out',!CMBAD&&near(arrow(),-20,2.6));
 await goN();for(let i=0;i<12;i++){await walk(90,0,1);NOW+=8e3;await stand(90,1)}t('a single step now and then doesn’t add up',!CMBAD);await walk(90,0,20,{acc:40});t('nor does a course GPS isn’t sure of',!CMBAD);
-// Held as if looked at, or hanging at his side (its top down), where what it says is no judgement.
-{const no=[];for(const a of [0,90,180,270]){screenTo(a);for(const f of [p=>pose(40,p[0],a,p[1]),p=>ios(40,a,10,p[0],p[1])]){for(const p of [[0,0],[30,0],[45,20],[65,-20],[-5,0]])if(!cmpLook(f(p)))no.push([a,'no',p]);for(const p of [[-60,0],[-30,0],[80,0],[95,0],[30,45]])if(cmpLook(f(p)))no.push([a,'yes',p])}}screenTo(0);t('held as if looked at, or not, whichever way the screen is turned: '+JSON.stringify(no.slice(0,3)),!no.length)}
+// Held as it is read, upright, or hanging at his side (its top down), where it says nothing.
+{const no=[];for(const a of [0,90,180,270]){screenTo(a);for(const f of [p=>pose(40,p[0],a,p[1]),p=>ios(40,a,10,p[0],p[1])])for(const [w,l] of [[2,[[0,0],[30,0],[45,20],[65,-20],[-5,0],[30,40]]],[1,[[75,0],[90,0],[90,40],[100,0]]],[0,[[-60,0],[-30,0],[-15,0],[30,50],[90,50],[120,0],[170,0]]]])for(const p of l)if(cmpHeld(f(p))!==w)no.push([a,w,p])}screenTo(0);t('how the phone is held: read, upright, or no heading, whichever way the screen is turned: '+JSON.stringify(no.slice(0,3)),!no.length)}
 const hang=async(mag,h,n)=>{for(let i=0;i<n;i++){await face(pose(mag+DE,-60),10);await fix(la0,lo0,{s:1.4,h})}};
 await goN();await hang(90,0,40);t('walking with the phone hanging at his side: the compass is not put out',!CMBAD);await walk(0,0,1);t('and looked at again it is right at once',near(arrow(),0,2.6)&&goi()==='');
 await walk(90,0,10);const off0=CMBAD;await hang(0,0,40);await stand(90,3);t('hanging it can’t bring a bad compass back either: standing still, no arrow',off0&&CMBAD&&arrow()===null&&ME.h.hidden);
+// Whatever tilt gives an arrow is judged: walking north, the compass 90 degrees off, each way of holding it either puts it out or never had one.
+const hold=async(rd,h,n,s=1.4)=>{for(let i=0;i<n;i++){await face(rd,10);await fix(la0,lo0,s?{s,h}:{s:0,h:null})}},HOLD=[-90,-60,-20,-5,0,30,60,68,72,75,80,90,99,110,150];
+{const bad=[],ok=[];for(const [k,f] of [['A',(m,tl,q)=>pose(m+DE,tl,0,q)],['i',(m,tl,q)=>ios(m+DE,0,10,tl,q)]])for(const tl of HOLD)for(const q of [0,40,60]){await goN();await hold(f(90,tl,q),0,1,0);const had=arrow()!==null;await hold(f(90,tl,q),0,10);const out=CMBAD,w=arrow();await hold(f(90,tl,q),0,4,0);if(had!==out||!near(w,0)||arrow()!==null)bad.push([k,tl,q,had,out,w,arrow()]);if(had)ok.push(k+tl+'/'+q)}
+ t('every way of holding it that gives an arrow is judged: '+JSON.stringify(bad.slice(0,4)),!bad.length&&['A75/0','A90/0','A90/40','A99/0','A72/40','i75/0','i0/0'].every(x=>ok.includes(x))&&!['A-20/0','A30/60','A110/0','i90/0'].some(x=>ok.includes(x)))}
+for(const [k,f] of [['Android at 75',m=>pose(m+DE,75)],['Android at 90',m=>pose(m+DE,90)],['iPhone at 75',m=>ios(m+DE,0,10,75)]]){await goN();await hold(f(0),0,40);t(k+' degrees, a good compass: used, walking and standing',!CMBAD&&goi()===''&&near(arrow(),0,2.6));await hold(f(90),0,3,0);t(k+' degrees, standing and turned',near(arrow(),-90,2.6));
+ await hold(f(90),0,10);t(k+' degrees, 90 degrees off: out, and it says so',CMBAD&&near(arrow(),0)&&goi()===GO_OFF);await hold(f(90),0,4,0);t(k+' degrees, then standing: no arrow',arrow()===null)}
+await goN();await hold(ios(90+DE,0,10,90),0,3,0);t('iPhone at 90 degrees: letters, no arrow',arrow()===null&&$('godir').textContent==='N');
+await goN();await walk(90,0,10);await hang(90,0,40);await stand(90,3);const lift=CMBAD&&arrow()===null;await hold(pose(180+180+DE,90),0,40);await stand(90,3);t('a bad compass stays out when the phone is lifted, also from a pocket where it seemed right',lift&&CMBAD&&arrow()===null&&ME.h.hidden);
+await goN();await hang(0,0,20);t('hanging: no compass arrow, only the walk’s',cmpLive()===null&&near(arrow(),0)&&/^Arrow assumes/.test(goi()));await stand(90,1);t('lifted, a good compass is there at once',near(arrow(),-90,2.6));
 const slow=async(mag,h,n)=>{for(let i=0;i<n;i++){await face(pose(mag+DE),100);await fix(la0,lo0,{s:1.4,h})}};
 await goN();await slow(0,0,3);await slow(90,0,1);t('a fix every 10 seconds: one look around is not enough',!CMBAD);await slow(0,0,1);await slow(90,0,3);t('but a compass that is off is found',CMBAD&&goi()===GO_OFF);
 await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0,{acc:40});NOW+=16e3;await fix(la0,lo0,{acc:40});await face(pose(90+DE));liveDraw();t('weak GPS: a magnet in the case is told of too',goi()==='GPS is only good to ±44 yd here. '+GO_MAG);
@@ -23938,8 +23947,9 @@ FT5_MUTS = [
     ("the arrow from an old fix", "k=near||old||!f?null:cmpNow()", "k=near||!f?null:cmpNow()", "an old fix: no arrow, compass or not"),
     ("a compass that is off is never put out", "if(CMW>=(CMBAD?CM_BACK:CM_BAD))", "if(false)", "walking north, the compass stuck on east: the arrow and the dot follow the walk, and it says so"),
     ("it comes back as he stops", "cmpNow=()=>CMBAD?null:", "cmpNow=()=>CMBAD&&course(FIX)!==null?null:", "then standing still: no arrow comes back, letters"),
-    ("a hanging phone puts it out", "CML=cmpLook(e)?", "CML=true?", "walking with the phone hanging at his side: the compass is not put out"),
-    ("a hanging phone brings it back", "CML=cmpLook(e)?", "CML=CMBAD||cmpLook(e)?", "hanging it can’t bring a bad compass back either: standing still, no arrow"),
+    ("a hanging phone puts it out", "return cmpHeld(e)?(", "return true?(", "walking with the phone hanging at his side: the compass is not put out"),
+    ("a pocket brings it back", "const h=CMBAD?CMR:CML;", "const h=CML;", "a bad compass stays out when the phone is lifted, also from a pocket where it seemed right"),
+    ("an upright phone isn't judged", "const h=CMBAD?CMR:CML;", "const h=CMR;", "Android at 90 degrees, 90 degrees off: out, and it says so"),
     ("the last direction kept", "else if(now-AHT<AH_WAIT)return;", "else return;", "and after 10 seconds north up, not an old direction"),
     ("turning is an act", "  HERE=AHEAD=true;", "  lblGate(false);HERE=AHEAD=true;", "turning right round, twice: no owner name asked, nothing counted or stored"),
     ("a turn asks for its view", "if(e.fol)FOLE=false;else", "if(e.fol&&AHEAD)lblFreeze();if(e.fol)FOLE=false;else", "turning right round, twice: no owner name asked, nothing counted or stored"),
@@ -23974,7 +23984,7 @@ def check_ft5():
     for (k, _, _, w), (rc, so, se) in zip(FT5_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT5 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT5_MUTS) + 1 == 21, f"FT5: {len(res)} of 21 runs")
+    check(len(res) == len(FT5_MUTS) + 1 == 22, f"FT5: {len(res)} of 22 runs")
     lib = (ROOT / "src" / "map" / "vendor" / "maplibre-gl.js").read_text(encoding="utf-8")
     check("new maplibregl.Marker({element:el,rotationAlignment:'map'})" in mp_src and "rotateZ(${this._rotation-this._map.getBearing()}deg)" in lib and ".cmp-on :is(.wt,.wl) .wa{transform:rotate(var(--turn,0deg))}" in mp_src,
           "FT5: on a turned map the wind arrows on the map (turned by MapLibre) and in the sheet (--turn) both turn, once")
