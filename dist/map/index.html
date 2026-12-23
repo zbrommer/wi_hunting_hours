@@ -219,7 +219,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .panel:has(>.go1){padding-bottom:0!important}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
-#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(50px,3.9em)),1fr));gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{padding:0;font-size:inherit}#svbox .mkacc{margin:6px 0}
+#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(50px,3.5em)),1fr));gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{padding:0;font-size:inherit}#svbox .mkacc{margin:6px 0}
 /* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
    buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
@@ -236,7 +236,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .led>:is(.warn,.warn+.qbtn),#landmore:not([hidden]):has(#land>details)~.nsv>span{display:none}.nsv{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0!important;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--mute)}
 @container (max-width:15em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
 /* The panel is the container of the details above: with large text a name stands over its value. */
-#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(.go1 #svbox:not([hidden])){scroll-padding-bottom:190px}.panel>#svbox{padding:12px 0;border-top:1px solid var(--line)}
+#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(.go1 #svbox:not([hidden])){scroll-padding-bottom:190px}.panel>#svbox{padding:12px 0;border-top:1px solid var(--line)}@media (max-height:560px){.panel>#svbox{padding:2px 0 0}#svbox .kinds{margin:2px 0 0}#svbox .kinds button{min-height:44px}}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:15px}
 /* The hours of the hunt picked on the hours page, big, over a thin band of the day's light (4 AM to 10 PM); the other hunts' are in Land details. The live line under the heading:
    a chip, then "Ends in 12 min · 4:46 PM". Only a legal chip is filled; "Closed now" isn't, so closed never looks like go. After the last close it is one line: "Deer & small game, tomorrow, Dec 23 · closed now". */
@@ -343,7 +343,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   .lcol{top:calc(var(--hdh) + 80px);left:calc(var(--sl) + 24px);right:calc(var(--sr) + 128px)}.lbot{left:calc(var(--sl) + 16px);right:calc(var(--sr) + 128px);bottom:calc(var(--sb) + 16px)}
   .spot-open .lcol,.bar-open .lcol{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 440px)}.spot-open .lbot,.bar-open .lbot{left:calc(var(--sl) + 440px)}
   .sheet{left:calc(var(--sl) + 24px);right:auto;top:calc(var(--hdh) + 80px);bottom:auto;width:400px;margin:0;border-radius:16px;box-shadow:var(--sh)}
-  .sheet,.sheet.full,.sheet.tbar{max-height:calc(100vh - var(--hdh) - 104px);max-height:calc(100dvh - var(--hdh) - 104px)}#spot :is(.panel,.shead,.go1),.sheet.tbar{--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
+  .sheet,.sheet.full,.sheet.tbar{max-height:calc(100vh - var(--hdh) - 104px);max-height:calc(100dvh - var(--hdh) - 104px)}#spot,#spot.full{max-height:calc(100vh - var(--hdh) - 104px - var(--cutw));max-height:calc(100dvh - var(--hdh) - 104px - var(--cutw))}#spot :is(.panel,.shead,.go1),.sheet.tbar{--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
   .dlg{left:auto;right:calc(var(--sr) + 128px);top:calc(var(--hdh) + 16px);max-height:calc(100vh - var(--hdh) - 40px)!important;max-height:calc(100dvh - var(--hdh) - 40px)!important}.dlg :is(.shead,.body){--sl:0px;--sr:0px;--sb:0px}
   .grab{display:none}#spot .shead{padding-top:16px}.backdrop{background:none}
   .spot-open .sty{display:inline-flex}.spot-full .col.low,.spot-full .lbot{display:flex}
@@ -1335,11 +1335,11 @@ function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom;
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true;try{if(SPOTLV&&h){if(SPOTLV.iso!=='')SPOTLV.iso=null;hoursDraw(SPOTLV,badView())}}catch(x){console.error('IN3 liveFail',x);if($('panel'))$('panel').innerHTML=`<p>${HOURS_BAD}</p>`}}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
-// IN3b: a card that can't be made says so and has nothing of the last spot under the new pin; when only a part after the hours failed (DREW), the land says it couldn't be checked.
+// IN3b: a card that can't be made says so and has nothing of the last spot under the new pin; when only a part after the hours failed (DREW), the land says it couldn't be checked. A look-up still running for the last spot is dropped (landTok).
 let DREW=false;
 function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
-function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');if(DREW&&l){if(!l.innerHTML)l.innerHTML=LANDBAD;return}
-  landTok++;SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
+function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');landTok++;if(DREW&&l){l.innerHTML=LANDBAD;try{highlight({})}catch(x){}return}
+  SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
 function showSpot(lat,lng,why,acc){
   // A distance in words, as on the hours page (its miTxt).
   const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
@@ -3000,11 +3000,11 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
-  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=false;OWNW=null}
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;try{highlight({})}catch(x){}}
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
-    if(WATW&&!wet){wet=true;landIdle(()=>late(),()=>!baseLate(waterAt(map.project([lng,lat]))))}
+    if(WATW&&!wet){wet=true;landIdle(()=>late(),()=>{try{return ovLoaded()&&!baseLate(waterAt(map.project([lng,lat])))}catch(e){return false}})}
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
@@ -3852,7 +3852,7 @@ function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>
 function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
 // Where the first line of the land's answer ends, in px from the top of the screen.
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
-let PEEKX=0,PEEKH=0,TOP0=false,SVW=false;
+let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
 // top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
 // leaves free. cap: what it takes by itself: in Check a spot also what keeps the cross-hair in the clear; only the land's first line goes past that.
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=H-tb-8,cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
@@ -3862,7 +3862,7 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
   const y=edge(),q=row(y);if(!q)return;
-  if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
+  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
   // Taller by what that row needs, if no other row is cut then; else it ends over the row.
   const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
@@ -3870,17 +3870,19 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
 // (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
-  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
+  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
   fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
 // Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
 // its warning of a weak place, if it has one. The card opens in full where the box needs that.
 function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
-  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight)spotFull(true);const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
+  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
   if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
 // The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
 // until the land's cards are in or the hunter touches the card.
-function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow()}
-for(const e of ['pointerdown','wheel','keydown'])$('panel').addEventListener(e,()=>{SVW=false},{passive:true});
+function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow();svAt()}
+// Where our own moves left the card (SVB.at): Undo puts back only those, never what the hunter scrolled or opened since.
+function svAt(){if(SVB)SVB.at=$('panel').scrollTop}
+for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
@@ -3948,7 +3950,7 @@ function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now(
 // The card's first height (peekFit) or full height, by the handle at its top; a new spot opens at the first. Back to it (Show less, a new spot) scrolls the
 // panel to its top so the land and the hours show (BUG-TP2-1); Show more keeps the scroll. A panel nobody can see doesn't take a new scroll (closed, or under another
 // panel), so fitSheet does it once the card is on screen (TOP0), whatever opened it.
-function spotFull(f){if(!f)TOP0=true;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
+function spotFull(f){if(!f)TOP0=true;if(SVB)SVB.full=false;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
@@ -4185,12 +4187,16 @@ async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastSho
 // focus: the keyboard goes to the box (a tap on Saved).
 // A spot saved in one tap has no name of its own yet: "Spot saved", not "Other saved".
 const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
-function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden;if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
+// SVB: where the card stood when the box opened (top), whether the box opened it in full, and where it left it (at): Undo puts it back, unless the hunter
+// has moved the card since. Kept when the same spot is drawn again (Try again, Zoom in here), where a shorter card can't be scrolled as far.
+function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden,p=$('panel'),s0=p.scrollTop,t0=b.getBoundingClientRect().top;if(SVB&&(on||SVB.id===SVID)&&Math.abs(s0-SVB.at)>2&&(on||s0<p.scrollHeight-p.clientHeight-2)){SVB.top=s0;SVB.full=false}if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';const B=SVB;SVB=null;if(on&&B){if(B.full&&$('spot').classList.contains('full'))spotFull(false);p.scrollTop=B.top}return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
-  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;svPlace(true)}if(!focus)return;$('svnm').focus({preventScroll:true});
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;if(!SVB||SVB.id!==SVID)SVB={id:SVID,top:s0,full:false,at:s0};svPlace(true);
+    // The buttons at the card's end: the box goes in over them, and they stay under the finger.
+    if(s0&&$('spot').classList.contains('golow'))p.scrollTop+=b.getBoundingClientRect().top-t0}if(!focus){svAt();return}$('svnm').focus({preventScroll:true});
   // Up with it when Saved is tapped or a keyboard is used; a weak place's warning always.
-  svShow(on||VIRT)}
+  svShow(on||VIRT);svAt()}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
   if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
   MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}

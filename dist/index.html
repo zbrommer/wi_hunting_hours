@@ -115,6 +115,7 @@ details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}
 .wh svg{flex:none}.wh #spotsum{flex:1;overflow-wrap:anywhere}.wh em{font-style:normal;font-weight:400;color:var(--soft)}
 .flash .wh{box-shadow:0 0 0 2px var(--on)}
 .ask{display:none}.first .ask{display:grid;gap:8px}.first .wh{display:none}.ask p{margin-bottom:8px;line-height:1.4}.ask p span{color:var(--soft)}
+#slow{max-height:0;overflow:hidden;visibility:hidden;font-size:15px;animation:slow 0s 5s forwards}@keyframes slow{to{max-height:none;margin-top:12px;visibility:visible}}
 .note{margin-top:12px;font-size:15px;line-height:1.4}.note:empty{display:none}.note .w{display:block;width:auto}.note button{min-height:44px;margin:8px 8px 0 0;padding:0 16px;border:0;border-radius:10px;background:var(--sel);font-weight:600}.hero .note button{background:var(--tint)}
 .exlbl{margin-top:16px;font-size:15px;font-weight:600}.exs{padding:4px 0 8px;font-size:15px;font-weight:600;color:var(--mute)}
 .dy{display:flex;align-items:center;margin:12px -8px 0}
@@ -154,7 +155,7 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 /* Under the panel */
 .mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl)}
 .mn section>h2{margin-bottom:4px}
-.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
+.zn:empty{display:none}#calsee{border-top:0;padding-top:0}#calist{padding:0 0 8px}#calist li{margin:0}.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
 .sb{padding-top:16px;border-top:1px solid var(--line);font:600 15px/1.3 var(--sans);color:var(--mute)}.sb+.rows>.r:first-child{border-top:0;padding-top:4px}
 .example .r{color:var(--mute)}
 /* Next days: five rows on a phone until "Show 14 days", all of them on a computer */
@@ -277,14 +278,16 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
     </div>
     <p class="back"><button type="button" class="lk" id="today" hidden>Back to today</button></p>
     <div class="times">
-      <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule">30 min before sunrise</p><p class="alt" id="openalt" hidden></p></div>
-      <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule">20 min after sunset</p><p class="alt" id="closealt" hidden>Same for teal</p><p class="alt" id="closeother">Waterfowl: at sunset</p></div>
+      <div aria-atomic="true"><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule">30 min before sunrise</p><p class="alt" id="openalt" hidden></p></div>
+      <div aria-atomic="true"><span>Closes</span><b id="close"></b><p class="rule" id="closerule">20 min after sunset</p><p class="alt" id="closealt" hidden>Same for teal</p><p class="alt" id="closeother">Waterfowl: at sunset</p></div>
     </div>
     <p class="hn" id="est" hidden></p>
     <p class="hn" id="teal" hidden></p>
     <p class="hn" id="tkline" hidden></p>
     <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" class="ib" id="tkx" aria-label="Hide this until next spring"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><button type="button" class="btn" id="tkgo"></button></div>
   </div>
+  <!-- Seen only when the script below, which removes it, isn't here after 5 s: a slow network, or a page that stopped halfway. -->
+  <p id="slow">The hours are slow to load. If they don’t show, check your signal and reload the page.</p>
   <div class="nx" id="topbar" hidden><div role="timer" aria-label="Today's shooting hours countdown"><span aria-hidden="true"><span id="tblbl"></span><b id="tbmain"></b><span id="tbcap"></span></span><span class="vh" id="tbsr"></span></div>
     <button type="button" class="go" id="alertsw" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"/></svg><span>Notify me</span></button>
     <button type="button" class="r" id="standbtn" aria-haspopup="dialog" hidden><span>Stand countdown<small>Dark and full screen. Tap anywhere to leave.</small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
@@ -298,6 +301,10 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
   <p class="zn" id="znote" hidden></p>
   <a class="r" href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener"><span class="in">Not every season is listed. <u>See the DNR’s dates</u></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></a>
+  <!-- Add to calendar (IN7): real links, because an iPhone opens a file made on the page only from a link that is tapped. The file is made on the tap. -->
+  <div id="cal" hidden><a class="r" id="calall" data-cal="*" href="#cal"><span>Add to calendar<small id="calsub"></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg></a>
+  <details id="calmore" hidden><summary><span>Add one season only</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul class="rows" id="calist"></ul></details>
+  <p class="vh" id="calsay" role="status"></p><p class="zn" id="calsee" aria-hidden="true"></p></div>
 </section>
 <section class="days" id="days" aria-labelledby="t14"><h2 id="t14">Next days</h2><p class="exs" hidden></p>
   <table><thead><tr><th><span class="vh">Date</span></th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
@@ -362,6 +369,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 <dialog class="sh" id="settings" aria-labelledby="spott"><div class="st"><h2 id="spott" tabindex="-1" autofocus>Your spot</h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <label class="fd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg><input id="q" type="search" autocomplete="off" placeholder="Town or coordinates" aria-label="Town or coordinates" aria-describedby="found"></label>
   <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
+  <div id="qsay" role="status"></div>
   <div class="found" id="found" tabindex="-1"></div>
   <button type="button" class="r" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Use my location</span></button>
   <p class="note" id="winnote" role="status"></p>
@@ -414,7 +422,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 <dialog class="sh" id="help" aria-labelledby="helpt"><div class="st"><h2 id="helpt" tabindex="-1" autofocus></h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><ol class="ol" id="helpsteps"></ol><p class="nt" id="helpnote"></p></dialog>
 <!-- Stand countdown (IN11): what is on screen is hidden from screen readers by the button's name; they get the state (#stsr) and, when they read on, the time left. -->
 <dialog class="sd" id="stand" aria-labelledby="standt" aria-describedby="stsr"><h2 class="vh" id="standt" tabindex="-1" autofocus>Stand countdown</h2><p class="vh" id="stsr" role="status"></p><p class="vh" id="stleft"></p>
-  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
+  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span><span class="q" id="sttip">Tap anywhere to leave</span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
 <p id="tbnote" role="status" hidden></p>
 <script>
 {
@@ -433,7 +441,7 @@ const PLACES=[["Abbotsford","Clark",44.964,90.299,3],["Abrams","Oconto",44.787,8
 // label = short subtitle ("" for statewide); region N/S only when the record clearly applies to just that area, else it shows in both.
 // mode "turkey" = a spring turkey row (kind bird: it shares the waterfowl hours); fall turkey is a deer-hours row, kind big, no mode.
 // Only these dates are ever shown; status "expected" = worked out from the DNR's rules but not yet published.
-const SEASONS=[{"season":"Archery and crossbow deer","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"season":"Archery and crossbow deer (extended)","area":"Metro sub-units and DMUs with an extended archery/crossbow season","label":"Metro and extended-season units only","zone":"deer:x","kind":"big","open":"2026-09-12","close":"2027-01-31","status":"published"},{"season":"Cottontail rabbit","area":"Northern zone","label":"DNR’s Northern rabbit zone only","zone":"rabbit:N","kind":"big","open":"2026-09-12","close":"2027-02-28","status":"published"},{"season":"Fall turkey","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"season":"Gray and fox squirrel","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-02-28","status":"published"},{"season":"Ruffed grouse","area":"Zone A","label":"Grouse Zone A only","zone":"grouse:A","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"season":"Canada goose","area":"Northern Goose Zone","label":"DNR’s Northern Goose Zone only","zone":"goose:N","kind":"bird","open":"2026-09-16","close":"2026-12-16","status":"published"},{"season":"Canada goose","area":"Southern Goose Zone, 2nd segment","label":"DNR’s Southern Goose Zone only","zone":"goose:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"season":"Canada goose","area":"Mississippi River Goose Zone, 2nd segment","label":"Mississippi River Goose Zone only","zone":"goose:M","kind":"bird","open":"2026-10-17","close":"2027-01-05","status":"published"},{"season":"Cottontail rabbit","area":"Southern zone","label":"DNR’s Southern rabbit zone only","zone":"rabbit:S","kind":"big","open":"2026-10-17","close":"2027-02-28","status":"published","opens_9am":true},{"season":"Duck (and coot)","area":"Southern Duck Zone, 2nd split","label":"DNR’s Southern Duck Zone only","zone":"duck:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"season":"Duck (and coot)","area":"Open Water Duck Zone","label":"Open Water Duck Zone only","zone":"duck:O","kind":"bird","open":"2026-10-17","close":"2026-12-15","status":"published"},{"season":"Pheasant","area":"statewide","label":"","kind":"big","open":"2026-10-17","close":"2027-01-03","status":"published","opens_9am":true},{"season":"Ruffed grouse","area":"Zone B","label":"Grouse Zone B only (southern WI)","zone":"grouse:B","region":"S","kind":"big","open":"2026-10-17","close":"2026-12-08","status":"published"},{"season":"Gun deer (metro)","area":"Metro sub-units only","label":"Metro sub-units only","zone":"deer:m","kind":"big","open":"2026-11-21","close":"2026-12-09","status":"published"},{"season":"Muzzleloader deer","area":"statewide","label":"","kind":"big","open":"2026-11-30","close":"2026-12-09","status":"published"},{"season":"December 4-day antlerless-only deer hunt","area":"statewide","label":"","kind":"big","open":"2026-12-10","close":"2026-12-13","status":"published"},{"season":"Canada goose","area":"Southern Goose Zone, 3rd segment","label":"DNR’s Southern Goose Zone only","zone":"goose:S","kind":"bird","open":"2026-12-19","close":"2027-01-02","status":"published"},{"season":"Antlerless-only holiday deer hunt","area":"Select Farmland Zone 2 counties only","label":"Select Farmland Zone 2 counties only","zone":"deer:h","kind":"big","open":"2026-12-24","close":"2027-01-01","status":"published"},{"season":"Spring turkey youth hunt","area":"zone on the harvest authorization","label":"Under 16, in your authorization's zone","kind":"bird","mode":"turkey","open":"2027-04-17","close":"2027-04-18","status":"published"},{"season":"Spring turkey Period A","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-04-21","close":"2027-04-27","status":"published"},{"season":"Spring turkey Period B","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-04-28","close":"2027-05-04","status":"published"},{"season":"Spring turkey Period C","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-05","close":"2027-05-11","status":"published"},{"season":"Spring turkey Period D","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-12","close":"2027-05-18","status":"published"},{"season":"Spring turkey Period E","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-19","close":"2027-05-25","status":"published"},{"season":"Spring turkey Period F","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-26","close":"2027-06-01","status":"published"},{"season":"Archery and crossbow deer","area":"statewide","label":"","kind":"big","open":"2027-09-18","close":"2028-01-09","status":"expected"},{"season":"Youth deer hunt","area":"statewide","label":"","kind":"big","open":"2027-10-09","close":"2027-10-10","status":"expected"},{"season":"Gun deer","area":"statewide","label":"","kind":"big","open":"2027-11-20","close":"2027-11-28","status":"expected"},{"season":"Gun deer (metro)","area":"Metro sub-units only","label":"Metro sub-units only","zone":"deer:m","kind":"big","open":"2027-11-20","close":"2027-12-08","status":"expected"},{"season":"Muzzleloader deer","area":"statewide","label":"","kind":"big","open":"2027-11-29","close":"2027-12-08","status":"expected"},{"season":"December 4-day antlerless-only deer hunt","area":"see deer season structure map (set each year)","label":"Only in units that hold it (set each year)","kind":"big","open":"2027-12-09","close":"2027-12-12","status":"expected"}];
+const SEASONS=[{"id":"archery-deer-2026","season":"Archery and crossbow deer","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"id":"archery-deer-extended-2026","season":"Archery and crossbow deer (extended)","area":"Metro sub-units and DMUs with an extended archery/crossbow season","label":"Metro and extended-season units only","zone":"deer:x","kind":"big","open":"2026-09-12","close":"2027-01-31","status":"published"},{"id":"cottontail-rabbit-north-2026","season":"Cottontail rabbit","area":"Northern zone","label":"DNR’s Northern rabbit zone only","zone":"rabbit:N","kind":"big","open":"2026-09-12","close":"2027-02-28","status":"published"},{"id":"fall-turkey-2026","season":"Fall turkey","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"id":"gray-and-fox-squirrel-2026","season":"Gray and fox squirrel","area":"statewide","label":"","kind":"big","open":"2026-09-12","close":"2027-02-28","status":"published"},{"id":"ruffed-grouse-a-2026","season":"Ruffed grouse","area":"Zone A","label":"Grouse Zone A only","zone":"grouse:A","kind":"big","open":"2026-09-12","close":"2027-01-03","status":"published"},{"id":"canada-goose-north-2026","season":"Canada goose","area":"Northern Goose Zone","label":"DNR’s Northern Goose Zone only","zone":"goose:N","kind":"bird","open":"2026-09-16","close":"2026-12-16","status":"published"},{"id":"canada-goose-south-2026","season":"Canada goose","area":"Southern Goose Zone, 2nd segment","label":"DNR’s Southern Goose Zone only","zone":"goose:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"id":"canada-goose-mississippi-2026","season":"Canada goose","area":"Mississippi River Goose Zone, 2nd segment","label":"Mississippi River Goose Zone only","zone":"goose:M","kind":"bird","open":"2026-10-17","close":"2027-01-05","status":"published"},{"id":"cottontail-rabbit-south-2026","season":"Cottontail rabbit","area":"Southern zone","label":"DNR’s Southern rabbit zone only","zone":"rabbit:S","kind":"big","open":"2026-10-17","close":"2027-02-28","status":"published","opens_9am":true},{"id":"duck-south-2026","season":"Duck (and coot)","area":"Southern Duck Zone, 2nd split","label":"DNR’s Southern Duck Zone only","zone":"duck:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"id":"duck-open-water-2026","season":"Duck (and coot)","area":"Open Water Duck Zone","label":"Open Water Duck Zone only","zone":"duck:O","kind":"bird","open":"2026-10-17","close":"2026-12-15","status":"published"},{"id":"pheasant-2026","season":"Pheasant","area":"statewide","label":"","kind":"big","open":"2026-10-17","close":"2027-01-03","status":"published","opens_9am":true},{"id":"ruffed-grouse-b-2026","season":"Ruffed grouse","area":"Zone B","label":"Grouse Zone B only (southern WI)","zone":"grouse:B","region":"S","kind":"big","open":"2026-10-17","close":"2026-12-08","status":"published"},{"id":"gun-deer-metro-2026","season":"Gun deer (metro)","area":"Metro sub-units only","label":"Metro sub-units only","zone":"deer:m","kind":"big","open":"2026-11-21","close":"2026-12-09","status":"published"},{"id":"muzzleloader-deer-2026","season":"Muzzleloader deer","area":"statewide","label":"","kind":"big","open":"2026-11-30","close":"2026-12-09","status":"published"},{"id":"december-antlerless-2026","season":"December 4-day antlerless-only deer hunt","area":"statewide","label":"","kind":"big","open":"2026-12-10","close":"2026-12-13","status":"published"},{"id":"canada-goose-south-2026-2","season":"Canada goose","area":"Southern Goose Zone, 3rd segment","label":"DNR’s Southern Goose Zone only","zone":"goose:S","kind":"bird","open":"2026-12-19","close":"2027-01-02","status":"published"},{"id":"holiday-antlerless-2026","season":"Antlerless-only holiday deer hunt","area":"Select Farmland Zone 2 counties only","label":"Select Farmland Zone 2 counties only","zone":"deer:h","kind":"big","open":"2026-12-24","close":"2027-01-01","status":"published"},{"id":"spring-turkey-youth-hunt-2027","season":"Spring turkey youth hunt","area":"zone on the harvest authorization","label":"Under 16, in your authorization's zone","kind":"bird","mode":"turkey","open":"2027-04-17","close":"2027-04-18","status":"published"},{"id":"spring-turkey-period-a-2027","season":"Spring turkey Period A","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-04-21","close":"2027-04-27","status":"published"},{"id":"spring-turkey-period-b-2027","season":"Spring turkey Period B","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-04-28","close":"2027-05-04","status":"published"},{"id":"spring-turkey-period-c-2027","season":"Spring turkey Period C","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-05","close":"2027-05-11","status":"published"},{"id":"spring-turkey-period-d-2027","season":"Spring turkey Period D","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-12","close":"2027-05-18","status":"published"},{"id":"spring-turkey-period-e-2027","season":"Spring turkey Period E","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-19","close":"2027-05-25","status":"published"},{"id":"spring-turkey-period-f-2027","season":"Spring turkey Period F","area":"statewide (zone on authorization)","label":"","kind":"bird","mode":"turkey","open":"2027-05-26","close":"2027-06-01","status":"published"},{"id":"archery-deer-2027","season":"Archery and crossbow deer","area":"statewide","label":"","kind":"big","open":"2027-09-18","close":"2028-01-09","status":"expected"},{"id":"youth-deer-hunt-2027","season":"Youth deer hunt","area":"statewide","label":"","kind":"big","open":"2027-10-09","close":"2027-10-10","status":"expected"},{"id":"gun-deer-2027","season":"Gun deer","area":"statewide","label":"","kind":"big","open":"2027-11-20","close":"2027-11-28","status":"expected"},{"id":"gun-deer-metro-2027","season":"Gun deer (metro)","area":"Metro sub-units only","label":"Metro sub-units only","zone":"deer:m","kind":"big","open":"2027-11-20","close":"2027-12-08","status":"expected"},{"id":"muzzleloader-deer-2027","season":"Muzzleloader deer","area":"statewide","label":"","kind":"big","open":"2027-11-29","close":"2027-12-08","status":"expected"},{"id":"december-antlerless-2027","season":"December 4-day antlerless-only deer hunt","area":"see deer season structure map (set each year)","label":"Only in units that hold it (set each year)","kind":"big","open":"2027-12-09","close":"2027-12-12","status":"expected"}];
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
 const AREALINE=[[-92.3162,44.541],[-92.2542,44.5397],[-92.1353,44.5396],[-92.1348,44.5971],[-92.1352,44.6844],[-91.9642,44.6838],[-91.6504,44.6836],[-91.6502,44.5966],[-91.3726,44.5959],[-91.3169,44.5963],[-91.2866,44.5968],[-91.2266,44.597],[-91.162,44.597],[-91.1046,44.5964],[-91.0284,44.5967],[-90.9222,44.5963],[-90.9229,44.5098],[-90.8015,44.5097],[-90.8019,44.4224],[-90.5859,44.4221],[-90.4972,44.4226],[-90.4365,44.4225],[-90.3161,44.4245],[-90.3154,44.5471],[-90.3164,44.6378],[-90.3163,44.6852],[-90.2413,44.6854],[-90.1196,44.685],[-90.056,44.6854],[-89.9379,44.6848],[-89.8017,44.685],[-89.7501,44.6847],[-89.4908,44.6859],[-89.4044,44.6834],[-89.3751,44.683],[-89.3451,44.6814],[-89.2501,44.6815],[-89.2441,44.6812],[-89.1845,44.6812],[-89.1427,44.6806],[-89.1026,44.6806],[-89.0517,44.68],[-88.9343,44.6795],[-88.8652,44.6797],[-88.7774,44.679],[-88.7536,44.6792],[-88.6761,44.6787],[-88.6464,44.6782],[-88.6052,44.6783],[-88.6064,44.6079],[-88.6061,44.5905],[-88.5766,44.5906],[-88.3866,44.5884],[-88.3667,44.5878],[-88.3108,44.5868],[-88.2647,44.5852],[-88.2452,44.5847],[-88.2442,44.6282],[-88.2428,44.6608],[-88.246,44.6608],[-88.246,44.6601],[-88.2524,44.6602],[-88.2521,44.6726],[-88.2526,44.6798],[-88.231,44.6796],[-88.2312,44.6724],[-88.2153,44.6725],[-88.192,44.6732],[-88.1715,44.6742],[-88.1609,44.6749],[-88.1609,44.6751],[-88.1561,44.6752],[-88.1312,44.6769],[-87.9937,44.6775],[-87.8751,44.679],[-87.7623,44.677],[-87.7315,44.6771],[-87.632,44.6757],[-87.5193,44.6752],[-87.4501,44.6757],[-87.3773,44.6755],[-87.2501,44.6759],[-87.0001,44.6752],[-86.7784,44.6752]];
 // Wisconsin shoreline outline (Census), [lon, lat] rings, for the mini map.
@@ -589,7 +597,9 @@ if(window.IntersectionObserver)new IntersectionObserver(l=>{const e=l.at(-1);gon
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
 let last=null;
 // Shown in the open window when there is one: a window is above the rest of the page.
-function note(msg){const n=$('tbnote'),w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);n.textContent=msg;n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,8000)}
+// Over the stand countdown it waits until "Tap anywhere to leave" has gone (6 s): on a small phone it would cover it.
+function note(msg){const left=$('stand').open?stAt+7000-Date.now():0;if(left>0&&left<=7000){clearTimeout(note.t);note.t=setTimeout(()=>note(msg),left);return}
+  const n=$('tbnote'),w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);n.textContent=msg;n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,8000)}
 function notify(title,body){
   try{navigator.vibrate?.([400,200,400,200,800])}catch(e){}
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -746,11 +756,14 @@ const estd=iso=>EST.has(iso.slice(0,4))?' (estimated)':'',starts=(tl,m)=>`${tl?'
 function stand(now,hero,sr,head,to,alt){
   const no=wakeNo?'Can’t keep the screen on here. It may go dark.':'',a=alt.filter(Boolean).join('. ');
   tbSet($('sthead'),head);tbSet($('stnum'),hero,true);tbSet($('stto'),to);tbSet($('stalt'),a);tbSet($('stspot'),$('spotsum').textContent);tbSet($('stnow'),`Now ${plain(now.min)}`);tbSet($('stwake'),no);
+  $('sttip').style.visibility=Math.abs(Date.now()-stAt)<6000?'':'hidden';// for the first seconds; its place stays, so nothing moves when it goes
   tbSet($('stsr'),[head,to,a,no].filter(Boolean).map(x=>x.replace(/\.$/,'')+'.').join(' '));tbSet($('stleft'),sr);
   if($('stnum').textContent.length!==fitStand.n)fitStand()}
 // The number as wide as the screen, and never taller than two fifths of it; again when it gets shorter, the phone turns or the text size changes.
 function fitStand(){const n=$('stnum');if(!$('stand').open)return;fitStand.n=n.textContent.length;n.style.fontSize='100px';
-  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':''}
+  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':'';
+  // With large text on a small phone the number can be below the edge: bring it into sight.
+  const d=$('stand'),b=n.getBoundingClientRect();if(b.top<0||b.bottom>d.clientHeight)d.scrollTop+=b.top-Math.max(0,(d.clientHeight-b.height)/2)}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;stand(now,'','','No times for today','Check the DNR’s shooting hours.',[]);return}
@@ -855,7 +868,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);
+  openers(now);calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -988,16 +1001,61 @@ function hereRows(iso){
     if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}`});continue}
     const m=new Set(L.map(l=>l.split(':')[1])),one=m.size===1&&[...m][0];
     out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
-  for(const k in left)if(!left[k].includes(true))hid.push(`Your ${k} zone: ${mineZ[k]}. No more ${k} dates for it in our list.`);
+  // Said of every zone here without a date left, once another zone has one: ducks over everywhere are told beside geese over only here.
+  const over={};for(const k of Object.keys(mineZ).sort())if(!(left[k]||[]).includes(true))(over[mineZ[k]]=over[mineZ[k]]||[]).push(k);
+  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;
+    hid.push(`Your ${K.join(' and ')} zone${one?'':'s'}: ${z}. No more ${K.join(' or ')} dates for ${one?'it':'them'} in our list.`)}
   return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
-// Under the lists: that both sides of a line are shown (rows = those on screen), and a zone with no dates left.
-function zoneNote(rows){const s=spotFor();if(!s)return '';
+// Under the lists: that both sides of a line are shown (rows = those on screen), or every zone (a rough spot, opened again), and a zone with no dates left.
+function zoneNote(rows){const s=spotFor();if(!s)return /^Around /.test(place)&&rows.some(r=>r.zone)?'Your saved spot is a rough one, so dates for every zone are listed. Pick a closer spot to see only yours.':'';
   const k=new Set(rows.map(r=>r.near).filter(Boolean)),z=['duck','goose','grouse','rabbit'].filter(x=>k.has(x)),w=[z.length&&z.join(' and ')+' zone',k.has('deer')&&'deer unit'].filter(Boolean).join(' and ');
   return [w&&(s.town?`A ${w} line runs near ${s.town}, so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map.`:`Your spot is close to a ${w} line, so dates for either side may be listed. Each row says which.`),...hid].filter(Boolean).join(' ')}
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
+// IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
+// spot, not only the few listed above. Expected dates stay out: an entry in a calendar outlives this page, and nothing would tell the
+// hunter that the DNR's date came out different. Not in the iPhone app: its web view opens no file made on a page (Capacitor has no
+// download handling), so the row would do nothing there.
+const calRows=now=>first||NATIVE||location.protocol==='capacitor:'?[]:hereRows(now.iso).filter(r=>r.status==='published'&&r.open>=now.iso&&!begun(r,now));
+// A row's id in season-dates.json, so a season whose date moved keeps its calendar entry. A longer season in the hunter's deer unit has the
+// statewide one's: it stands for it (hereRows).
+const calId=r=>(r.was&&SEASONS.find(s=>!s.zone&&s.season===r.season&&s.open===r.open)||r).id;
+const calDay=iso=>`${sname(iso)}, ${iso.slice(0,4)}`;
+function calDraw(now){
+  const L=calRows(now),n=L.length;$('cal').hidden=!n;if(!n)return;
+  const day=iso=>calDay(iso).replace(/^\w+, /,''),a=L[0],z=L[n-1];
+  put('calsub',n===1?`${a.season}, ${day(a.open)}`:`${n} season openers, ${day(a.open)} to ${day(z.open)}`);
+  $('calmore').hidden=n===1;put('calist',L.map(r=>`<li><a class="r" data-cal="${esc(r.id)}" href="#cal"><span>${esc(r.season)}${r.label?`<small>${esc(r.label)}</small>`:''}</span><i>${day(r.open)}</i></a></li>`).join(''),1)}
+// The file. All-day events carry no time zone, so the clock change can't move them; the hours are words, in the page's own times. SEQUENCE
+// (minutes since 2026) grows with every file, so a calendar that knows the entry takes the newer one.
+function calFile(L){
+  const T=s=>String(s).replace(/[\\;,]/g,'\\$&').replace(/\n/g,'\\n'),D=iso=>iso.replace(/-/g,''),t=new Date(),st=t.toISOString().replace(/[-:]|\.\d+/g,''),enc=new TextEncoder(),
+    // 75 bytes a line at most, never cutting a letter; the next line starts with a space.
+    fold=l=>{let o='',n=0;for(const c of l){const b=enc.encode(c).length;if(n+b>75){o+='\r\n ';n=1}o+=c;n+=b}return o};
+  const ev=r=>{const h=get(r.open),tl=teal(r.open),at=`${region==='N'?'Northern':'Southern'} area, Zone ${zone}${EST.has(r.open.slice(0,4))?' (estimated)':''}`;
+    return ['BEGIN:VEVENT','UID:'+calId(r)+'@wishootinghours.com','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+D(r.open),'DTEND;VALUE=DATE:'+D(addDays(r.open,1)),'SEQUENCE:'+Math.max(0,Math.floor((t-Date.UTC(2026,0,1))/6e4)),
+      'SUMMARY:'+T(`${r.season} opens${r.opens_9am?' at 9:00 AM':''}${r.label&&!r.yours?` (${r.label})`:''}`),
+      'DESCRIPTION:'+T([r.label&&r.label+'.',`Last day: ${calDay(r.close)}.`,
+        h&&(r.opens_9am?`Opening day starts at 9:00 AM, not at legal light. Shooting hours end at ${plain(h[1])} (${at}).`:`Shooting hours on opening day: ${plain(h[0])} to ${plain(h[1])} (${at}).`),
+        h&&tl&&`${tl==='yes'?'Teal shooting starts':'If early teal is open that day, teal shooting starts'} at sunrise, ${plain(h[0]+30)}.`,
+        'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html',`Made ${calDay(chi().iso)} with wishootinghours.com.`].filter(Boolean).join('\n')),
+      'URL:https://wishootinghours.com/','TRANSP:TRANSPARENT','END:VEVENT']};
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WI Shooting Hours//Season openers//EN','CALSCALE:GREGORIAN',...L.flatMap(ev),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
+// What it says is seen beside the row that was tapped (#calsee moves there) and announced from #calsay, which never moves.
+let calUrl='';const calSee=$('calsee'),calSay=s=>{$('calsay').textContent=calSee.textContent=s};
+$('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const id=a.dataset.cal,L=calRows(chi()).filter(r=>id==='*'||r.id===id);calSay('');a.after(calSee);
+  if(!L.length){e.preventDefault();render();return}
+  try{const u=URL.createObjectURL(new Blob([calFile(L)],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
+  catch(x){e.preventDefault();calSay('The calendar file couldn’t be made. Try again.');return}
+  calSay('Calendar file made. If it didn’t open, look for wi-season-openers.ics in your downloads. Google Calendar takes it on a computer: Settings, then Import & export.')});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
+// What is typed for a town, without a ZIP and the state after it ("Eau Claire, WI 54701"). "wi" by itself is the start of Wild Rose or Winter,
+// unless a ZIP came with it; "Wisconsin" goes only after a comma or a town's whole name, not from "Lake Wisconsin", with a ZIP or without. src/site/zones.js has the same function.
+const typed=s=>{const zip=/\d/.test(s);s=s.replace(/^[\s,]*wisc?\.?[\s,]*(?=\d)/i,'').replace(/\d[\d-]*/g,' ').replace(/[\s,]+$/,'');
+  const m=/^(.*[^\s,])(\s*,\s*|\s+)([a-z]+)\.?$/i.exec(s);if(m&&'wisconsin'.startsWith(m[3].toLowerCase())&&(m[2].includes(',')||/^wis?c?$/i.test(m[3])||isTown(m[1])))s=m[1];
+  return zip?s.replace(/^[\s,]*(wisc?|wi|wisconsin)[\s,.]*$/i,'').replace(/^[\s,]*wi[\s,.]+/i,''):s};
 // Search names: the town plus its USPS short spellings (PLACES[i][5], "|"-joined; QA Q2), so "Wisc Dells" still finds it.
 const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));
+const isTown=s=>{const q=norm(s);return NP.some(n=>n.includes(q))};
 // Small map: state outline, Northern Area shaded, area line, zone lines A–F (the bold one is the cross-hair's zone while
 // it's shown inside the state, else the saved zone; QA B26), a dot at the picked spot (spotPt) and a
 // cross-hair at a tapped spot (probe). Both [lat, lon °W]. Map units: x = (92.95 − lon)·0.71·40, y = (47.15 − lat)·40.
@@ -1247,7 +1305,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
-  $('sugg').innerHTML='';renderZones();render();
+  $('sugg').innerHTML='';qSay('');renderZones();render();
   // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
   // that has to be read, so the window stays open, with today's times in it.
   if(!edge&&!areaEdge)showAnswer();
@@ -1259,18 +1317,22 @@ function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const
   h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+// What the search says when it lists no town. It is announced, so it is written only when it changes.
+function qSay(s){if($('qsay').textContent!==s)$('qsay').innerHTML=s&&`<p class="found">${s}</p>`}
 function suggest(){
-  const raw=$('q').value.trim(),f=$('found');
+  const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
+    if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
+    qSay('');
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
   // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
-  const q=norm(raw);if(q.length<2){$('sugg').innerHTML=/[^a-z.'’\s-]/i.test(raw)?'<div class="found">Type a town name, or a latitude and longitude.</div>':'';return}
+  const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML='';qSay(/[^a-z.'’\s-]/i.test(raw)?'Type a town name, or a latitude and longitude.':'');return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
-  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
+  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('');
+  qSay(hits.length?'':'No match — try a nearby town, or adjust the area and zone below.');
 }
 // Room for the list above the phone's keyboard: the window grows to full height while a town is typed, until it closes.
 $('q').addEventListener('focus',()=>$('settings').classList.add('tall'));
@@ -1351,7 +1413,7 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];near=choose(p[0],p[1],p[2],p[3],false)}
   // Focus: the result when it warns about a line, else the spot button (showAnswer).
   if(near)$('found').focus({preventScroll:true})});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
 function setHunt(k){
   if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}
   hunt=k;kind=KINDS[k].data;try{saveKind()}catch(e){}renderZones();render()}
@@ -1461,7 +1523,7 @@ $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('cl
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
 // A saved place has its dot on the small map from the start, as right after picking it (not exact, so links still go to the town).
-spotPt=placePt();renderZones();render();
+spotPt=placePt();renderZones();render();$('slow').remove();
 }
 </script>
 <!-- Visit counts: GoatCounter (no cookies, no personal data), website only: skipped in the iOS/Android apps (wiApp, head script).

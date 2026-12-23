@@ -179,7 +179,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .panel:has(>.go1){padding-bottom:0!important}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
-#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(50px,3.9em)),1fr));gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{padding:0;font-size:inherit}#svbox .mkacc{margin:6px 0}
+#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(50px,3.5em)),1fr));gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{padding:0;font-size:inherit}#svbox .mkacc{margin:6px 0}
 /* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
    buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
@@ -196,7 +196,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .led>:is(.warn,.warn+.qbtn),#landmore:not([hidden]):has(#land>details)~.nsv>span{display:none}.nsv{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0!important;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--mute)}
 @container (max-width:15em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
 /* The panel is the container of the details above: with large text a name stands over its value. */
-#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(.go1 #svbox:not([hidden])){scroll-padding-bottom:190px}.panel>#svbox{padding:12px 0;border-top:1px solid var(--line)}
+#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(.go1 #svbox:not([hidden])){scroll-padding-bottom:190px}.panel>#svbox{padding:12px 0;border-top:1px solid var(--line)}@media (max-height:560px){.panel>#svbox{padding:2px 0 0}#svbox .kinds{margin:2px 0 0}#svbox .kinds button{min-height:44px}}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:15px}
 /* The hours of the hunt picked on the hours page, big, over a thin band of the day's light (4 AM to 10 PM); the other hunts' are in Land details. The live line under the heading:
    a chip, then "Ends in 12 min · 4:46 PM". Only a legal chip is filled; "Closed now" isn't, so closed never looks like go. After the last close it is one line: "Deer & small game, tomorrow, Dec 23 · closed now". */
@@ -303,7 +303,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   .lcol{top:calc(var(--hdh) + 80px);left:calc(var(--sl) + 24px);right:calc(var(--sr) + 128px)}.lbot{left:calc(var(--sl) + 16px);right:calc(var(--sr) + 128px);bottom:calc(var(--sb) + 16px)}
   .spot-open .lcol,.bar-open .lcol{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 440px)}.spot-open .lbot,.bar-open .lbot{left:calc(var(--sl) + 440px)}
   .sheet{left:calc(var(--sl) + 24px);right:auto;top:calc(var(--hdh) + 80px);bottom:auto;width:400px;margin:0;border-radius:16px;box-shadow:var(--sh)}
-  .sheet,.sheet.full,.sheet.tbar{max-height:calc(100vh - var(--hdh) - 104px);max-height:calc(100dvh - var(--hdh) - 104px)}#spot :is(.panel,.shead,.go1),.sheet.tbar{--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
+  .sheet,.sheet.full,.sheet.tbar{max-height:calc(100vh - var(--hdh) - 104px);max-height:calc(100dvh - var(--hdh) - 104px)}#spot,#spot.full{max-height:calc(100vh - var(--hdh) - 104px - var(--cutw));max-height:calc(100dvh - var(--hdh) - 104px - var(--cutw))}#spot :is(.panel,.shead,.go1),.sheet.tbar{--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
   .dlg{left:auto;right:calc(var(--sr) + 128px);top:calc(var(--hdh) + 16px);max-height:calc(100vh - var(--hdh) - 40px)!important;max-height:calc(100dvh - var(--hdh) - 40px)!important}.dlg :is(.shead,.body){--sl:0px;--sr:0px;--sb:0px}
   .grab{display:none}#spot .shead{padding-top:16px}.backdrop{background:none}
   .spot-open .sty{display:inline-flex}.spot-full .col.low,.spot-full .lbot{display:flex}
