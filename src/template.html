@@ -79,16 +79,16 @@ h1,h2,h3{font:700 22px/1.2 var(--cond)}
 .app .hd{padding-top:env(safe-area-inset-top)}
 .app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
 /* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
-.r{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
-.r>span{flex:1;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
-.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;font-style:normal;font-variant-numeric:tabular-nums}
+.r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
+.r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
+.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
 .rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
 details{border-top:1px solid var(--line)}
 summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
 summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
 details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left:20px}details li{margin-bottom:12px}
-.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
+.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
 @media(min-width:900px){
 :root{--gl:max(24px,calc(50% - 596px));--gr:max(24px,calc(50% - 596px))}
@@ -167,6 +167,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 .promo .btn{min-height:44px;font-size:15px}.promo .ib{margin-right:-10px;color:var(--mute)}
 /* Windows: a sheet from the bottom on a phone, centered on a computer. All open with the focus on their title (winOpen), no outline there. */
 .sh{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
+.app .sh{max-height:min(92dvh,calc(100dvh - 8px - env(safe-area-inset-top)))}
 .sh::backdrop{background:rgba(6,12,9,.6)}.night .sh{box-shadow:0 0 0 1px var(--line)}
 .sh h2:focus,.sh h3:focus,.found:focus{outline:none}
 .st{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding-top:20px;background:var(--card)}.st h2{flex:1;padding-top:8px}.st .ib{margin-right:-8px}
