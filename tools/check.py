@@ -31404,6 +31404,13 @@ OFF1C_MUTANTS = {
     "MP2: asked beside a request that hangs": ("if(!f)return true;if(Date.now()", "return true;if(Date.now()"),
     "MP2: a tap leaves the hung request": ("if(now)f.ac.abort(new Error('hung'));else LOSTS=true;", "if(!now)LOSTS=true;"),
     "MP2: a slow line that moves is given up": ("len+=c.value.length;on()}", "len+=c.value.length}"),
+    "MP2: a slow directory is given up": ("if(sig&&MOVED.has(sig))MOVED.set", "if(sig)MOVED.set"),
+    "MP2: another tile's bytes keep a dead read alive": ("if(sig&&!MOVED.has(sig))MOVED.set(sig,0);", ""),
+    "MP2: sleep counts as silence": ("if(clock()-due>5e3)t=clock();", ""),
+    "MP2: a clock set back holds a dead read": ("clock=()=>performance.now()", "clock=()=>Date.now()"),
+    "MP2: the test reads of the last view hold up this one": ("if(LOSTB&&!l.some(q=>LOSTQ.includes(lostId(q))))LOSTX();", ""),
+    "MP2: sources are asked about before they are there": ("!map.getSource(k)||map.isSourceLoaded(k)", "map.isSourceLoaded(k)"),
+    "MP2: land that never comes isn't said": ("['base','ov'].every(k=>!map.getSource(k)", "['base'].every(k=>!map.getSource(k)"),
     "MP2: a tap waits no longer than the page": ("now==='tap'?LOST_QUIET.tap:", ""),
     "MP2: a silent line is never given up": ("if(left<=0)no(new Error('quiet'));else h=", "h="),
     "MP2: a changed file is read as the same one": ("||tag&&e&&e!==tag||", "||"),
@@ -31586,9 +31593,9 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   reset();RANGE=false;ONL=false;FAIL.add('*');PROBE_MS=0;for(let i=0;i<7;i++){await reprobe();await reprobe(true)}T('offline: no try is made or counted',Object.keys(REQ).length===0&&PROBEN===0&&WARN.length===0);
   ONL=true;FAIL.clear();await reprobe(true);T('online again after a long walk offline: the probe runs and answers',REQ.oD===1&&RANGEBACK===true);
   // 6. MP2: a file that can't be read is never an empty tile: MapLibre keeps the coarser picture. What is missing in sight is said and asked for again, those tiles alone.
-  {const FR=[],EL={},btn=()=>({hidden:true,textContent:'',L:{},addEventListener(k,f){this.L[k]=f}}),$1=id=>id in EL?EL[id]:EL[id]=btn();let Z=0.4,HID=false,BASEIN=true;const WL={},DL={};
+  {const FR=[],EL={},btn=()=>({hidden:true,textContent:'',L:{},addEventListener(k,f){this.L[k]=f}}),$1=id=>id in EL?EL[id]:EL[id]=btn();let Z=0.4,HID=false,BASEIN=true,LANDIN=true,NOSRC=false,ASKED=0;const WL={},DL={};
    const env=new Function('wiTile','OVBAD','ONL','$','map0','GENOF','meets','tileBox','limit','within','document','addEventListener','MAPL','RANGEOF','ovMark','landHeal','quiet',LOSTSRC),HEAL=[];
-   const doc={get hidden(){return HID},addEventListener:(k,f)=>{DL[k]=f}},M={style:{},getBounds:()=>({getWest:()=>-90,getSouth:()=>43,getEast:()=>-89,getNorth:()=>44}),getZoom:()=>Z,getSource:k=>({maxzoom:15}),isSourceLoaded:()=>BASEIN,on(k,f){WL['m'+k]=f},refreshTiles:(k,t)=>{FR.push(k+':'+t.map(q=>q.z+'/'+q.x+'/'+q.y).join());for(const q of t)L.lostTile({url:`wi://${k}/${q.z}/${q.x}/${q.y}?g=${GEN}`}).catch(()=>{})}};
+   const doc={get hidden(){return HID},addEventListener:(k,f)=>{DL[k]=f}},M={style:{},getBounds:()=>({getWest:()=>-90,getSouth:()=>43,getEast:()=>-89,getNorth:()=>44}),getZoom:()=>Z,getSource:k=>NOSRC?undefined:({maxzoom:15}),isSourceLoaded:k=>{if(NOSRC)ASKED++;return k==='ov'?LANDIN:BASEIN},on(k,f){WL['m'+k]=f},refreshTiles:(k,t)=>{FR.push(k+':'+t.map(q=>q.z+'/'+q.x+'/'+q.y).join());for(const q of t)L.lostTile({url:`wi://${k}/${q.z}/${q.x}/${q.y}?g=${GEN}`}).catch(()=>{})}};
    const L=env(wiTile,OVBAD,()=>ONL,$1,M,()=>GEN,meets,tileBox,limit,within,doc,(k,f)=>{WL[k]=f},null,()=>RANGE,ovMark,q=>HEAL.push(q.x+'/'+q.y),quiet);L.MS.splice(0,9,15,30,40);const rs=()=>{reset();L.hooks()};const B=()=>EL.lostbtn,one=k=>L.lostTile({url:`wi://${k}/0/0/0?g=${GEN}`}).catch(e=>e);
    rs();FAIL.add('bD');FAIL.add('bW');let e=await one('base');T('MP2 a base tile whose files fail: an error, not an empty tile',e instanceof Error&&B().hidden===true);
    await sleep(25);T('... tried again by itself first, and only then said',!B().hidden&&/^Part of the map didn’t load\. Tap to try again\.$/.test(B().textContent)&&FR.length===0);
@@ -31619,6 +31626,11 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    L.MS.splice(0,9,5e3);const slow=async(how,drip,hold)=>{rs();FAIL.add('oD');await one('ov');FAIL.clear();REMOTE.clear();FR.length=0;L.QUIET.ms=300;L.QUIET.tap=4e3;DRIP=drip;HOLD=hold;const t0=Date.now(),p=L.lostTry(how);await Promise.race([p,sleep(6e3)]);const t=Date.now()-t0;DRIP=HOLD=0;await sleep(20);return [FR.join(),t]};
    {let q=await slow('back',60,0);T('MP2 a slow line that moves brings the piece ('+q+')',q[0]==='ov:0/0/0'&&q[1]>500&&B().hidden);q=await slow('back',0,900);T('MP2 nothing comes in: given up at the limit ('+q+')',q[0]===''&&q[1]<850&&!B().hidden);
     await sleep(950);q=await slow('tap',0,700);T('MP2 after a tap a silent line gets much longer ('+q+')',q[0]==='ov:0/0/0'&&B().hidden);L.QUIET.ms=2e4;L.QUIET.tap=12e4;L.MS.splice(0,9,15,30,40)}
+   // What counts as moving: the tile's own bytes and a file's header and directories (the library reads those under a signal of its own), never another tile's. Sleep and a clock set back.
+   {rs();const pm=remote('oD'),mine=new AbortController().signal,how=(p,ms=300)=>quiet(p,mine,ms).then(()=>'in',e=>e.message),later=ms=>new Promise(f=>setTimeout(f,ms));await pm.getZxy(0,0,0,mine);DRIP=60;
+    T('MP2 a directory that comes in slowly is waited for',await how(pm.source.getBytes(0,100,new AbortController().signal))==='in');T('... another tile’s bytes don’t count',await how(pm.getZxy(0,0,0,new AbortController().signal).then(()=>later(900)))==='quiet');DRIP=0;await sleep(300);
+    const c0=performance.now.bind(performance),d0=Date.now;let J=0;performance.now=()=>c0()+J;const q=how(later(500));J=0;await sleep(100);J=2e4;T('MP2 the device slept: the wait starts over',await q==='in');delete performance.now;MOVEH=0;MOVED.set(mine,0);
+    const t1=c0(),q2=how(later(950));Date.now=()=>d0()-36e5;const w=await q2;Date.now=d0;T('MP2 the clock set back: still given up in time ('+w+')',w==='quiet'&&c0()-t1<900)}
    // The library's rules hold for a piece read here: another version of the file, an error answer, a whole file.
    {rs();const u=[],F0=globalThis.fetch,pm=remote('oD');let how='';globalThis.fetch=async(x,o)=>{u.push(o.cache||'');const r=await F0(x,o);return how==='tag'?new Response(await r.arrayBuffer(),{status:206,headers:{etag:'"2"'}}):how==='err'?new Response('no',{status:503}):r};
     const g=(...a)=>pm.source.getBytes(...a).then(x=>x.data.byteLength,x=>x);T('MP2 a plain piece: one request, its bytes',await g(0,100)===100&&u.length===1);how='tag';let x=await g(0,100,undefined,'"1"');T('... the file has changed: the library says so and reads past the cache',x instanceof pmtiles.EtagMismatch&&pm.source.mustReload===true);await g(0,100);T('... from then on',u[u.length-1]==='reload');
@@ -31637,8 +31649,13 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
     T('MP2 a request that hangs is not asked beside itself ('+MOST+','+INF+')',MOST===1&&INF===1&&RD.filter(x=>x==='base/0/1/0').length===nh&&!B2().hidden);HANG.clear();await L2.lostTry('back');await sleep(40);T('... a tap ends it and asks again',INF===0&&B2().hidden);
     // A test read that stalls (the signal went): the signal's return, or a tap, starts over at once. And a tile the map has read by itself meanwhile is left alone.
     st();BADT.add('base/0/0/0');await ask('base/0/0/0');HANG.add('base/0/0/0');BADT.clear();await sleep(30);const i1=INF;HANG.clear();await L2.lostTry('back');await sleep(30);T('MP2 a tap while a test read stalls starts over ('+i1+','+INF+')',i1===1&&INF===0&&B2().hidden&&FR.length===1);
+    // The map moves on while a test read is silent: it ends, and what is missing there gets its turn. Still in sight: it goes on.
+    st();L2.MS.splice(0,9,15,60,60);BADT.add('base/0/0/0');await ask('base/0/0/0');HANG.add('base/0/0/0');BADT.clear();await sleep(30);const i2=INF;WL.mmoveend({});await sleep(20);const i3=INF;Z=2;for(const x of [0,1,2,3])for(const y of [0,1,2,3])BADT.add(`base/2/${x}/${y}`);for(const id of BADT)await ask(id);BADT.clear();WL.mmoveend({});await sleep(20);const i4=INF;await sleep(150);
+    T('MP2 moving away ends a silent test read ('+[i2,i3,i4]+')',i2===1&&i3===1&&i4===0&&FR.some(id=>id.startsWith('base/2/'))&&B2().hidden);HANG.clear();L2.MS.splice(0,9,15,15,15);
     st();BADT.add('base/0/0/0');await ask('base/0/0/0');BADT.clear();WAITT=60;const p2=L2.lostTry();WAITT=0;await ask('base/0/0/0');await p2;await sleep(10);T('MP2 a tile that came back during its test is not asked for again',FR.length===0&&B2().hidden);L2.HUNG.ms=6e4;st()}
-   rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='')}
+   rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='');
+   LANDIN=false;WL.mmoveend({});await sleep(35);T('MP2 the base map is in, one county’s land never comes: said too',/^The map is still loading/.test(EL.slownote.textContent));WL.midle({});T('... as long as it is so',EL.slownote.textContent!=='');LANDIN=true;WL.midle({});T('... and no longer',EL.slownote.textContent==='');
+   NOSRC=true;L.hooks();await sleep(35);T('MP2 a map without its sources yet isn’t asked about them ('+ASKED+')',ASKED===0&&EL.slownote.textContent==='');NOSRC=false}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
   reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);
   reset();RANGE=false;FAIL.add('*');HOLD=20;{const p=reprobe(true);MAN=mk();await p;T('a failed try for an older manifest: not counted, not logged',PROBEN===0&&WARN.length===0&&PROBING===false)}
