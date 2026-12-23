@@ -148,7 +148,7 @@ a{color:var(--blazeInk)}
 .goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
 #gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .night .goc{color:#ff8466;border-color:#ff8466}
-@media (prefers-reduced-motion:no-preference){#goarr{transition:transform .12s linear}}
+@media (prefers-reduced-motion:no-preference){.cmp-on #goarr{transition:transform .12s linear}}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
 /* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
 .me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#ff8466;--mr:#000;--ma:255,132,102}
@@ -276,7 +276,7 @@ button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);
 .wt{width:100%;margin:10px 0 14px;border-collapse:collapse;font-size:15px;line-height:1.2;font-variant-numeric:tabular-nums}
 .wt caption{padding:0 0 4px;text-align:left;font:700 17px/1.25 var(--cond)}.wt caption small{font:500 13px/1.3 var(--sans);color:var(--mute)}
 .wt th,.wt td{padding:7px 3px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.wt thead th{border:0;padding:2px 3px;font-size:13px;font-weight:600;color:var(--mute)}
-.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.wt .wa,.wl .wa{transform:rotate(var(--turn,0deg))}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
+.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.cmp-on :is(.wt,.wl) .wa{transform:rotate(var(--turn,0deg))}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
 .wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}.wmk .wf{opacity:.45}
 .wmk path{fill:#18211d;stroke:#fff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}.wmk circle{fill:none}.wmk .wo{stroke:#fff;stroke-width:8}.wmk .wi{stroke:#18211d;stroke-width:3.5}
 .night .wmk path{fill:#ff8466;stroke:#000}.night .wmk .wo{stroke:#000}.night .wmk .wi{stroke:#ff8466}

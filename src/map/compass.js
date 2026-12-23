@@ -7,6 +7,10 @@
 // last had a direction to turn to. AHL: its last turn. NUP: the glide back to north has begun. HANDS: fingers on the map.
 // CMBAD: the compass is out, because it didn't agree with the way he walked; CMW, CMJ: the walking time for and against, and up to which fix (cmpJudge).
 // CML: since when the phone is held as if looked at (0: it isn't).
+// On only when the map is opened as /map/?try=compass, for a walk with real phones first; not stored, so closing the page ends it.
+// Off, the page is as without this file. For everyone: make this line `const COMPASS=true;` and put the sentence kept in
+// docs/land-map.md (Page: Compass) into src/privacy.html; check_ft5 asks for both together.
+const COMPASS=/[?&]try=compass(&|$)/.test(location.search);
 const CM_OLD=2e3,CM_ACC=35,CM_FLAT=.2,CM_TAU=150,CM_DRAW=100,CM_STEP=2,AH_WAIT=1e4,AH_SAY=2e3,LBL_SPIN=15,CM_NEAR=30,CM_FAR=60,CM_BAD=8e3,CM_BACK=2e4,CM_GAP=11e3,CM_ONE=4e3,CM_LOOK=.34;
 const AH_WALK='Walk a few steps and the map turns the way you walk.',AH_NOTE='No compass right now. '+AH_WALK,CM_SAY='Your compass looks off. ',AH_OFF=CM_SAY+'The map turns the way you walk.';
 const GO_OFF=CM_SAY+'The arrow follows the way you walk.',GO_MAG='A magnetic phone case can throw the arrow off. Check it against the direction letters.';
@@ -59,14 +63,16 @@ function cmpSync(){const on=CMOK&&!document.hidden&&(!!GOID||AHEAD);if(on===!!CM
   CMON='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';addEventListener(CMON,cmpEv)}
 function cmpOff(){if(CMON)removeEventListener(CMON,cmpEv);CMON='';CMT=0;clearTimeout(CMTM)}
 // Only from a tap (Safari gives leave only then). Refused, or no sensor: nothing listens, and the words of Go and AH_NOTE say what to do.
-function cmpAsk(){const E=window.DeviceOrientationEvent;if(CMOK||!E)return;if(typeof E.requestPermission!=='function'){CMOK=true;return}
+function cmpAsk(){const E=window.DeviceOrientationEvent;if(!COMPASS||CMOK||!E)return;if(typeof E.requestPermission!=='function'){CMOK=true;return}
   try{E.requestPermission().then(s=>{CMOK=s==='granted';liveDraw()},()=>{})}catch(e){}}
-document.addEventListener('visibilitychange',()=>{HANDS=new Set();cmpSync()});addEventListener('pagehide',cmpOff);addEventListener('pageshow',cmpSync);
+if(COMPASS){document.documentElement.classList.add('cmp-on');document.addEventListener('visibilitychange',()=>{HANDS=new Set();cmpSync()});addEventListener('pagehide',cmpOff);addEventListener('pageshow',cmpSync)}
+// For each map (liveHooks): what turns with it.
+function cmpHooks(){if(!COMPASS)return;map.on('move',()=>{mePoint();windTurn()});windTurn();map.on('moveend',()=>{northUp();lblSpin()})}
 
 // ---- ahead is up ----
 // A tap on Here while the map follows a solid dot: ahead is up, or north is up again. True: the tap is used up (not counted, no
 // sheet, no names asked for). On the way back without Here it turns Here on too, so Stop leaves the dot. With an old dot the tap still asks for a fresh fix, as before.
-function aheadTap(){if(!FOL)return false;if(AHEAD){aheadEnd();mkSay('North is up');return true}if(!FIX||!goodFix(FIX)||fixAge()>=LV_OLD)return false;
+function aheadTap(){if(!COMPASS||!FOL)return false;if(AHEAD){aheadEnd();mkSay('North is up');return true}if(!FIX||!goodFix(FIX)||fixAge()>=LV_OLD)return false;
   HERE=AHEAD=true;AHT=Date.now();cmpAsk();mkSay('Ahead is up');liveDraw();aheadStep();return true}
 // By that tap, or because following ended (folEnd). The map goes back to north up: now, or once the hunter's own move is over.
 function aheadEnd(){if(!AHEAD)return;AHEAD=false;NUP=false;cmpSync();hereBtn();northUp()}
@@ -91,4 +97,4 @@ const aheadNote=()=>AHEAD&&CMBAD?course(FIX)!==null||Date.now()-AHT<AH_SAY?AH_OF
 let WAT=0;
 function windTurn(){const b=map.getBearing();if(b===WAT)return;WAT=b;$('panel').style.setProperty('--turn',-b+'deg')}
 // A turn must not take the map out of a finger that has just come down to move it.
-$('mapwrap').addEventListener('pointerdown',e=>HANDS.add(e.pointerId));for(const k of ['pointerup','pointercancel'])addEventListener(k,e=>HANDS.delete(e.pointerId));
+if(COMPASS){$('mapwrap').addEventListener('pointerdown',e=>HANDS.add(e.pointerId));for(const k of ['pointerup','pointercancel'])addEventListener(k,e=>HANDS.delete(e.pointerId))}

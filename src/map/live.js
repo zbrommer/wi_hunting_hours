@@ -112,7 +112,7 @@ function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.p
 // A map made while following (Try again) opens at its own view: the first step jumps to the dot, zoom 13 or closer (GOJ).
 function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;if(FOL)GOJ=true;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
-  map.on('move',()=>{meSize();mePoint();goLine();meaDraw();windTurn()});windTurn();map.on('moveend',()=>{northUp();lblSpin()});map.on('idle',folSay)}
+  map.on('move',()=>{meSize();goLine();meaDraw()});map.on('idle',folSay);cmpHooks()}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
 // nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
@@ -152,7 +152,7 @@ function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector(
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
 function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);b.classList.toggle('ahead',AHEAD);const t=AHEAD?'Here, following you, ahead is up':FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
-function liveBox(){$('livebox').hidden=!liveOn();$('livehrs').hidden=!ME;$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+function liveBox(){$('livebox').hidden=!liveOn();$('livehrs').hidden=!COMPASS||!ME;$('livelbl').textContent=lblNames()?FOL_NOTE:''}
 // FT5: what a tap on the dot does, for a keyboard or a screen reader (Here turns the map now).
 $('livehrs').addEventListener('click',()=>{if(!ME)return;closeDlg(false);meShow();$('panel').focus({preventScroll:true})});
 $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});

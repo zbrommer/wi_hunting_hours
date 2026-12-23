@@ -258,7 +258,7 @@ function style(){
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
         'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-color':C.own,'text-halo-width':2}},
       {id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
-        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],'text-rotation-alignment':'map','text-pitch-alignment':'viewport',
+        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],...(COMPASS?{'text-rotation-alignment':'map','text-pitch-alignment':'viewport'}:{}),
         'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
         'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-color':C.own,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
