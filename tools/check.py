@@ -22618,7 +22618,7 @@ const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12;
+const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12,windGrow=()=>0;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
@@ -23050,7 +23050,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     check(len(cres) == 7, f"FT1: {len(cres)} of 7 no-lookup runs")
     # The pin of a tapped place stays clear of the buttons at 320 x 568 when no clear band is left in the middle (the button
     # rows as measured in Chrome): panPin puts it at the nearest clear place beside them, else straight in the middle.
-    pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,pinAim=0,WD=12,padNow,MV=[],RC=[],Q;const windDn=()=>WD,W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
+    pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,pinAim=0,WD=12,WG=0,padNow,MV=[],RC=[],Q;const windDn=()=>WD,windGrow=()=>WG,W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
 const pin={getLngLat:()=>({})},map={isMoving:()=>false,getContainer:()=>({clientWidth:W,clientHeight:H}),project:()=>Q,easeTo:o=>MV.push(o.offset)},pinGps=()=>false,B=(left,top,right,bottom)=>({getClientRects:()=>[1],getBoundingClientRect:()=>({left,top,right,bottom})});
 globalThis.document={querySelectorAll:()=>RC};
 """ + src[src.index("const lowRects="):src.index("function spotSync(")] + r"""
@@ -23069,13 +23069,21 @@ const nr=[B(8,146,312,194)],n0=run(230,nr,{x:160,y:140});WD=12;const n1=run(230,
 Q=q0;MV=[];panPin();t('looked at again (the sheet grew): not moved for the arrow',MV.length===0);
 WD=12;run(330,row,q0);WD=48;panPin();t('wind that comes late moves nothing',MV.length===0);
 Q={x:160,y:260};panPin();t('covered later: moved, with the room',MV.length===1&&330/2+MV[0][1]+48<=243);
+// WX1d: the first spot after the page opens, wind on its way: the sheet and the row will rise 90 px (as at 390 x 844).
+{const r0=[B(8,333,107,381),B(115,333,163,381),B(171,333,268,381)],at=y=>({x:160,y});WG=90;for(const y of [200,260,300]){const p=run(388,r0,at(y));
+  t('wind on its way, tapped at '+y+': clear of the row to come, with the room',!!p&&p.y+48<=243&&p.y-48>=56);
+  WG=0;padNow.bottom=H-298;RC=row;Q=at(p?p.y:y);MV=[];panPin();t('tapped at '+y+': the wind comes, no second move',MV.length===0);WG=90}
+ WG=0;WD=12;t('no wind to come: left alone',run(388,r0,at(300))===null);
+ const a=run(159,low,{x:160,y:130});WG=90;WD=48;const b=run(159,low,{x:160,y:130});t('a small phone, no room for the line: as without wind',!!a&&!!b&&a.x===b.x&&a.y===b.y);WG=0}
 t('no such room: a clear pin stays',run(159,low,{x:200,y:80})===null);
 const s0=run(159,low,{x:160,y:130});t('no such room: as without wind',!!s0&&!!m&&s0.x===m.x&&s0.y===m.y);
 console.log(JSON.stringify(r))""")
     pf = "if(!clear(cx,end/2+dy)){"
     pw = "first?dn:12"
     pres = node_many(node, [pan(mp_src), pan(mp_src.replace(pf, "if(false){")) if mp_src.count(pf) == 1 else "console.log('[]')",
-                            pan(mp_src.replace(pw, "dn")) if mp_src.count(pw) == 1 else "console.log('[]')"])
+                            pan(mp_src.replace(pw, "dn")) if mp_src.count(pw) == 1 else "console.log('[]')",
+                            pan(mp_src.replace("if(first)g=windGrow();", ""))])
+    check("wind on its way, tapped at 260" in pres[3][1] and "tapped at 260: the wind comes" in pres[3][1], f"WX1d: the mutant that forgets the wind line to come must fail: {pres[3][1][:300]} {pres[3][2][:200]}")
     check("wind that comes late moves nothing" in pres[2][1], f"WX1c: the mutant that moves the map for late wind must fail: {pres[2][1][:300]} {pres[2][2][:200]}")
     check(pres[0][1] == "[]", f"FT1: the pin sits clear of the buttons at 320 x 568: {pres[0][1][:300]} {pres[0][2][:300]}")
     check(pres[1][1] == '["a tall peek: beside the row of buttons","Check a spot on: beside its buttons"]', f"FT1: the mutant that always uses the middle must fail both: {pres[1][1][:300]} {pres[1][2][:200]}")
@@ -23091,7 +23099,7 @@ def _ft2_js(src, tests, wind=False):
     ln = lambda x: cut(x, "\n") + "\n"
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     hooks = cut("  map.on('moveend',e=>{if(!folMove(e))SECN=4;", "map.on('moveend',offNote)") + "\n" + ln("  map.on('moveend',offNote)").replace("offNote();", "")
-    wx = "const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{},windDn=()=>12;" if not wind else ""
+    wx = "const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{},windDn=()=>12,windGrow=()=>0;" if not wind else ""
     wj = "" if not wind else ("location.href='https://wishootinghours.com/map/?styles=1#44.30210,-90.84930,15,truck';const hoursFor=()=>[300,1200],addDays=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),sname=()=>'Sat';\n"
                               + cut("// ---- WX1: wind at the spot ----", "\nwindSweep();") + "\nwindSweep();\n")
     return (r"""
@@ -26042,13 +26050,13 @@ NET=make({run:NOW-H});NOW+=6e5;await open(44.98,-90.5);t('a new file after that'
 // The page looked at again after days, no spot open: a copy that ran out goes, a good one stays.
 WXTRY=0;NET=make({run:NOW-H});await open(44.98,-90.5);shut();{const s=SENT.length;VIS();await settle();t('back in front: a good copy stays',DISK.size===1);NOW+=80*H;document.hidden=true;VIS();await settle();t('hidden: nothing done',DISK.size===1);document.hidden=false;WXRAN=false;VIS();await settle();t('back in front, no spot: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s&&WXRAN);LS.set('wiWindEnd','0');VIS();await settle();t('swept again after a deletion that failed: still said as run out',WXRAN);WXRAN=false}
 // Room under the pin while an arrow is shown or may still come.
-t('no spot: no room asked',windDn()===12);WXTRY=0;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48);await p;t('arrow shown: room',windDn()===48);const w=EL.wind;delete EL.wind;t('spot just closed, arrow not yet gone: no room asked',windDn()===12);EL.wind=w}
-{const w=WX;WX=null;windPaint();NAV.onLine=false;WXTRY=0;t('no signal, no copy: no room asked',windDn()===12);NAV.onLine=true;WXTRY=NOW;t('asked a moment ago: no room asked',windDn()===12);WX=w;windPaint();WXTRY=0}
+t('no spot: no room asked',windDn()===12);WXTRY=0;WX=null;WXGONE=WXRAN=false;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48&&windGrow()===90);{globalThis.innerHeight=700;const s=windGrow();globalThis.innerHeight=844;WIDE.matches=true;const c=windGrow();WIDE.matches=false;t('under the buttons, or a card at the side: the sheet won’t grow',s===0&&c===0)}await p;t('arrow shown: room',windDn()===48&&windGrow()===0);const w=EL.wind;delete EL.wind;t('spot just closed, arrow not yet gone: no room asked',windDn()===12);EL.wind=w}
+{const w=WX;WX=null;windPaint();NAV.onLine=false;WXTRY=0;t('no signal, no copy: no room asked',windDn()===12&&windGrow()===0);NAV.onLine=true;WXTRY=NOW;t('asked a moment ago: no room asked',windDn()===12);WX=w;windPaint();WXTRY=0}
 // Wind that comes late, the sheet scrolled or not.
 WX=null;WXTRY=0;NET=make({run:NOW-H});{let p=open(44.98,-90.5);EL.panel.scrollTop=300;const y=rowY();await p;t('late wind, sheet scrolled: the buttons stay on screen where they were',!EL.wind.hidden&&rowY()===y&&EL.panel.scrollTop===390);
  EL.panel.scrollTop=0;WX=null;WXTRY=0;p=open(44.98,-90.5);await p;t('not scrolled: the sheet starts at its top',!EL.wind.hidden&&EL.panel.scrollTop===0)}
 // The off file.
-NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);NOW+=9e5;t('off: no room asked, also when it is time to ask again',windDn()===12);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
+NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);NOW+=9e5;t('off: no room asked, also when it is time to ask again',windDn()===12&&windGrow()===0);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
 NOW+=9e5;await open(44,-90);t('off: stays hidden',EL.wind.hidden);
 // Off while the hunter opens another spot, and a phone that can't delete the copy.
 NOW+=H;NET=make({run:NOW-H});await open(44.98,-90.5);t('on once more',arrow().length===1&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);IOFF=true;{const p=open(44.98,-90.5);await open(44,-90);await p;t('off while another spot opens: no arrow left',arrow().length===0&&EL.wind.hidden)}

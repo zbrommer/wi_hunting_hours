@@ -91,17 +91,19 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
 // sheet grows when the land section arrives) and never during a move, so a map the hunter moved afterwards is left alone.
 // A saved spot's marker counts with its full height (up), also over the "marked" bar.
 // WX1c: dn = the room under the pin, more for the wind arrow (windDn). Only the first look at a spot moves the map for it
-// (pinAim), so wind that comes late never does. The same room is left above; where both don't fit the pin rests as without wind.
+// (pinAim). The same room is left above; where both don't fit the pin rests as without wind. WX1d: g = how far the sheet and
+// the lower row will still rise when the wind line comes (windGrow); that first look already clears them, if it can.
 const lowRects=()=>[...document.querySelectorAll('.col>*,.maplibregl-ctrl-top-right,.lcol>*')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
 function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pinAt||pin&&pin.getLngLat();
   if(!p||!pinDue||Date.now()-pinDue>3000||!map||map.isMoving()||!mapSized())return;
-  const c=map.getContainer(),q=map.project(p),pd=padNow||{top:0,right:0,bottom:0,left:0},tb=$('toprow').getBoundingClientRect().bottom,up=pinAt?50:16,hw=pinAt?26:16,R=lowRects(),
-    end=c.clientHeight-pd.bottom,first=pinAim!==pinDue,dn=windDn(),x0=pd.left+24,x1=c.clientWidth-pd.right-24,y0=tb+up,y1=end-24,
-    clear=(x,y,d=12)=>x>=x0&&x<=x1&&y>=y0&&y<=y1&&y+d<=end&&!R.some(r=>x+hw>r.left&&x-hw<r.right&&y-up<r.bottom&&y+d>r.top);
-  pinAim=pinDue;if(clear(q.x,q.y,first?dn:12))return;
+  let g=0;const c=map.getContainer(),q=map.project(p),pd=padNow||{top:0,right:0,bottom:0,left:0},tb=$('toprow').getBoundingClientRect().bottom,up=pinAt?50:16,hw=pinAt?26:16,R=lowRects(),
+    end=c.clientHeight-pd.bottom,first=pinAim!==pinDue,dn=windDn(),low=r=>r.top>=end/2?g:0,x0=pd.left+24,x1=c.clientWidth-pd.right-24,y0=tb+up,y1=end-24,
+    clear=(x,y,d=12)=>x>=x0&&x<=x1&&y>=y0&&y<=y1&&y+Math.max(d,24)<=end-g&&!R.some(r=>x+hw>r.left&&x-hw<r.right&&y-up<r.bottom-low(r)&&y+d>r.top-low(r));
   // The middle of the clear band: under the top row (and a status line over the middle), above the lower row where it reaches the middle.
-  const cx=(c.clientWidth+pd.left-pd.right)/2,mid=R.filter(r=>cx+hw>r.left&&cx-hw<r.right),t=Math.max(tb,...mid.filter(r=>r.top<end/2).map(r=>r.bottom)),b=Math.min(end,...mid.filter(r=>r.top>=end/2).map(r=>r.top)),
-    midY=(d,u)=>Math.round(Math.max(t+u+4,Math.min(b-d-2,(t+b+u-d)/2))-end/2);
+  const cx=(c.clientWidth+pd.left-pd.right)/2,mid=R.filter(r=>cx+hw>r.left&&cx-hw<r.right),t=Math.max(tb,...mid.filter(r=>r.top<end/2).map(r=>r.bottom)),b=()=>Math.min(end,...mid.filter(r=>r.top>=end/2).map(r=>r.top))-g,
+    midY=(d,u)=>Math.round(Math.max(t+u+4,Math.min(b()-d-2,(t+b()+u-d)/2))-end/2);
+  if(first)g=windGrow();if(g&&!clear(cx,end/2+midY(12,up)))g=0;
+  pinAim=pinDue;if(clear(q.x,q.y,first?dn:12))return;
   let dy=midY(dn,Math.max(up,dn>12?dn:0));if(dn>12&&!clear(cx,end/2+dy,dn)){if(clear(q.x,q.y))return;dy=midY(12,up)}
   // No clear band in the middle (320 x 568 with a tall peek or Check a spot on): the nearest clear place, beside the buttons.
   let to=[0,dy];if(!clear(cx,end/2+dy)){let best=1e9;for(let y=Math.ceil(y0);y<=y1;y+=2)for(let x=Math.ceil(x0);x<=x1;x+=2){const d=Math.hypot(x-cx,y-end/2-dy);if(d<best&&clear(x,y)){best=d;to=[x-cx,y-end/2]}}}

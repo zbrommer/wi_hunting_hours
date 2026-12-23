@@ -158,8 +158,11 @@ function windArrow(r,fade){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=
     WXMK.el.innerHTML=s+(L?'<circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>')}}
 // The room panPin leaves under the pin: 48 px while the open spot's arrow is on the map or on its way (a kept copy still
 // to be read, or the file being asked for or about to be), else 12.
-function windDn(){const now=Date.now();if(!WXAT||!$('wind'))return 12;if(WX&&now<=WX.end)return WXMK?48:12;
-  return!WXREAD&&+wxEnd()>now||WXNET||!WXOFF&&navigator.onLine!==false&&Math.abs(now-WXTRY)>=WX_GAP?48:12}
+const windHas=()=>!!WX&&Date.now()<=WX.end;
+const windSoon=()=>{const now=Date.now();return!!WXAT&&!!$('wind')&&!windHas()&&(!WXREAD&&+wxEnd()>now||WXNET||!WXOFF&&navigator.onLine!==false&&Math.abs(now-WXTRY)>=WX_GAP)};
+const windDn=()=>WXAT&&$('wind')&&(windHas()?WXMK:windSoon())?48:12;
+// WX1d: how much taller a phone's sheet gets when the line on its way comes (its usual height; under the buttons it adds nothing).
+const windGrow=()=>!WIDE.matches&&windRoom()&&windSoon()&&$('wind').hidden?90:0;
 // The spot closed, or something else is in the panel.
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windArrow(null)}}).observe($('panel'),{childList:true});
 addEventListener('online',()=>{WXTRY=0;if(WXAT)windLoad()});
