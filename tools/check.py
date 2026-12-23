@@ -27567,7 +27567,7 @@ def check_sv1():
     _sv = mp_src
     _stt = _sv[_sv.index("async function start(){"):]
     _swp = re.search(r"  if\(DB&&listed\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", _sv)
-    _rfr = re.search(r"  const late=\[\];\n  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{const kp=\{stale:true\};[^\n]*\n[^\n]*\n[^\n]*\n", _sv)
+    _rfr = re.search(r"  const late=\[\],until=[^\n]*\n  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{if\(!DB\)[^\n]*const kp=\{stale:true,until\};[^\n]*\n[^\n]*\n[^\n]*\n", _sv)
     check(bool(_swp) and "a file not removed:" in _swp.group(0) and bool(_rfr)
           and "const was=savedSet().has(c.fips),show=auto||!RANGE,kp={stop:!show},had=new Set(filesOf(c).filter(f=>PACKS.has(f)));\n  try{await openPacks(c,pct,SAVE_STALL,kp)}" in _sv
           and _sv.count("openPacks(") == 3 and "if(NEEDUP.size){NEEDSAID=" in _stt and _stt.index("if(NEEDUP.size){NEEDSAID=") < _stt.index("demReady.then(demShow)")
@@ -27590,8 +27590,8 @@ def check_sv1():
         j = src.index("\n", src.index("$('saved').innerHTML=", i))
         tx_ = re.search(r"const tx=\(db,mode,fn,st='files',full\)=>new Promise\(.*?\}\);", src, re.S).group(0).replace("const tx=", "const rtx=", 1)
         swp = re.search(r"  if\(DB&&listed\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", src)
-        rfr = re.search(r"  const late=\[\];\n  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{const kp=\{stale:true\};[^\n]*\n[^\n]*\n[^\n]*\n", src)
-        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"function reopen\(f,pm,e\)[^\n]*", r"const WAIT=[^\n]*", r"const slowDb=[^\n]*", r"const slowMsg=[^\n]*", r"const limit=[^\n]*", r"const within=[^\n]*"))
+        rfr = re.search(r"  const late=\[\],until=[^\n]*\n  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{if\(!DB\)[^\n]*const kp=\{stale:true,until\};[^\n]*\n[^\n]*\n[^\n]*\n", src)
+        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"function reopen\(f,pm,e\)[^\n]*", r"const WAIT=[^\n]*", r"const slowDb=[^\n]*", r"const slowMsg=[^\n]*", r"const OPEN=[^\n]*", r"async function openDb\(\)[\s\S]*?return null\}\}", r"async function manifest\(db\)[\s\S]*?throw e\}\n\}", r"async function startMap\(\)[\s\S]*?finally\{off\(\)\}\}", r"const limit=[^\n]*", r"const within=[^\n]*"))
         pick += "\n" + src[h:src.index("// The county the Save button is for", h)]
         return (pick + "\n" + tx_ + "\n" + src[a:b] + "\n" + src[c:d] + "\n" + src[e:f] + "\n" + src[g:h] + "\n"
                 + src[i:j].replace("function drawSave(){", "function drawSaveReal(){", 1) + "\n"
@@ -27612,10 +27612,11 @@ const C=MAN.counties[0],C2=MAN.counties[1];let DB='db';const STORE=new Map();let
 const ftx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),
   put:v=>{if(PUTNULL&&PUTNULL(v.file))throw null;const e=PUTFAIL&&PUTFAIL(v.file);if(e){if(ONFAIL)ONFAIL();throw e}if(!(PUTDROP&&PUTDROP(v.file)))STORE.set(v.file,v);if(AFTERPUT)AFTERPUT(v.file);return {}},
   delete:k=>{if(DELFAIL&&DELFAIL(k))throw new Error('del');STORE.delete(k);return {}},
-  getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
+  count:()=>({result:CNT()}),getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 // A browser-like IndexedDB for the real tx: a put's error goes to the request first (t.onerror with the request as target,
 // t.error still null), then the transaction aborts.
 const later=f=>setTimeout(f,0);
+const NEVER=new Promise(()=>{}),DBO=()=>({closed:0,close(){this.closed++}});let CNT=()=>1,IDB=async()=>DBO(),START=async()=>{},PLAINS=0,PLAIN=false;const idb=()=>IDB(),start=()=>START(),plainMap=()=>{PLAINS++};
 let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async f=>{DROPS.push(f)},satDrop=demDrop;
 const FDB={transaction(st,mode){const t={};t.objectStore=()=>({get:k=>{const q={result:GETMOD&&GETMOD(k)||STORE.get(k)};later(()=>t.oncomplete());return q},
   put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);if(HANG&&HANG(v.file)){t.abort=()=>{GONE++;later(()=>t.onabort())};return q}later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
@@ -27633,7 +27634,7 @@ const PACKS=new Map(),REMOTE=new Map(),NEEDUP=new Set(),OLDF=new Map(),OLDW=new 
 const lowOf=()=>null,remote=()=>null,mergeMVT=a=>a[0],demFetch=async()=>({}),LOWBAD=0,PZ=12;const say=x=>SAY.push(x),last=()=>SAY[SAY.length-1];console.warn=(...a)=>WARN.push(a.map(String).join(' '));
 let RT=0,DS=0,RTFAIL=false;const retile=()=>{RT++;if(RTFAIL)throw new Error('rt')},drawSave=()=>{DS++};
 const satNeed=()=>null,satHave=()=>0,satSave=async()=>{},SATP=new Map();let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d');return true},ctrSaid=ok=>ok?'':' (contour script not cached)';
-const EL={mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''},satsave:{hidden:true}},$=id=>EL[id];
+const EL={retry:{hidden:true},mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''},satsave:{hidden:true}},$=id=>EL[id];
 const focusCounty=()=>C,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],DEMP=new Map(),demHave=()=>0,map=null;
 const reset=()=>{STORE.clear();PACKS.clear();NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';LS.clear();FETCH.length=0;SAY.length=0;WARN.length=0;PUTFAIL=ONFAIL=GETMOD=PUTDROP=PUTNULL=AFTERPUT=DELFAIL=null;
   LSFAIL=null;HANG=null;GONE=0;STUCK=false;Object.assign(WAIT,{read:3e4,write:12e4,again:5e3,est:5e3});DB='db';RT=DS=0;RTFAIL=false;RANGE=true;DP=null;DEMS=0;DEMREJ=DEMWHYT=false;REALTX=false;OFFLINE=false;FILES0();EST=async()=>({quota:1e12,usage:0})};
@@ -27783,6 +27784,28 @@ reset();{let n=0;GETMOD=f=>{if(f==='o1.pmtiles'&&STORE.has(f)&&++n>1)SLOW()};ok=
 for(const off of [true,false]){reset();OFFLINE=off;rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);GETMOD=SLOW;const l=await refresh([C],new Set(['053']));t('a saved county too slow at open'+(off?', offline':''),l.join()==='Jackson'&&FETCH.length===0&&both()&&!NEEDUP.size&&/^Your saved Jackson County map couldn’t be opened/.test(slowMsg(l)))}
 reset();rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);await firstOpen([C]);t('the first list of saved counties: made from the files, all kept',both()&&LS.get('wiMapSaved')==='["053"]');
 reset();rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);{let n=0;const K=STORE.keys;STORE.keys=function(){if(!n++)SLOW();return K.call(this)};await firstOpen([C]);delete STORE.keys;t('that list can’t be made at this open: no saved file is deleted',both()&&!LS.has('wiMapSaved'))}
+// Opening the map: nothing it waits for can hold it for good.
+Object.assign(OPEN,{db:30});reset();CNT=()=>1;t('storage that answers is used',!!await openDb()&&!DBSLOW);
+{let late;IDB=()=>new Promise(f=>{late=f});const a=await quick(openDb()),d=DBO();late(d);await new Promise(f=>setTimeout(f,0));t('storage that never opens: the map goes on without it, and one that comes late is closed',a===null&&DBSLOW&&d.closed===1);
+ const e=DBO();IDB=async()=>e;CNT=()=>NEVER;const b=await quick(openDb());t('storage that opens but never answers: the same',b===null&&DBSLOW&&e.closed===1);
+ IDB=async()=>{throw new Error('SecurityError')};const c=await openDb();t('no storage in this browser: not called slow',c===null&&!DBSLOW);IDB=async()=>DBO();CNT=()=>1}
+reset();rec('b1.pmtiles',SHA);DB=null;{const l=await refresh([C],new Set(['053']));t('storage didn’t open: a saved county isn’t downloaded again, and is said',l.join()==='Jackson'&&FETCH.length===0&&!NEEDUP.size&&PACKS.size===0)}
+reset();DB=null;DBSLOW=true;ok=await saveCounty(C,false);t('a Save then names the cause ('+last()+')',ok===false&&last()===CS+'this device’s storage didn’t open; reload the page and try again.');
+LS.set('wiMapSaved','["053"]');await quick(removeCounty(C));t('a Remove then isn’t called done ('+last()+')',/hasn’t deleted all its files yet/.test(last()));DBSLOW=false;
+// The list of counties: with a saved one it waits less, then the kept list; without one it waits longer.
+const ML=DATA+'manifest.json',MT='{"counties":[]}',mrec=()=>STORE.set('manifest.json',{file:'manifest.json',blob:new Blob([MT])});Object.assign(OPEN,{kept:40,man:200});
+reset();FILES[ML]=()=>NEVER;mrec();LS.set('wiMapSaved','["053"]');{const m=await quick(manifest('db'),150);t('the list never comes: the kept one, not fresh',m&&Array.isArray(m.counties)&&!m.fresh)}
+reset();FILES[ML]=()=>NEVER;{const a=await quick(manifest('db').catch(e=>e),100),b=await quick(manifest('db').catch(e=>e));t('nothing saved: a longer wait, then an end',a==='hung'&&b instanceof Error)}
+reset();FILES[ML]=()=>({ok:true,status:200,text:()=>NEVER});mrec();LS.set('wiMapSaved','["053"]');{const m=await quick(manifest('db'),150);t('a list that starts and stops: the same',m&&!m.fresh&&Array.isArray(m.counties))}
+reset();FILES[ML]=()=>({ok:true,status:200,text:async()=>MT});{const m=await manifest('db');t('a list that comes: fresh, and kept',m.fresh===true&&STORE.has('manifest.json'))}delete FILES[ML];
+// The update of a saved county: a file that hangs, or all of them too slow: the copy that is here is shown, marked.
+Object.assign(OPEN,{file:40,all:3e4});reset();recPM('b1.pmtiles','old');recPM('o1.pmtiles','old');FILES[DATA+'b1.pmtiles']=()=>NEVER;FILES[DATA+'o1.pmtiles']=()=>NEVER;await quick(refresh([C],new Set(['053'])));
+t('an update that hangs: the copy that is here is shown, marked',PACKS.size===2&&NEEDUP.has('053')&&STORE.get('b1.pmtiles').version==='old');
+OPEN.all=-1;reset();recPM('b1.pmtiles','old');recPM('o1.pmtiles','old');await quick(refresh([C],new Set(['053'])));t('all the time for updates is used up: nothing more is asked for',PACKS.size===2&&NEEDUP.has('053')&&FETCH.length===0);OPEN.all=3e4;
+// The start: a long one says so, a broken one ends in words.
+{OPEN.say=20;const O='Opening the land map…';reset();EL.mstat.textContent=O;let end;START=()=>new Promise(f=>{end=f});const p=startMap();await new Promise(f=>setTimeout(f,60));t('a long start says so',last()==='Still opening the land map. Your signal may be weak.');end();await p;
+ reset();EL.mstat.textContent=O;START=async()=>{};await startMap();await new Promise(f=>setTimeout(f,60));t('a quick one says nothing',SAY.length===0);
+ const E=console.error;console.error=()=>{};EL.retry.hidden=true;START=async()=>{throw new Error('boom')};await startMap();console.error=E;t('a start that breaks: said, with Try again, and the plain map',/^Couldn’t open the land map\. Try again, or reload the page\.$/.test(last())&&EL.retry.hidden===false&&PLAINS===1);EL.mstat.textContent=''}
 // The phone slept: its timers all fire late, at once. That is no stall: the wait starts again; a real one still ends it.
 {let n=0;const N0=Date.now;let J=0;Date.now=()=>N0()+J;limit(()=>{n++},60);J=6e5;await new Promise(f=>setTimeout(f,90));const a=n;await new Promise(f=>setTimeout(f,90));t('a phone that slept gets its whole wait again, once ('+a+','+n+')',a===0&&n===1);
  const c=limit(()=>{n++},20);c();await new Promise(f=>setTimeout(f,50));t('a wait that is over is over',n===1);Date.now=N0}
@@ -27833,7 +27856,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "download failure not logged": ("console.warn('Save download failed:',e&&e.name,e&&e.message);", ""),
         "being-updated wording lost": ("say(/ (size|checksum|404|410)$/.test(e&&e.message||'')?", "say(false?"),
         "best-effort write throws": ("if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}", "if(db)await tx(db,'readwrite',s=>s.put(rec));return blob}"),
-        "refresh without keep": ("const kp={stale:true};try{await openPacks(c,null,0,kp)}", "const kp={};try{await openPacks(c)}"),
+        "refresh without keep": ("const kp={stale:true,until};try{await openPacks(c,upd,OPEN.file,kp)}", "const kp={};try{await openPacks(c)}"),
         "no older copy offline": ("if(keep&&keep.stale&&have&&have.blob&&", "if(false&&keep&&keep.stale&&have&&have.blob&&"),
         "same-version broken record used": ("keep.stale&&have&&have.blob&&have.version!==info.sha256", "keep.stale&&have&&have.blob"),
         "older ownership file": ("const k=keep&&keep.stale&&f!==c.base&&f!==c.overlays?", "const k=false?"),
@@ -30268,9 +30291,9 @@ OFF1C_MUTANTS = {
     "OFF1d: a saved copy that stalls is said as unreadable, after the fallback": ("if(slow)badSay(c,true)}}", "if(slow)badSay(c)}}"),
     "MP2: only a stalled read is an error": ("if(!gave)gave=err;continue}", "if(err.name==='TimeoutError')gave=err;continue}"),
     "MP2: what is missing isn't tried again": ("LOSTT=setTimeout(", "LOSTT=0&&setTimeout("),
-    "MP2: said at once, before a try": ("LOSTS=false;", "LOSTS=true;"),
+    "MP2: said at once, before a try": ("if(LOSTN){LOSTS=true;lostDraw()}", "{LOSTS=true;lostDraw()}"),
     "MP2: asked without a signal": ("if(document.hidden||!onLine()){", "if(document.hidden){"),
-    "MP2: it never stops": ("LOSTN>=LOST_MAX", "false"),
+    "MP2: it never stops": ("LOST_MAX=10,", "LOST_MAX=1e9,"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;\n", ""),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
     "OFF1d: a stalled range fallback is waited for": ("try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
@@ -30456,7 +30479,7 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);GEN++;WL.mmoveend({});T('MP2 tiles of an older map (a Save, Try again) are forgotten',B().hidden);
-   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(150);const n3=REQ.bD;await sleep(40);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
+   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(400);const n3=REQ.bD;await sleep(60);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
    rs();{const ac=new AbortController();ac.abort();FAIL.add('bD');FAIL.add('bW');await L.lostTile({url:`wi://base/0/0/0?g=${GEN}`},ac).catch(()=>{});await sleep(25);T('MP2 a tile the map gave up on isn’t missing',B().hidden)}
    rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='')}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.

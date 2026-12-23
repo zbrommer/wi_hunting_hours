@@ -16,7 +16,7 @@ function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=fals
 
 async function start(){plainEnd();
   $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
-  if(!DB)try{DB=await idb()}catch(e){}
+  if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;plainMap();return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
   NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
@@ -48,8 +48,9 @@ async function start(){plainEnd();
   const demReady=demSetup(sv);
   // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
   // or one that couldn't be opened marks the county not up to date (NEEDUP: #saved, #mstat, the Save button updates it).
-  const late=[];
-  for(const c of have)if(sv.has(c.fips)){const kp={stale:true};try{await openPacks(c,null,0,kp)}catch(e){if(e&&e.message==='idb unread'){late.push(c.name);console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
+  // MP2: a storage that didn't open says nothing about what is saved: nothing is downloaded again for it. The updates have a limit (OPEN); then the copies that are here are shown.
+  const late=[],until=Date.now()+OPEN.all;let up=false;const upd=()=>{if(!up){up=true;say('Updating your saved county maps…')}};
+  for(const c of have)if(sv.has(c.fips)){if(!DB){late.push(c.name);continue}const kp={stale:true,until};try{await openPacks(c,upd,OPEN.file,kp)}catch(e){if(e&&e.message==='idb unread'){late.push(c.name);console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
     if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
     if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
   RANGE=await probeRange();
@@ -123,8 +124,12 @@ function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})
 function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
   c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;
   CSEEN.add(c.fips);countEv('map-county-'+c.fips,'Map county '+c.fips)}
-$('retry').addEventListener('click',start);
-if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
+// MP2: a start that takes long says so, and one that breaks before there is a map ends in words and Try again, never in a blank page.
+async function startMap(){const off=limit(()=>{if($('mstat').textContent==='Opening the land map…')say('Still opening the land map. Your signal may be weak.')},OPEN.say);
+  try{await start()}catch(e){console.error('Land map not opened:',e);if(!map||PLAIN){say('Couldn’t open the land map. Try again, or reload the page.');$('retry').hidden=false;try{plainMap()}catch(x){console.warn('Plain map not drawn:',x)}}}
+  finally{off()}}
+$('retry').addEventListener('click',startMap);
+if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else startMap();
 // FT1b: a first visit loads this page and MapLibre before the service worker has it, so nothing of them would be there with no
 // signal. Once a worker runs (and again when a new one takes over) it is asked to keep them (sw.js keepMap; no request of its
 // own when it has them; keep-map-new: this visit's address isn't the plain one, so the browser's copy of that may be old). The fonts are asked for apart, on the website only. Not in the iPhone app: its page is in the app, not on https.
