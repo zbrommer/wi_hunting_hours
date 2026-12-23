@@ -20,11 +20,13 @@
 // bump would delete the cached map page and vendor files that let a hunter open saved counties offline. The wind file
 // (/map/wx/, WX1) is the same.
 const CACHE = 'wi-v6';
-const CORE = ['./', 'questions/', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}));
+  // By itself: addAll keeps nothing when one address fails, and a new page can still be missing while a deploy runs.
+  e.waitUntil(caches.open(CACHE).then(c => c.add('questions/')).catch(() => {}));
 });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))

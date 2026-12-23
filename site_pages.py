@@ -96,6 +96,12 @@ def questions(ctx: dict) -> Page:
     return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", main, [faq_ld(faq)])
 
 
+MOVED = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>__TITLE__</title>
+<link rel="canonical" href="__URL__"><meta http-equiv="refresh" content="0;url=__TO__">
+</head><body><p><a href="__TO__">__TITLE__</a></p></body></html>
+"""
+
 PAGES = [questions]   # in the order of the footer's links
 
 
@@ -108,6 +114,9 @@ def build(ctx: dict) -> list:
         out = ROOT / "dist" / p.path / "index.html"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(frame(p, live, ctx["copy"]["image_alt"]), encoding="utf-8")
+        # Its address without the last slash: CloudFront answers /questions with questions.html (only /map has a redirect there).
+        (ROOT / "dist" / (p.path.rstrip("/") + ".html")).write_text(MOVED.replace("__TITLE__", esc(p.title)).replace("__URL__", SITE + p.path)
+                                                                    .replace("__TO__", p.path.rstrip("/").rsplit("/", 1)[-1] + "/"), encoding="utf-8")
     m = ROOT / "dist" / "sitemap.xml"
     lines = "".join(f"  <url><loc>{SITE}{p.path}</loc><lastmod>{p.changed}</lastmod></url>\n" for p in live)
     m.write_text(m.read_text(encoding="utf-8").replace("</urlset>", lines + "</urlset>"), encoding="utf-8")

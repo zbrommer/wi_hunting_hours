@@ -1008,6 +1008,9 @@ check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {})
 # Don't name the Android app before the Play app is live (both store apps live first). Drop this check then.
 check("android" not in app.get("operatingSystem", "android").lower(), f"JSON-LD operatingSystem names Android before the Play app is live: {app.get('operatingSystem')!r}")
 faq = ld.get("FAQPage", {}).get("mainEntity", [])   # the questions the home page shows; check_pages holds /questions/ to its own
+# Every question of the site, on the hours page or /questions/ (FAQ7 and FAQ8 hold them wherever they are shown).
+faq_all = list({q["name"]: q for o in map(json.loads, re.findall(r'<script type="application/ld\+json">(.*?)</script>', (ROOT / "dist" / "questions" / "index.html").read_text(encoding="utf-8"), re.S))
+                if o["@type"] == "FAQPage" for q in faq + o["mainEntity"]}.values())
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
@@ -1311,6 +1314,8 @@ def check_pages():
         check(10 <= len(title) <= 60 and 50 <= len(desc) <= 155, f"{w}: title {len(title)} (10-60) or description {len(desc)} (50-155) characters")
         check(f'<link rel="canonical" href="{url}">' in t and f'<meta property="og:url" content="{url}">' in t and t.count("<h1>") == 1
               and not re.search(r"__[A-Z]", t), f"{w}: its own address in canonical and og:url, one h1, no unfilled placeholder")
+        moved = (ROOT / "dist" / (path.rstrip("/") + ".html")).read_text(encoding="utf-8")
+        check(f'content="0;url={path}"' in moved and f'<link rel="canonical" href="{url}">' in moved, f"{w}: its address without the last slash leads here")
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
@@ -1331,7 +1336,8 @@ def check_pages():
     for off in (False, True):
         a = build.fill_seo(tp, {**copy, "home_drops_both": off})
         check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
-    check("'questions/'," in (ROOT / "src" / "sw.js").read_text(encoding="utf-8").split("const CORE", 1)[1].split("\n")[0], "sw.js keeps /questions/ for no signal")
+    check(".then(c => c.add('questions/')).catch(() => {})" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
+          "sw.js keeps /questions/ for no signal, apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
     css = sp.src("site.css")
     root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
     night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
@@ -1390,8 +1396,8 @@ def check_faq7_late_season():
     sunrise app?" says where the page's times come from, the teal entry says what happens after teal, and the
     late-December entry is measured against the charts (faq7_drift). FAQ text carries no calendar date except the
     usual early teal dates, so no season date can go stale here (season dates live in data/season-dates.json)."""
-    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
-    check(len(by_q) == len(faq) and len(faq) >= 17, f"FAQ7: expected at least 17 FAQ entries with distinct questions, got {len(faq)}")
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq_all}
+    check(len(by_q) >= 17, f"FAQ7: expected at least 17 FAQ entries with distinct questions, got {len(by_q)}")
 
     def one(word):
         hits = [(n, a) for n, a in by_q.items() if word in n]
@@ -1441,7 +1447,7 @@ def check_faq7_late_season():
     # No calendar dates in the FAQ besides the usual early teal dates (TEAL_USUAL, Sept 1-9).
     months = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec"
     date_re = rf"\b(?:{months})\.? \d{{1,2}}(?!\d)(?:\s*[–-]\s*\d{{1,2}}(?!\d))?|\b\d{{1,2}}(?:st|nd|rd|th)? (?:of )?(?:{months})\b|\b\d{{1,2}}/\d{{1,2}}\b"
-    dated = [m.group(0) for q in faq for m in re.finditer(date_re, q["name"] + " " + q["acceptedAnswer"]["text"])]
+    dated = [m.group(0) for q in faq_all for m in re.finditer(date_re, q["name"] + " " + q["acceptedAnswer"]["text"])]
     check(dated == ["September 1–9"], f"FAQ7: the FAQ's only calendar date is the usual early teal 'September 1–9', got {dated}")
     clock = re.findall(r"\d{1,2}:\d\d|\b\d{1,2}\s*[ap]\.?m\b", " ".join(by_q) + " " + " ".join(by_q.values()), re.I)
     check(not clock, f"FAQ7: the FAQ gives no clock times (they depend on the spot), got {clock}")
@@ -1584,7 +1590,7 @@ def check_faq8_land_map():
     or kept is privacy.html's own text, whole sentences word for word (that wording is the promise; change privacy.html
     first, then copy it here). The entries say "land map", name no store app or device, make no "only" / "first"
     claim (other free parcel maps exist) and never call a line exact or a spot open."""
-    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq_all}
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     bad = faq8_problems(by_q, pv, mp_src)
     for b in bad:
