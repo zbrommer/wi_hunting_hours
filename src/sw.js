@@ -133,7 +133,8 @@ self.addEventListener('fetch', e => {
       let done = false;
       const fromCache = () => caches.match(key);
       const timer = setTimeout(() => fromCache().then(r => { if (r && !done) { done = true; resolve(r); } }), 4000);
-      net.then(r => { if (!done) { done = true; clearTimeout(timer); resolve(r); } },
+      // A server error (5xx) gives way to the kept copy when there is one; any other answer, a 404 too, is shown as it is.
+      net.then(r => (r.status >= 500 ? fromCache().catch(() => {}) : Promise.resolve()).then(k => { if (!done) { done = true; clearTimeout(timer); resolve(k || r); } }),
         () => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
     }));
   } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
