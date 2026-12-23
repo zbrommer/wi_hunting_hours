@@ -73,7 +73,8 @@ function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg|
 // (pinAim), so wind that comes late never does. The same room is left above; where both don't fit the pin rests as without wind.
 const lowRects=()=>[...document.querySelectorAll('.col>*,.maplibregl-ctrl-top-right,.lcol>*,#cbar')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
 // The part of the map nothing covers, less a label's half width: [west, south, east, north], or null where that is too small to matter.
-function lblSight(){const m=map.getContainer(),p=padNow||{left:0,right:0,bottom:0},x0=p.left+50,x1=m.clientWidth-p.right-50,y0=topY()+20,y1=m.clientHeight-p.bottom-20;if(!(x1>x0&&y1>y0))return null;const a=map.unproject([x0,y1]),b=map.unproject([x1,y0]);return [a.lng,a.lat,b.lng,b.lat]}
+function sightPx(){const m=map.getContainer(),p=padNow||{left:0,right:0,bottom:0},x0=p.left+50,x1=m.clientWidth-p.right-50,y0=topY()+20,y1=m.clientHeight-p.bottom-20;return x1>x0&&y1>y0?[x0,y0,x1,y1]:null}
+function lblSight(){const q=sightPx();if(!q)return null;const [x0,y0,x1,y1]=q,a=map.unproject([x0,y1]),b=map.unproject([x1,y0]);return [a.lng,a.lat,b.lng,b.lat]}
 // The number of the ownership shape drawn at a place in sight, or null: lblThin tells one block of public land from the next by it.
 function blockAt(x,y){try{const f=map.queryRenderedFeatures(map.project([x,y]),{layers:['hit-own']})[0];return f?f.properties.o:null}catch(e){return null}}
 // What the wind tag must not go behind (windPlace): those, the header, the search box's row, and a panel that stands beside the map.

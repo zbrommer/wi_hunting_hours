@@ -24763,6 +24763,10 @@ credMap();HK.movestart({});t('the page moving the map folds nothing',F===0&&!BEG
 {const f=(t,x,y,r)=>({geometry:{type:'Point',coordinates:[x,y]},properties:{t,r}}),v=[-90.6,44.2,-90.4,44.4],n=(o,k)=>o.features.filter(q=>q.properties.t===k).length,P=[];for(let i=0;i<9;i++)for(let j=0;j<9;j++)P.push(f('FOREST',-90.6+i*.025,44.2+j*.025,2),f('A',-90.6+i*.025,44.2+j*.025,0));
  const pts=o=>o.features.filter(q=>q.properties.r).map(q=>q.geometry.coordinates.join()).join('|'),a=lblThin({features:P},13,v);t('a block in sight has one or two names, never none: '+n(a,'FOREST'),n(a,'FOREST')>=1&&n(a,'FOREST')<=2);
  {const U=LBLUP,Q=[0,1,2,3,4].map(i=>f('Eau Claire\nCounty Forest',-90.59+i*.045,44.21+i*.045,1)),o=lblThin({features:Q},13,v,x=>x);t('a forest of five blocks says its name once in sight',o.features.length===1);LBLUP=U}
+ // Where a town's name took the room of that one label, the next block gets the name; a name that is up is left alone, and three tries are all for one screen.
+ {const U=LBLUP,Q=[0,1,2,3,4].map(i=>f('EAU CLAIRE COUNTY FOREST',-90.59+i*.045,44.21+i*.045,1)),was=[];let up=false,on=true;LBLUP=new Set();const draw=()=>{const o=lblThin({features:Q},13,v,x=>x);was.push(o.features.map(q=>q.geometry.coordinates.join()).join('|'))};
+  lblOn=()=>on;refreshLabels=()=>{draw();LBLR={k:1}};LBLS=true;LBLR={k:1};LMAP={getZoom:()=>13,isSourceLoaded:()=>true,queryRenderedFeatures:()=>up?[{properties:{t:Q[0].properties.t}}]:[]};draw();on=false;forestLook();t('names left out at this zoom: no try used',was.length===1);on=true;
+  forestLook();t('no room for its name: the next block says it',was.length===2&&was[1]&&was[1]!==was[0]);up=true;forestLook();t('its name is up: nothing moves',was.length===2);up=false;for(let i=0;i<9;i++)forestLook();t('three tries at most, each another block',was.length===4&&new Set(was).size===4);LBLNO=new Set();LBLNT=0;LBLUP=U}
  const v2=v.map((x,i)=>i%2?x:x+.04),b=lblThin({features:P},13,v2),first=pts(a).split('|')[0];t('a label that is up stays up',pts(b).includes(first)||!(+first.split(',')[0]>=v2[0]));LBLUP=new Set();
  const c=lblThin({features:P},16,v);t('from z16 every lot keeps its owner, public land is still thin',n(c,'A')===81&&n(c,'FOREST')<81);const s=lblThin({features:[f('SMALL',-90.55,44.25,1),f('FAR',-89,44,1)]},13,v);t('a small block and one out of sight keep theirs',s.features.length===2);
  const X=[f('STATE',-90.5,44.3,2),f('STATE',-90.5+250/(512*2**16/360),44.3,2)],w=[-90.51,44.295,-90.49,44.305],two=(x)=>x>-90.5?2:1;t('two blocks side by side each keep their name, one block does not say it twice',lblThin({features:X},16,w,two).features.length===2&&lblThin({features:X},16,w,()=>1).features.length===1&&lblThin({features:X},16,w,()=>null).features.length===1);LBLUP=new Set();
@@ -24867,7 +24871,8 @@ def check_mp1():
     # The tag's surroundings, the first tap, the names once per block, miles: the page's own code on made-up places.
     cutl = lambda a: mp_src[mp_src.index(a):mp_src.index("\n", mp_src.index(a))] + "\n"
     small = MP1_SMALL.replace("/*CODE*/", cutl("const lowRects=") + cutl("const tagRects=") + mp_src[mp_src.index("let CREDT=0"):mp_src.index("\n", mp_src.index("function credMap("))] + "\n"
-                              + mp_src[mp_src.index("const LBLREP="):mp_src.index("function refreshLabels()")] + cutl("const secMi=") + cutl("const miTxt="))
+                              + mp_src[mp_src.index("const LBLREP="):mp_src.index("function refreshLabels()")]
+                              + "let LMAP=null,LBLS=false,LBLR=null,lblOn=null,refreshLabels=null;\n" + re.sub(r"(?<![.\w])map\b", "LMAP", re.search(r"function forestLook\(\)\{.*?\n  LBLNT\+\+[^\n]*", mp_src, re.S).group(0)) + "\n" + cutl("const secMi=") + cutl("const miTxt="))
     check(re.sub(r"\s", "", cutl("const miTxt=")) in re.sub(r"\s", "", html), "MP1: distances to a zone or area line are in the hours page's words")
     sr = node_many(node, [small, small.replace("$('toprow'),", ""), small.replace("rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2", "rank=f=>1"), small.replace("q[2]!==o?near:d", "q[2]!==o?d:d")])
     check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
@@ -26630,12 +26635,12 @@ timed(check_ly6c)
 
 
 WL1_RIV = r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};console.warn=x=>r.push(x);let map=null,SI=null;const lblSight=()=>SI;
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};console.warn=x=>r.push(x);let map=null,SI=null,TOPO='map';const sightPx=()=>SI;
 /*CODE*/
 // A river from screen px (x to the right, y down, 0,0 = the middle) at a zoom, near the middle of the state.
 const LO=-90,LA=44.5,K=z=>512*2**z/360,my=y=>-Math.log(Math.tan(Math.PI/4+y*Math.PI/360))*180/Math.PI,ll=(z,[x,y])=>[LO+x/K(z),Math.atan(Math.sinh(-(my(LA)+y/K(z))*Math.PI/180))*180/Math.PI],px=(z,[x,y])=>[(x-LO)*K(z),(my(y)-my(LA))*K(z)];
-const sight=(z,w=145,h=300,dx=0)=>{const a=ll(z,[-w+dx,h]),b=ll(z,[w+dx,-h]);return [a[0],a[1],b[0],b[1]]},R=(n,z,f,a=-400,b=400)=>{const c=[];for(let x=a;x<=b;x+=3)c.push(ll(z,f(x)));return {properties:{name:n},geometry:{type:'LineString',coordinates:c}}};
-const fresh=()=>{RIVAT=new Map();RIVN=new Map();RIVC=new Map()},N=(fs,z,v)=>{fresh();return rivNames(fs,z,v||sight(z)).features},wave=(a,l)=>x=>[x,a*Math.sin(x/l*2*Math.PI)];
+const sight=(z,w=145,h=300,dx=0,b=0)=>({at:ll(z,[dx,0]),w,h,b}),R=(n,z,f,a=-400,b=400)=>{const c=[];for(let x=a;x<=b;x+=3)c.push(ll(z,f(x)));return {properties:{name:n},geometry:{type:'LineString',coordinates:c}}};
+const fresh=()=>{RIVAT=new Map();RIVC=new Map()},N=(fs,z,v)=>{fresh();return rivNames(fs,z,v||sight(z)).features},wave=(a,l)=>x=>[x,a*Math.sin(x/l*2*Math.PI)];
 // How sharply the letters' line turns within 18 px, and how long it is.
 const bend=(f,z)=>{const p=f.geometry.coordinates.map(c=>px(z,c));let m=0,l=0;for(let i=1;i<p.length;i++)l+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);for(let i=6;i<p.length;i++){const g=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]),d=Math.abs(g(p[i-3],p[i])-g(p[i-6],p[i-3]))*180/Math.PI;m=Math.max(m,Math.min(d,360-d))}return [m,l]};
 for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('z'+z+' straight: once, along it',o.length===1&&o[0].geometry.type==='LineString'&&bend(o[0],z)[1]>='Straight River'.length*o[0].properties.s*.6);
@@ -26647,12 +26652,24 @@ for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('
  const [k]=N([R('Duck Creek',14,x=>[x,0])],14),[v]=N([R('Duck River',14,x=>[x,0])],14);t('a creek has smaller letters, closer together',k.properties.s<v.properties.s&&k.properties.c===1&&v.properties.c===0)}
 {const at=x=>N([R('Side River',14,y=>[x,y].map((q,i)=>i?q:q+60*Math.sin(y/25)),-300,300)],14)[0];t('beside it, toward the middle of the screen',N([R('Short River',14,y=>[-130,y],-20,20)],14)[0].properties.a==='left'&&N([R('Short River',14,y=>[130,y],-20,20)],14)[0].properties.a==='right'&&!!at(0))}
 {const f=R('Long River',14,x=>[x,x*.2],-900,900),z=14;fresh();const a=px(z,rivNames([f],z,sight(z)).features[0].geometry.coordinates[0]),b=px(z,rivNames([f],z,sight(z,145,300,25)).features[0].geometry.coordinates[0]);t('a small move: the name stays where it is',Math.hypot(a[0]-b[0],a[1]-b[1])<45)}
-// The second look: a name nothing drew goes to its next place, as often as it has places, then rests.
-{const z=14;let SET=0,ON=[],BASE=true;SI=sight(z);fresh();RIVK='';const F=[R('Long River',z,x=>[x,x*.2]),R('Other River',z,x=>[x,150])];
- map={getSource:k=>k==='riv'?{setData:()=>{SET++}}:null,isSourceLoaded:k=>k==='base'?BASE:true,getZoom:()=>z,getBounds:()=>({getWest:()=>SI[0],getSouth:()=>SI[1],getEast:()=>SI[2],getNorth:()=>SI[3]}),querySourceFeatures:()=>F,queryRenderedFeatures:()=>ON.map(n=>({properties:{t:n}}))};
- BASE=false;rivDraw();t('the base map not in yet: nothing',SET===0);BASE=true;rivDraw();const p0=JSON.stringify(RIV.features[0].geometry),q0=JSON.stringify(RIV.features[1].geometry);t('drawn',SET===1&&RIV.features.length===2);
- ON=['Long River','Other River'];rivDraw();rivDraw();t('all of them up: nothing more to do',SET===1);ON=['Other River'];rivDraw();t('one without room tries its next place, the other stays',SET===2&&JSON.stringify(RIV.features[0].geometry)!==p0&&JSON.stringify(RIV.features[1].geometry)===q0);
- for(let i=0;i<9;i++)rivDraw();t('never more tries than places',SET<=RIVTRY)}
+// "Ahead is up": the map turned a quarter, so what is far to the east is far up on the screen; the letters still fit the turned screen, and one that is only in the north-up box isn't named.
+{const z=14,v=sight(z,145,300,0,90),turn=([x,y])=>[y,-x],o=N([R('Tall River',z,x=>[x,20],-280,280)],z,v),p=o.length===1?o[0].geometry.coordinates.map(c=>turn(px(z,c))):[];
+ t('turned: named, inside the turned screen',o.length===1&&o[0].geometry.type==='LineString'&&p.every(([x,y])=>Math.abs(x)<=146&&Math.abs(y)<=301));t('turned: what is beside the turned screen has no name',N([R('Side River',z,x=>[x,250],-140,140)],z,v).length===0&&N([R('Side River',z,x=>[x,250],-140,140)],z).length===1)}
+// The second look: a name nothing drew goes to its next place, as often as it has places, then rests; the names that are up stay.
+{const z=14;let SET=0,ON=[],BASE=true,MID=[0,0],LAY={},F=[R('Long River',z,x=>[x,x*.2]),R('Other River',z,x=>[x,150]),R('Third River',z,x=>[x,-150])];SI=[50,20,340,620];fresh();RIVK='';
+ const G=i=>JSON.stringify(RIV.features[i].geometry),mv={type:'moveend'};
+ map={getSource:k=>k==='riv'?{setData:()=>{SET++}}:null,isSourceLoaded:k=>k==='base'?BASE:true,getZoom:()=>z,getBearing:()=>0,getContainer:()=>({clientWidth:390,clientHeight:640}),unproject:([x,y])=>{const p=ll(z,[x-195+MID[0],y-320+MID[1]]);return {lng:p[0],lat:p[1]}},
+  getLayer:()=>LAY,getLayoutProperty:()=>undefined,querySourceFeatures:()=>F,queryRenderedFeatures:()=>ON.map(n=>({properties:{t:n}}))};
+ BASE=false;rivDraw();t('the base map not in yet: nothing',SET===0);BASE=true;rivDraw();const p0=G(0),q0=G(1);t('drawn',SET===1&&RIV.features.length===3);
+ ON=['Long River','Other River','Third River'];rivDraw();rivDraw();t('all of them up: nothing more to do',SET===1);
+ ON=['Other River','Third River'];rivDraw();const p1=G(0);t('one without room tries its next place, the other stays',SET===2&&p1!==p0&&G(1)===q0);
+ ON=['Long River','Other River'];const s2=SET,t2=G(2);rivDraw();t('another one tries: the one that found its place stays there',SET===s2+1&&G(0)===p1&&G(1)===q0&&G(2)!==t2);
+ RIVG++;ON=['Long River','Other River','Third River'];const t3=G(2);rivDraw();t('more of the base map came: every name stays',G(0)===p1&&G(1)===q0&&G(2)===t3);
+ // Satellite leaves these names out up close: no place is used up, and they are there again on Map.
+ LAY={maxzoom:14};ON=[];const s3=SET;for(let i=0;i<9;i++)rivDraw();t('Satellite, names left out: no tries used up',SET===s3&&G(0)===p1);LAY={};
+ ON=[];for(let i=0;i<20;i++)rivDraw();t('never more tries than places',SET-s3<=3*RIVTRY);
+ // A jump ends before the new place's tiles are here: the list made then is made again once they are.
+ MID=[4000,0];rivDraw(mv);t('a jump: nothing of the old place',RIV.features.length===0);F=[R('New River',z,x=>[x+4000,x*.2])];rivDraw();t('a jump: the new place has its names',RIV.features.length===1&&RIV.features[0].properties.t==='New River')}
 console.log(JSON.stringify(r));"""
 
 
