@@ -374,8 +374,9 @@ function landHtml(lat,lng){
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
     if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
     // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
-    // because no private parcel speaks against it (dnrVerdict).
-    if(map.getZoom()<12){highlight({});return ovLoaded()?closer:noDataHtml(cn,'wait')}}
+    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
+    if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];highlight(z.length?{closed:z[0].name}:{});
+      return z.length?'<h3>Land</h3><div class="land">'+z.map(q=>closedCard(q)).join('')+'</div>'+closer.replace(/^.*?class="sub"/,'<p class="warn"'):ovLoaded()?closer:noDataHtml(cn,'wait')}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
@@ -540,7 +541,7 @@ function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l
 // card's title is the land's ("Coon Fork County Forest", "Private land"). Runs after every write in the panel (the observer), so no caller can forget it.
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
 // The words under "Land details": what is in it. Written only when they change (the observer sees this write too).
-function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')?['More hours','coordinates']:[u&&u.textContent,o&&'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
+function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
   const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);

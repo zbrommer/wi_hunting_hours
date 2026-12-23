@@ -14,6 +14,7 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 // (~100 m borders, countyAt) or a parcel is under it.
 const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
+const nearState=(lat,lng)=>!!map&&map.getZoom()<12&&borderKm(lat,lng,()=>true)<=EDGE_KM;
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
@@ -88,7 +89,9 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
-  if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>'+(mk?'<div id="mkbox"></div>':'');spotHead('Outside Wisconsin',ll);if(mk)markPanel(mk,'Outside Wisconsin',ll);highlight({});return}
+  // Close to the border and below z12 the tiles may leave out the lot that would say it is in Wisconsin (parcelUnder): zoom in, not "outside".
+  if(!inState(lat,lng)){const at=nearState(lat,lng),t=at?'At the state line':'Outside Wisconsin';box.innerHTML=(at?'<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>':'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
+    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotView(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',

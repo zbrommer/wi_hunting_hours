@@ -3766,7 +3766,7 @@ console.log(JSON.stringify(r));""")
 # (Iron) read "outside Wisconsin" with no hours or land. Both maps count a spot as in Wisconsin when it is in the outline
 # or in a county (~100 m borders; the land map also when a parcel is under the tap), and the area / zone stay right there.
 _sh = mp_src[mp_src.index("function show(lat,lng,why,acc){"):mp_src.index("// ---- WX1: wind at the spot")]
-check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
+check("if(!inState(lat,lng)){const at=nearState(lat,lng)," in _sh and "box.innerHTML=(at?'<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type=\"button\" class=\"qbtn\" data-zoomin>Zoom in here</button>':'<p>That spot is outside Wisconsin.</p>')" in _sh and "inLand(" not in _sh,
       "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
 _tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
 _mr = _tp[_tp.index("function mapResult(){"):]
@@ -3779,13 +3779,16 @@ if node:
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
            + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
-              else "const inState=()=>false;\n"))
+              else "const inState=()=>false;\n") + re.search(r"\nconst nearState=.*?\n", mp_src).group(0))
     _js = "let map=null;const PZ=10;\n" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
 const H=[46.43884,-90.17660];
 t('hurley outline is the cause',!inLand(H[0],-H[1]));
 t('hurley in state',inState(H[0],H[1]));
+// Just past a county's simplified border: below z12, where a small lot may not be in the tiles, "zoom in"; from z12, or well away from the border, "outside".
+let E=null;for(let d=0;d<400&&!E;d++){const x=H[1]+d*5e-5;if(!inState(H[0],x))E=x}
+for(const [z,want] of [[8,true],[10,true],[11.9,true],[12,false],[14,false]]){map={getZoom:()=>z,getLayer:()=>null};t('state edge at z'+z,!!E&&!inState(H[0],E)&&nearState(H[0],E)===want);t('Michigan at z'+z,!nearState(46.50,-90.10))}map=null;
 t('hurley county',countyAt(H[0],H[1])==='Iron');
 t('hurley area/zone',inNorth(H[0],-H[1])&&zoneFor(-H[1])==='D');
 // Still outside: Michigan across the river, Lake Superior, Iowa, Minnesota.
@@ -9017,7 +9020,13 @@ def check_mbc1_client():
     check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="land" id="landrow"')[1][:900],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
     _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
-    check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
+    _mt = re.search(r"<title>(.*?)</title>", mp_src).group(1)
+    _md = re.search(r'<meta name="description" content="([^"]*)">', mp_src).group(1)
+    check(_mt == "Wisconsin Hunting Land Map: Public Land, Property Lines" and len(_mt) <= 60 and 70 <= len(_md) <= 160 and f'property="og:title" content="{_mt}"' in mp_src and f'property="og:description" content="{_md}"' in mp_src
+          and '<meta property="og:image" content="https://wishootinghours.com/icons/og.png">' in mp_src and '<meta name="application-name" content="WI Shooting Hours">' in mp_src
+          and '<meta name="apple-mobile-web-app-title" content="WI Hours">' in mp_src and "d:'From county tax maps, up close; not a survey'" in mp_src,
+          "map page: the search title and description, the same in the share tags, the shared picture, the saved app's name (WI Hours, not the title), and 'not a survey' beside Property lines")
+    check( 'aria-label="Land map of Wisconsin"' in mp_src
           and '<h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>' in mp_src
           and bool(_mm) and '<p class="fine" id="covm"></p>' in _mm.group(0)
           and "$('covm').textContent=$('cov').textContent+'.';" in mp_src,
@@ -22756,7 +22765,7 @@ const resized=()=>{VW=CW;VH=CH;ON.resize()};
 const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){this.p={lng,lat};return this}addTo(){return this}getLngLat(){return this.p}remove(){this.gone=true}}};
 let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0,SPOTLV=null,FOLD=false;const highlight=h=>HL.push(h);
 // show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
-const inState=()=>false,countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
+const inState=()=>false,nearState=()=>false,countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
 let FIX=null;const markOpen=()=>null,gpsHold=()=>{},sendBtn=()=>{};document.querySelectorAll=()=>[];mk('tbar',{hidden:true});
 const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 // A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
@@ -23310,7 +23319,7 @@ const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COU
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
 const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
-const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
+const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,nearState=()=>false,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
             + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
@@ -24469,6 +24478,8 @@ def check_mp1():
     orange = sorted({s.strip().split("}")[-1].strip() for s in re.findall(r"([^{}]+)\{[^{}]*(?:var\(--(?:go|blaze)\)|#ff5f00)", re.sub(r"(?m)^(?::root|html).*$|^  --.*$", "", flat))})
     check(sizes <= {13, 15, 17, 22, 32, 72} and corners <= {"0", "10px", "16px", "5px", "7px", "50%", "99px"}, f"MP1: a text size or a corner outside the style: {sorted(sizes)} {sorted(corners)}")
     check(orange == sorted([".fab.go", ".pin", ".btn.go", ".night ::selection", ".chip.legal", ".lt"]), f"MP1: orange stands only on the main button, legal light and the pin: {orange}")
+    check("@container (max-width:15em){#land,.facts{display:block}" in css and "#land>h3,.panel .facts>h3{grid-column:1;" in css,
+          "MP1: Land details stands in two columns on a 320 px phone at normal text size (its 288 px are over 15 em of 17 px), and all its names look the same (.panel h3 doesn't win)")
     # Land details: its button only opens and closes it (nothing asked, counted or stored), it is closed on every new place, and the parts it holds are written whether it is open or not.
     fold = re.search(r"\$\('panel'\)\.addEventListener\('click',e=>\{const b=e\.target\.closest\('#landbtn'\);.*", mp_src).group(0)
     check(fold == "$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});"
@@ -25064,7 +25075,7 @@ console.log(JSON.stringify(r));""")
     vps = [([390, 844], 0), ([375, 667], 0), ([320, 568], 0), ([667, 375], 0), ([1280, 800], 0), ([390, 844], 1), ([320, 568], 1), ([1280, 800], 1)]
     # name: (viewport, twice the text, css, only these cases, the reason every one of them must give)
     MUTS = {
-        "buttons scroll away": ([390, 844], 0, ".go1{position:static!important}", ["legal", "gps"], "button 0: "),
+        "buttons scroll away": ([390, 844], 0, ".go1{position:static!important}", ["gps"], "button 0: "),
         "the land under the hours": ([390, 844], 0, "#panel{display:flex!important;flex-direction:column}#lead{order:9}", ["legal", "gps"], "the land: "),
         "times side by side at any size": ([320, 568], 1, ".hrs .t{grid-template-columns:1fr 1fr!important}", ["legal", "closed-tomorrow"], "cut: "),
         "the bottom bar of one height": ([390, 844], 1, "#lowbar{height:64px!important;overflow:hidden}", ["legal"], "cut: "),
@@ -26211,8 +26222,9 @@ def check_ly6e_tag():
     """LY6e, MP1: the style's name stands inside the style button (it was a tag hung on the Layers button), so large text can't run it off the screen: the button
     grows with it and clips what a word still can't fit; the zoom hint stays inside its column."""
     css = mp_src[:mp_src.index("</style>")]
-    check(re.search(r"\.fab\.sty\{position:relative;min-width:64px;[^}]*overflow:hidden\}", css) and re.search(r"\.sty span\{position:relative;width:100%;", css)
+    check(re.search(r"\.fab\.sty\{position:relative;min-width:56px;[^}]*overflow:hidden\}", css) and re.search(r"\.sty span\{position:relative;width:100%;", css)
           and re.search(r'id="stybtn"[^>]*>.*?<span id="stylbl">Map</span></button>', mp_src), "LY6e: the style's name can run off its button with large text")
+    check("countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+2})}" in mp_src and "const PZ=10," in mp_src, "map page: 'Zoom in for property lines' goes to zoom 12, where every lot is drawn (small ones aren't at 10 and 11)")
     check(re.search(r"\n\.zoomhint\{max-width:100%;", css), "LY6f: the zoom button stays inside its column with large text")
 
 
@@ -27320,8 +27332,9 @@ for(const k of ['county','priv','zz'])t('cflCard verdict '+k+': hedge, never ope
 for(const pid of ['035000000001','035UNKNOWN','035GAP','035STATE','035PUBLIC LAND','035RAILROAD','035ROW PVT','035PRIVATE ISLAND','035DEEDED ROW','035WATER','999'])
   for(const c of [null,'state','county','fed','cfl','exempt','mfl-open','mfl-closed','tribal']){const [l,o]=tap([CFH(),PA(c,pid)]);
     t('CFL: no open line above Private: '+pid+' '+c,!(OPEN.test(l)&&/>Private</.test(o)))}
-// (a) The on-screen near box (past the vertex budget) is NEAR_M at z10-11 too, not a 2 px floor (~77 m at z10.5).
-for(const z of [10.5,11.2]){Z=z;BIG=BUDGET();const [l]=tap([D(),PA(null,undefined,[60,0])]);const [l2]=tap([D(),PA(null,undefined,[30,0])]);Z=16.5;BIG=null;
+// (a) The on-screen near box (past the vertex budget, over a gap parcel: with none under the tap the answer below z12 is "Zoom in closer") is NEAR_M at z10-11 too, not a 2 px floor (~77 m at z10.5).
+for(const z of [10.5,11.2]){Z=z;BIG=BUDGET();const [l]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[60,0])]);const [l2]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[30,0])]);const [l3]=tap([D(),PA(null,undefined,[60,0])]);Z=16.5;BIG=null;
+  t('z'+z+', a DNR card with no parcel under it: zoom in closer, never open',/Zoom in closer to see/.test(l3)&&!OPEN.test(l3));
   t('z'+z+' past the budget: private 60 m off is not near',!l.includes(DNR_SOFT.near));t('z'+z+' past the budget: private 30 m off is near',l2.includes(DNR_SOFT.near))}
 // (b) PVT / PRIVATE beats the gap words: a private island or marsh is a tax parcel.
 for(const pid of ['035PRIVATE ISLAND','035PVT MARSH','035 PRIVATE GAP','035PRIVATE LEVEE']){t('phKind '+pid+' is tax',phKind(pid)==='tax');
@@ -28065,7 +28078,8 @@ timed(check_pl4g_mutants2)
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}", "if(false){}"),
-    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){highlight({});return ovLoaded()?closer:noDataHtml(cn,'wait')}}", "}"),
+    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];", "if(false){const z=[];"),
+    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?by('closed'):[];", "const z=[];"),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
@@ -28316,6 +28330,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   // 6b. Below z12 the tiles may leave parcels out: no parcel under the tap says "Zoom in closer" and nothing about the land, with or without a land card.
   const CLOSER=h=>h.includes('Zoom in closer to see the land, deer unit and owner for this spot.')&&!/No parcel|No public|Treat it|permission|Open to|Federal|DNR land/i.test(h);
   for(const [z,tz] of [[10,10],[10.9,10],[11.99,11]])for(const hs of [[],[hit('fed',{name:'TEST REFUGE'})],[hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]]){reset();Z=z;await read(tz);HITS=hs;T('z'+z+', no parcel, '+(hs.length?'a land card':'nothing')+': zoom in closer',CLOSER(txt()));SRC=false;T('z'+z+', the same still loading: says so',NOD(txt(),'still loading'))}
+  reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'}),hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})];T('z11, no parcel, a closed area: said, with zoom in closer and nothing open',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt())&&!/No parcel|No public land|Open to|DNR land/i.test(txt()));
   reset();Z=12;await read(12);T('z12, no parcel: the full answer',EMPTY(txt()));
   reset();Z=11;await read(11);HITS=[hit('parcel',{pid:'123000000001',cls:'private',_z:11})];T('z11, a parcel there: answered as before',/Private land/.test(txt())&&txt().includes('Zoom in to check exact boundaries.'));
   // 7. A parcel from the spot's own tile (_z) is the data itself: answered whatever the marks say.
@@ -28623,7 +28638,7 @@ def check_off1():
     check(gate > 0 and mp_src.count("No public land here") - mp_src.count('"No public land here') == 1 and mp_src.count("No parcel here in the") == 1
           and lh.find("card('No public land here'") > gate and lh.find("No parcel here in the") > gate,
           "OFF1: 'No public land here' and 'No parcel here' are each said in one place, after the land-data gate in landHtml")
-    fz = "if(map.getZoom()<12){highlight({});return ovLoaded()?closer:noDataHtml(cn,'wait')}}"
+    fz = "if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];"
     check(0 < lh.find(fz) < lh.find("L.push(dnrCard("), "map page: below z12 a spot with no parcel under it says 'Zoom in closer' before any land card is judged")
     # LY6 review: landWait tells a coarser tile's shape by MapLibre's private _z (the tile a queried feature came from).
     check(len(re.findall(r'this\.type="Feature",this\._vectorTileFeature=(\w+),this\._x=\w+,this\._y=\w+,this\._z=\w+,this\.properties=\1\.properties',

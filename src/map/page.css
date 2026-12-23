@@ -31,8 +31,8 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .hd nav{display:flex;align-self:stretch}.hd nav a{display:flex;align-items:center;padding:0 10px;font:600 15px/1 var(--sans);white-space:nowrap;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px currentColor}
 .moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer}
 /* A small phone: the name without its picture. Large text: the picture alone stands for the name (still read out), so the links and the moon keep their room. */
-@container (max-width:350px){.hd>div{padding-left:max(12px,var(--sl))}.hd nav a{padding:0 7px}}@container (max-width:350px) and (min-width:17em){.logo svg{display:none}}
-@container (max-width:17em){.logo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@container (max-width:350px){.hd>div{padding-left:max(12px,var(--sl))}.hd nav a{padding:0 4px}}@container (max-width:350px) and (min-width:17em){.logo svg{display:none}}
+@container (max-width:17em){.hd nav a{padding:0 4px;font-size:13px}.logo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 .hd :focus-visible{outline-color:currentColor;outline-offset:-3px}
 .mapwrap{position:fixed;inset:0;background:var(--card)}
 #map{position:absolute;inset:0}
@@ -187,10 +187,10 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 #land.all,.led>.land,.led>h3:has(+.land){display:none}
 /* Land details: one row that opens what most taps don't need. What it is on the left, the answer at the right; longer words under both. */
 .row{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:600 17px/1.3 var(--sans);cursor:pointer}.row>span{flex:1}.row small{display:block;font-size:15px;font-weight:400;color:var(--mute)}.row svg{flex:none;width:20px;height:20px;color:var(--mute)}.row[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}.row:focus-visible{outline-offset:-3px}
-#land,.facts{display:grid;grid-template-columns:fit-content(56%) minmax(0,1fr);column-gap:16px;line-height:1.3}#land>*,.facts>*{grid-column:2;text-align:right}#land>h3,.facts>h3{grid-column:1;margin:0;padding:12px 0;border-top:1px solid var(--line);color:var(--ink);font:600 17px/1.3 var(--sans);text-align:left}#land>h3+*,.facts>h3+*{margin:0;padding:12px 0 0;border-top:1px solid var(--line)}#land>.lc,.facts>h3+*{padding-bottom:12px}#land>.lc b{font-weight:400}#land .rm{justify-self:end}
+#land,.facts{display:grid;grid-template-columns:fit-content(56%) minmax(0,1fr);column-gap:16px;line-height:1.3}#land>*,.facts>*{grid-column:2;text-align:right}#land>h3,.panel .facts>h3{grid-column:1;margin:0;padding:12px 0;border-top:1px solid var(--line);color:var(--ink);font:600 17px/1.3 var(--sans);text-align:left}#land>h3+*,.facts>h3+*{margin:0;padding:12px 0 0;border-top:1px solid var(--line)}#land>.lc,.facts>h3+*{padding-bottom:12px}#land>.lc b{font-weight:400}#land .rm{justify-self:end}
 #land>:is(details,.rm~p,p:only-child,.warn,.warn+.qbtn),.facts>.wide{grid-column:1/-1;text-align:left}.facts>.wide{padding:0 0 12px;font-size:15px;color:var(--mute)}.facts p{margin:0}.facts small{display:block;font-size:15px;color:var(--mute)}
 .led>:is(.warn,.warn+.qbtn){display:none}.nsv{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0!important;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--mute)}
-@container (max-width:17em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
+@container (max-width:15em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
 /* The panel is the container of the details above: with large text a name stands over its value. */
 #panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(#svbox:not([hidden])){scroll-padding-bottom:190px}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:15px}
