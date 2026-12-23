@@ -393,13 +393,13 @@ function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has
   // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
-  if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secKm(SECN,ce.lat)} km square)`;
+  if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secMi(SECN,ce.lat)} miles square)`;
   const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
-      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secKm(q.n,la)} km square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
 // Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
-let SECN=4;const secKm=(n,lat)=>Math.round(n*40075*Math.cos(lat*Math.PI/180)/8192);
+let SECN=4;const secMi=(n,lat)=>Math.round(n*24901*Math.cos(lat*Math.PI/180)/8192);
 $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCenter(),n=SECN;countEv('map-save-area','Map area names saved');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
   say('Saving owner names for this area…');const r=await secSave(n,c.lat,c.lng);

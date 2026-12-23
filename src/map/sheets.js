@@ -66,6 +66,10 @@ function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg|
 // WX1c: dn = the room under the pin, more for the wind tag beside it (windDn). Only the first look at a spot moves the map for it
 // (pinAim), so wind that comes late never does. The same room is left above; where both don't fit the pin rests as without wind.
 const lowRects=()=>[...document.querySelectorAll('.col>*,.maplibregl-ctrl-top-right,.lcol>*,#cbar')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
+// The part of the map nothing covers, less a label's half width: [west, south, east, north], or null where that is too small to matter.
+function lblSight(){const m=map.getContainer(),p=padNow||{left:0,right:0,bottom:0},x0=p.left+50,x1=m.clientWidth-p.right-50,y0=topY()+20,y1=m.clientHeight-p.bottom-20;if(!(x1>x0&&y1>y0))return null;const a=map.unproject([x0,y1]),b=map.unproject([x1,y0]);return [a.lng,a.lat,b.lng,b.lat]}
+// What the wind tag must not go behind (windPlace): those, the header, the search box's row, and a panel that stands beside the map.
+const tagRects=()=>[...lowRects(),...[$('hd'),$('toprow'),WIDE.matches?dlg:null].filter(e=>e&&e.getClientRects().length).map(e=>e.getBoundingClientRect())];
 function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pinAt||pin&&pin.getLngLat();
   if(!p||!pinDue||Date.now()-pinDue>3000||!map||map.isMoving()||!mapSized())return;
   const c=map.getContainer(),q=map.project(p),pd=padNow||{top:0,right:0,bottom:0,left:0},tb=topY(),up=pinAt?50:16,hw=pinAt?26:16,R=lowRects(),
@@ -82,10 +86,10 @@ function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pi
 function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$('sph').innerHTML=''}
   const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
   if(has&&lastShow)seen=lastShow;if(!has)seen=null;
-  if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
-  if(has&&BAR)barHide();if(!has&&!pinAt)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
+  if(fresh)credBegin();if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
+  if(has&&BAR)barHide();if(!has&&!pinAt)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin();windPlace()}
 new MutationObserver(spotSync).observe($('panel'),{childList:true});
-if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','tbar','gobar','hd','lowbar','mbot','lcol'])ro.observe($(id))}
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin();windPlace()});for(const id of ['spot','tbar','gobar','hd','lowbar','mbot','lcol','toprow','cbar'])ro.observe($(id))}
 // Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});
@@ -100,9 +104,9 @@ function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;$('panel').in
 function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('mark')).focus()}
 $('spotx').addEventListener('click',closeSpot);
 function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
-  document.documentElement.classList.add('dlg-open');fitSheet();dlg.querySelector('h2').focus()}
+  document.documentElement.classList.add('dlg-open');fitSheet();windPlace();dlg.querySelector('h2').focus()}
 function closeDlg(back){if(!dlg)return;const b=dlgFrom;dlg.hidden=$('backdrop').hidden=true;b.setAttribute('aria-expanded','false');dlg=dlgFrom=null;{const f=dlgEnd;dlgEnd=null;if(f)f()}
-  document.documentElement.classList.remove('dlg-open');fitSheet();if(back!==false)b.focus()}
+  document.documentElement.classList.remove('dlg-open');fitSheet();windPlace();if(back!==false)b.focus()}
 for(const [b,d] of [['laybtn','laysheet'],['stybtn','stysheet'],['spotsbtn','spotsheet'],['menubtn','menusheet']])$(b).addEventListener('click',e=>{if(dlg&&dlg.id===d)closeDlg();else openDlg(d,e.currentTarget)});
 for(const d of ['laysheet','stysheet','spotsheet','menusheet','marksheet','namesheet'])$(d).addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeDlg()});
 $('backdrop').addEventListener('click',()=>closeDlg());
@@ -114,12 +118,14 @@ document.addEventListener('keydown',e=>{
   if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // ---- the map's credits and notices ----
-// Open when the map loads (credMap), then folded into the "i" after the hunter's first move of the map or 8 seconds, not while the keyboard is in them, and at once
+// Open when the map loads (credMap), then folded into the "i" after the hunter's first move or tap (credBegin) or 8 seconds, not while the keyboard is in them, and at once
 // when a cross-hair needs the room;
 // one tap on the "i" shows them again, and the full card, which covers it, has "Map credits".
-let CREDT=0;
+// .begun: that first move or tap. One tip at a time: "Tap any spot" before it, then the zoom button where the map is zoomed out (page.css).
+let CREDT=0,credOnce=()=>{};
+const credBegin=()=>{document.documentElement.classList.add('begun');credOnce()};
 function credSet(on){clearTimeout(CREDT);$('cbar').classList.toggle('open',on);$('credbtn').setAttribute('aria-expanded',on)}
 const credFold=()=>{if($('cbar').contains(document.activeElement)){clearTimeout(CREDT);CREDT=setTimeout(credFold,4e3);return}credSet(false)};
-function credMap(){credSet(true);let on=true;const f=()=>{if(on){on=false;credFold()}};map.once('load',()=>{if(on)CREDT=setTimeout(f,8e3)});map.on('movestart',e=>{if(e.originalEvent)f()})}
+function credMap(){credSet(true);let on=true;const f=credOnce=()=>{if(on){on=false;credFold()}};map.once('load',()=>{if(on)CREDT=setTimeout(f,8e3)});map.on('movestart',e=>{if(e.originalEvent)credBegin()});map.on('click',credBegin)}
 $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});

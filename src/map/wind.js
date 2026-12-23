@@ -107,12 +107,13 @@ function windView(w,at,now,gone){
   for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
     const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
-  const r=days[0].rows[0],when=r.time<=now+WXH/2&&age.old<2?'Now':wxHour(r.min)+(r.iso===td?'':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
-  return{r,when,age,days,end:wxLocal(w.end)}}
+  const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),full=h+(nw||r.iso===td?'':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
+  // The card's own hours are for that day too (at.iso): the day isn't said twice on screen. Read out it always is (full).
+  return{r,when:r.iso===at.iso?h:full,full,age,days,end:wxLocal(w.end)}}
 const WXLT='Light wind. Direction can’t be trusted.';
 // One hour in words: [shown, its small words, read out]. gusts only when they are above the wind.
-function wxWords(v){const r=v.r,m=Math.round(r.mph),g=Math.round(r.gust),gu=g>m?`, gusts ${g}`:'',at=v.when==='Now'?'now':'at '+v.when;if(wxLight(r))return[`Light wind ${at}.`,'Direction can’t be trusted.',`${v.when}: ${WXLT}`];
-  return[`${wx8(r.from)[0]} wind ${m} mph${gu}`,`${at}, scent to ${wx8(wxTo(r))[0]}`,`${v.when}: Wind from the ${wx8(r.from)[1]}, ${m} miles an hour${gu}. Your scent goes ${wx8(wxTo(r))[1]}.`]}
+function wxWords(v){const r=v.r,m=Math.round(r.mph),g=Math.round(r.gust),gu=g>m?`, gusts ${g}`:'',at=v.when==='Now'?'now':'at '+v.when;if(wxLight(r))return[`Light wind ${at}.`,'Direction can’t be trusted.',`${v.full}: ${WXLT}`];
+  return[`${wx8(r.from)[0]} wind ${m} mph${gu}`,`${at}, <span class="nb">scent to ${wx8(wxTo(r))[0]}</span>`,`${v.full}: Wind from the ${wx8(r.from)[1]}, ${m} miles an hour${gu}. Your scent goes ${wx8(wxTo(r))[1]}.`]}
 // The arrow points up (north) before it is turned to where the wind is going. A hollow circle = light wind, no direction.
 const wxIcon=r=>`<svg class="wa" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${wxLight(r)?'<circle cx="8" cy="8" r="4.5"/>':`<path transform="rotate(${Math.round(wxTo(r))} 8 8)" d="M8 14V2M4.8 5.2 8 2l3.2 3.2"/>`}</svg>`;
 const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
@@ -135,7 +136,7 @@ function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','wi
 function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('#land'),y=g?g.getBoundingClientRect().top:0;
   return()=>{fitSheet();const d=g?g.getBoundingClientRect().top-y:0;if(d)p.scrollTop+=d}}
 function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!more)return;
-  try{const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);
+  try{WXAT.iso=SPOTLV?SPOTLV.iso:'';const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);
     const stay=windStay();if(!v){const was=!box.hidden;windHide();if(was)stay();return}
     let h,m='';if(v.msg)h=`<p class="wl">${v.msg}</p>`;
     else{const [a,b,c]=wxWords(v);m=wxTable(v,WXDAY);
@@ -152,15 +153,15 @@ function windTap(e){const d=e.target.closest('[data-wxd]');if(d){WXDAY=d.dataset
   if(WXOPEN)windShow();else fitSheet()}
 function windShow(){if(!WIDE.matches)spotFull(true);$('wind').scrollIntoView({block:'start'})}
 $('panel').addEventListener('click',windTap);
-// The tag beside the pin, a button that opens the hours: "Wind from N, 10 mph" (under 5 mph no direction; the hour when it isn't this one; an old forecast says so).
-// Right of the pin; left of it, under it or over it, where that has no room or a button is there (windPlace, after every move). It keeps clear of the pin, or a saved spot's plate, with its whole touch area.
+// The tag beside the pin, a button that opens the hours (the focus goes to the line only from a keyboard or a screen reader, VIRT): "Wind from N, 10 mph" (under 5 mph no direction; the hour when it isn't this one; an old forecast says so).
+// Right of the pin; left of it, under it or over it, where that has no room or a button is there (windPlace, after every move and whenever something around it comes, goes or changes size: sheets.js). It keeps clear of the pin, or a saved spot's plate, with its whole touch area.
 function windTag(v){if(WXMK&&(!v||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!v||!map)return;
-  if(!WXMK){const el=document.createElement('button');el.type='button';el.className='wtag';el.setAttribute('aria-label','Wind');el.addEventListener('click',e=>{e.stopPropagation();WXOPEN=true;windPaint();windShow();const b=$('windbtn');if(b)b.focus({preventScroll:true})});el.addEventListener('dblclick',e=>e.stopPropagation());
+  if(!WXMK){const el=document.createElement('button');el.type='button';el.className='wtag';el.setAttribute('aria-label','Wind');el.addEventListener('click',e=>{e.stopPropagation();WXOPEN=true;windPaint();windShow();const b=VIRT&&$('windbtn');if(b)b.focus({preventScroll:true})});el.addEventListener('dblclick',e=>e.stopPropagation());
     WXMK={map,el,mk:new maplibregl.Marker({element:el}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)};if(!map.wxOn){map.wxOn=true;map.on('moveend',windPlace)}}
-  const r=v.r,L=wxLight(r),s=`${mkSvg(WINDP)}<span>${L?'Light wind':'Wind from '+wx8(r.from)[0]}<small>${L?'under 5 mph':Math.round(r.mph)+' mph'}${v.when==='Now'?'':' at '+v.when}${v.age.old?', old':''}</small></span>`,t=`${wxWords(v)[2]}${v.age.old?' '+v.age.text:''} Hour by hour.`;
+  const r=v.r,L=wxLight(r),s=`${mkSvg(WINDP)}<span>${L?'Light wind':'Wind from '+wx8(r.from)[0]}<small>${L?'under 5 mph':Math.round(r.mph)+' mph'}${v.when==='Now'?'':', '+v.when}${v.age.old?', old':''}</small></span>`,t=`${wxWords(v)[2]}${v.age.old?' '+v.age.text:''} Hour by hour.`;
   WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]);if(WXMK.s!==s){WXMK.s=s;WXMK.el.innerHTML=s}if(WXMK.t!==t){WXMK.t=t;WXMK.el.setAttribute('aria-label',t)}windPlace()}
-function windPlace(){if(!WXMK||!WXAT)return;const w=WXMK.el.offsetWidth,h=WXMK.el.offsetHeight,p=map.project([WXAT.lng,WXAT.lat]),pd=padNow||{left:0,right:0,bottom:0},W=map.getContainer().clientWidth-pd.right,R=lowRects(),sv=!!pinAt,gx=(sv?34:22)+w/2,dy=sv?-26:0,mx=Math.max(pd.left+4+w/2-p.x,Math.min(W-4-w/2-p.x,0)),
-    free=(x,y)=>x-w/2>=pd.left+4&&x+w/2<=W-4&&!R.some(r=>x+w/2+6>r.left&&x-w/2-6<r.right&&y-h/2-6<r.bottom&&y+h/2+6>r.top),at=[[gx,dy],[-gx,dy],[mx,(sv?34:22)+h/2],[mx,-(sv?66:22)-h/2]],o=at.find(q=>free(p.x+q[0],p.y+q[1]))||at[2];
+function windPlace(){if(!WXMK||!WXAT)return;const w=WXMK.el.offsetWidth,h=WXMK.el.offsetHeight,p=map.project([WXAT.lng,WXAT.lat]),pd=padNow||{left:0,right:0,bottom:0},W=map.getContainer().clientWidth-pd.right,H=map.getContainer().clientHeight-pd.bottom,R=tagRects(),sv=!!pinAt,gx=(sv?34:22)+w/2,dy=sv?-26:0,mx=Math.max(pd.left+4+w/2-p.x,Math.min(W-4-w/2-p.x,0)),
+    free=(x,y)=>x-w/2>=pd.left+4&&x+w/2<=W-4&&y+h/2+6<=H&&!R.some(r=>x+w/2+6>r.left&&x-w/2-6<r.right&&y-h/2-6<r.bottom&&y+h/2+6>r.top),at=[[gx,dy],[-gx,dy],[mx,(sv?34:22)+h/2],[mx,-(sv?66:22)-h/2]],o=at.find(q=>free(p.x+q[0],p.y+q[1]))||at[2];
   WXMK.mk.setOffset(o)}
 // The room panPin leaves around the pin: 30 px while the open spot's tag is on the map or on its way (a kept copy still
 // to be read, or the file being asked for or about to be), else 12.

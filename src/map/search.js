@@ -32,7 +32,8 @@ function findGo(h){if(!h||h.no)return;if(!map){$('findno').textContent='The map 
   if(h.k==='at'){FINDAT={lat:h.lat,lng:h.lng};gpsHold(h.lng,h.lat,HOLD_M);markGo(h.lat,h.lng,2,true);show(h.lat,h.lng,TYPED);return}
   if(!$('spot').hidden)clearSpot();viewAway();countyAt(0,0);
   if(h.k==='county'){countEv('map-picker','Map county picker');const c=CO.find(x=>x[0]===h.n);if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})}
-  else map.flyTo({center:[-PLACES[h.i][3],PLACES[h.i][2]],zoom:12});
+  // A town counts nothing: its county is taken as seen before the flight (as markGo does), and no moveend of the flight itself (town) is counted, also one cut short.
+  else{const p=PLACES[h.i],n=countyAt(p[2],-p[3]),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);map.flyTo({center:[-p[3],p[2]],zoom:12},{town:true})}
   mkSay(`The map shows ${h.t}`)}
 $('findq').addEventListener('input',findDraw);$('findq').addEventListener('focus',()=>{if($('findq').value)findDraw()});
 $('findq').addEventListener('keydown',e=>{const n=FINDL.length;

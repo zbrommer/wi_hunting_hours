@@ -86,7 +86,7 @@ async function start(){plainEnd();
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night|photo)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(m[1]==='photo'?PHOTO.day.closed:COLORS[m[1]].closed))});
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
-  map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!VGPS)countCounty()});
+  map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!e.town&&!VGPS)countCounty()});
   map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();credMap();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.

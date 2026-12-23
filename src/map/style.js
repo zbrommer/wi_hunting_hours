@@ -1,10 +1,10 @@
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
+  text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#18211d',hlc:'#ffffff',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
   hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#b02a08',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#e8553f',
+  text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#b02a08',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlc:'#120100',waterEdge:'#b8321e',cwd:'#e8553f',
   hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
@@ -21,7 +21,7 @@ const COLORS={
 // never read as Hybrid's white roads. Night: reds only, brighter than the red-dimmed photo (PH_RED).
 const PHOTO={
  day:{text:'#ffffff',mute:'#f1eee2',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
-  dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8',hl:'#ff5f00',hlp:'#ff6fd0'},
+  dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8'},
  night:{parcel:'#f27860',road:'#a03824',path:'#a03824',street:'#d04632',county:'#e8553f'}};
 const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:topoOn()?{...COLORS[n],parcel:COLORS[n].lot}:COLORS[n]};
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
@@ -32,12 +32,12 @@ const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...P
 // label: the count's title and the name in the docs, never changed; name and d: what the Layers panel says (g: its group). d never says more than the
 // tap card does about who may hunt there.
 const LAYERS=[
- {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land; some of it is closed or has its own rules',ids:['dnr-fill','bcpl-fill']},
+ {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land, easements, leases; some is closed',ids:['dnr-fill','bcpl-fill']},
  {key:'cfl',label:'County forest',g:'Public land and open land',name:'County forest',d:'Each county has its own rules',ids:['cfl-fill']},
- {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'National forests, refuges and more; federal rules apply',ids:['fed-fill']},
- {key:'mfl',label:'MFL likely open',g:'Public land and open land',name:'MFL land, likely open',d:'Private forest on the DNR’s open list; on foot only',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
- {key:'vpa',label:'VPA / THAP',g:'Public land and open land',name:'VPA and THAP land',d:'Private land in an access program; rules per property',ids:['vpa-fill']},
- {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Refuges and areas with their own rules',ids:['closed-fill']},
+ {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'Forests, refuges and more; federal rules apply',ids:['fed-fill']},
+ {key:'mfl',label:'MFL likely open',g:'Public land and open land',name:'MFL land, likely open',d:'Private forest listed as open; on foot only',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
+ {key:'vpa',label:'VPA / THAP',g:'Public land and open land',name:'VPA and THAP land',d:'Private, by program; THAP is turkey only',ids:['vpa-fill']},
+ {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Some closed to hunting or entry; rules vary',ids:['closed-fill']},
  {key:'parcel',label:'Property lines',g:'Limits and lines',name:'Property lines',d:'From county tax maps, up close; not a survey',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
  {key:'dmu',label:'Deer units (DMU)',g:'Deer',name:'Deer units',d:'The DNR’s deer management units',ids:['dmu-line','dmu-label']},
  {key:'cwd',label:'CWD stations',g:'Deer',name:'CWD stations',d:'Sampling kiosks and carcass drop-off',ids:['cwd-pt']}];
@@ -109,6 +109,7 @@ const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','h
 // Land is merged by property before tiling (map_data.py DISSOLVE), so a property outline is one shape, not a 40-acre grid;
 // BCPL has no fields, so its merged pieces are numbered (n).
 let HL={own:['own','o',null],parcel:['parcel','pid',null],closed:['closed','name',null],dnr:['dnr','code',null],bcpl:['bcpl','n',null],cfl:['cfl','name',null],fed:['fed','name',null],vpa:['vpa','rec',null]};
+const hlPair=(l,C)=>[{...l,id:l.id+'-case',paint:{'line-color':C.hlc,'line-width':5.5,'line-opacity':.85}},l];
 const hlFilter=h=>h[2]==null?['boolean',false]:['==',['get',h[1]],['literal',h[2]]];
 let off=new Set(['dmu']);try{const s=localStorage.getItem('wiMapLayers2');if(s)off=new Set(JSON.parse(s));localStorage.removeItem('wiMapLayers')}catch(e){}
 const night=()=>document.documentElement.classList.contains('night');
@@ -228,11 +229,13 @@ function style(){
       {id:'area-line',type:'line',source:'lines',filter:['==',['get','k'],'area'],paint:{'line-color':C.text,'line-width':2.5,'line-opacity':.8}},
       {id:'zone-line',type:'line',source:'lines',filter:['==',['get','k'],'zone'],paint:{'line-color':C.mute,'line-width':1.5,'line-dasharray':[6,4]}},
       {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
-      ...Object.entries(HL).filter(([k])=>k!=='own').map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:k==='parcel'?{'line-color':C.hl,'line-width':3.5}:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}})),
+      // The tapped block's outline (MP1): a dark line on a light edge (hlc), so it reads on the map and on the photos; orange is the pin's and the main button's.
+      // Dashed for a unit (a DNR property, a county forest), outlined only where there is no parcel.
+      ...Object.entries(HL).filter(([k])=>k!=='own').flatMap(([k,h])=>hlPair({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':2.4,...(k==='parcel'?{}:{'line-dasharray':[3,1.5]})}},C)),
       // The tapped property (mb21): one solid outline around the whole ownership shape, drawn from the own tiles filtered by
       // its shape number o, so every tile piece of it joins up (a line layer: tile clip edges sit outside the tile and don't
       // show). It replaces the tax-parcel outline (tapHL); its hit layer finds the shape number.
-      ...(OWN?[{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':3.5}},
+      ...(OWN?[...hlPair({id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':2.4}},C),
         {id:'hit-own',type:'fill',source:'own','source-layer':'own',paint:{'fill-opacity':0}}]:[]),
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),

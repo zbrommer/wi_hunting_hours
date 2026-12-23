@@ -85,7 +85,7 @@ function topoLots(st){const zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
   return {...st,layers:st.layers.map(l=>P[l.id]?{...l,paint:{...l.paint,...P[l.id]}}:l)}}
 // The style of Map, turned into Satellite or Hybrid: the photos over the base map's ground; the base roads and names go
 // (Satellite) or are drawn thin and see-through (Hybrid: a road line can be 5-15 m off the photo's road); stronger land
-// fills; a black edge under every line. Colors come from pal(). Everything else (hit layers, owner labels, switches,
+// fills; a black edge under every line (the tapped block's outline has its own light one). Colors come from pal(). Everything else (hit layers, owner labels, switches,
 // highlights, spots) is style()'s own, untouched.
 const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','water-label','places'];
 const PH_CASED=['roads-minor','roads-path','parcel-line','own-line','county-line','area-line','zone-line','dmu-line'];
@@ -104,7 +104,7 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
     if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PHPL,.8,16,2)}
     if(l.id==='closed-fill'&&!n)p['fill-pattern']='hatch-photo';
     if(far){const k=l.type==='symbol'?'text-opacity':'line-opacity';p[k]=gone(p[k]===undefined?1:p[k]);out.push({...l,maxzoom:PHZ[1],paint:p});continue}
-    if(PH_CASED.includes(l.id)||/^hl-/.test(l.id)){const lay={...l.layout};
+    if(PH_CASED.includes(l.id)){const lay={...l.layout};
       out.push({...l,...from,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
         'line-width':lots?zi(PHPL,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
     out.push({...l,...from,paint:p})}

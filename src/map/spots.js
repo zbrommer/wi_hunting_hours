@@ -180,7 +180,7 @@ addEventListener('click',e=>{VIRT=e.detail===0||Date.now()-PTR>3000},true);
 function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Send</button>':'';
   el.innerHTML=`<div class="tbr">${plate(o.k)}<div class="tbt" id="tbt" tabindex="-1"><b></b><small></small></div>${row}${o.undo?'<button type="button" class="btn" data-tb="undo">Undo</button>':''}${o.name?'<button type="button" class="btn" data-tb="name">Name it</button>':''}${o.again?'<button type="button" class="btn" data-tb="again">Try again</button>':''}${VIRT||o.bad?'<button type="button" class="btn" data-tb="x">Close</button>':''}</div>`;
   el.querySelector('b').textContent=o.h;el.querySelector('small').textContent=o.s||'';
-  barShow('said',()=>{clearTimeout(barTm);el.onclick=null;if(MKSEL&&$('spot').hidden){MKSEL='';marksDraw()}pinAt=null});
+  barShow('said',()=>{clearTimeout(barTm);el.onclick=null;if(!$('spot').hidden)return;if(MKSEL){MKSEL='';marksDraw()}pinAt=null});
   el.onclick=e=>{const b=e.target.closest('[data-tb]');if(!b)return;const k=b.dataset.tb;if(k==='x'){barHide();$('mark').focus()}else if(k==='name')o.name(b);else{barHide();o[k]()}};
   $('tbt').focus({preventScroll:true});
   if(!o.bad&&!VIRT){const tick=()=>{const a=document.activeElement;if(dlg||a!==$('tbt')&&el.contains(a)){barTm=setTimeout(tick,1000);return}const had=el.contains(a);barHide();if(had&&$('mark').getClientRects().length)$('mark').focus({preventScroll:true})};barTm=setTimeout(tick,10000)}}
@@ -198,18 +198,21 @@ async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
     if(!m){markNote('That spot couldn’t be read. Try again.',true);return}
     markPersist();
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
-    if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
+    // Another place was opened since: its card stays, whatever became of the save.
+    const other=!!p.card&&!!lastShow&&!$('spot').hidden&&!samePlace(p.card,lastShow);
+    if(err&&err.name==='limit'){mkClose();if(!other)clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
     // Saved from the tap card, and that is still open: it stays, with the spot selected on the map. No new land read, so what was looked up is still there.
     if(!err&&samePlace(p.card,lastShow)&&!$('spot').hidden){MKV++;markIn(m);SVID=MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};document.documentElement.classList.add('mk-open');marksDraw();marksList();svDraw(true);mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
-    if(!err&&p.card&&lastShow&&!samePlace(p.card,lastShow)){MKV++;markIn(m);marksDraw();marksList();mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
+    if(other){MKV++;markIn(err?{...m,kept:false}:m);marksDraw();marksList();if(err)unsaved(m,err);else mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
     if(err){unsaved(m,err);return true}
     const y=m.acc==null?0:Math.round(m.acc*YD);
     saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>{if(p.back)p.back();return markRemove(m,true)},name:b=>nameSheet(m,b)});return true}
   finally{MKBUSY=false}}
 async function markAgain(m){const x=markBy(m.id);if(!x)return;let err=null;try{await markPut(x)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
-  if(err){clearSpot();markSelect(x);unsaved(x,err);return}
-  MKV++;delete x.kept;clearSpot();markSelect(x);marksList();saidBar({k:x.kind,h:`${x.label} marked`,s:'Kept on this phone'})}
+  // With another place's card open it stays: only the message changes.
+  const card=!$('spot').hidden&&MKSEL!==m.id,on=()=>{if(card)marksDraw();else{clearSpot();markSelect(x)}};if(err){on();unsaved(x,err);return}
+  MKV++;delete x.kept;on();marksList();saidBar({k:x.kind,h:`${x.label} marked`,s:'Kept on this phone'})}
 // A change to a spot (name, kind, place): on the phone first, then here. A spot that was never kept changes here only.
 async function markEdit(m,ch){const n={...markRec({...m,...ch})};if(m.kept===false)n.kept=false;else await markPut(n,true);
   MKV++;markIn(n);hoursKeep(m.id,ch.lat===undefined?n:null);marksDraw();marksList();return n}

@@ -18,8 +18,8 @@ function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUn
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
 // IN3: the hours block is live. spotView(rg,zn) is its whole state at chi(), in the top bar's words: a chip and a line
-// ("Not yet" · "Legal light in 14 min · 6:54 AM", "Legal now" / "Last light" · "Ends in …", "Closed now" · "Opens 6:55 AM
-// tomorrow") and a status per hunt-type row. Waterfowl saved first: in the 20 minutes after its close the chip says
+// ("Not yet" · "Legal light in 14 min · 6:54 AM", "Legal now" / "Last light" · "Ends in …"; after the last close it is one
+// line with the heading: "Tomorrow, Wed, Dec 23 · closed now", MP1) and a status per hunt-type row. Waterfowl saved first: in the 20 minutes after its close the chip says
 // "Deer & small game legal" (deer saved first, that row is still "Legal now" / "Last light"). The words name the chart
 // only (never a season: those come from season-dates.json). After the later close of the two rows it rolls to tomorrow
 // (the home card rolls at the saved type's close; both only when tomorrow has hours; back to "Today's" at midnight
@@ -34,7 +34,7 @@ function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':
     geese=ks.map((k,i)=>!!(td[i]&&tealFor(k,now.iso)==='yes'&&s>=td[i][0]*60&&s<(td[i][0]+30)*60));
   if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),tm=ks.map(k=>hoursFor(k,tIso,rg,zn)),th=tm.filter(Boolean);
     if(th.length){const o=Math.min(...th.map(x=>x[0]));
-      return {iso:tIso,tom:true,ks,t:tm,st:ks.map(()=>''),chip:'Closed now',cls:'closed',line:`Opens ${plain(o)} tomorrow`,
+      return {iso:tIso,tom:true,ks,t:tm,st:ks.map(()=>''),chip:'Closed now',cls:'closed',line:'',
         ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${KSH[k]} hours)`:'').filter(Boolean).join(' and ')+'.',
         sr:`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
   const st=td.map((x,i)=>!x?'':s<x[0]*60?`opens in ${left(x[0])}`:geese[i]?`geese legal · teal in ${left(x[0]+30)}`:s<x[1]*60?(s>=(x[1]-30)*60?`legal · ${left(x[1])} left`:'legal'):`closed at ${plain(x[1])}`),
@@ -49,7 +49,8 @@ function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   return v}
-const dayHead=v=>v.tom?`Tomorrow's shooting hours here · ${sname(v.iso)}`:"Today's shooting hours here";
+// MP1: today's heading is on screen only when there is no live line to say it (page.css .hst).
+const dayHead=v=>v.tom?`Tomorrow, ${sname(v.iso)}`:"Today's shooting hours here";
 const rowsHtml=v=>{const est=EST.has(v.iso.slice(0,4))?' <small>(estimated)</small>':'';
   return v.ks.map((k,i)=>{const t=v.t[i];return t?`<li id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}><span class="kr"><span class="k">${esc(KINDS[k])}${est}</span><span class="rs" id="hrs${i}" aria-hidden="true">${v.st[i]}</span></span><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span></li>`:''}).join('')||NO_HOURS};
 // The shown spot's area and zone and the day its rows are for (null while no spot shows: show() and clearSpot() reset it);
@@ -60,7 +61,7 @@ const rowsHtml=v=>{const est=EST.has(v.iso.slice(0,4))?' <small>(estimated)</sma
 let SPOTLV=null;
 const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
 function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(lv.rg,lv.zn);
-  if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended}
+  if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);
   v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});
   // A longer chip or status can wrap: the map's clear part is measured again; a layout error never hides the hours.
@@ -70,6 +71,8 @@ function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.h
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
 function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
+  // A distance in words, as on the hours page (its miTxt).
+  const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
   const lon=-lng,box=$('panel'),same=samePlace(lastShow,[lat,lng]);lastShow=[lat,lng,why,acc];
   // FT1: a saved spot (why 'saved spot', or 'saved GPS spot' for one marked from the phone's location; acc = its id).
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
@@ -85,11 +88,11 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   // whether you can hunt there (#lead, landLead), the hours, the wind, the details; the buttons stay at the bottom of the card.
   SPOTLV={rg,zn,iso:v.iso,tom:v.tom};
   box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p><div id="lead"></div>`+
-    `<div class="hours"><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p>`+
-    `<h3 id="hday">${dayHead(v)}</h3><ul class="hrs" id="hrows">${rowsHtml(v)}</ul><p class="hend" id="hend"${v.ended?'':' hidden'}>${v.ended}</p>`+
-    (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
-    (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `</div>${windBox}${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div><button type="button" class="qbtn" id="credgo">Map credits</button>'+
+    `<div class="hours"><hgroup class="hst${v.tom?' tom':''}" id="hst"><h3 id="hday">${dayHead(v)}</h3><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p></hgroup>`+
+    `<ul class="hrs" id="hrows">${rowsHtml(v)}</ul>`+
+    (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${miTxt(zkm)} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
+    (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
+    `</div>${windBox}${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p><p class="hend" id="hend"${v.ended?'':' hidden'}>${v.ended}</p></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div><button type="button" class="qbtn" id="credgo">Map credits</button>'+
     `<div class="go1">${mk?'':'<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">Save spot</button>'}<a class="btn" data-hrs href="${esc(use)}">Use for hours</a></div>`;
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
