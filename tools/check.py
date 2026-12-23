@@ -6190,10 +6190,11 @@ console.log(JSON.stringify(r));""")
           and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _ol and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _ol
           and "'text-transform':'uppercase'" in _ol and "'text-size':lblSize()" in _ol and "'text-allow-overlap':false" in _ol
           and "'text-rotate':['coalesce',['get','ro'],0]," in _ol and mp_src.count("[F.v,-90]") == 1 and mp_src.count("ro?Object.assign(o,{ro}):o;") == 1
-          and len(re.findall(r"\bro:", mp_src)) == 1 and mp_src.count("...(L&&L.ro?{ro:L.ro}:{})") == 1
+          # FT5: the one other place is lblTurned, half a turn more on a map turned with the compass: the same box.
+          and len(re.findall(r"\bro:", mp_src)) == 2 and mp_src.count("lblOver(p.ro||0)?{...f,properties:{...p,ro:(p.ro||0)+180}}:f;") == 1 and mp_src.count("...(L&&L.ro?{ro:L.ro}:{})") == 1
           and float(_c2["LBLLS"].group(1)) == .03 and float(_c2["LBLLH"].group(1)) == 1.1 and float(_c2["LBLSMIN"].group(1)) == 10
           and "['case',['has','s'],['get','s'],['>=',['get','m'],LBLBIG/2**z],b,a]" in mp_src,
-          "map page: own-label's padding from z16, letter spacing, line height, per-label size and quarter turn (ro, only -90: the collision box of any other angle would reach past the label) are the ones lblLay lays out with (OL4)")
+          "map page: own-label's padding from z16, letter spacing, line height, per-label size and quarter turn (ro, only -90, or half a turn more on a turned map: the collision box of any other angle would reach past the label) are the ones lblLay lays out with (OL4)")
     # OL7: a label at any other angle is a line feature drawn by own-label-axis along its line (MapLibre's collision
     # circles follow the text there), with the same font, case, letter spacing, line height, padding and sort key as
     # the layout counts with, its size the label's own s, never flipped (the page chooses the reading direction). It
