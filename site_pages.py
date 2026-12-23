@@ -264,9 +264,14 @@ def zone_map(places: list) -> str:
             f'<path class="al" d="{line(area)}"/></g><path class="ol" d="{land}"/>{lines}{letters}<text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text>{towns}</svg>')
 
 
+def zone_of(lon: float) -> str:   # zoneFor() in src/shared.js
+    return "ABCDEF"[max(0, min(5, int(lon) - 87))]
+
+
 def towns(places: list) -> list:
     """The town list for /zones/' search, answered here by the hours page's rules for a town (choose() in src/template.html): [name, county,
-    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]."""
+    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]. A town that is really across a line from
+    the middle of its ZIP area counts as close to it."""
     north = set(re.findall(r"'([^']+)'", re.search(r"const NORTH=new Set\(\[(.*?)\]\)", (ROOT / "src" / "template.html").read_text(encoding="utf-8")).group(1)))
     area, k = geo("area-line.json")["line"], 0.71
 
@@ -281,8 +286,10 @@ def towns(places: list) -> list:
     out = []
     for name, county, lat, lon, _, *more in places:
         alias = [a for a in more[:1] if a]
-        zone, near = "ABCDEF"[max(0, min(5, int(lon) - 87))], int(lon + .5)
-        out.append([name, county, "N" if county in north else "S", zone, near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0, int(km(lat, lon) < 5), *alias])
+        zone, near = zone_of(lon), int(lon + .5)
+        there, real = (county, lon) if len(more) < 3 or more[4:] == [1] else ((more[3:4] or [county])[0], round(lon + more[2] / 1000, 3))   # townAt() in src/shared.js
+        line = int(max(lon, real)) if zone_of(real) != zone else near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0
+        out.append([name, county, "N" if county in north else "S", zone, line, int(km(lat, lon) < 5 or (there in north) != (county in north)), *alias])
     return out
 
 

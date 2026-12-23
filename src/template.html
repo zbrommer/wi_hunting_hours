@@ -1146,13 +1146,15 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   setPlace(name.replace(/^(Your location|Map spot), near /,spotKm>1.5?'Around ':'Near '));picked();
   spotExact=!!exact;spotPt=exact?[lat,lon]:placePt()||[lat,lon];probe=null;mapReset();
   // A map spot warns within its tap tolerance of a zone line too (same as the cross-hair's warning), with the distance.
-  const zd=Math.abs(lon-Math.round(lon)),edge=(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
+  // A town: also when it is really across the line from the middle of its ZIP area, where its hours are from (over = a zone line, TC1).
+  const zd=Math.abs(lon-Math.round(lon)),t=exact?null:townAt(PLACES.find(p=>p[0]===name&&p[1]===county)),over=!!t&&zoneFor(t[3])!==zone,
+    line=over?Math.floor(Math.max(lon,t[3])):Math.round(lon),edge=over||(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
   // A map spot: within the tap tolerance (same as the cross-hair's own warning), worded as a map spot, not GPS.
-  const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5;
+  const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5||NORTH.has(t[1])!==NORTH.has(county);
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
-    (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
+    (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${line}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';qSay('');qCount(0);renderZones();render();
   // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
