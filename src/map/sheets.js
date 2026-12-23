@@ -60,13 +60,15 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
   const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
   fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
-// Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; else only its
-// warning of a weak place, if it has one. The card opens in full where the box needs that.
-function svShow(all){const x=$('svbox'),p=$('panel'),g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=all?null:x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
-  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight)spotFull(true);const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top,t=(w||x).getBoundingClientRect();
-  p.scrollTop+=w?Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top):t.top-q.top}
-// The land's answer came in (landLead). SVW: a weak place was saved before it: its warning comes up again, once, because the answer pushed it down.
-function svLate(){svPlace();if(SVW){SVW=false;svShow()}}
+// Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
+// its warning of a weak place, if it has one. The card opens in full where the box needs that.
+function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
+  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight)spotFull(true);const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
+  if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
+// The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
+// until the land's cards are in or the hunter touches the card.
+function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow()}
+for(const e of ['pointerdown','wheel','keydown'])$('panel').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
