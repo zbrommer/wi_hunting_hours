@@ -184,6 +184,7 @@ a{color:var(--blazeInk)}
 .me-dot .pin{display:none}
 .goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#ff8466}.night .goline line:first-child{stroke:#000}
 /* My spots in the Tools sheet. */
+.bknote{margin-top:10px;color:var(--ink);overflow-wrap:anywhere}.bknote:empty{display:none}
 .mklist{list-style:none;margin:0;padding:0}.mklist li{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line)}
 .mklist button{flex:1;display:flex;align-items:center;gap:10px;min-width:0;min-height:56px;padding:4px 0;border:0;background:none;color:var(--ink);text-align:left;font:16px/1.25 var(--sans);cursor:pointer}
 .mklist button b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mklist button small{display:block;font-size:14px;color:var(--mute)}.mklist button>span:last-child{min-width:0}
@@ -404,6 +405,10 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
     <div class="acts" style="margin-top:4px"><button type="button" class="btn" id="measure"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16 16 2.5 21.5 8 8 21.5zM7 11.5l2.5 2.5M10.5 8l2 2M14 4.5l2.5 2.5"/></svg> Measure</button></div>
     <h2 id="mkh">My spots</h2>
     <div id="mklist"></div>
+    <div class="acts"><button type="button" class="btn" id="bksave" hidden>Save a backup</button><button type="button" class="btn" id="bkopen">Open a backup</button><input type="file" id="bkfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,text/plain,application/octet-stream" hidden></div>
+    <p class="fine bknote" id="bknote" role="status"></p>
+    <div class="acts"><button type="button" class="btn" id="bkundo" hidden></button></div>
+    <p class="fine">A backup is a file with all your spots: their names, places and when you saved them. Anyone who has the file can see them. You can also open a GPX file from another hunting map.</p>
     <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
     <h2>Save offline and map info</h2>
     <div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
@@ -412,7 +417,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
     <div id="saved"></div>
     <p class="fine" id="covm"></p>
     <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot or a backup you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
   </div>
 </section>
 <section class="sheet dlg" id="marksheet" role="dialog" aria-modal="true" aria-labelledby="markh" hidden>
@@ -428,7 +433,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <section class="sheet dlg" id="namesheet" role="dialog" aria-modal="true" aria-labelledby="nameh" hidden>
   <div class="shead"><h2 id="nameh" tabindex="-1">Name this spot</h2><button type="button" class="fab round x" data-close aria-label="Close without renaming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
-    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you send the spot.</label>
+    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you send the spot or a backup.</label>
     <input class="namein" id="namein" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <p class="mkacc weak" id="nameerr" role="alert"></p>
     <div class="acts"><button type="button" class="btn go" id="namesave">Save name</button></div>
@@ -3755,6 +3760,7 @@ const markName=v=>[...String(v==null?'':v).replace(/[\u0000-\u001f\u007f-\u009f\
 function markRec(o){const n5=v=>Math.round(v*1e5)/1e5,ok=o&&typeof o.id==='string'&&/^[a-z0-9-]{6,40}$/i.test(o.id)&&Object.prototype.hasOwnProperty.call(MKK,o.kind)
     &&Number.isFinite(o.lat)&&Number.isFinite(o.lon)&&Math.abs(o.lat)<=90&&Math.abs(o.lon)<=180;
   return ok?{id:o.id,kind:o.kind,label:markName(o.label)||MKK[o.kind],lat:n5(o.lat),lon:n5(o.lon),t:Number.isFinite(o.t)?o.t:0,gps:o.gps!==false,acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,ring:Number.isInteger(o.ring)&&o.ring>=25&&o.ring<=1000&&o.ring%25===0?o.ring:null}:null}
+const markId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)+'0';
 const mkErr=n=>Object.assign(new Error(n),{name:n});
 const mkTimed=p=>{let to;return Promise.race([p,new Promise((_,no)=>{to=setTimeout(()=>no(mkErr('timeout')),MK_WAIT)})]).finally(()=>clearTimeout(to))};
 const marksDb=v=>new Promise((ok,no)=>{const r=v?indexedDB.open('wiMarks',v):indexedDB.open('wiMarks');
@@ -3778,6 +3784,8 @@ async function markPut(m,edit){const rec=markRec(m);if(!rec)throw mkErr('shape')
     const c=s.count();c.onsuccess=()=>{if(c.result>=MK_MAX)stop(mkErr('limit'));else put()}}});
   const back=await marksTx('readonly',(s,out)=>{const g=s.get(rec.id);g.onsuccess=()=>{out.v=g.result}});
   if(JSON.stringify(markRec(back))!==JSON.stringify(rec))throw mkErr('readback');return rec}
+// Asked once, at the first spot kept: the phone then deletes the spots less readily.
+function markPersist(){if(!MKASKED){MKASKED=true;try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}}}
 async function markDel(id){await marksTx('readwrite',s=>{s.delete(id)});
   if(await marksTx('readonly',(s,out)=>{const g=s.getKey?s.getKey(id):s.get(id);g.onsuccess=()=>{out.v=g.result!==undefined}}))throw mkErr('readback')}
 // Every stored row, damaged ones included (null or whatever is there): when the phone can't hand them over together, one by
@@ -3788,12 +3796,13 @@ const markSafe=o=>{try{return markRec(o)}catch(e){return null}};
 function markRows(s,out,t){const skip=e=>{e.preventDefault();e.stopPropagation()},g=s.getAll();g.onsuccess=()=>{out.v=g.result};
   g.onerror=e=>{skip(e);const k=s.getAllKeys(),no=()=>{out.e=g.error||mkErr('idb');t.abort()};k.onsuccess=()=>{const n=k.result.length;let left=n,got=0;if(!n){no();return}
     const end=()=>{if(!--left&&!got)no()};out.v=k.result.map(id=>markBy(id));k.result.forEach((id,i)=>{const q=s.get(id);q.onsuccess=()=>{got++;out.v[i]=q.result;end()};q.onerror=x=>{skip(x);end()}})}}}
-async function marksLoad(){for(let i=0;i<4;i++){const v=MKV;let rows;
+// The answer: true when they were read.
+async function marksLoad(){let ok=false;for(let i=0;i<4;i++){const v=MKV;let rows;
     try{rows=await marksTx('readonly',markRows)}
     catch(e){console.warn('My spots: not read:',e&&e.name);if(MKREAD!=='ok')MKREAD='err';break}
     if(v!==MKV)continue;const good=rows.map(markSafe).filter(Boolean);MKBAD=rows.length-good.length;if(MKBAD)console.warn('My spots: stored spots that can’t be read:',MKBAD);
-    MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)));MKREAD='ok';break}
-  if(MKSEL&&!markBy(MKSEL)&&!$('spot').hidden)clearSpot();marksDraw();marksList()}
+    MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)));MKREAD='ok';ok=true;break}
+  if(MKSEL&&!markBy(MKSEL)&&!$('spot').hidden)clearSpot();marksDraw();marksList();return ok}
 const mkHere=()=>location.protocol==='capacitor:'?'this phone':wiApp?'this app':'this browser';
 const markWhy=e=>/quota/i.test(e&&e.name||'')?'there isn’t enough room on this phone':`${mkHere()} won’t keep it`;
 
@@ -3897,9 +3906,9 @@ const markSelect=m=>{if(BAR)barHide();MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};pin
 const autoName=(k,skip)=>{const b=MKK[k],re=new RegExp('^'+b+'(?: (\\d{1,4}))?$'),n=MARKS.filter(m=>m.id!==skip).map(m=>re.exec(m.label)).filter(Boolean).map(x=>+(x[1]||1));return n.length?`${b} ${Math.max(...n)+1}`:b};
 // Save a new spot (the answer: true once it is on the map, kept or not), then show what happened: marked, or on the map but not kept (never "marked" before it was read back).
 async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
-  try{const m=markRec({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)+'0',kind:k,label:autoName(k),lat:p.lat,lon:p.lon,t:Date.now(),gps:p.gps,acc:p.acc});
+  try{const m=markRec({id:markId(),kind:k,label:autoName(k),lat:p.lat,lon:p.lon,t:Date.now(),gps:p.gps,acc:p.acc});
     if(!m){markNote('That spot couldn’t be read. Try again.',true);return}
-    if(!MKASKED){MKASKED=true;try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}}
+    markPersist();
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
     if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
@@ -4007,9 +4016,9 @@ async function nameSave(){const m=NAMING&&markBy(NAMING.id);if(!m||MKBUSY)return
 $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();nameSave()}});
 
 // ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
-const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
+const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one or share a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
-function marksList(){goCheck();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
+function marksList(){goCheck();bkList();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
   if(MKBAD)p(`${MKBAD===1?'1 spot':MKBAD+' spots'} on this phone couldn’t be read and ${MKBAD===1?'isn’t':'aren’t'} shown.`);
   if(!MARKS.length){if(MKREAD==='ok'&&!MKBAD)p('No spots yet. When you park, tap Mark, then Truck. It works with no signal.');return}
@@ -4338,6 +4347,118 @@ function meaDraw(){if(!map)return;if(MEA)meaWords();const rings=MARKS.filter(m=>
     if(r>=6&&x+r>0&&y+r>0&&x-r<B.clientWidth&&y-r<B.clientHeight)h+=c('k',r)+c('g',r)+c('h',r/2)}
   if(MEA&&!MEA.ring&&MEA.pts.length){const a=MEA.pts.map(xy),d='M'+[...a,xy(meaMid())].join('L');h+=`<path class="k" d="${d}"/><path class="g" d="${d}"/>`+a.map(([x,y])=>`<circle class="d" cx="${x}" cy="${y}" r="7"/>`).join('')}
   if(h!==MSV.h){MSV.h=h;MSV.el.innerHTML=h}}
+// ---- FT7: a backup file of the saved spots (docs/land-map.md, Page: Backup file) ----
+// Save a backup writes every spot to one GPX 1.1 file on the phone; Open a backup reads one back, ours or another map's.
+// Nothing here is fetched, sent, counted or logged with a spot in it, and nothing opened moves the map or looks up an owner.
+// The file is untrusted: bkRead takes text out of it and nothing else (no HTML or XML parser of the browser's sees it, no
+// entity but the five of XML, no address in it is used), and every spot goes through markRec and is drawn as any other.
+// Opening only ever adds: s.add never writes over a spot, and Undo deletes only what that opening added. check.py check_ft7.
+// Walks (a later card) go in the same file as <trk>: bkGpx writes them after the spots, bkRead now only notes there are some.
+const BK_NS='https://wishootinghours.com/gpx/1',BK_BYTES=1e7,BK_WPT=5000,BK_DEEP=64,BK_TEXT=1000;
+// What other maps show and we read back when our own field is gone (Garmin's symbol names).
+const BK_SYM={stand:'Tree Stand',truck:'Truck',camera:'Trail Camera',camp:'Campground',other:'Flag, Blue'};
+const bkClean=v=>String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Cs}/gu,'\ufffd');
+const bkXml=v=>bkClean(v).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const bkTime=t=>{const d=new Date(t);return t>0&&d.getFullYear()<1e4?d.toISOString():''};
+function bkGpx(spots){return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="WI Shooting Hours" xmlns="http://www.topografix.com/GPX/1/1" xmlns:wi="${BK_NS}">\n<metadata><time>${bkTime(Date.now())}</time></metadata>\n`+
+  spots.map(m=>{const t=bkTime(m.t);return `<wpt lat="${m.lat.toFixed(5)}" lon="${m.lon.toFixed(5)}">${t?`<time>${t}</time>`:''}<name>${bkXml(m.label)}</name><sym>${BK_SYM[m.kind]}</sym><type>${MKK[m.kind]}</type><extensions><wi:spot kind="${m.kind}" gps="${m.gps}"${m.acc===null?'':` acc="${m.acc}"`}${m.ring?` ring="${m.ring}"`:''}/></extensions></wpt>\n`}).join('')+'</gpx>\n'}
+
+// ---- reading: the file's text -> {w: waypoints as plain strings, over: how many past BK_WPT, more: it has tracks or routes, cut: no end}, or null (not GPX) ----
+const bkDec=t=>t.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(lt|gt|amp|quot|apos));/gi,(_,d,h,n)=>{if(n)return {lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"}[n.toLowerCase()];const c=d?+d:parseInt(h,16);return c>0&&c<=0x10ffff?String.fromCodePoint(c):''});
+const bkAttrs=t=>{const o=Object.create(null);for(const m of t.matchAll(/([^\s=\/"']{1,60})\s*=\s*(?:"([^"]*)"|'([^']*)')/g))o[m[1]]=bkDec(m[2]===undefined?m[3]:m[2]);return o};
+function bkText(buf){const b=new Uint8Array(buf),d=(e,x)=>new TextDecoder(e).decode(x);if(b[0]===255&&b[1]===254)return d('utf-16le',b);if(b[0]===254&&b[1]===255)return d('utf-16be',b);
+  const m=/^[^>]{0,200}?encoding\s*=\s*["']([\w.:-]{1,40})["']/.exec(d('utf-8',b.subarray(0,300)));try{return d(m&&!/^utf-?16/i.test(m[1])?m[1]:'utf-8',b)}catch(e){return d('utf-8',b)}}
+function bkRead(s){const out={w:[],over:0,more:false,cut:false},st=[],tag=/<(\/?)([^\s\/>"'<=]{1,80})((?:[^"'<>]|"[^"<]*"|'[^'<]*'){0,8000})>/y;let i=0,w=null,at=0,f='',ours='';
+  const add=t=>{if(w&&f&&w[f].length<BK_TEXT)w[f]+=t.slice(0,BK_TEXT)},end=()=>{if(out.w.length<BK_WPT)out.w.push(w);else out.over++;w=null;f=''};
+  for(;;){const a=s.indexOf('<',i);if(a<0)break;if(a>i)add(bkDec(s.slice(i,Math.min(a,i+BK_TEXT))));
+    const skip=(x,n)=>{const e=s.indexOf(x,a+n);i=e<0?s.length:e+x.length;return e};
+    if(s.startsWith('<!--',a)){skip('-->',4);continue}
+    if(s.startsWith('<![CDATA[',a)){const e=skip(']]>',9);if(e>=0)add(s.slice(a+9,Math.min(e,a+9+BK_TEXT)));continue}
+    if(s[a+1]==='?'){skip('?>',2);continue}
+    // A DOCTYPE or an entity of its own: no hunting map writes one, so the file isn't opened.
+    if(s[a+1]==='!')return null;
+    tag.lastIndex=a;const m=tag.exec(s);if(!m){add('<');i=a+1;continue}i=tag.lastIndex;
+    const q=m[2],c=q.indexOf(':'),l=q.slice(c+1),shut=m[1],lone=m[3].endsWith('/');
+    if(shut){const n=st.lastIndexOf(q);f='';if(n<0)continue;st.length=n;if(w&&n<=at)end();if(!n)return out;continue}
+    if(!st.length&&l!=='gpx'||st.length>=BK_DEEP)return null;
+    const A=l==='wpt'||l==='spot'||m[3].includes('xmlns:')?bkAttrs(m[3]):{};for(const k in A)if(A[k]===BK_NS&&k.startsWith('xmlns:'))ours=k.slice(6);
+    if(l==='trk'||l==='rte')out.more=true;
+    if(l==='wpt'&&!w){w={lat:A.lat,lon:A.lon,name:'',sym:'',type:'',time:'',icon:'',our:null};at=st.length;if(lone)end()}
+    else if(w){f=st.length===at+1&&['name','sym','type','time'].includes(l)||l==='icon'?l:'';if(l==='spot'&&ours&&q===ours+':spot')w.our=A}
+    if(lone)f='';else st.push(q)}
+  if(!st.length)return null;out.cut=true;return out}
+
+// ---- a waypoint -> {r: the spot as stored, own: from a backup of ours, blank: it has no name, long: its name was cut}, or null (skipped) ----
+// The kind: ours, else what its icon or symbol, then its name, says. gps: a spot of ours that was not marked from the phone says so; any other may have been.
+const BK_WORDS=[['camera',/\b(trail ?cams?|cams?|cameras?)\b/i],['stand',/\b((tree ?)?stands?|blinds?)\b/i],['camp',/\b(camps?|camp ?(ground|site)s?|camping|tent|cabin)\b/i],['truck',/\b(truck|parking|parked|vehicle|car)\b/i]];
+const bkKind=t=>(BK_WORDS.find(x=>x[1].test(t.replace(/[_-]/g,' ')))||[''])[0];
+const bkNum=v=>/^\s*[+-]?(\d{1,3}(\.\d{0,20})?|\.\d{1,20})\s*$/.test(v||'')?+v:NaN,bkInt=v=>/^\d{1,5}$/.test(v||'')?+v:null;
+const bkWhen=v=>{const t=/^\s*\d{4}-\d\d-\d\dT[\d:.]{5,16}(Z|[+-]\d\d:?\d\d)?\s*$/.test(v)?Date.parse(v.trim()):0;return t>0&&t<Date.now()+864e5?t:0};
+function bkSpot(w){const o=w.our||{},k=ownKind(o.kind)?o.kind:bkKind([w.icon,w.sym,w.type].join(' '))||bkKind(w.name)||'other';
+  const r=markRec({id:markId(),kind:k,label:w.name,lat:bkNum(w.lat),lon:bkNum(w.lon),t:bkWhen(w.time),gps:o.gps!=='false',acc:bkInt(o.acc),ring:bkInt(o.ring)});
+  return r&&{r,own:!!w.our,blank:!markName(w.name),long:[...w.name.replace(/\s+/g,' ').trim()].length>MK_NAME}}
+const bkSpotAt=m=>m.lat.toFixed(5)+','+m.lon.toFixed(5),bkKey=m=>bkSpotAt(m)+','+bkClean(m.label),BK_AUTO=new RegExp(`^(?:${Object.values(MKK).join('|')})(?: \\d+)?$`);
+
+// ---- adding: all of it in one transaction, or none ----
+// A spot is there already when one has the same place, name and kind. From another map's file, where the kind is our guess and
+// the hunter may have changed it since: the same place and name, or with no name the same place and a name the page gave.
+// Two of the file's own spots are the same only when their kinds are too, so a stand and a camera with one name both come back.
+// It is compared with what the phone holds now, another tab's spots included, and with spots on the map it didn't keep.
+// Read back before it is called added. A second try of marksTx finds the first one's spots by their ids.
+async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
+  try{const v=await marksTx('readwrite',(s,out,t)=>{const go=(rows,ids)=>{try{const key=new Set(),loose=new Set(),has=m=>{key.add(bkKey(m)+m.kind);loose.add(bkKey(m));if(BK_AUTO.test(m.label))loose.add(bkSpotAt(m))};
+        rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false)).forEach(has);
+        const v={add:[],dup:0,full:0};let room=MK_MAX-ids.filter(i=>!mine.has(i)).length;
+        for(const {r,own,blank} of list){const k=bkKey(r)+r.kind,u=bkSpotAt(r)+r.kind;if(key.has(k)||!own&&loose.has(blank?bkSpotAt(r):bkKey(r))||blank&&key.has(u)){v.dup++;continue}if(room<=0){v.full++;continue}room--;key.add(k);if(blank)key.add(u);if(!ids.includes(r.id))s.add(r);v.add.push(r)}out.v=v}catch(e){out.e=e;t.abort()}};
+      const k=s.getAllKeys(),g=s.getAll();g.onsuccess=()=>go(g.result,k.result);
+      // A damaged row the phone can't hand over: the spots already read stand in for them.
+      g.onerror=e=>{if(!k.result)return;e.preventDefault();e.stopPropagation();go(MARKS.filter(m=>m.kept!==false),k.result)}});
+    const back=!v.add.length?[]:await marksTx('readonly',(s,out)=>{out.v=[];v.add.forEach((r,i)=>{const g=s.get(r.id);g.onsuccess=()=>{out.v[i]=g.result}})});
+    if(v.add.some((r,i)=>JSON.stringify(markRec(back[i]))!==JSON.stringify(r)))throw mkErr('readback');return v}
+  // A write that timed out may still land: what this opening made is deleted after it (e.clean: that worked).
+  catch(x){const e=x||mkErr('idb');let clean=false;try{await marksTx('readwrite',s=>{for(const i of mine)s.delete(i)});clean=true}catch(y){}throw Object.assign(mkErr(e.name),{clean})}}
+
+// ---- on screen, under My spots in Tools ----
+// BKNEW: the spots the last opening added, for Undo (the Remove button, there until another opening adds some). One of them changed since stays.
+let BKNEW=null,BKBUSY=false;
+const bkN=(n,a,b)=>n===1?'1 '+a:n.toLocaleString('en-US')+' '+b,bkSpots=n=>bkN(n,'spot','spots');
+// The list above grows with what was added, so the words are brought back into view, then the Remove button under them.
+function bkSay(t){const n=BKNEW?BKNEW.length:0;$('bknote').textContent=t;$('bkundo').hidden=!n;$('bkundo').textContent=n===1?'Remove the added spot':`Remove the ${n} added spots`;if(t)for(const i of n?['bknote','bkundo']:['bknote'])$(i).scrollIntoView({block:'nearest'})}
+// marksList calls it with every list it draws.
+function bkList(){$('bksave').hidden=!MARKS.length}
+// The phone's share sheet for files (Save to Files is in it) on a phone or tablet, else a download. Chrome on Android refuses
+// GPX there, so it downloads. The iPhone app can't download, so it never says it did.
+// The spots are read from the phone first (another window may have saved some), so one that can't be read makes no backup.
+async function bkSave(){if(BKBUSY)return;BKBUSY=true;let ok=false;try{ok=await marksLoad()}finally{BKBUSY=false}
+  if(!ok){bkSay('Your spots couldn’t be read right now, so no backup was made. Try again.');return}
+  const n=MARKS.length,D=new Date(),p=v=>String(v).padStart(2,'0'),nm=`wi-shooting-hours-spots-${D.getFullYear()}-${p(D.getMonth()+1)}-${p(D.getDate())}.gpx`,app=location.protocol==='capacitor:';if(!n)return;
+  const made=`Backup file made: ${bkSpots(n)}.`,bad=MKBAD?` ${bkN(MKBAD,'spot on this phone couldn’t be read and isn’t in it.','spots on this phone couldn’t be read and aren’t in it.')}`:'';BKBUSY=true;bkSay('');
+  try{const f=new File([bkGpx(MARKS)],nm,{type:'application/gpx+xml'}),touch=/iPhone|iPad|Android/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
+    if((app||touch)&&navigator.canShare&&navigator.canShare({files:[f]}))try{await navigator.share({files:[f]});bkSay(made+bad);return}catch(e){if(e&&e.name==='AbortError'){bkSay('No backup was saved.');return}}
+    if(app)throw mkErr('share');
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=nm;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);bkSay(`${made} Look for ${nm} in your downloads.${bad}`)}
+  catch(e){console.warn('My spots: no backup:',e&&e.name);bkSay('The backup couldn’t be made. Try again.')}finally{BKBUSY=false}}
+async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;bkSay('Opening the backup…');
+  try{if(f.size>BK_BYTES){bkSay('That file is too big to open here (over 10 MB). Nothing was added.');return}
+    let g=null;try{g=bkRead(bkText(await f.arrayBuffer()))}catch(e){console.warn('My spots: backup not read:',e&&e.name);bkSay('That file couldn’t be read. Nothing was added.');return}
+    if(!g){bkSay('That file isn’t a backup or a GPX file. Nothing was added.');return}
+    const all=g.w.map(bkSpot),l=all.filter(Boolean),bad=all.length-l.length,nx={};
+    for(const x of l)if(x.blank){const k=x.r.kind,n=nx[k]||+(/ (\d+)$/.exec(autoName(k))||[0,1])[1];nx[k]=n+1;x.r.label=n>1?`${MKK[k]} ${n}`:MKK[k]}
+    let v={add:[],dup:0,full:0};if(l.length)try{markPersist();v=await bkAdd(l)}catch(e){console.warn('My spots: backup not added:',e.name);marksLoad();bkSay(`The backup wasn’t added: ${markWhy(e)}. `+(e.clean?'Your spots are as they were.':'Open it again later. Spots already here aren’t added twice.'));return}
+    const n=v.add.length,full=v.full+g.over,on=new Set(v.add.map(r=>r.id)),far=v.add.filter(r=>!inLand(r.lat,-r.lon)&&!countyAt(r.lat,r.lon)).length,cut=l.filter(x=>x.long&&on.has(x.r.id)).length;
+    if(n){MKV++;v.add.forEach(markIn);BKNEW=v.add;marksDraw();marksList()}
+    bkSay([n?bkSpots(n)+' added.':l.length||bad||g.over?'No spots added.':'There are no spots in that file.',v.dup&&bkN(v.dup,'was already here.','were already here.'),bad&&bkN(bad,'couldn’t be read and was skipped.','couldn’t be read and were skipped.'),
+      full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' outside Wisconsin, where this page has no hours.',
+      g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '))}
+  finally{BKBUSY=false}}
+async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;const cut=new Set();
+  try{const kept=new Set(await marksTx('readwrite',(s,out)=>{out.v=[];for(const r of a){const g=s.get(r.id);g.onsuccess=()=>{if(g.result===undefined)return;if(JSON.stringify(markSafe(g.result))===JSON.stringify(r)){cut.add(r.id);s.delete(r.id)}else out.v.push(r.id)}}})),ids=a.map(r=>r.id).filter(i=>!kept.has(i));
+    if((await marksTx('readonly',(s,out)=>{const g=s.getAllKeys();g.onsuccess=()=>{out.v=g.result}})).some(i=>ids.includes(i)))throw mkErr('readback');
+    MKV++;BKNEW=null;MARKS=MARKS.filter(m=>!ids.includes(m.id));for(const i of ids)hoursKeep(i,null);if(ids.includes(MKSEL)){clearSpot();MKSEL=''}marksDraw();marksList();
+    bkSay([cut.size&&bkSpots(cut.size)+' removed again.',kept.size&&bkN(kept.size,'that you changed since is still here.','that you changed since are still here.')].filter(Boolean).join(' ')||'Those spots were removed already.');$('bkopen').focus()}
+  catch(e){console.warn('My spots: backup not undone:',e&&e.name);bkSay('The spots aren’t removed. Try again.')}finally{BKBUSY=false}}
+$('bksave').addEventListener('click',bkSave);$('bkundo').addEventListener('click',bkUndo);$('bkopen').addEventListener('click',()=>$('bkfile').click());
+$('bkfile').addEventListener('change',e=>{const i=e.currentTarget,f=i.files&&i.files[0];bkOpen(f);i.value=''});
 // ---- the map with no map data: opened with no signal and nothing saved, spots still show and can be marked ----
 const PLAINLAND='<h3>Land here</h3><div class="lc"><p><b>This part of the map isn’t saved on your phone.</b></p><p class="sub">The map can’t tell what land this is or who owns it. With a signal again, tap Try again.</p></div>';
 function plainStyle(){const C=COLORS[night()?'night':'day'],ln=(k,color,w,x)=>({id:k+'-line',type:'line',source:'lines',filter:['==',['get','k'],k],paint:{'line-color':color,'line-width':w,...x}});
