@@ -21,9 +21,9 @@ const DNR_ADM={WM:'DNR Wildlife Management',FM:'DNR Fisheries Management',WR:'DN
 const DNR_TT={'1':'Owned by the DNR','2':'DNR easement on private land: stay on the easement.','5':'Leased by the DNR for public hunting','7':'Leased by the DNR','9':'Leased by the DNR'};
 const PAL='<a href="https://dnr.wisconsin.gov/topic/fl/RealEstate/PAL" target="_blank" rel="noopener">DNR public access lands maps</a>';
 // Closed / restricted areas: PUBLIC_ENTRY N, L, Y (anything else reads as restricted). The DNR's text is escaped; links only
-// to DNR / statute hosts.
+// to DNR, statute and U.S. Fish and Wildlife Service hosts.
 const ENTRY={N:'No public entry.',L:'Limited entry. Check the rules before you go in.',Y:'Restricted area: check the rules before you hunt.'};
-const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];
+const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov','www.fws.gov'];
 function dnrHref(u){try{const x=new URL(String(u||'').trim());return /^https?:$/.test(x.protocol)&&LINK_HOSTS.includes(x.hostname)?x.href:''}catch(e){return ''}}
 const warnTxt=t=>`<span class="no">${t}</span>`;
 // What a closed / restricted area means for hunting (QA MB2, QA Gate 3, mbC2b). The DNR's RESTRICTIONS / CLOSED text is cut
@@ -118,7 +118,7 @@ function closedLead(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=
   if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then. Check the rules below.`
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
-function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
@@ -229,7 +229,8 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
 // no shape there), the tax parcel as before.
 function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
 // LY7: no map.style while the WebGL context is lost: HL keeps the filter, style() applies it on restore.
-function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
+// MP1: one outline, the block that was tapped: the units it lies in (a DNR property, a county forest, a closed area) are outlined only where there is no parcel.
+function highlight(h){const one=h.own!=null||h.parcel!=null;for(const k in HL){HL[k][2]=h[k]==null||one&&k!=='own'&&k!=='parcel'?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
     if(map&&map.style&&map.getLayer('hl-'+k+'-case'))map.setFilter('hl-'+k+'-case',hlFilter(HL[k]))}}
 // LA1: which DNR open-lands points speak for the tap, in meters on the ground, never in screen pixels (14 px was 24 m at z16 but 380 m
 // at z12 and 1.5 km at z10, so private and closed land read "likely open"). On a real tax parcel: a point in that parcel and in the tap's
@@ -374,7 +375,8 @@ function landHtml(lat,lng){
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml(cn)}
-  if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`}
+  const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
+  if(map.getZoom()<PZ){highlight({});return closer}
   // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
   // this block waits for its tiles) is never judged: an empty answer there would read "No public land here".
   const p=map.project([lng,lat]),bx=map.getContainer();if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){highlight({});
@@ -389,12 +391,16 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below is said unless this county's land tile for the spot was read.
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
-    if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}}
+    if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
+    // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
+    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
+    if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];highlight(z.length?{closed:z[0].name}:{});
+      return z.length?'<h3>Land</h3><div class="land">'+z.map(q=>closedCard(q)).join('')+'</div>'+closer.replace(/^.*?class="sub"/,'<p class="warn"'):ovLoaded()?closer:noDataHtml(cn,'wait')}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
   const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
-  const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
+  const dmu=by('dmu').map(q=>card(`<span class="vh">Deer unit </span>${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
   // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether the source is loaded; the
@@ -409,7 +415,7 @@ function landHtml(lat,lng){
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(card(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
+    L.push((cz?stopCard:card)(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[cz?warnTxt(esc(CZ_LINE[cz])):'','Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(card(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
@@ -550,7 +556,25 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
-function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+// MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Looking up the owner…"), as landHtml
+// wrote them in #land, word for word; there they are then not shown a second time (.led); Deer unit, Owner and the notices stay in Land details, and "Zoom in to check exact boundaries" comes along to the first lines. A picture says what kind of
+// answer it is: the tick only where today's card itself reads as open (DNR land, county forest; not a state park, open in parts) and no card here is a warning; the warning
+// one also where a card without the warning colors asks for permission. For a place with no name of its own the
+// card's title is the land's ("Coon Fork County Forest", "Private land"). Runs after every write in the panel (the observer), so no caller can forget it.
+const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
+// The words under "Land details": what is in it. Written only when they change (the observer sees this write too).
+function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
+function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
+  if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
+  d.className=box?open?'open':stop||ask?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
+  if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
+    if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
+  // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
+  const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
+  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}
+new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
 // OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
 // now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay
 // as they are and nothing is counted (AN2: only taps are). It is not landHtml either (that sets the tap's county and
@@ -578,4 +602,4 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot'||w===TYPED)VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});

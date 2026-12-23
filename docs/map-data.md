@@ -14,7 +14,7 @@ Map Step B data (cards B2/B3; design and B1 sizes in `store/company/eng/wi-map-d
 |---|---|---|
 | DNR hunting leases (`WM_VPA_HUNT_LEASE_LAND_WTM`) | `vpa` | every shape, same fields as before |
 | DNR closed and restricted areas | `closed` | every shape, same fields as before |
-| `fws`: U.S. Fish and Wildlife Service hunt units (`FWS_NWRS_HQ_PublicHuntUnits_view`, their public view of the current season) | `closed` (`JOIN`) | `State` WI and `Huntable` exactly `No`: `name` = refuge or district and unit, `rest` = "No hunting (U.S. Fish and Wildlife Service hunt units)", `url` = the unit's fws.gov hunting page (the page doesn't link it yet). Any other status, or none, adds nothing: the federal card keeps its own words |
+| `fws`: U.S. Fish and Wildlife Service hunt units (`FWS_NWRS_HQ_PublicHuntUnits_view`, their public view of the current season) | `closed` (`JOIN`) | `State` WI and `Huntable` exactly `No`: `name` = refuge or district and unit, `rest` = "No hunting (U.S. Fish and Wildlife Service hunt units)", `url` = the unit's fws.gov hunting page (the page links it as "FWS hunting page"). Any other status, or none, adds nothing: the federal card keeps its own words |
 
 The page reads `rest` "No hunting…" as closed all year (`closedState()`), so the closed card and the hatch come without page code. FWS terms: a public view, for information only, not a survey, the regulations decide; 50 CFR 32.68 names Wilcox and Blue Wing WPA as closed, the other units rest on the FWS layer.
 

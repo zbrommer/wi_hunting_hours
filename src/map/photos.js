@@ -67,8 +67,8 @@ const satLive=()=>SATWHY==='offline'&&!demOff()?'server':SATWHY;
 const satNote=()=>!satAvail()?PH_GONE[SAT&&SATFRESH?'norange':satLive()]||PH_GONE.server:SATFRESH?'':satLive()==='offline'?'You’re offline: aerial photos show only for counties saved on this device.'
   :'The list of aerial photos couldn’t be read right now: they show only for counties saved on this device.';
 const satFail=(k,was)=>`${STN[was]} didn’t load${k==='offline'?': you’re offline and this area’s photos aren’t saved on this device. Showing Map.':k==='norange'?' on this connection. Showing Map. Save the county offline to use its photos here.':', so you’re seeing Map. Try again later.'}`;
-const satCov=()=>(SAT.area==='all'?(demAvail()?'Topo and aerial photos cover':'Aerial photos cover')+' Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
-  +' The photos were taken August 19 to October 10, 2024.';
+const satCov=()=>(SAT.area==='all'?'Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
+  +' Photos from August 19 to October 10, 2024.';
 // n: night (the recolored tile is another tile to MapLibre); r: asked again after the signal came back.
 const satUrl=hi=>`wi://photo${hi?'-hi':''}/{z}/{x}/{y}?g=${DEMGEN}&n=${night()?1:0}&r=${SREL}`;
 const satStream=()=>RANGE&&SATFRESH;
@@ -85,9 +85,9 @@ function topoLots(st){const zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
   return {...st,layers:st.layers.map(l=>P[l.id]?{...l,paint:{...l.paint,...P[l.id]}}:l)}}
 // The style of Map, turned into Satellite or Hybrid: the photos over the base map's ground; the base roads and names go
 // (Satellite) or are drawn thin and see-through (Hybrid: a road line can be 5-15 m off the photo's road); stronger land
-// fills; a black edge under every line. Colors come from pal(). Everything else (hit layers, owner labels, switches,
+// fills; a black edge under every line (the tapped block's outline has its own light one). Colors come from pal(). Everything else (hit layers, owner labels, switches,
 // highlights, spots) is style()'s own, untouched.
-const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','water-label','places'];
+const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','river-label','river-side','water-label','places'];
 const PH_CASED=['roads-minor','roads-path','parcel-line','own-line','county-line','area-line','zone-line','dmu-line'];
 function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=TOPO==='hybrid'||SBARE,n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
     wide=(w,d)=>Array.isArray(w)?w.map((v,i)=>i>3&&i%2===0?v+d:v):w+d,
@@ -104,7 +104,7 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
     if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PHPL,.8,16,2)}
     if(l.id==='closed-fill'&&!n)p['fill-pattern']='hatch-photo';
     if(far){const k=l.type==='symbol'?'text-opacity':'line-opacity';p[k]=gone(p[k]===undefined?1:p[k]);out.push({...l,maxzoom:PHZ[1],paint:p});continue}
-    if(PH_CASED.includes(l.id)||/^hl-/.test(l.id)){const lay={...l.layout};
+    if(PH_CASED.includes(l.id)){const lay={...l.layout};
       out.push({...l,...from,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
         'line-width':lots?zi(PHPL,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
     out.push({...l,...from,paint:p})}

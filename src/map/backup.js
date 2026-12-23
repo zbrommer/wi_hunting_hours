@@ -69,7 +69,7 @@ async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
   // A write that timed out may still land: what this opening made is deleted after it (e.clean: that worked).
   catch(x){const e=x||mkErr('idb');let clean=false;try{await marksTx('readwrite',s=>{for(const i of mine)s.delete(i)});clean=true}catch(y){}throw Object.assign(mkErr(e.name),{clean})}}
 
-// ---- on screen, under My spots in Tools ----
+// ---- on screen, in the My spots panel ----
 // BKNEW: the spots the last opening added, for Undo (the Remove button, there until another opening adds some). One of them changed since stays.
 let BKNEW=null,BKBUSY=false;
 const bkN=(n,a,b)=>n===1?'1 '+a:n.toLocaleString('en-US')+' '+b,bkSpots=n=>bkN(n,'spot','spots');

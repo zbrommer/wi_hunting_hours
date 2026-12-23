@@ -218,7 +218,7 @@ async function demSetup(sv){
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map();if(!SATWHY)SATWHY='server'}}
 // After the map exists (start, after its last status line): a removal message first (Topo on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
-function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
+function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES){$('stybtn').hidden=false;return}if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
     if(typeof window!=='undefined'&&window.addEventListener){for(const e of ['online','offline'])window.addEventListener(e,drawNote);window.addEventListener('online',satAgain)}
     if(typeof window!=='undefined'&&window.addEventListener){window.addEventListener('pagehide',topoAway);document.addEventListener('visibilitychange',topoVis)}}drawStyles();drawSave();if(TOPOHUNG){TOPOHUNG=false;const b=$('mstat').textContent;demNote(TOPO_HUNG,'fail');if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}}if(map&&styleOn()){topoMark(true);demRestyle()}
   // Topo picked but it can't draw now (index timeout, offline, gone): said on the map too, not only under the picker.
@@ -318,7 +318,7 @@ function pickNote(){if(!STYLES)return '';if(isPh(TOPO))return satNote();if(!demA
 // iPhone / iPad: the iOS app (capacitor:), an iPhone / iPad user agent, or an iPad that says it is a Mac (touch points).
 const ctrIos=()=>location.protocol==='capacitor:'||typeof navigator!=='undefined'&&(/iPhone|iPad|iPod/.test(navigator.userAgent||'')||/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1);
 const ctrNeed=()=>typeof OffscreenCanvas!=='undefined'?'':ctrIos()?' Contour lines need iOS 16.4 or later.':' Contour lines aren’t supported in this browser.';
-function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'',fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail',n=$('stylenote'),cv=$('stylecov'),ct=(satAvail()?satCov():'Topo covers Wisconsin only.')+(demAvail()?ctrNeed():'');if(n.textContent!==t)n.textContent=t;n.hidden=!t;
+function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'',fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail',n=$('stylenote'),cv=$('stylecov'),ct=(satAvail()?satCov():'Topo covers Wisconsin only.')+(demAvail()?ctrNeed():'');if(n.textContent!==t)n.textContent=t;n.hidden=!t;$('stybtn').hidden=$('stylepick').hidden&&$('styleoff').hidden&&!t;
   n.className=fail?'fine fail':'fine';if(cv.textContent!==ct)cv.textContent=ct;cv.hidden=!(STYLES&&(demAvail()||satAvail()))||fail}
 // Counts this attempt's tiles (DEMGEN in the URL) and this view's (VE when asked). Aborted reads (the map moved) and absent
 // tiles count neither way; answers from an older attempt or view don't count there.
@@ -424,8 +424,10 @@ const NOPACK='No Topo is saved on this device now, and this connection can’t s
 async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
     if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
-function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||ph,now=styleOn()?TOPO:'map',nm=['Map',dm&&'Topo',ph&&'Satellite',ph&&'Hybrid'].filter(Boolean);$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('topobadge').textContent=ph?'Photos':'Topo';
-  $('laybtn').setAttribute('aria-label',ok?`Map style (${nm.slice(0,-1).join(', ')} or ${nm[nm.length-1]}), layers and legend`:'Layers and legend');$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
+// The style button on the map shows the style on it now (a small drawing, stypic) and opens the choice; with nothing to choose it is hidden.
+// Told that they are off for this browser (?styles=0) it stays, so the way back on is there.
+function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||ph,now=styleOn()?TOPO:'map';$('stylepick').hidden=!ok;
+  $('stybtn').setAttribute('aria-label','Map style: '+STN[now]);$('stylbl').textContent=STN[now];$('stypic').setAttribute('href','#sp-'+now);$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]')){const k=b.dataset.style;b.hidden=k==='topo'?!dm:isPh(k)?!ph:false;b.setAttribute('aria-pressed',String(k===now))}
   // The legend's squares follow the colors on the map (pal).
   const k=photoOn()?'photo':now;if(k!==(drawStyles.k||'map')){drawStyles.k=k;drawToggles();zoomHint()}}
