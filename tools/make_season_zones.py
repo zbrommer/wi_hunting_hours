@@ -8,8 +8,10 @@ units with a longer season), so the hours page can tell which seasons apply at t
 Source: the DNR's public GIS services (SRC). Stdlib only. Run it by hand when the DNR changes a zone, and each summer for the
 deer units (HOLIDAY, EXTENDED: the counties colored on the DNR's yearly map); no build or workflow reads the services.
 The zones share their edges exactly, so a set is kept as the lines between two different zones, each with the zone on its left and
-on its right. A spot's zone is the side it is on of the nearest line: the state's own border isn't needed. It fails when a
-simplified line puts more than a sliver along the line in the wrong zone (verify()).
+on its right. A spot's zone is the side it is on of the nearest line. Past the end of a line at the state's border that goes wrong, so
+the deer set has the border too, with the same zone on both sides (border(); it only tells the side: no spot is "near" it). With it a
+spot's nearest edge is always one of its own zone's. It fails when any spot in the state farther than 200 m from a line is in the
+wrong zone (verify()).
 """
 import datetime, json, math, random, sys, time, urllib.request
 from collections import defaultdict
@@ -21,6 +23,7 @@ SRC = {"goose": ZONES % "GOOSE", "duck": ZONES % "DUCK_COOT", "grouse": ZONES % 
        "deer": "https://dnrmaps.wi.gov/arcgis/rest/services/WM_CWD/WM_DMU_MSU_DMZ_Ext/MapServer/2"}
 QUERY = "/query?where=1%3D1&outFields=*&outSR=4326&geometryPrecision=6&f=geojson"
 TOL = 0.00045   # simplification, in degrees of latitude (50 m)
+ROUGH = .0015, .012   # the border's, within 6 km of a line and farther
 GAP = 6         # km
 KX = 0.71       # longitude degrees are this much shorter here
 # The DNR's 2026 map "Participating Counties For The Holiday Hunt and Extended Archery Seasons" (https://dnr.wisconsin.gov/node/120196).
@@ -33,9 +36,9 @@ EXTENDED = {n.replace("\0", " ") for n in EXTENDED}
 HOLIDAY = EXTENDED | {"Barron", "Columbia", "Dunn", "Rock", "Trempealeau", "Waupaca"}
 
 
-# Down the middle of Green Bay, from where the deer line reaches the shore: Door County is nearer to that end than to any line of
-# its own. It only tells the side: a spot or town by it isn't near a zone line (the 1 at the end of its row).
-BAY = [(-87.7627, 44.9657), (-87.55, 45.0), (-87.44, 45.08), (-87.43, 45.24), (-87.0, 45.5)]
+# Spots check_in5 always tries, with their deer unit's code, each once in the wrong zone while a line was followed past its end at the state's border: Hudson's river
+# front, Peshtigo Point, west of the Superior metro, Green Island.
+SPOTS = {(-92.757, 44.975): "hxm:Hudson", (-87.65, 44.976): "", (-92.27, 46.64): "", (-87.4975, 45.06): "hx"}
 
 
 def fetch(folder):
@@ -96,7 +99,7 @@ def lines(zones):
             if (a, b) not in seen and (node(a) or not first):
                 walk(a, b)
     # Here and there one zone has a corner on the shared line that the other hasn't, so a stretch has no shared edge. It is
-    # filled with the left zone's own edge, at most GAP km of it, up to where a line between the same two zones goes on.
+    # filled with the left zone's own edge, at most GAP km of it, up to where a line between the same two zones goes on or this one began.
     onward = {(z, a): b for (a, b), z in side.items()}
     joined = True
     while joined:
@@ -107,11 +110,36 @@ def lines(zones):
             while p[0] != p[-1] and km < GAP and (l, path[-1]) in onward:
                 q = onward[l, path[-1]]; km += math.hypot((q[0] - path[-1][0]) * KX, q[1] - path[-1][1]) * 111.2; path.append(q)
                 j = starts.get((l, r, q))
-                if j is not None and j != i:
+                if j == i:                          # its own start: a ring closes (the north side of the La Crosse metro)
+                    out[i] = (l, r, p + path[1:]); joined = True
+                    break
+                if j is not None:
                     out[i] = (l, r, p + path[1:] + out[j][2][1:]); del out[j]; joined = True
                     break
             if joined:
                 break
+    return out
+
+
+def border(zones):
+    """[(zone, points)]: the edges no other zone shares, the state's border and shores."""
+    side, rings, out = set(), [], []
+    for z, polys in zones.items():
+        for poly in polys:
+            for n, ring in enumerate(poly):
+                area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))
+                e = [(a, b) for a, b in zip(ring, ring[1:]) if a != b] if (area > 0) == (n == 0) else [(a, b) for a, b in zip(ring[::-1], ring[-2::-1]) if a != b]
+                rings.append((z, e)); side.update(e)
+    for z, e in rings:
+        k = next((i for i, (a, b) in enumerate(e) if (b, a) in side), 0)
+        line = []
+        for a, b in e[k:] + e[:k]:
+            if (b, a) not in side:
+                line = line or [a]; line.append(b)
+            elif line:
+                out.append((z, line)); line = []
+        if line:
+            out.append((z, line))
     return out
 
 
@@ -124,20 +152,22 @@ def seg(p, a, b):
 
 
 def simplify(pts, tol):
+    """tol: one for all points, or one for each."""
+    tol = tol if isinstance(tol, list) else [tol] * len(pts)
     keep, stack = {0, len(pts) - 1}, [(0, len(pts) - 1)]
     if pts[0] == pts[-1] and len(pts) > 3:          # a ring: split at its farthest point
         m = max(range(len(pts)), key=lambda i: math.dist(pts[i], pts[0])); keep.add(m); stack = [(0, m), (m, len(pts) - 1)]
     while stack:
         i, j = stack.pop()
-        d, m = max(((seg(pts[m], pts[i], pts[j])[0], m) for m in range(i + 1, j)), default=(0, 0))
-        if d > tol * tol:
+        d, m = max(((seg(pts[m], pts[i], pts[j])[0] / tol[m] ** 2, m) for m in range(i + 1, j)), default=(0, 0))
+        if d > 1:
             keep.add(m); stack += [(i, m), (m, j)]
     return [pts[i] for i in sorted(keep)]
 
 
 def zone_at(x, y, L):
     """The page's own rule (zoneOf in src/template.html): the side of the nearest line; at a corner, of the line that points closest to the spot."""
-    best = (9, 0); z = None
+    best = (81, 0); z = None                        # squared: the page starts at 9 degrees
     for l, r, pts, *_ in L:
         for a, b in zip(pts, pts[1:]):
             d, t = seg((x, y), a, b)
@@ -165,24 +195,60 @@ def boxed(zones):
     return {z: [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r), r) for poly in polys for r in poly] for z, polys in zones.items() if z != "O"}
 
 
-def verify(name, zones, L, n):
-    """Random spots, half of them within about 1 km of a line: the farthest from a line that a spot's zone is wrong, in km."""
-    rnd, worst, wrong, done = random.Random(5), 0, 0, 0
-    pts = [p for _, _, l, *side in L if not side for p in l]
-    box = boxed(zones)
-    while done < n:
-        if done % 2:
-            p = rnd.choice(pts); x, y = p[0] + rnd.uniform(-.012, .012), p[1] + rnd.uniform(-.009, .009)
-        else:
-            x, y = rnd.uniform(-92.9, -86.8), rnd.uniform(42.49, 47.1)
+class Near:
+    """zone_at() over the lines near a spot only (kept by squares of B degrees), so the whole state can be walked."""
+    B = .05
+
+    def __init__(self, L):
+        self.squares, self.rows = defaultdict(set), []
+        for l, r, pts, *side in L:
+            for a, b in zip(pts, pts[1:]):
+                n = int(max(abs(a[0] - b[0]), abs(a[1] - b[1])) / self.B * 2) + 1
+                for t in range(n + 1):
+                    self.squares[int((a[0] + (b[0] - a[0]) * t / n) // self.B), int((a[1] + (b[1] - a[1]) * t / n) // self.B)].add(len(self.rows))
+                self.rows.append((l, r, [a, b]))
+
+    def at(self, x, y):
+        i, j, n = int(x // self.B), int(y // self.B), 1
+        while True:
+            here = (((u, v) for u in range(i - n, i + n + 1) for v in range(j - n, j + n + 1)) if (2 * n + 1) ** 2 < len(self.squares)
+                    else [q for q in self.squares if abs(q[0] - i) <= n and abs(q[1] - j) <= n])
+            near = sorted({k for q in here for k in self.squares.get(q, ())})
+            z, km = zone_at(x, y, [self.rows[k] for k in near])
+            if near and km < (n - 1) * self.B * KX * 111.2 or n > 200:
+                return z, km
+            n = n * 2 if not near else max(n + 1, int(km / 111.2 / KX / self.B) + 2)
+
+
+def cells(zones, step=.01):
+    """{(x, y): zones} for a grid over the whole state, 1.1 km apart, from the full shapes."""
+    cross, out = defaultdict(list), defaultdict(list)
+    for z, polys in zones.items():
+        for a, b in (e for poly in polys for ring in poly for e in zip(ring, ring[1:]) if z != "O"):
+            for j in range(math.ceil(min(a[1], b[1]) / step), math.floor(max(a[1], b[1]) / step) + 1):
+                if (a[1] > j * step) != (b[1] > j * step):
+                    cross[j, z].append((b[0] - a[0]) * (j * step - a[1]) / (b[1] - a[1]) + a[0])
+    for (j, z), xs in cross.items():
+        xs.sort()
+        for a, b in zip(xs[::2], xs[1::2]):
+            for i in range(math.ceil(a / step / 1.4), math.floor(b / step / 1.4) + 1):
+                out[i * step * 1.4, j * step].append(z)
+    return out
+
+
+def verify(zones, L, n):
+    """Every cell of the state, and n random spots within about 1 km of a line: how many are in the wrong zone, and how far from a real
+    line the farthest of them is, in km (the state's border, side only, isn't one)."""
+    rnd, box, real = random.Random(5), boxed(zones), [q for q in L if len(q) < 4]
+    pts, spots, whole, lines_ = [p for _, _, l in real for p in l], cells(zones), Near(L), Near(real)
+    grid = len(spots)
+    while len(spots) < grid + n:
+        p = rnd.choice(pts); x, y = p[0] + rnd.uniform(-.012, .012), p[1] + rnd.uniform(-.009, .009)
         true = [z for z, rings in box.items() if inside(x, y, rings)]     # two where the DNR's own shapes overlap a little
-        if not true:
-            continue
-        done += 1
-        z, km = zone_at(x, y, L)
-        if z not in true:
-            wrong += 1; worst = max(worst, km)
-    return wrong, worst
+        if true:
+            spots[x, y] = true
+    wrong = [lines_.at(x, y)[1] for (x, y), true in spots.items() if whole.at(x, y)[0] not in true]
+    return len(spots), len(wrong), max(wrong, default=0)
 
 
 def pack(L):
@@ -211,14 +277,14 @@ def answers(full, sets, n=400):
     pts = [p for rows in sets.values() for _, _, l, *side in unpack(rows) if not side for p in l]
     while len(out) < n:
         p = rnd.choice(pts); near = len(out) % 2
-        x = round(p[0] + rnd.uniform(-.012, .012) if near else rnd.uniform(-92.9, -86.8), 4); y = round(p[1] + rnd.uniform(-.009, .009) if near else rnd.uniform(42.49, 47.1), 4)
+        x, y = round(p[0] + rnd.uniform(-.012, .012) if near else rnd.uniform(-92.9, -86.8), 4), round(p[1] + rnd.uniform(-.009, .009) if near else rnd.uniform(42.49, 47.1), 4)
         z = [[k for k, rings in full[s].items() if inside(x, y, rings)] for s in names]
         if all(len(q) == 1 for q in z):
             out.append([x, y, *(q[0] for q in z)])
     return out
 
 
-def main(folder, tol=TOL, n=8000):
+def main(folder, tol=TOL, n=4000):
     sets, whole = {}, {}
     for name in ("goose", "duck", "grouse", "rabbit", "deer"):
         zones = shapes(folder, name)
@@ -227,12 +293,21 @@ def main(folder, tol=TOL, n=8000):
             assert HOLIDAY <= units, f"not deer units: {HOLIDAY - units}"
         whole[name] = boxed(zones)
         full = lines(zones)
-        rows = pack([(l, r, simplify(p, tol)) for l, r, p in full] + ([("", "hx", BAY, 1)] if name == "deer" else []))
-        wrong, worst = verify(name, zones, unpack(rows), n)
-        print(f"{name}: {len(zones)} zones, {len(rows)} lines, {sum(len(p) for *_, p in full)} -> {sum(len(r[2]) for r in rows) // 2} points; {wrong} of {n} spots wrong, all within {worst * 1000:.0f} m of a line")
+        rows = [(l, r, simplify(p, tol)) for l, r, p in full]
+        if name == "deer":                          # the border: closely near a line, roughly elsewhere, without islets and the slivers along a line
+            near = Near(rows)
+            for z, p in border(zones):
+                km = [near.at(*q)[1] for q in p]
+                if max(math.hypot((q[0] - p[0][0]) * KX, q[1] - p[0][1]) for q in p) * 111.2 > .5 and max(km) > .15:
+                    rows.append((z, z, simplify(p, [ROUGH[k > 6] for k in km]), 1))
+        rows = pack(rows)
+        tried, wrong, worst = verify(zones, unpack(rows), n)
+        print(f"{name}: {len(zones)} zones, {len(rows)} lines, {sum(len(p) for *_, p in full)} -> {sum(len(r[2]) for r in rows) // 2} points; {wrong} of {tried} spots wrong, all within {worst * 1000:.0f} m of a line")
         # The page shows both sides within 300 m of a line at least. (The two rabbit shapes themselves are up to 135 m apart near New London.)
         assert worst < 0.2, f"{name}: a spot {worst:.2f} km from a line is in the wrong zone"
         sets[name] = rows
+        if name == "deer":                          # (Peshtigo Point's is a little off the shape's shore)
+            assert all([z for z, rings in whole[name].items() if inside(*q, rings)] in ([], [d]) and zone_at(*q, unpack(rows))[0] == d for q, d in SPOTS.items()), "SPOTS: not the deer unit it says"
     # One set for ducks and geese: the duck line is the goose line, and the Mississippi River goose zone is in the southern duck zone.
     north = lambda rows: sorted(v for l, r, v in rows if {l, r} == {"N", "S"})
     assert north(sets["goose"]) == north(sets["duck"]), "the duck and goose lines differ now: keep both sets"

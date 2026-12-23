@@ -1226,6 +1226,7 @@ const BIG=[R('Ruffed grouse','big','grouse:A','2026-11-20'),R('Ruffed grouse','b
   R('Long deer','big','deer:x','2026-11-24'),R('Metro deer','big','deer:m','2026-11-25'),R('Holiday deer','big','deer:h','2026-11-26')],
   BIRD=[R('Duck','bird','duck:N','2026-11-20'),R('Duck','bird','duck:S','2026-11-21'),R('Canada goose','bird','goose:N','2026-11-22'),R('Canada goose','bird','goose:S','2026-11-23'),R('Canada goose','bird','goose:M','2026-11-24')];
 const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='N'):s==='deer'?l.split(':')[0].includes(c):l===c};
+const MKE='Cottontail rabbit is open all year in Milwaukee County.',MKR=' (open all year in Milwaukee County)';
 const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
 const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
 const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
@@ -1235,11 +1236,11 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
       if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
       else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
       else{sure.n++;const m=own.split(':')[1],w=s==='deer'?(r.zone==='deer:h'?'Held in your deer unit':m?'Runs longer in your metro unit: '+m:'Runs longer in your deer unit'):`Your ${s} zone: ${s==='duck'?(own==='N'?'North':'South'):NAME[own]}`;
-        t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
+        if(s==='rabbit'&&n.includes(MKE))t('cottontail in Milwaukee County, no row',!g,id);else t('the zone in plain words',g&&((s==='rabbit'?g[1].replace(MKR,''):g[1])===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
     t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
     // The same spot remembered by its nearest town only: what is true there is still on the list.
     if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
-      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
+      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]])&&!(/^rabbit/.test(r.zone)&&note(p2).includes(MKE)))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
 for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
@@ -1262,6 +1263,9 @@ const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water wit
 for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]-lo)*.7)**2;if(d<b){b=d;i=j}});n++;
   seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}
 t('open water spots were tried',n>100,n)}
+// Cottontail: open all year in Milwaukee County. A spot that may be in the next county keeps the zone's row, and the row says it.
+{const at0=(la,lo)=>{const p=mk(swap(BIG),at(T+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,la,lo);return [note(p).includes(MKE),(list(p,'onlist').find(x=>x[0]==='Cottontail rabbit')||[])[1]||'']};
+const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[false,'Your rabbit zone: South (open all year in Milwaukee County)'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 _AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
@@ -1275,6 +1279,7 @@ IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx
     ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
     ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
      "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-09-01T12:00", "A", "S", "42.9900, -87.9600", "big", [], [_AR + " | Runs longer in your metro unit: Milwaukee | Sep 12", "Fall turkey | Sep 12", "Gray and fox squirrel | Sep 12"], "Cottontail rabbit is open all year in Milwaukee County."),
     ("2026-12-08T12:00", "E", "S", "La Crosse", "bird", ["Canada goose | Mississippi River Goose Zone only | to Jan 5"], ["Canada goose | DNR’s Southern Goose Zone only | Dec 19"], "A goose zone line runs near La Crosse, " + _TWIN),
     ("2026-12-01T12:00", "C", "S", "Madison", "big", [f"Gun deer | {_XM}Madison | to Dec 9", "Muzzleloader deer | to Dec 9", f"{_AR} | {_XM}Madison | {_X}, 2027"],
      ["December 4-day antlerless-only deer hunt | Dec 10", "Antlerless-only holiday deer hunt | Held in your deer unit | Dec 24"], ""),
@@ -1310,11 +1315,11 @@ def check_in5():
     page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
     check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
     gz = len(gzip.compress(json.dumps(page_sets, separators=(",", ":")).encode(), 9))
-    check(gz < 10_000, f"IN5: the zone lines are {gz} bytes gzipped (10,000 at most: this page has to open on a weak signal)")
+    check(gz < 13_000, f"IN5: the zone lines are {gz} bytes gzipped (13,000 at most: this page has to open on a weak signal)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN5: Node is missing on the runner")
     L, spots = {k: mz.unpack(v) for k, v in data["sets"].items()}, []
-    for x, y, *z in data["spots"]:
+    for x, y, *z in [[*q, *(mz.zone_at(*q, L[s])[0] for s in ("goose", "goose", "grouse", "rabbit")), d] for q, d in mz.SPOTS.items()] + data["spots"]:
         truth, near, clear = dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {}, True
         for s in truth:
             d = {}
@@ -1326,8 +1331,10 @@ def check_in5():
             clear &= not any(.295 < km < .305 for km in d.values())
         if clear:
             spots.append([x, y, truth, near])
+    check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||test(co))return true;","return !co||test(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)

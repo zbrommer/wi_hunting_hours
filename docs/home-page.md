@@ -97,7 +97,8 @@ One dark panel, then plain rows between thin lines; boxes only for windows. Top 
 
 - Reach: an exact spot (GPS, typed coordinates, a map spot) its accuracy, 300 m at least; a town 3 miles, and as far as it is the nearest town in the list, because a spot found by GPS is kept only as "Near <town>". A fix or map tap rougher than about a mile is kept as "Around <town>" (the same key, still only the town's name): opened again it has no place, so every zone's rows show. Near a line both sides stay in the lists, even past three rows, and `#znote` says so.
 - When only another zone still has dates, `#znote` says that too: "Your duck zone: North. No more duck dates for it in our list." With no row left at all, the section stays, headed "Seasons", for that line and the DNR's dates.
-- The Open Water duck zone is told in words, and only for a spot that may be in one of the 11 counties on Lake Michigan or Green Bay (`LAKECO`, `lakeAt()`, with the same reach).
+- The Open Water duck zone is told in words, and only for a spot that may be in one of the 11 counties on Lake Michigan or Green Bay (`LAKECO`, `inCo()`, with the same reach).
+- Cottontail has no closed season in Milwaukee County (the note on the table's two rabbit rows). A spot surely in that county gets no rabbit row and `#znote` says "Cottontail rabbit is open all year in Milwaukee County."; one that may be there keeps its zone's row, which adds "(open all year in Milwaukee County)".
 - An area and zone picked by hand, the first visit, and a place the page doesn't know (or that isn't in the saved zone) have no place: the lists are as they were, every zone row with its label.
 - It is worked out on the phone. Nothing new is stored, sent, counted or asked for. `check_in5`.
 
