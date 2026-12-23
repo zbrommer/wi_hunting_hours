@@ -10,6 +10,7 @@ import calendar, collections, datetime as dt, html, json, math, re, shutil, sys
 from pathlib import Path
 
 import site_pages
+import strip_comments
 from site_pages import esc, ld
 
 ROOT = Path(__file__).parent
@@ -270,10 +271,10 @@ def map_source(src: Path = ROOT / "src") -> str:
     return "".join(parts[n] for n in MAP_PARTS)
 
 
-def build_map(home: str):
+def map_page(home: str) -> str:
     """The land map page (/map/): map_source() gets the same hours data, towns, outline, area line and shared code as the
     home page (copied from the finished home page, so both always agree), plus the vendored MapLibre / pmtiles / glyphs.
-    dist/map/data/ is left alone (built in CI by map-data.yml, never committed)."""
+    Its comments are still in it."""
     grab = lambda pat: re.search(pat, home).group(1)
     m = map_source()
     m = m.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
@@ -284,12 +285,20 @@ def build_map(home: str):
     # Reservations and trust land for the tribal land card (card TL1; tools/make_tribal.py, Census TIGER/Line 2024 AIANNH).
     m = m.replace("__TRIBAL__", json.dumps(json.loads((ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8"))["areas"],
                                            separators=(",", ":")))
+    return m
+
+
+def build_map(home: str):
+    """dist/map/index.html without its comments (a quarter of the page: strip_comments.py), and the vendored files. dist/map/data/ is
+    left alone (built in CI by map-data.yml, never committed)."""
+    m = map_page(home)
+    whole, m = len(m.encode()) // 1024, strip_comments.page(m)
     out = ROOT / "dist" / "map"
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(m, encoding="utf-8")
     shutil.rmtree(out / "vendor", ignore_errors=True)
     shutil.copytree(ROOT / "src" / "map" / "vendor", out / "vendor")
-    print(f"wrote dist/map/index.html ({len(m.encode()) // 1024} KB) + dist/map/vendor")
+    print(f"wrote dist/map/index.html ({len(m.encode()) // 1024} KB, {whole} with its comments) + dist/map/vendor")
 
 
 def main():
