@@ -1045,6 +1045,15 @@ if(!p.$('settings').open)p.$('asktown').click();
 p.$('pickbtn').click();p.$('mapsvg').dispatchEvent(new Ev('keydown',{key:'ArrowUp'}));t('share while the map is tried',example(p)&&!p.$('mapuse').hidden);
 p.root.querySelector(X).click();t('share after a map look',example(p));
 p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();type(p,'zzzz');p.root.querySelector(X).click();p.$('asktown').click();t('share after a hunt pick and a town not found',example(p));
+// An area or a zone alone is half a spot: the other half is still the example's. Both, in either order, are one.
+for(const [name,A,B,ask] of [['area','#regions [data-r="S"]','#zones [data-z="C"]','zone'],['zone','#zones [data-z="C"]','#regions [data-r="S"]','area']]){const q=mk(N),on=i=>q.$(i).querySelectorAll('[aria-pressed="true"]').length,sent=[];q.w.navigator.clipboard={writeText:async u=>sent.push(u)};
+q.$('asktown').click();t('nothing pressed for the example',on('regions')+on('zones')===0&&seen(q,'need')==='');
+q.root.querySelector(A).click();t(`${name} alone`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`&&on('regions')+on('zones')===1&&!q.root.querySelector('.exlbl').hidden&&/^An example/.test(seen(q,'adjfrom'))&&/no (area|zone) yet$/.test(seen(q,'adjnow')));
+q.root.querySelector(X).click();q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
+q.root.querySelector(B).click();q.$('share').click();await wait();t(`${name}, then the other`,q.store.get('wiZone')==='C'&&q.store.get('wiRegion')==='S'&&seen(q,'need')===''&&on('regions')===1&&on('zones')===1&&/area=S&zone=C/.test(sent[0]||'')&&!q.$('spotbox').classList.contains('first'))}
+{const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
+{const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
+for(const l of ['?area=S','?zone=C','?type=bird','?area=S&zone=X&place=Beloit'])t('a link with half a spot',example(mk(N,{search:l})));
 type(p,'wausau');p.$('sugg').querySelector('button').click();p.$('spotbtn').click();p.$('share').click();await wait();
 t('share of a picked town',!p.$('share').hidden&&sent.length===1&&/zone=C/.test(sent[0])&&/place=Wausau/.test(sent[0]))}
 // Lines that say a time isn't the plain one: each shown on its day, and not on a plain day.
@@ -1078,7 +1087,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -1177,7 +1186,7 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
+check(locs[:3] + sorted(locs[3:]) == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
       + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"],
       f"sitemap.xml URLs (every page of the build, once): {locs}")
 
@@ -1189,7 +1198,7 @@ def check_pages():
     import site_pages as sp
     H = {p.path: (ROOT / "dist" / p.path / "index.html").read_text(encoding="utf-8")
          for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
-                      "estimated": [int(y) for y in EST]}) for f in sp.PAGES)}
+                      "estimated": [int(y) for y in EST], "places": build.build_places()}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
     rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
@@ -1220,6 +1229,9 @@ def check_pages():
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
         check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
+        if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
+            check(own.count("fetch('towns.json')") == 1, "/zones/: the town search asks for towns.json and nothing else")
+            own = own.replace("fetch('towns.json')", "")
         check(not outside(own), f"{w}: asks another site for something or counts something: {outside(own)}")
         kept = stored(own.replace(gate.replace("__ROOT__", up), ""))
         check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
@@ -1233,7 +1245,7 @@ def check_pages():
     # Links in the answers (src/seo.json "faq_links"): every phrase is in an answer, and the ones that name a page of ours or the DNR's are links.
     qp, fl = H["questions/"], build.site_pages.seo_copy(int(max(y for y in years if y not in EST)))["faq_links"]
     check(all(any(k in f["a"] for f in sp.seo_copy(int(max(y for y in years if y not in EST)))["faq"]) for k in fl)
-          and all(f'<a href="{x}"' in qp for x in ["../", "../chart/", *(v for v in fl.values() if v[0] != "/")]) and '<a href="chart/">' in html and '<a href="./">hours page' not in html,
+          and all(f'<a href="{x}"' in qp for x in ["../", "../chart/", "../zones/", "../deer/", *(v for v in fl.values() if v[0] != "/")]) and '<a href="chart/">' in html and '<a href="./">hours page' not in html,
           "the answers' links: a faq_links phrase no answer has, or a place that isn't linked")
     # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
     copy, tp = sp.seo_copy(2027), build.home_src()
@@ -1398,6 +1410,187 @@ def check_chart():
 
 
 timed(check_chart)
+
+# /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
+ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date;
+const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++},addEventListener(k,f){this.on[k]=f},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
+(async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
+  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){}};
+  const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
+  const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
+  const fetch=async u=>{asks.push(u);if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
+  new Function('document','localStorage','Date','fetch','setInterval','addEventListener',js)(doc,st,D2,fetch,()=>0,()=>{});
+  const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
+  for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+    if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
+    if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
+    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
+console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
+def zone_map_problems(t, grid):
+    """What the zone map on /zones/ (t: the page) says wrong about the two areas: its area line and outline against data/, its shaded side
+    against grid (points as [lon west, lat, 1 = Northern, km to the area line] by the hours page's own functions), the names, the caption."""
+    bad, geo = [], lambda f: json.loads((ROOT / "data" / f).read_text(encoding="utf-8"))
+
+    def drawn(name):
+        """A path of the map as lines of (lon, lat)."""
+        out = []
+        for x, y, steps in re.findall(r"M(-?\d+) (-?\d+)l([-\d ]+)", re.search(rf'<path class="{name}" d="([^"]*)"', t).group(1)):
+            n, p = [int(v) for v in re.findall(r"-?\d+", steps)], [(int(x), int(y))]
+            for dx, dy in zip(n[::2], n[1::2]):
+                p.append((p[-1][0] + dx, p[-1][1] + dy))
+            out.append([(a / 113.6 - 92.95, 47.15 - b / 160) for a, b in p])
+        return out
+
+    def off(a, b):
+        """The farthest any point of a is from the nearest point of b, in degrees."""
+        return max(min(max(abs(x - u), abs(y - v)) for u, v in b) for x, y in a)
+
+    def inside(x, y, ring):
+        c = False
+        for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+            if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+                c = not c
+        return c
+    line, outline = geo("area-line.json")["line"], [p for r in geo("wi-outline.json")["rings"] for p in r]
+    al, land, north = drawn("al"), [p for r in drawn("ol") for p in r], drawn("north")
+    if len(al) != 1 or max(off(al[0], line), off(line, al[0])) > .01:
+        bad.append("the area line isn't data/area-line.json's")
+    if max(off(land, outline), off(outline, land)) > .01 or [p for r in drawn("land") for p in r] != land:
+        bad.append("the outline isn't data/wi-outline.json's")
+    wrong = sum(inside(-lon, lat, north[0]) != bool(n) for lon, lat, n, km in grid if km > .5)
+    if len(north) != 1 or wrong:
+        bad.append(f"the shaded side is wrong at {wrong} of {len(grid)} points")
+    names = {n: (int(x) / 113.6 - 92.95, 47.15 - int(y) / 160) for x, y, n in re.findall(r'<text class="in a" x="(\d+)" y="(\d+)">(\w+) area</text>', t)}
+    if set(names) != {"Northern", "Southern"} or not inside(*names["Northern"], north[0]) or inside(*names["Southern"], north[0]):
+        bad.append("an area name is on the wrong side")
+    cap = re.search(r'id="mapd">(.*?)</figcaption>', t, re.S).group(1)
+    if not all(s in cap for s in ("The shaded part is the Northern area: Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. The rest is the Southern area.",
+                                  "into Zone F in the west to Zone A in the east", "The number under each letter is the minutes to add.")):
+        bad.append("the caption")
+    return bad
+
+
+def check_zones_deer():
+    """SEO2b. /zones/: every town's area, zone and line warnings against the hours page's own functions; the map's drawing (zones, area
+    line, cities) at the right places; the search asks for one file, ours, on first use only. /deer/: every table time and every time the
+    script shows (each day, area and zone) against the DNR's PDFs, the season row and its "expected" from data/season-dates.json."""
+    import contextlib
+    import io
+    import site_pages as sp
+    from datetime import date, timedelta
+    zt, dt_ = ((ROOT / "dist" / p / "index.html").read_text(encoding="utf-8") for p in ("zones", "deer"))
+    towns, places = json.loads((ROOT / "dist" / "zones" / "towns.json").read_text(encoding="utf-8")), build.build_places()
+    z = sp.zones()
+    for w, t in (("/zones/", zt), ("/deer/", dt_)):
+        check("This isn’t a DNR page" in t and f'<a class="r" href="{w[1:]}">' in html, f"{w}: 'isn't a DNR page', and a link under the hours page's Next days")
+    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) minutes</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    # The map: letters, minutes, degree lines and city dots, read back into degrees.
+    lon, lat = (lambda x: 92.95 - int(x) / 113.6), (lambda y: 47.15 - int(y) / 160)
+    drawn = [(q, int(n)) for x, q, n in re.findall(r'<text class="z" x="(\d+)" y="-40">(\w)</text><text class="m" x="\1" y="-6">\+(\d+)</text>', zt)
+             if q == ("A" if lon(x) < 88 else "F" if lon(x) > 92 else "ABCDEF"[int(lon(x)) - 87])]
+    check(sorted(drawn) == [(q, n) for q, n, _ in z] and [round(lon(x), 1) for x in re.findall(r'class="zl" d="M(\d+)', zt)] == [92, 91, 90, 89, 88]
+          and re.findall(r">(\d\d)° W</text>", zt) == ["92", "91", "90", "89", "88"], "/zones/: the map's zone letters, minutes and lines")
+    dots = re.findall(r'<circle cx="(\d+)" cy="(\d+)" r="7"/><text [^>]*>([^<]+)</text>', zt)
+    at = {p[0]: p for p in places if p[4] < 3}
+    check(len(dots) == len(sp.MAP_TOWNS) and all(abs(lon(x) - at[n][3]) < .01 and abs(lat(y) - at[n][2]) < .01 for x, y, n in dots), "/zones/: a city's dot isn't where the town list has it")
+    check('role="img"' in zt and 'aria-describedby="mapd"' in zt and 'id="mapd"' in zt, "/zones/: the map has a title and a description")
+    check(json.dumps(towns, ensure_ascii=False, separators=(",", ":")) == (ROOT / "dist/zones/towns.json").read_text(encoding="utf-8") and len(json.dumps(towns)) < 40000, "/zones/towns.json is over 40 KB")
+    # /deer/
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        P = {}
+        for y in (y for y in years if y not in EST):
+            build.MDAYS[1] = 29 if int(y) % 4 == 0 else 28
+            P[y] = {a: build.parse_chart(ROOT / "data" / f"{y}-{n}-{build.KINDS['big']}.pdf") for a, n in (("N", "northern"), ("S", "southern"))}
+    new, seasons = max(P), json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
+    gun = next(s for s in seasons if s["season"] == "Gun deer" and s["area"] == "statewide" and s["open"][:4] == new)
+    day = date.fromisoformat(gun["open"])
+    clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
+    want = [(q, *(clock(m + n) for a in "NS" for m in P[new][a][day.month - 1][day.day - 1])) for q, n, _ in z]
+    said = f"{day:%A}, {day:%B} {day.day}, {new}{' (expected)' if gun['status'] != 'published' else ''}."
+    check(re.findall(r'<tr><th scope="row">(\w)</th>' + r"<td>(.*?)</td>" * 4 + "</tr>", dt_) == want and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
+          f"/deer/: the opening day table or its date ({said}) isn't the data's")
+    check("20 minutes after sunset, not 30" in dt_ and '<section id="today" hidden>' in dt_ and '<tbody id="rows"></tbody>' in dt_, "/deer/: the rule, and no dated 'today' in the built HTML")
+    # "The same hours" names these; each has its row (kind big) in the season data.
+    big = " / ".join(s["season"].lower() for s in seasons if s["kind"] == "big")
+    check(all(w in big for w in ("archery and crossbow", "gun deer", "muzzleloader", "youth deer", "december 4-day antlerless-only", "holiday")), "/deer/: a season it names has no deer row in data/season-dates.json")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "/zones/, /deer/: Node is missing on the runner")
+
+    def play(t, runs):
+        js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
+        r = subprocess.run([node, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
+    # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
+    grab = lambda rx: re.search(rx, html, re.M).group(0)
+    own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const inNorth=(?:.|\n)*?return c\};?$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
+    check("zd<0.06)&&lon>87.5&&lon<92.5" in html and ":km<5;" in html, "/zones/: the hours page's limits for its two line warnings changed; change towns() in site_pages.py too")
+    r = subprocess.run([node, "-"], input=own + ";const G=[];for(let o=86.8;o<92.95;o+=.04)for(let a=42.4;a<47.1;a+=.04)G.push([o,a,inNorth(a,o)?1:0,lineKm(a,o)]);console.log(JSON.stringify([G,PLACES.map(([n,c,a,o,t,...l])=>[n,c,NORTH.has(c)?'N':'S',zoneFor(o),Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5?1:0,...l])]))",
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if r.returncode:
+        return check(False, f"/zones/: the hours page's own functions failed in Node: {r.stderr[-300:]}")
+    grid, theirs = json.loads(r.stdout)
+    check(theirs == towns, "/zones/towns.json: a town's area, zone or warning differs from the hours page's")
+    got = zone_map_problems(zt, grid)
+    check(not got and 2000 < sum(g[2] for g in grid) < len(grid) - 2000, f"/zones/: the map: {got}")
+    down = lambda c, n: re.sub(rf'(<path class="{c}" d="M-?\d+ )(\d+)', lambda m: m[1] + str(int(m[2]) + n), zt, count=1)
+    swap = lambda a, b: zt.replace(a, "\0").replace(b, a).replace("\0", b)
+    for word, broken in (("shaded side", down("north", 80)), ("shaded side", down("north", 5)), ("area line", down("al", 5)), ("outline", down("ol", 5)), ("area name", swap(">Northern area</text>", ">Southern area</text>")),
+                         ("caption", swap("Zone F in the west", "Zone A in the west").replace("to Zone A in the east", "to Zone F in the east"))):
+        check(broken != zt and any(word in g for g in zone_map_problems(broken, grid)), f"/zones/: a broken map wasn't reported: {word}")
+    i = {k: next(n for n, t in enumerate(towns) if f(t)) for k, f in (("plain", lambda t: t[0] == "Eau Claire"), ("zone", lambda t: t[4] and not t[5]), ("area", lambda t: t[5] and not t[4]), ("a", lambda t: t[3] == "A"), ("alias", lambda t: len(t) > 6))}
+    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}]
+    if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
+        return
+    s, (off, on) = got[0]["shown"], got[1]["shown"]
+    check(got[0]["before"] == 0 and got[0]["asks"] == ["towns.json"] and got[1]["asks"] == ["towns.json"] * 2 and not got[0]["wrote"] and got[0]["find"] is False, "/zones/: the town list is asked for once, on first use, again after a failure, and nothing is stored")
+    check(s[1]["list"] == "" and "Eau Claire" in s[2]["list"] and "No match" in s[8]["list"] and f'data-i="{i["alias"]}"' in s[7]["list"] and "didn’t load" in off["list"] and "Wausau" in on["list"], "/zones/: what the search lists")
+    check(s[7]["href"] == s[9]["href"] == "../chart/" and s[7]["say"] == "See the chart for your zone" and s[9]["ans"] == "" and s[11]["ans"] == s[3]["ans"] and s[11]["href"] == s[3]["href"],
+          "/zones/: Enter picks the first town listed (none: nothing), and typing again takes the last town off the chart link")
+    n = dict((q, k) for q, k, _ in z)
+    for k, x, warn in (("plain", s[3], ()), ("zone", s[4], ("zone line",)), ("area", s[5], ("Northern and Southern areas",)), ("a", s[6], None)):
+        t = towns[i[k]]
+        name = {"N": "Northern", "S": "Southern"}[t[2]]
+        check(f"<b>{name} area, Zone {t[3]}</b>" in x["ans"] and (f"Add {n[t[3]]} minutes" in x["ans"] if n[t[3]] else "as they are" in x["ans"]) and x["href"] == f"../chart/#{name[:5].lower()}-{t[3].lower()}" and f"{name} area, Zone {t[3]}" in x["say"] and x["focused"]
+              and (warn is None or [w for w in ("zone line", "Northern and Southern areas") if w in x["ans"]] == list(warn)), f"/zones/: the answer for a town ({k}): {x['ans'][:200]}")
+    # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
+    row = r'<tr><th scope="row">(\w+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
+    days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
+    hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])
+    label = lambda d: f"{d:%a}, {d:%b} {d.day}"
+    sets = [(d, a, q, k) for a in "NS" for q, k, _ in z for d in (days if q == "C" else days[::9])]
+    res = play(dt_, [{"now": f"{d}T18:00Z", "saved": {"wiZone": q, "wiRegion": a, "wiPlace": "Test town"}} for d, a, q, _ in sets])
+    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomorrow", d + timedelta(1))) if str(e.year) in years]
+           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
+    check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
+    d0 = f"{day}"
+    ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
+                                                     {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
+    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
+    # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
+    deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
+    marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
+    metro = next(s for s in deer if s["season"] == "Gun deer (metro)" and s["open"][:4] == new)
+    bare = lambda x: re.sub(r" \([^)]*\)", "", x)
+    for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
+        on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
+        head, _, tail = x["open"].partition("Expected to be open today, dates not yet published: ")
+        nxt = min((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"], default=None)
+        named = lambda text, rows: text.count("(to ") + text.count(", to ") == len(rows) and all(f"{bare(s['season'])} ({bare(s['label']) + ', ' * bool(s['label'])}" in text and f"to {date.fromisoformat(s['close']):%b} {int(s['close'][8:])}" in text for s in rows)
+        ok = named(head, on) and named(tail, exp) and ("Open today: " in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
+        if not on and not exp and nxt:
+            ok = ok and f"{date.fromisoformat(nxt['open']):%b} {int(nxt['open'][8:])}" in x["open"] and ("(expected)" in x["open"]) == (nxt["status"] != "published")
+        al = [s for s in on + exp if "ntlerless-only" in s["season"]]
+        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
+    md = date.fromisoformat(metro["close"])
+    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and "</span> Not every season is listed. <a" in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
+    check("Over for today" in late.get("rows", "") and "Over for today" not in ex.get("rows", "x") and label(day) in after.get("rows", "") and gone.get("today") is True, "/deer/: after closing, just before midnight in Wisconsin, and past the last year")
+    print(f"/zones/: {len(towns)} towns answer as the hours page does; /deer/: {len(sets)} days, areas and zones match the charts")
+
+
+timed(check_zones_deer)
 
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
@@ -10081,7 +10274,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "questions/index.html", "chart/index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
@@ -22755,7 +22948,7 @@ def check_w1w2():
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
-          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "function setOpen(o){if(o){moveOn();winOpen('settings')}else winClose('settings')}" in tp and "if(!first)saveSpot();locate.wait?.()});" in tp
+          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(h){moveOn();" in tp and "function setOpen(o){if(o){moveOn();winOpen('settings')}else winClose('settings')}" in tp and "if(!first)saveSpot();locate.wait?.()});" in tp
           and "$('q').addEventListener('input',()=>{moveOn();suggest()});" in tp and "  moveOn();drawMap();countTap()}" in tp
           and "if(stale())return;stop();hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
@@ -24774,8 +24967,8 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 2 and "const EXTRA = ['questions/', 'chart/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
-          "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, /questions/ and /chart/")
+          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 2 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -24845,9 +25038,9 @@ await msg('keep-map');t('and asks for nothing again',ASK.length===0);
 // The fonts: only when the page asks (the website), each once; one that can't be had leaves the kept page alone.
 {const FN=['barlow-v13-400','barlow-v13-500','barlow-v13-600','barlow-condensed-v13-700'].map(f=>'/map/vendor/fonts/'+f+'.woff2');await fresh();for(const f of FN)NET.set(f,'font');await msg('keep-map');t('the fonts are not asked for by themselves',!kept().some(x=>/fonts/.test(x))&&ASK.length===0);
  await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
-// /questions/ and /chart/ (HP3a, SEO2a): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
-await fresh('');NET.set('/','home');NET.set('/questions/','stall');NET.set('/chart/','chart');{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
-t('a page that never answers does not hold up the install',done&&has('/','/chart/')&&!has('/questions/'));
+// The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
+await fresh('');NET.set('/','home');NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
+t('a page that never answers does not hold up the install',done&&has('/','/chart/','/zones/','/zones/towns.json','/deer/')&&!has('/questions/'));
 const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()==='home');
 const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
 ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);
