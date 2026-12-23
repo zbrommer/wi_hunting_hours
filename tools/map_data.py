@@ -3283,20 +3283,51 @@ def run(cmd, quiet=False, timeout=None):
         raise Fail(f"{Path(cmd[0]).name} failed (exit {r.returncode})")
 
 
+# DNR2: a 200 answer that holds an error. On Dec 23 2026 the DNR's public land service refused about 6 in 10 of the same
+# good query, at random and in 0.1 s, with "400 Invalid or missing input parameters", and a layer that isn't there says 500:
+# its codes don't tell a busy moment from a dead layer. So every such answer gets BODY_TRIES tries with waits of 5, 15, 15 ...
+# s, under 4 minutes in all like get()'s; only codes for "gone" or "not allowed" stop after BODY_NEVER_TRIES.
+BODY_TRIES, BODY_WAIT = 12, (5, 3, 15)   # first wait, factor, cap (seconds), plus up to 20% jitter
+BODY_NEVER, BODY_NEVER_TRIES = {401, 403, 404, 498, 499}, 2
+
+
+def ask(url, key=None, tries=None, timeout=120):
+    """One JSON answer from an ArcGIS service, with a list under `key` if one is named. An error body, something that isn't
+    JSON or a missing list is asked again (BODY_TRIES, or `tries`), then raises Fail with the service's own code and
+    message, never the address: it is never an empty answer. Network errors have get()'s own tries."""
+    first, factor, cap = BODY_WAIT
+    for i in range(tries or BODY_TRIES):
+        code, body = None, get(url, tries, timeout)[0]
+        try:
+            d = json.loads(body)
+        except ValueError:
+            d, why = None, "the map service's answer isn't JSON"
+        if isinstance(d, dict) and "error" not in d and (key is None or isinstance(d.get(key), list)):
+            return d
+        if isinstance(d, dict) and "error" in d:
+            e = d["error"] if isinstance(d["error"], dict) else {}
+            code = e.get("code") if type(e.get("code")) is int else None
+            msg = " ".join(re.sub(r"[^\w .,'()-]", "", w) for w in str(e.get("message") or "").split() if "/" not in w and "::" not in w)
+            why = f"map service error {'without a code' if code is None else code}" + (f' "{msg[:80]}"' if msg else "")
+        elif d is not None:   # a 200 answer without the list isn't an empty layer (LA2 review)
+            why = "no list of shapes from the map service" if key else "the map service's answer isn't a description"
+        if i + 1 >= min(tries or BODY_TRIES, BODY_NEVER_TRIES if code in BODY_NEVER else BODY_TRIES):
+            f = Fail(f"{why}, {i + 1} tries")
+            f.host = urllib.parse.urlsplit(url).hostname
+            raise f
+        _sleep(min(cap, first * factor ** i) * (1 + random.random() * 0.2))
+
+
 def arcgis(url, where, fields, bbox, tries=None, timeout=120):
-    meta = json.loads(get(url + "?f=json", tries, timeout)[0])
+    meta = ask(url + "?f=json", None, tries, timeout)
     oid, page = meta.get("objectIdField") or "OBJECTID", min(int(meta.get("maxRecordCount") or 1000), 1000)
     out, off = [], 0
     while True:
         q = {"where": where, "geometry": ",".join(map(str, bbox)), "geometryType": "esriGeometryEnvelope", "inSR": 4326,
              "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(fields) or oid, "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
-        d = json.loads(get(url + "/query?" + urllib.parse.urlencode(q), tries, timeout)[0])
-        if "error" in d:
-            raise Fail(f"DNR service error from {url.split('/services/')[-1]}")
-        feats = d.get("features")
-        if not isinstance(feats, list):   # a 200 answer without the list isn't an empty layer (LA2 review)
-            raise Fail(f"no list of shapes from {url.split('/services/')[-1]}")
+        d = ask(url + "/query?" + urllib.parse.urlencode(q), "features", tries, timeout)
+        feats = d["features"]
         out += feats
         if len(feats) < page and not d.get("exceededTransferLimit") and not d.get("properties", {}).get("exceededTransferLimit"):
             return out
@@ -3337,8 +3368,8 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
     the county has a copy to fall back on. Two short tries unless told otherwise, so a service that is down costs a county
     about a minute."""
     _, url, where_, _, _ = next(x for x in LAYERS if x[0] == name)
-    n = json.loads(get(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
-                       tries, timeout)[0]).get("count")
+    n = ask(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
+            None, tries, timeout).get("count")
     least, usual = FRESH[name]
     if type(n) is not int or n < (usual if kept else least):
         raise Fail("the service answered with too few shapes statewide")
