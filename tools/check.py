@@ -26532,6 +26532,9 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
     t('LY7n: an aborted range read keeps the open file',pmS()===p0+1);
     const o={pm:{source:'BLOB',getZxy:async()=>{throw new Error('NotReadable')}},file:'x',size:1},[qx,qy]=xy(10,44.3,-90.8),K=DEMP.get('053');DEMP.set('053',o);const w0=WARN.length;await demFetch({url:`wi://dem/10/${qx}/${qy+1}?g=${DEMGEN}`}).catch(e=>e);
     t('LY7n: a saved pack whose read failed is opened again over the same blob, and logged',o.pm instanceof pmtiles.PMTiles&&o.pm.src==='BLOB'&&WARN.slice(w0).some(w=>w.startsWith('Topo: saved pack read failed')));
+    {const N0=navigator.onLine,o3=()=>DEMP.set('053',{pm:{source:'BLOB',getZxy:async()=>{throw new Error('NotReadable')}},file:'x',size:1}),ask=async y=>{demForget();return (await demFetch({url:`wi://dem/10/${qx}/${y}?g=${DEMGEN}`}).catch(e=>e)).k};
+     RDATA=fail;navigator.onLine=false;o3();const a=await ask(qy);DEMP.delete('053');const b=await ask(qy);navigator.onLine=true;o3();const c=await ask(qy);RDATA=good;o3();const d=await ask(qy);navigator.onLine=N0;
+     t('MP2: a saved Topo that can’t be read is not called "isn’t saved": '+[a,b,c,d],a==='pack'&&b==='offline'&&c==='server'&&d===undefined&&/saved on this device couldn’t be read/.test(DEM_WHY.pack+DEM_FAIL.pack)&&!/isn’t saved/.test(DEM_WHY.pack+DEM_FAIL.pack+DEM_FAILED.pack))}
     const o2={pm:{source:'B2'}};demReopen(o2,Object.assign(new Error('a'),{name:'AbortError'}));t('LY7n: an aborted pack read keeps its object',o2.pm.source==='B2');if(K)DEMP.set('053',K);else DEMP.delete('053')}
   // LY7n: an answer from the kept tiles isn't the attempt's proof that Topo can be read. A new attempt (as a pick starts
   // it) with every read failing: the kept view draws, no fallback, no note; the first tile that needs a read falls back

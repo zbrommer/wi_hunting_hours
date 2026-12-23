@@ -270,28 +270,30 @@ const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
 const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
   'hillshade-accent-color':C.hsAccent,'hillshade-exaggeration':night()?.6:.7}}]:[];
-// k: offline (no signal), norange (this connection can't stream it), server (a read failed), absent (the archive has no tile).
+// k: offline (no signal), norange (this connection can't stream it), server (a read failed), absent (the archive has no tile),
+// pack (the county's saved Topo is on the device but can't be read, and nothing else has the tile).
 const demErr=k=>Object.assign(new Error('dem-'+k),{k});
 // LY7n (as OFF1c's reopen): the pmtiles library keeps a failed header or directory read for the life of its object, so
 // after a read that failed for any reason but an abort the statewide file (pm is DEMR) is opened again by the next
 // read, and a saved pack (o: its DEMP entry) gets a new object over the same blob.
 function demReopen(o,e){if(e&&e.name==='AbortError')return;if(o===DEMR)DEMR=null;else if(o&&o.pm&&o.pm.source)o.pm=new pmtiles.PMTiles(o.pm.source)}
 const demOff=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
-async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');
+async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');let lost=false;
   if(z>=8){const bb=tileBox(z,x,y);for(const [f,o] of DEMP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
-    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
+    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;lost=true;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
   if(RANGE&&DEMFRESH){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);const pm=DEMR;let r;
-    try{r=await pm.getZxy(z,x,y,sig)}catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
+    try{r=await pm.getZxy(z,x,y,sig)}catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(demOff()?lost?'pack':'offline':'server')}
     if(r&&r.data)return r.data;throw demErr('absent')}
-  throw demErr(demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}
+  throw demErr(lost?'pack':demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}
 const DEM_WHY={offline:'you’re offline and Topo for this area isn’t saved on this device',norange:'this connection can’t stream Topo; save the county offline to keep it',
-  server:'the Topo files couldn’t be read right now; try again later'};
+  pack:'the Topo saved on this device couldn’t be read; reload the page to try again',server:'the Topo files couldn’t be read right now; try again later'};
 // UX-L1: the fallback to Map has its own sentences (what happened, what you see, what to do); DEM_FAILED is the
 // first part alone, for when the map couldn't switch back either (BACK_FAIL follows it).
 const DEM_FAIL={offline:'Topo didn’t load: you’re offline and this area isn’t saved on this device. Showing Map.',
   norange:'Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.',
+  pack:'Topo didn’t load: the copy saved on this device couldn’t be read. Showing Map. Reload the page to try again.',
   server:'Topo didn’t load, so you’re seeing Map. Try again later.'},
-  DEM_FAILED={offline:'Topo didn’t load: you’re offline and this area isn’t saved on this device.',norange:'Topo didn’t load on this connection.',server:'Topo didn’t load.'};
+  DEM_FAILED={offline:'Topo didn’t load: you’re offline and this area isn’t saved on this device.',norange:'Topo didn’t load on this connection.',pack:'Topo didn’t load: the copy saved on this device couldn’t be read.',server:'Topo didn’t load.'};
 // k: 'view' (this view's tiles) or 'fail' (the attempt fell back to Map). Notes go to #stylenote; only the fallback also
 // goes to #mstat; while Save progress is showing there it waits (DEMLATE, LY4c) and saveCounty's demLate adds it after
 // the Save's final status line. It leaves #mstat (back to that line, DEMSB) on any later note or once Topo loads again.
