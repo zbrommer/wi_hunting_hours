@@ -45,8 +45,8 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
     edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
   if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
-  // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box.
-  if(!wide&&C.contains('golow')){const n=Math.ceil(lineOne()-edge())+10;if(n>4){PEEKX=Math.max(0,Math.min(n,H-tb-8-h));set(h+PEEKX);return}}
+  // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
+  if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,H-tb-8-h));set(h+PEEKX)}if(i)return}
   const y=edge(),q=row(y);if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
   const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);

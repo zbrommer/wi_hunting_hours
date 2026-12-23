@@ -25430,7 +25430,7 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
     alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore')),brows:new Set([...document.querySelectorAll('.go1>.btn')].map(e=>e.offsetTop)).size,
-    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...peekRows(document.getElementById('panel'))].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
+    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...peekRows(document.getElementById('panel'))].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,l1s:[lineOne(),gr.top,pr.top,pr.bottom,r.top,topY(),pn.scrollTop,sp.className].map(x=>typeof x==='number'?Math.round(x):x).join(' '),bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -25482,7 +25482,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(W.day&&!d.day.startsWith(W.day))why_.push(`state: heading '${d.day}'`);
       if(!!W.est!==d.est)why_.push(`state: estimated ${d.est}`);if(!!W.gps!==d.gps)why_.push(`state: Update ${d.gps}`);if(!!W.warn!==d.warn)why_.push(`state: warning ${d.warn}`);
       if(!(W.alt||/ close \d/).test(d.alt)||d.altin||d.altn!==1&&w===390&&!big)why_.push(`other close: '${d.alt}' on ${d.altn} lines`);
-      if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!d.line1)why_.push('the land’s first line is not in sight');if(!big&&w<900&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
+      if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!d.line1)why_.push('the land’s first line is not in sight ('+d.l1s+')');if(!big&&w<900&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
       if(d.ntimes!==2)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
