@@ -140,8 +140,8 @@ function closedState(q,today){const c=closedRule(q);if(c)return c[0];const e=Str
   return e==='N'||r.no?'no':r.now?refugeDeer(q)?'except':'no':r.about?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,except:3,no:4};
 // CZ3: the closed areas at a spot, strictest today first, whatever order the data has (qa: at Horicon the Fur Farm's "Other hunting isn't closed" stood
-// above "no public entry"). By CZ_RANK, and within it: a dated refuge or closure outside its dates comes after one that applies today, and an area
-// that limits one kind of hunting comes last of the warnings. A tie keeps the data's order.
+// above "no public entry"). By CZ_RANK, and within it: a refuge or no-entry rule outside its dates comes after one that applies today (any other
+// dated closure outside its dates keeps its place among the restricted ones), and an area that limits one kind of hunting comes last of the warnings. A tie keeps the data's order.
 const czOrder=(l,today)=>{const w=q=>{const c=closedRule(q),k=closedState(q,today);if(c&&c[3])return .5;const lt=!c&&k==='restricted'&&closedInfo(q,today).later;
   return lt&&(lt.ref||lt.en)?1.5:CZ_RANK[k]};return l.map(q=>[w(q),q]).sort((a,b)=>b[0]-a[0]).map(x=>x[1])};
 function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
