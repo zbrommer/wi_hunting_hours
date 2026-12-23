@@ -232,14 +232,17 @@ function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
     if(map&&map.style&&map.getLayer('hl-'+k+'-case'))map.setFilter('hl-'+k+'-case',hlFilter(HL[k]))}}
 // LA1: which DNR open-lands points speak for the tap, in meters on the ground, never in screen pixels (14 px was 24 m at z16 but 380 m
-// at z12 and 1.5 km at z10, so private and closed land read "likely open"). A point counts within NEAR_M of the tap, or inside the tapped
-// tax parcel up to MFL_40 away: the DNR's list has one point per 40 acres (402 m square), about its middle, so its farthest corner is
-// 285 m off, and a point farther off speaks for another 40 of a big parcel. mflPx: MFL_40 on the screen (the box that is searched, and
-// how far off a tile that isn't in yet matters). A point or parcel that can't be judged doesn't count: the tax roll's answer stands.
-const MFL_40=285,mflPx=lat=>nearPx(lat)*MFL_40/NEAR_M;
-const mflM=(f,lat,lng)=>{const g=f.geometry,c=g&&g.type==='Point'?g.coordinates:[NaN,NaN],d=Math.hypot((c[0]-lng)*111320*Math.cos(lat*Math.PI/180),(c[1]-lat)*110574);return Number.isFinite(d)?d:Infinity};
-function mflHere(f,lat,lng,q){const m=mflM(f,lat,lng);if(m<=NEAR_M)return true;if(!(m<=MFL_40)||!q||!val(q.pid)||phKind(q.pid)!=='tax')return false;
-  return map.queryRenderedFeatures(map.project(f.geometry.coordinates),{layers:['hit-parcel']}).some(x=>!landFar(x)&&String((x.properties||{}).pid)===String(q.pid))}
+// at z12 and 1.5 km at z10, so private and closed land read "likely open"). On a real tax parcel: a point in that parcel and in the tap's
+// 40 (the DNR's list has one point per 40 acres, about its middle, so at most MFL_40 east-west and north-south: 201 m and some slack; a
+// point farther off speaks for another 40 of a big parcel), or within NEAR_M of the tap but not in another real parcel. Anywhere else
+// (road, water, UNKNOWN, no parcel: separate shapes share those IDs; a real ID has a number after the county code, in 7 counties behind a letter): only within NEAR_M. A point or parcel that can't be judged
+// doesn't count: the tax roll's answer stands. mflPx: how far off a point can be, on the screen.
+const MFL_40=225,mflPx=lat=>nearPx(lat)*MFL_40/NEAR_M,realPid=pid=>/^\d{3}.*\d/.test(String(pid==null?'':pid).trim())&&!noFips(pid)&&phKind(pid)==='tax';
+const mflOff=(f,lat,lng)=>{const g=f.geometry,c=g&&g.type==='Point'?g.coordinates:[NaN,NaN];return [(c[0]-lng)*111320*Math.cos(lat*Math.PI/180),(c[1]-lat)*110574]},
+  mflM=(f,lat,lng)=>{const d=Math.hypot(...mflOff(f,lat,lng));return Number.isFinite(d)?d:Infinity};
+function mflHere(f,lat,lng,q){const [x,y]=mflOff(f,lat,lng),near=mflM(f,lat,lng)<=NEAR_M;if(!q||!realPid(q.pid))return near;if(!(Math.abs(x)<=MFL_40&&Math.abs(y)<=MFL_40))return false;
+  const at=map.queryRenderedFeatures(map.project(f.geometry.coordinates),{layers:['hit-parcel']}).filter(o=>!landFar(o)).map(o=>(o.properties||{}).pid);
+  return at.some(o=>String(o)===String(q.pid))||near&&!at.some(realPid)}
 // MFL2 (QA MFL1-D1): the DNR's list holds one open-lands point per 40 of an order, shown and hidden (h) alike,
 // and their raw acres differ slightly, so listing each point repeated the order. One line per order (tax type + access +
 // end year), taken from the point nearest the tap (dist), and never the same text twice.
@@ -394,7 +397,7 @@ function landHtml(lat,lng){
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
   // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether the source is loaded; the
   // MFL lines first, so a DNR card points to the MFL card only when it's shown.
-  const mp=mflLines(pts.filter(f=>mflHere(f,lat,lng,parcel)),f=>mflM(f,lat,lng));
+  const mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh,f=>mflM(f,lat,lng));
   const dn=by('dnr'),cf=by('cfl'),under=by('parcel'),pv=dn.length||cf.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
   // LA1: the DNR's list says open, the tax roll says closed (any parcel under the tap): the card says they disagree, never "likely open".
   const dis=cls!=='mfl-open'&&mp.length>0&&under.some(x=>x.cls==='mfl-closed'),mo=cls==='mfl-open'||mp.length>0&&!dis;
@@ -415,8 +418,8 @@ function landHtml(lat,lng){
   if(mo){
     L.push(card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(dis)L.push(stopCard('MFL land: the two official lists disagree',[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list says it's open.`,
-    'Get the owner\'s permission unless the DNR list confirms this land is open. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']));
+  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list says ${part?'only part of this order is':"it's"} open.`,
+    'Get the owner\'s permission unless the DNR list confirms this land is open. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
   else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
   const pk=pidKind(parcel&&parcel.pid);
   if(!L.length&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad's permission."]):

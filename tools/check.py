@@ -3369,7 +3369,7 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
-check("const mp=mflLines(pts.filter(f=>mflHere(f,lat,lng,parcel))," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+check("mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
       and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
       and "'line-opacity':parcelOp()," in mp_src,
       "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
@@ -27194,19 +27194,23 @@ W=H=4000;for(const z of ZS){Z=z;let l;
   for(const c of [null,'mfl-closed']){
     l=tap([PA(c),MF(60,0)])[0];t('z'+z+' '+c+': a point 60 m off in other land is not here',!LK.test(l)&&!l.includes(DISAG)&&l.includes(c?'MFL land closed to the public':'Private land')&&LANDK==='private');
     l=tap([PA(c),MF(0,300)])[0];t('z'+z+' '+c+': 300 m off is not here',!LK.test(l)&&!l.includes(DISAG))}
-  l=tap([PA(null),MF(40,0)])[0];t('z'+z+': 40 m off is here',LK.test(l)&&LANDK==='mfl-open');
-  // In the tapped parcel: up to the far corner of its 40 (285 m), not farther.
-  l=tap([BIG4(null),MF(150,150)])[0];t('z'+z+': in the parcel, 212 m off: here',LK.test(l));
-  l=tap([BIG4(null),MF(0,280)])[0];t('z'+z+': in the parcel, 280 m off: here',LK.test(l));
-  l=tap([BIG4(null),MF(0,295)])[0];t('z'+z+': in a big parcel, 295 m off: another 40, not here',!LK.test(l)&&l.includes('Private land'));
+  l=tap([PA(null),MF(40,0)])[0];t('z'+z+': 40 m off, in no parcel, is here',LK.test(l)&&LANDK==='mfl-open');
+  for(const c of [null,'mfl-closed']){l=tap([PA(c),PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' '+c+': 40 m off in the neighbor’s parcel is not here',!LK.test(l)&&!l.includes(DISAG)&&LANDK==='private')}
+  l=tap([PA(null),PA(null,'035ROW',[35,0]),MF(40,5)])[0];t('z'+z+': 40 m off on a road is here',LK.test(l));
+  // In the tapped parcel: anywhere in the point's own 40 (201 m each way from its middle), not from the next 40.
+  l=tap([BIG4(null),MF(200,200)])[0];t('z'+z+': in the parcel, the corner of its 40: here',LK.test(l));
+  for(const at of [[0,250],[250,0]]){l=tap([BIG4(null),MF(...at)])[0];t('z'+z+': in a big parcel, 250 m off: the next 40, not here',!LK.test(l)&&l.includes('Private land'))}
   // The tax roll's own "open" needs no point.
   l=tap([PA('mfl-open'),MF(0,300)])[0];t('z'+z+': the tax roll says open',LK.test(l)&&!/order ends/.test(l));
   // Closed on the tax roll, open on the DNR's list: say so, never "likely open".
   for(const hs of [[PA('mfl-closed'),MF(10,0)],[BIG4('mfl-closed'),MF(0,200)],[PA(null),PA('mfl-closed','035000000002'),MF(5,5)]]){l=tap(hs)[0];
     t('z'+z+': the lists disagree',l.includes(DISAG)&&l.includes("Get the owner's permission")&&l.includes('class="lc stop"')&&!LK.test(l)&&!/order listed/.test(l)&&!l.includes('Private land')&&LANDK==='private')}}
 Z=16.5;
+for(const pid of ['133ABC0012345','063-12-3'])t('a real ID starting with a letter or a dash '+pid,LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
 // A parcel that can't be told apart (no ID, a road or a no-code placeholder) keeps to the 45 m; so does a point with no place.
-for(const pid of ['','035ROW','999'])t('no real parcel ID '+pid,!LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+for(const pid of ['','035ROW','999','035UNKNOWN','035RAILROAD','035PRIVATE ROAD','035NEEDS PID'])t('no real parcel ID '+pid,!LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+{const B=MF(10,0);B.properties.access='B';let [l]=tap([PA('mfl-closed'),B]);t('only part of the order open: the lists may disagree',l.includes('lists may disagree')&&l.includes('only part of this order is open')&&l.includes("Get the owner's permission")&&!LK.test(l));
+ [l]=tap([PA('mfl-closed'),B,MF(5,0)]);t('one whole order open too: they disagree',l.includes(DISAG)&&l.includes("it's open"))}
 {const f=MF(0,0);delete f.geometry;t('a point with no place is not here',!LK.test(tap([PA(null),f])[0]))}
 {const f=[BIG4(null),MF(30,200)];t('a point in the neighbor is not in the parcel',!LK.test(tap([PA(null),PA(null,'035000000002',[10,180]),MF(30,200)])[0])&&LK.test(tap(f)[0]))}
 // DNR land over closed MFL with a point: the DNR card treats it as private, the MFL card disagrees.
