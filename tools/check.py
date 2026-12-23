@@ -803,7 +803,7 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
 check("function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}" in html
-      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;spotKm=Math.max(.3,tapKm||(acc||0)/1000);probe=null;mapReset();" in html
+      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when it or its window closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
@@ -1239,7 +1239,7 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
       for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
-for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n]),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
+for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
 // Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
 // isn't in the saved zone) the lists are the ones of a page that knows no zones.
 for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
@@ -1247,9 +1247,18 @@ for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'
 // Picking a zone by hand after a town takes the place away, and with it the zones.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&!note(p),JSON.stringify(list(p,'onlist')))}
 // Nothing more is saved, counted or asked for than by a page that knows no zones. The GPS fix itself is used, and its accuracy.
-{const geo=acc=>({getCurrentPosition:f=>f({coords:{latitude:44.62,longitude:-90.30,accuracy:acc}})}),run=(h,acc)=>{const p=mk(h,at('2026-12-01T12:00'),{wiKind:'bird'},{geo:geo(acc)});p.$('loc').click();return p},a=run(H,20),b=run(plain,20),c=run(H,3000);
+{const geo=(acc,la=44.62,lo=-90.30)=>({getCurrentPosition:f=>f({coords:{latitude:la,longitude:lo,accuracy:acc}})}),run=(h,acc,la,lo)=>{const p=mk(h,at('2026-12-01T12:00'),{wiKind:'bird'},{geo:geo(acc,la,lo)});p.$('loc').click();return p},a=run(H,20),b=run(plain,20),c=run(H,3000);
 t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([...b.store])&&JSON.stringify(a.counts)===JSON.stringify(b.counts)&&!/44\.6|90\.3/.test(JSON.stringify([...a.store])),JSON.stringify([...a.store]));
-t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]))}
+t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]));
+// Opened again, a rough fix is only "Around <town>": every zone's rows, none called the hunter's own. A good one is "Near <town>".
+const back=mk(H,at('2026-12-02T12:00'),Object.fromEntries(c.store)),old=mk(plain,at('2026-12-02T12:00'),Object.fromEntries(c.store));
+t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.test(c.store.get('wiPlace'))&&['onlist','oplist'].every(i=>back.$(i).innerHTML===old.$(i).innerHTML)&&!note(back)&&/^Set from a spot around /.test(back.$('adjfrom').textContent),`${a.store.get('wiPlace')}, ${c.store.get('wiPlace')}: ${JSON.stringify(list(back,'onlist'))} ${back.$('adjfrom').textContent}`);
+const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of a lake county',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
+// Open water for a spot in a lake county kept as its nearest town, which may be in the next county.
+{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
+for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]-lo)*.7)**2;if(d<b){b=d;i=j}});n++;
+  seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}
+t('open water spots were tried',n>100,n)}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 _AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
@@ -1258,6 +1267,8 @@ _AR27, _GR = _AR + " | Expected: not yet published, check the DNR regulations | 
 # [day, saved spot, In season, Opens next, the note]: read off the DNR's 2026 maps and dates (regulations pages 3 and 11, the zone maps).
 IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx, n] for d, z, a, p, k, on, nx, n in (
     ("2026-12-01T12:00", "E", "N", "Eau Claire", "bird", ["Canada goose | Your goose zone: North | to Dec 16"], [], "Your duck zone: North. No more duck dates for it in our list."),
+    # Nothing left for the north: the section stays, with the reason.
+    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your goose zone: North. No more goose dates for it in our list."),
     ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
     ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
      "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
@@ -1266,7 +1277,7 @@ IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx
      ["December 4-day antlerless-only deer hunt | Dec 10", "Antlerless-only holiday deer hunt | Held in your deer unit | Dec 24"], ""),
     ("2026-12-24T12:00", "C", "N", "Wausau", "big", [f"{_AR} | to Jan 3", "Fall turkey | to Jan 3", "Ruffed grouse | Your grouse zone: A | to Jan 3"], [_AR27.replace(" | ", " | Opens again | ", 1)], ""),
     # Racine and Kenosha counties: metro, so archery runs on, but no holiday hunt. Barron County: the holiday hunt, archery to Jan 3.
-    ("2026-12-24T12:00", "A", "S", "Kenosha", "big", [f"{_AR} | {_XM}Milwaukee | {_X}", "Fall turkey | to Jan 3", "Pheasant | to Jan 3"], [_AR27], _GR),
+    ("2026-12-24T12:00", "A", "S", "Kenosha", "big", [f"{_AR} | {_XM}Milwaukee | {_X}", "Fall turkey | to Jan 3", "Pheasant | to Jan 3"], [_AR27.replace(" | ", " | Opens again | ", 1)], _GR),
     ("2026-12-24T12:00", "E", "N", "Rice Lake", "big", ["Antlerless-only holiday deer hunt | Held in your deer unit | to Jan 1", f"{_AR} | No bucks where an antlerless-only hunt is open | to Jan 3", "Fall turkey | to Jan 3"],
      [_AR27.replace(" | ", " | Opens again | ", 1)], ""))]
 
@@ -1284,10 +1295,15 @@ def check_in5():
             "Grouse Zone B": "grouse:B", "Northern rabbit": "rabbit:N", "Southern rabbit": "rabbit:S", "Metro sub-units only": "deer:m", "Metro and extended": "deer:x", "Farmland Zone 2 counties": "deer:h"}
     for r in SEASONS:
         name, z = f"IN5: season-dates {r['season']!r} ({r['open']})", r.get("zone")
-        check(z == next((v for k, v in want.items() if k in r["label"]), None), f"{name}: zone {z!r} doesn't go with its label {r['label']!r}")
+        w = next((v for k, v in want.items() if k in r["label"]), None)
+        now = data["deer_season"][:4] + "-07" < r["open"] < f"{int(data['deer_season'][:4]) + 1}-07"
+        check(z == w or z is None and w in ("deer:x", "deer:h") and not now, f"{name}: zone {z!r} doesn't go with its label {r['label']!r}")
         check(not z or z.split(":")[1] in has[z.split(":")[0]], f"{name}: no line of data/season-zones.json has {z!r}")
         # The extended and holiday counties are picked each year: the shapes in the file are for one season only.
-        check(z not in ("deer:x", "deer:h") or data["deer_season"][:4] + "-07" < r["open"] < f"{int(data['deer_season'][:4]) + 1}-07", f"{name}: the deer units in the zone file are for {data['deer_season']}; make them again (tools/make_season_zones.py), or leave its zone out")
+        check(z not in ("deer:x", "deer:h") or now, f"{name}: the deer units in the zone file are for {data['deer_season']}; make them again (tools/make_season_zones.py), or leave its zone out")
+    # One operator an older phone doesn't know stops the whole script, the hours with it (iOS 13.4 has ?. and ??, not these).
+    new = [f.name for f in (ROOT / "src" / "template.html", ROOT / "src" / "shared.js", *sorted((ROOT / "src" / "site").glob("*.js"))) if re.search(r"(?:\?\?|\|\||&&)=(?!=)", f.read_text(encoding="utf-8"))]
+    check(not new, f"IN5: ??=, ||= or &&= in {new}: write x=x??y, older phones can't read it")
     page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
     check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
     gz = len(gzip.compress(json.dumps(page_sets, separators=(",", ":")).encode(), 9))
@@ -1308,7 +1324,8 @@ def check_in5():
         if clear:
             spots.append([x, y, truth, near])
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
     check(plain != html and '"zone": "' not in plain, "IN5: the copy without zones still has them")

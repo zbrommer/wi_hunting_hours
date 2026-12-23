@@ -389,7 +389,7 @@ function renderZones(){
   $('spotsum').append(' ',Object.assign(document.createElement('em'),{textContent:`Zone ${zone}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}`}));
   if(spotName())$('spotsum').prepend(spotName()+' · ');
   $('adjnow').textContent=first&&half.size?unset('z')?`${region==='N'?'Northern':'Southern'} Area, no zone yet`:`Zone ${zone}, no area yet`:`${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`;
-  $('adjfrom').textContent=first?'An example until you set your spot':!place?'Picked by hand':/\d/.test(place)?'Set from your coordinates':place.startsWith('Near ')?`Set from a spot ${place.replace('Near','near')}`:`Set from the center of ${place}`;
+  $('adjfrom').textContent=first?'An example until you set your spot':!place?'Picked by hand':/\d/.test(place)?'Set from your coordinates':/^(Near|Around) /.test(place)?`Set from a spot ${place[0].toLowerCase()+place.slice(1)}`:`Set from the center of ${place}`;
   showFirst();drawMap();drawLand();$('navmap').setAttribute('href',navHref());$('mapplain').setAttribute('href',navHref());
 }
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
@@ -761,15 +761,15 @@ function openers(now){
     near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=top.length>2?2:3,
     list=near.filter((r,i)=>i<room||r.open===now.iso),
     row=(name,notes,at)=>`<li class="r"><span>${esc(name)}${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`;
-  $('opener').hidden=!list.length&&!on.length;put('onh',on.length?'In season':'Opens next');$('oph').hidden=!on.length||!list.length;
+  const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
+  $('opener').hidden=!list.length&&!on.length&&!zn;put('onh',on.length?'In season':list.length?'Opens next':'Seasons');$('oph').hidden=!on.length||!list.length;
   put('onlist',top.map(r=>{const x=r.longer,till=r.close===now.iso?'ends today':`to ${yr(r.close)}`;
     return row(r.season,[r.where&&esc(r.where),x&&`${esc(x.where.replace(/ only$/,''))}: to ${yr(x.close)}`,r.buck],till)}).join(''),1);
   put('oplist',list.map(r=>{
-    const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&o.label.includes(r.label));
+    const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&(o.was||r.was||o.label.includes(r.label)));  // was: it stands for the statewide row (IN5)
     const past=d===0&&t!=null&&now.min>=t,when=d===0?(past?'Opened today':t==null?'':`Opens in ${hm(t-now.min)}`):'';
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
-  const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
 }
 // IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
 // DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides]; the goose set does for ducks too. Points
@@ -777,9 +777,10 @@ function openers(now){
 const ZL=__ZONES__,ZWORD={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'},zmemo={};
 // Counties on Lake Michigan or Green Bay, for the Open Water duck zone (its edge is 500 feet off the shore, so it is told in words).
 const LAKECO=new Set(['Marinette','Oconto','Brown','Door','Kewaunee','Manitowoc','Sheboygan','Ozaukee','Milwaukee','Racine','Kenosha']);
-const zlines=k=>zmemo[k]??=ZL[k].map(([l,r,v,side])=>{const P=[];for(let i=0,x=0,y=0;i<v.length;i+=2)P.push((x+=v[i])*.71e-4,(y+=v[i+1])*1e-4);return [l,r,P,side]});
+const zlines=k=>zmemo[k]=zmemo[k]||ZL[k].map(([l,r,v,side])=>{const P=[];for(let i=0,x=0,y=0;i<v.length;i+=2)P.push((x+=v[i])*.71e-4,(y+=v[i+1])*1e-4);return [l,r,P,side]});
 // Where the hunter is: an exact spot of this session or saved coordinates (km = how far off it may be, 0.3 at least), else the saved
-// town, or for "Near <town>" a spot somewhere around it. null when only an area and a zone were picked, or the town isn't in them.
+// town, or for "Near <town>" a spot somewhere around it. null when only an area and a zone were picked, the
+// town isn't in them, or the spot was a rough one ("Around <town>").
 function spotFor(){
   if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
@@ -787,16 +788,26 @@ function spotFor(){
   return at.length?{at:at.map(p=>[p[2],p[3],p[1]]),km:5,town:n}:null}
 // The zones of a set the spot may be in: its own, and those across every line within km. A town reaches 3 miles, and as far as it is the
 // nearest town (every spot kept as "Near <town>" is in there; 0.014 degree, 1 mile, to spare).
+const townsBy=(s,la,lo)=>s.town?PLACES.filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];
+// How far along a piece of line (from ax,ay by dx,dy) the point nearest to x,y is, and whether the spot may reach the piece (d = how far it is).
+const along=(x,y,ax,ay,dx,dy)=>{const L=dx*dx+dy*dy;return L?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/L)):0};
+function reach(s,near,x,y,ax,ay,dx,dy,d){
+  if(d*111.2<=s.km)return true;
+  if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.hypot(dx,dy)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014))return true}
+  return false}
+// Whether the spot may be in a county of the Open Water duck zone, or off its shore.
+function lakeAt(s){const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=s.at.some(([la,lo,co])=>{co=co||countyAt(la,lo);if(!co||LAKECO.has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo);
+    return coShapes().C.some(([n,R])=>LAKECO.has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
+      return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
-  for(const [la,lo] of s.at){const x=-lo*.71,y=la,near=s.town?PLACES.filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];let bd=9,bk=1,z='';
-    for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/L)):0,d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
+  for(const [la,lo] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo);let bd=9,bk=1,z='';
+    for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
       if(d<bd+1e-9){// at a corner, the line that points closest to the spot decides
         const e=t<.5?1:-1,c=t===0||t===1?-e*(dx*(x-ax-t*dx)+dy*(y-ay-t*dy))/Math.sqrt(L||1):0;
         if(d<bd-1e-9||c<bk){bd=d;bk=c;z=dx*(y-ay)>dy*(x-ax)?l:r}}
       if(side||out.has(l)&&out.has(r))continue;
-      if(d*111.2<=s.km)out.add(l).add(r);
-      else if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.sqrt(L)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);
-        if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014)){out.add(l).add(r);break}}}
+      if(reach(s,near,x,y,ax,ay,dx,dy,d))out.add(l).add(r)}
     out.add(z)}
   return zmemo[key]=out}
 // The table's rows for the hunt type, for this spot: a row whose zone isn't here is left out, one that surely applies says "Your ... zone",
@@ -807,9 +818,9 @@ function hereRows(iso){
   const rows=SEASONS.filter(mine),s=spotFor(),out=[],mineZ={},left={};hid=[];if(!s)return rows;
   for(const r of rows){if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
-    if(c==='O'){const co=s.at.map(p=>p[2]||countyAt(p[0],p[1]));if(co.some(x=>!x||LAKECO.has(x)))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
+    if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
-    if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]??=[]).push(!!hit.length)}
+    if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]=left[k]||[]).push(!!hit.length)}
     if(!hit.length)continue;
     if(hit.length<L.length){out.push({...r,near:k});continue}
     if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}`});continue}
@@ -1061,8 +1072,10 @@ const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
 function choose(name,county,lat,lon,exact,acc,tapKm){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
-  const km=lineKm(lat,lon);zone=zoneFor(lon);setPlace(name.replace(/^(Your location|Map spot), near /,'Near '));picked();
-  spotPt=[lat,lon];spotExact=!!exact;spotKm=Math.max(.3,tapKm||(acc||0)/1000);probe=null;mapReset();
+  const km=lineKm(lat,lon);zone=zoneFor(lon);spotKm=Math.max(.3,tapKm||(acc||0)/1000);
+  // Only the town's name is kept. "Around" = rougher than a mile, which the town's own reach (zonesAt) doesn't make up for once the page is reopened.
+  setPlace(name.replace(/^(Your location|Map spot), near /,spotKm>1.5?'Around ':'Near '));picked();
+  spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();
   // A map spot warns within its tap tolerance of a zone line too (same as the cross-hair's warning), with the distance.
   const zd=Math.abs(lon-Math.round(lon)),edge=(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
@@ -1155,7 +1168,7 @@ for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=
 function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'map/',f=(a,o,z)=>`${m}#${a.toFixed(4)},${(-o).toFixed(4)},${z}`;
   if(spotPt&&spotExact)return [f(spotPt[0],spotPt[1],14),'Land map here'];
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
-  const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
+  const n=place.replace(/^(Near|Around) /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
 // The iPhone app serves this page for a path without a file name.
 if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?!map\/)[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}

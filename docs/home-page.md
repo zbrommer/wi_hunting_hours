@@ -91,9 +91,9 @@ One dark panel, then plain rows between thin lines; boxes only for windows. Top 
 
 **The seasons of the hunter's own spot (IN5).** With a place set, `hereRows()` gives both lists the table's rows for that place: a row whose DNR zone isn't there is left out, one that surely applies says "Your goose zone: North" (deer: "Held in your deer unit", "Runs longer in your deer unit", "Runs longer in your metro unit: Madison") and counts as a statewide one in the order, and one that may apply keeps its label. A longer season in the hunter's unit takes the place of the statewide row of the same name and opening day. The zones come from `ZL` (`data/season-zones.json`): `zonesAt()` takes the side of the nearest line, plus both sides of every line within reach.
 
-- Reach: an exact spot (GPS, typed coordinates, a map spot) its accuracy, 300 m at least; a town 3 miles, and as far as it is the nearest town in the list, because a spot found by GPS is kept only as "Near <town>". Near a line both sides stay in the lists, even past three rows, and `#znote` says so.
-- When only another zone still has dates, `#znote` says that too: "Your duck zone: North. No more duck dates for it in our list."
-- The Open Water duck zone is told in words, and only in the 11 counties on Lake Michigan or Green Bay (`LAKECO`).
+- Reach: an exact spot (GPS, typed coordinates, a map spot) its accuracy, 300 m at least; a town 3 miles, and as far as it is the nearest town in the list, because a spot found by GPS is kept only as "Near <town>". A fix or map tap rougher than about a mile is kept as "Around <town>" (the same key, still only the town's name): opened again it has no place, so every zone's rows show. Near a line both sides stay in the lists, even past three rows, and `#znote` says so.
+- When only another zone still has dates, `#znote` says that too: "Your duck zone: North. No more duck dates for it in our list." With no row left at all, the section stays, headed "Seasons", for that line and the DNR's dates.
+- The Open Water duck zone is told in words, and only for a spot that may be in one of the 11 counties on Lake Michigan or Green Bay (`LAKECO`, `lakeAt()`, with the same reach).
 - An area and zone picked by hand, the first visit, and a place the page doesn't know (or that isn't in the saved zone) have no place: the lists are as they were, every zone row with its label.
 - It is worked out on the phone. Nothing new is stored, sent, counted or asked for. `check_in5`.
 
