@@ -22184,8 +22184,9 @@ def check_s77():
         n2 = nearby(td / "n2", ["9/1/2", "9/2/2"])
         g2, _ = quiet(L.publish, td / "n2", "naip", B, D, fc, area="all")
         c2 = json.loads(fc.objs[IX][0])
+        near3 = {"max": 17, "chunk_z": 9, "chunks": {**n1["close"]["chunks"], **n2["close"]["chunks"]}}
         check(g1 == g2 == "published" and c1 == {**i3, "close": n1["close"]} and "3 square(s) have no close-up" in l1
-              and c2["naip"] == {**i3, "close": {"max": 17, "chunk_z": 9, "chunks": {**n1["close"]["chunks"], **n2["close"]["chunks"]}}}
+              and c2["naip"] == {**i3, "close": near3}
               and {k: v for k, v in c2.items() if k not in ("naip", "built")} == {k: v for k, v in topo.items() if k != "built"},
               f"LY5c: a close-up publish (a pilot one over statewide photos too) adds its files and leaves low, packs, chunks, the "
               f"area and Topo as they were; the next one adds to them: {g1}, {g2}")
@@ -22199,11 +22200,86 @@ def check_s77():
         g5, _ = quiet(L.publish, td / "n3", "naip", B, D, fc)
         fe = Fake()
         g6, _ = quiet(L.publish, td / "n2", "naip", B, D, fe)
-        check(g3 == "published" and c3["close"] == c2["naip"]["close"] and len(c3["chunks"]) == 5 and "1 photo chunk(s)" in str(g4)
+        check(g3 == "published" and c3.get("close") == near3 and len(c3["chunks"]) == 5 and "1 photo chunk(s)" in str(g4)
               and "same set" in str(g5) and "same set" in str(g6) and all(isinstance(g, L.Fail) for g in (g4, g5, g6))
               and fc.objs[IX] == before and len(fc.puts()) == n0 and fe.puts() == [],
               f"LY5c: a later photo build of the set keeps the close-up files; a new set with a failed chunk is still refused, and "
               f"close-up files never go onto another set or an empty index: {[str(g)[:90] for g in (g3, g4, g5, g6)]}")
+        c3["close"] = near3   # the tests below need it, also when the line above is red
+        # LY5c: naip-off with revoke z17 hides only the close-up files (close -> close_off), z17-on shows them again; no other
+        # value of revoke does either, or hides all the photos, unless it is a list of set names
+        live3 = {**json.loads(fc.objs[IX][0]), "naip": c3}
+        hid3 = {**{k: v for k, v in c3.items() if k != "close"}, "close_off": near3}
+        rest_ = lambda f_: {k: v for k, v in json.loads(f_.objs[IX][0]).items() if k not in ("naip", "built")}
+        now_ = lambda f_: json.loads(f_.objs[IX][0]).get("naip")
+        fh = Fake({**fc.objs, IX: obj(json.dumps(live3).encode())})
+        n0, up0 = len(fh.puts()), {k: v for k, v in fh.objs.items() if k != IX}
+        h1, lh1 = quiet(L.off_one, "naip", B, D, fh, revoke=["z17"])
+        hidden_, rest1 = now_(fh), rest_(fh)
+        h2, _ = quiet(L.off_one, "naip", B, D, fh, revoke=["z17"])
+        again_ = len(fh.puts()) - n0, len(fh.inval())
+        fhid = Fake(fh.objs)
+        h3, _ = quiet(L.off_one, "naip", B, D, fh, revoke=["z17-on"])
+        check(h1 == h2 == "hidden" and hidden_ == hid3 and again_ == (1, 2) and h3 == "shown" and now_(fh) == c3
+              and rest1 == rest_(fh) == {k: v for k, v in live3.items() if k not in ("naip", "built")} and len(fh.puts()) == n0 + 2
+              and {k: v for k, v in fh.objs.items() if k != IX} == up0 and "revoke=z17-on" in lh1,
+              f"LY5c: naip-off revoke=z17 renames close to close_off and changes nothing else in the index or the bucket (again: "
+              f"only the invalidation); z17-on gives back the same entry: {h1}, {h2}, {h3}")
+        odd_ = [["z17-off"], ["z17off"], ["z17-"], ["z17 -on"], ["z17", "z17-on"], ["z17", sn], ["z170"], ["Z17"], ["z16"], ["17"], [sn, "x y"]]
+        fz = Fake({IX: obj(json.dumps(live3).encode())})
+        gz = [quiet(L.off_one, "naip", B, D, fz, revoke=v_, dry=d_)[0] for v_ in odd_ for d_ in (False, True)]
+        check(all(isinstance(g, L.Fail) and "nothing changed" in str(g) for g in gz) and fz.calls == [],
+              f"LY5c: a mistyped z17 is refused before any AWS call, so it never hides all the photos: {[str(g)[:60] for g in gz]}")
+        gz = [quiet(L.off_one, "naip", B, D, fz, revoke=[v_], dry=True)[0] for v_ in ("z17", "z17-on")]
+        g_ = quiet(L.off_one, "dem", B, D, fz, revoke=["z17"])[0]
+        check(gz == ["dry-run"] * 2 and isinstance(g_, L.Fail) and fz.calls == [], f"LY5c: z17 dry runs change nothing, and it is for photos only: {gz}, {g_}")
+        fz = Fake({**fp.objs, IX: obj(json.dumps({**topo, "naip": i3}).encode())})
+        gz = [quiet(L.off_one, "naip", B, D, f_, revoke=[v_])[0] for v_ in ("z17", "z17-on") for f_ in (fz, Fake({IX: obj(b"<html>")}))]
+        fg_ = Fake({k: v for k, v in fhid.objs.items() if "/z17-9-1-1-" not in k})
+        gz.append(quiet(L.off_one, "naip", B, D, fg_, revoke=["z17-on"])[0])
+        check(all(isinstance(g, L.Fail) for g in gz) and "no close-up photos" in str(gz[0]) and "NOT hidden" in str(gz[1])
+              and "NOT shown" in str(gz[3]) and "1 of the 3" in str(gz[4]) and fz.puts() == fg_.puts() == [] and not fz.inval(),
+              f"LY5c: nothing to hide, an unreadable index, or a hidden file gone from the bucket: red, nothing written: {[str(g)[:90] for g in gz]}")
+        # hidden stays hidden: later photo and Topo publishes, and a close-up publish that was running when they were hidden
+        photos(td / "p12", ["9/5/5"], sorted(set(c3["chunks"])), low=False, area="all")
+        nearby(td / "n4", ["9/1/3"])
+        h4, lh4 = quiet(L.publish, td / "p12", "naip", B, D, fhid, area="all")
+        kept_ = now_(fhid)
+        h5, lh5 = quiet(L.publish, td / "n4", "naip", B, D, fhid, area="all")
+        more_ = now_(fhid)
+        ft_ = Fake({k: v for k, v in fhid.objs.items() if k not in dem_objs})
+        h6, _ = quiet(L.publish, td / "rall", "dem", B, D, ft_, area="all")
+        check(h4 == h5 == h6 == "published" and kept_.get("close_off") == near3 and "9/5/5" in kept_["chunks"] and "close" not in kept_
+              and "close" not in more_ and sorted(more_["close_off"]["chunks"]) == ["9/1/1", "9/1/2", "9/1/3", "9/2/2"]
+              and now_(ft_) == more_ and all("stay hidden" in l_ and "revoke=z17-on" in l_ for l_ in (lh4, lh5)),
+              f"LY5c: photo, close-up and Topo publishes after the hide keep the close-up files hidden, and say so: {h4}, {h5}, {h6}")
+
+        class HideDuring(Fake):   # the hide lands just before this publish's put of a key that holds `at`
+            at, done = "", False
+
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and self.at in cmd[cmd.index("--key") + 1] and not self.done:
+                    self.done = True
+                    self.hide = L.off_one("naip", B, D, self, revoke=["z17"])
+                return super().__call__(cmd, timeout)
+        races_ = []
+        for at_ in ("/z17-9-1-3-", IX):
+            fr = HideDuring({**fc.objs, IX: obj(json.dumps(live3).encode())})
+            fr.at = at_
+            races_.append((quiet(L.publish, td / "n4", "naip", B, D, fr, area="all")[0], fr.done and fr.hide, now_(fr)))
+        (r1, d1, e1_), (r2, d2, e2_) = races_
+        check(r1 == "published" and d1 == d2 == "hidden" and "close" not in e1_ and len(e1_["close_off"]["chunks"]) == 4
+              and isinstance(r2, L.Fail) and "changed between" in str(r2) and e2_ == hid3,
+              f"LY5c: a close-up publish running when they are hidden never brings them back: hidden during its uploads, its files "
+              f"join the hidden ones; hidden just before its index write, it stops red: {r1}, {r2}")
+        far_ = []
+        for e_, part_ in ((hid3, True), ({**hid3, "close": near3}, False), ({**hid3, "close_off": None}, False), (hid3, False)):
+            try:
+                L.check_entry("naip", e_, part_)
+                far_.append("ok")
+            except L.Fail:
+                far_.append("no")
+        check(far_ == ["no", "no", "no", "ok"], f"LY5c: close_off passes the index check alone, never beside close or in a build: {far_}")
         fw = Fake(fc.objs)
         photos(td / "p10", list(c3["chunks"]), [], area="all", set_name=sn2)
         g8, l8 = quiet(L.publish, td / "p10", "naip", B, D, fw)
@@ -22242,6 +22318,12 @@ def check_s77():
             r_ = subprocess.run([node_, "-e", js_, json.dumps({"v": 1, "naip": c3})], capture_output=True, text=True)
             check(r_.stdout.strip() == "16 17 " + ",".join(sorted(v["file"] for v in c3["close"]["chunks"].values())),
                   f"LY5c: the page reads exactly the close-up files this publish writes: {r_.stdout.strip()[:200]} {r_.stderr[:200]}")
+            js_ = js_.split("const s=satOf(")[0] + ("const [a,b]=JSON.parse(process.argv[1]).map(satOf),p=o=>JSON.stringify(o);console.log(a&&a.close===null&&"
+                                                    "a.max===16&&b&&p(a)===p(b)?'z16':'no')")
+            r_ = subprocess.run([node_, "-e", js_, json.dumps([{"v": 1, "naip": hid3}, {"v": 1, "naip": {k: v for k, v in c3.items() if k != "close"}}])],
+                                capture_output=True, text=True)
+            check(r_.stdout.strip() == "z16", f"LY5c: with the close-up photos hidden the page reads the z16 ones, as if there were no others: "
+                                              f"{r_.stdout.strip()[:200]} {r_.stderr[:200]}")
         # layers.yml passes its area input as it is: "all-z17" reaches the publish as area all
         seen_, pub0 = [], L.publish
         L.publish = lambda *a_, **k_: seen_.append((k_["area"], k_["dry"]))
@@ -22613,6 +22695,8 @@ def check_s77():
         with _cl.redirect_stdout(_io.StringIO()):
             check(L.main(["--off", "--kind", "naip", "--dry-run"]) == 0 and L.main(["--off", "--kind", "photos", "--dry-run"]) == 1,
                   "LY5: layers_s3 main: --off --kind takes a known kind only (a wrong one never falls back to the full off)")
+            offz = [L.main(["--off", "--kind", "naip", "--dry-run", f"--revoke={v}"]) for v in ("", "z17", "z17-on", " ", ",", "z17off", "Z17")]
+            check(offz == [0, 0, 0, 1, 1, 1, 1], f"LY5c: layers_s3 main: a revoke of only blanks or commas is refused like any other typo: {offz}")
         want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
         check(pub and all(o.returncode == 0 for o in outs.values())
               and outs["true"].stdout.strip() == want + " --replace-statewide"
@@ -23238,6 +23322,9 @@ def check_ly5():
             k: {**ref("z17-" + k.replace("/", "-"), 17)} for k in keys}}}}
     zk = lambda ks: ["z17-" + k for k in ks]
     fullc = L.check_index(near_of(full, allk))
+    with contextlib.redirect_stdout(io.StringIO()) as hidl:
+        hidn = pn("all", L.check_index({**fullc, "naip": {**{k: v for k, v in fullc["naip"].items() if k != "close"},
+                                                          "close_off": fullc["naip"]["close"]}}), close=True)
     ns = pn("pilot", full, close=True), pn("all", near_of(full, allk[2:]), close=True), pn("all", fullc, close=True), \
         pn("all", {}, close=True, dry=True)
     check([(g["low"], g["chunks"]) for g in ns] == [(False, zk(pil)), (False, zk(allk[:2])), (False, []), (False, zk(LN.sample(allk)))]
@@ -23245,9 +23332,10 @@ def check_ly5():
               ("all", {}), ("all", {"v": 1, "naip": entry(pil, "pilot")}), ("all", {"v": 1, "naip": entry(allk, "all", oldset)})))
           and "publish nothing" in stops("all", fullc, close=True, revoke=[oldset])
           and "switch_on" in stops("all", {"v": 1, "off": ["naip"]}, close=True)
+          and hidn["chunks"] == [] and "::warning::" in hidl.getvalue() and "revoke=z17-on" in hidl.getvalue()
           and pn("all", fullc)["chunks"] == [] and pn("all", near_of({"v": 1, "naip": entry(allk[1:], "all")}, allk[1:]))["chunks"] == allk[:1]
           and stops("all", {"v": 1, "naip": json.loads(json.dumps(fullc["naip"]).replace(sn, oldset))}) == "",
-          "LY5c: a close-up plan lists only the files the live set lacks, needs that set published for the area first, and a "
+          "LY5c: a close-up plan lists only the files the live set lacks (hidden ones aren't built again), needs that set published for the area first, and a "
           "plain run never builds them")
     bx9 = (LD.x2lon(kx, 9), LD.y2lat(ky + 1, 9), LD.x2lon(kx + 1, 9), LD.y2lat(ky, 9))
     nph = LN.photos_for(pin["photos"], bx9, LN.CLOSE_PAD)
