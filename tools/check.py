@@ -4192,7 +4192,7 @@ for(const [q,k,lead] of [
   [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)'},'restricted',GEN],
-  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
   [{rest:'Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)'},'restricted',GEN],
   [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
   [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
