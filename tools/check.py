@@ -26536,7 +26536,7 @@ def check_mp1():
             check(red == [], f"MP1: {k}: {so[:900]} {se[:300]}")
         else:
             check(any(x.startswith(w) for x in red) and not any(x.startswith(("threw", "anchor")) for x in red), f"MP1 mutant '{k}' must fail '{w}': {so[:300]} {se[:200]}")
-    check(len(res) == len(want) == 21, f"MP1: {len(res)} of 21 runs")
+    check(len(res) == len(want) == 23, f"MP1: {len(res)} of 23 runs")
 
 
 timed(check_mp1)
