@@ -948,7 +948,7 @@ check(re.search(r'id="topbar" hidden><div role="timer" aria-label="[^"]+"><span 
       and re.search(r'id="mini"><span aria-hidden="true">', html), "countdown screen-reader text: aria-hidden visible pieces + one #tbsr sentence, and none in the strip")
 # HP3: every window opens with the focus on its title, no outline there, and the page has no orange outline anywhere (owner, Dec 22).
 _win = re.findall(r'<dialog class="sh" id="(\w+)" aria-labelledby="(\w+)"><div class="st"><h2 id="(\w+)" tabindex="-1" autofocus>', html)
-check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 4
+check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 5
       and "d.scrollTop=0;d.querySelector('h2').focus()}" in html and html.count("showModal()") == 1 and ".sh h2:focus,.sh h3:focus,.found:focus{outline:none}" in html
       and ":focus-visible{outline:3px solid var(--focus);outline-offset:2px}" in html,
       f"every window opens through winOpen with the focus on its title, which has no outline; controls keep theirs: {_win}")
@@ -1049,8 +1049,11 @@ p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();typ
 for(const [name,A,B,ask] of [['area','#regions [data-r="S"]','#zones [data-z="C"]','zone'],['zone','#zones [data-z="C"]','#regions [data-r="S"]','area']]){const q=mk(N),on=i=>q.$(i).querySelectorAll('[aria-pressed="true"]').length,sent=[];q.w.navigator.clipboard={writeText:async u=>sent.push(u)};
 q.$('asktown').click();t('nothing pressed for the example',on('regions')+on('zones')===0&&seen(q,'need')==='');
 q.root.querySelector(A).click();t(`${name} alone`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`&&on('regions')+on('zones')===1&&!q.root.querySelector('.exlbl').hidden&&/^An example/.test(seen(q,'adjfrom'))&&/no (area|zone) yet$/.test(seen(q,'adjnow')));
-q.root.querySelector(X).click();q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
+q.root.querySelector(X).click();t(`${name} alone, with the window closed`,seen(q,'askp')===`${name==='area'?'Southern area':'Zone C'} picked. Now pick your ${ask} to see your hours.`&&seen(q,'asktown')===`Pick your ${ask}`,seen(q,'askp'));q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
 q.root.querySelector(B).click();q.$('share').click();await wait();t(`${name}, then the other`,q.store.get('wiZone')==='C'&&q.store.get('wiRegion')==='S'&&seen(q,'need')===''&&on('regions')===1&&on('zones')===1&&/area=S&zone=C/.test(sent[0]||'')&&!q.$('spotbox').classList.contains('first'))}
+// A ZIP is answered; the arrow keys go through the towns and back to the box.
+{const q=mk(N),key=k=>q.doc.activeElement.dispatchEvent(new Ev('keydown',{key:k})),on=()=>q.doc.activeElement.id||[...q.$('sugg').querySelectorAll('button')].indexOf(q.doc.activeElement);q.$('asktown').click();type(q,'54701');t('a ZIP',seen(q,'sugg')==='Type a town name, or a latitude and longitude.');type(q,'e');t('one letter',seen(q,'sugg')==='');
+type(q,'eau');q.$('q').focus();const at=['ArrowDown','ArrowDown','ArrowUp','ArrowUp','ArrowUp'].map(k=>(key(k),on()));t('the arrow keys in the town list',JSON.stringify(at)==='[0,1,0,"q","q"]',JSON.stringify(at))}
 {const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
 {const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
 for(const l of ['?area=S','?zone=C','?type=bird','?area=S&zone=X&place=Beloit'])t('a link with half a spot',example(mk(N,{search:l})));
@@ -1087,7 +1090,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=$('standbtn').hidden=first;", "$('standbtn').hidden=first;"), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -1100,6 +1103,114 @@ def check_hp3_page():
 
 
 timed(check_hp3_page)
+
+# IN11: the stand countdown (#stand), the whole page in Node on tools/page_dom.js. In: the page and its broken copies. Out: what each got wrong.
+IN11_JS = r"""const {page,Ev}=require(process.argv[1]),pages=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,4));
+// Written again here, apart from the page: Chicago's clock, and the instant a Chicago day and minute come.
+const F=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const chi=t=>{const p=Object.fromEntries(F.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
+const when=(iso,m)=>[5,6].map(h=>Date.parse(iso+'T00:00:00Z')+m*6e4+h*36e5).find(t=>{const c=chi(t);return c.iso===iso&&c.min===m});
+const plus=(iso,n)=>new Date(Date.parse(iso+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),clk=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
+const two=n=>String(n).padStart(2,'0'),left=s=>s>=3600?`${Math.floor(s/3600)}h ${two(Math.floor(s%3600/60))}m`:s>=60?`${Math.floor(s/60)}m ${two(s%60)}s`:`${s}s`;
+const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},HUNT={big:{...E,wiKind:'big'},bird:{...E,wiKind:'bird'},turkey:{...E,wiKind:'bird',wiMode:'turkey'}};
+const play=async H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))};
+const D=JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]),hrs=(iso,k)=>{const [y,m,d]=iso.split('-').map(Number),r=D[y]?.[k].N[m-1]?.[d-1];return r&&[r[0]+16,r[1]+16]};
+// A page with its own history, wake lock (asked, held) and app calls. wake: 'ok', 'no' (refused) or 'none' (not in this browser).
+const mk=(now,ls,{wake='ok',...o}={})=>{const p=page(H,{now,ls,...o}),L=p.locks={asked:0,held:[]};
+  if(wake==='none')delete p.w.navigator.wakeLock;else p.w.navigator.wakeLock={request:async()=>{L.asked++;await 0;if(wake==='no'||p.doc.hidden)throw new Error('NotAllowedError');
+    const l={released:false,on:[],addEventListener(k,f){this.on.push(f)},async release(){if(this.released)return;this.released=true;L.held=L.held.filter(x=>x!==this);await 0;this.on.forEach(f=>f())}};L.held.push(l);return l}};
+  const st=[null];p.w.history={get state(){return st.at(-1)},get length(){return st.length},replaceState(s){st[st.length-1]=s},pushState(s){st.push(s)},back(){setTimeout(()=>{if(st.length>1){st.pop();(p.doc.L.wpopstate||[]).forEach(f=>f({state:st.at(-1)}))}},0)}};
+  p.back=()=>p.w.history.back();p.vis=h=>{p.doc.hidden=h;if(h)L.held.slice().forEach(l=>l.release());p.doc.L.visibilitychange.forEach(f=>f())};
+  p.leave=()=>{p.clock.t+=1000;p.$('stnum').click()};p.run30=()=>p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());p.run1=()=>p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());p.code.forEach(c=>p.run(c));return p};
+const tx=(p,i)=>{const e=p.$(i);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent.trim()};
+const N=Date.parse('2026-12-22T18:27:00Z');
+// Every state, each hunt: a plain day, both clock changes, the first and last teal day, a page left open over midnight, the last days of the data.
+const last=`${Math.max(...Object.keys(D))}-12-31`;
+for(const k of ['big','bird','turkey'])for(const day of ['2026-12-22','2026-10-31','2026-11-01','2027-03-13','2027-03-14','2026-09-01','2026-09-09','2026-09-10','2027-04-21','2028-09-05',last]){
+  const kind=k==='big'?'big':'bird',[o,c]=hrs(day,kind),p=mk(when(day,0)+1000,HUNT[k]);p.$('standbtn').click();
+  const at=[0,60,o-61,o-1,o,o+1,o+29,o+30,c-31,c-30,c-1,c,c+1,c+19,c+20,1439].map(m=>when(day,m)).filter(Boolean).flatMap(x=>[x,x+59000]);
+  for(const n of [...at,when(day,1439)+61000]){p.clock.t=n;p.run1();const w=chi(n),id=`${k} ${w.iso} ${clk(w.min)}`,h=hrs(w.iso,kind),T=/^202[68]-09-0/.test(w.iso),tl=(d,m)=>`${d.startsWith('2028')?'Teal, if open, starts':'Teal starts'} ${clk(m)}`,got=['sthead','stnum','stto','stalt'].map(i=>tx(p,i));
+    t('the number is the page’s own',!p.$('stnum').hidden&&(!h||p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&p.$('mmain').innerHTML===p.$('stnum').innerHTML),id);
+    const [O,C]=h||[],m=w.min,start=T&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',es=y=>+y.slice(0,4)>2027?' (estimated)':'',dc=h&&hrs(w.iso,'big')[1],bc=h&&hrs(w.iso,'bird')[1];let e;
+    const deer=k==='turkey'?`Deer and fall turkey end ${clk(dc)}`:`Deer ends ${clk(dc)}`;
+    if(!h)e=['No times for today','','Check the DNR’s shooting hours.',''];
+    else if(m<O)e=['Not legal yet',left((when(w.iso,O)-n)/1000),`${start} ${clk(O)}${es(w.iso)}`,T&&k!=='turkey'?tl(w.iso,O+30):''];
+    else if(T&&k==='bird'&&m<O+30)e=['Geese legal, teal not yet',left((when(w.iso,O+30)-n)/1000),tl(w.iso,O+30)+es(w.iso),`Legal light ends ${clk(C)}. ${deer}`];
+    else if(m<C)e=[m>=C-30?'Last half hour':'Legal now',left((when(w.iso,C)-n)/1000),`Legal light ends ${clk(C)}${es(w.iso)}`,k==='big'?(T&&m<O+30?tl(w.iso,O+30)+'. ':'')+`Waterfowl ${m<bc?'ends':'ended'} ${clk(bc)}`:deer];
+    else{const d2=plus(w.iso,1),n2=hrs(d2,kind),T2=/^202[68]-09-0/.test(d2),s2=T2&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',more=k!=='big'&&m<dc?[deer]:[];
+      e=n2?['Over for today',left((when(d2,n2[0])-n)/1000),`${s2} ${clk(n2[0])} tomorrow${es(d2)}`,more.concat(T2&&k!=='turkey'?tl(d2,n2[0]+30):[]).join('. ')]:['Over for today',clk(C),`Legal light ended ${clk(C)}. We have no times after today yet.`,more.join('. ')]}
+    t('the state '+(h?m<O?'before opening':m<C?'in legal light':'after the close':'without data'),JSON.stringify(got)===JSON.stringify(e),`${id}: ${JSON.stringify(got)} not ${JSON.stringify(e)}`);
+    t('the clock',tx(p,'stnow')===`Now ${clk(m)}`,id);t('the spot',tx(p,'stspot')===tx(p,'spotsum')&&/Eau Claire Zone E, (deer|waterfowl|spring turkey)/.test(tx(p,'stspot')),tx(p,'stspot'))}}
+// Screen readers: once at opening, then only when the state changes; what is left can be read, and isn't announced.
+{const c=hrs('2026-12-22','big')[1],p=mk(when('2026-12-22',c-40),HUNT.big);p.$('standbtn').click();const heard=[];for(let s=0;s<65*60;s+=20){p.clock.t=when('2026-12-22',c-40)+s*1000;p.run1();const x=p.$('stsr').textContent;if(x!==heard.at(-1))heard.push(x)}
+t('heard only at real changes',heard.length===4&&heard[0].startsWith('Legal now. Legal light ends')&&/^Last half hour\./.test(heard[1])&&/Waterfowl ended/.test(heard[2])&&/^Over for today\./.test(heard[3])&&p.$('stsr').getAttribute('role')==='status',JSON.stringify(heard));
+t('the time left can be read',/ in \d+ hours?/.test(p.$('stleft').textContent)&&!p.$('stleft').hasAttribute('role')&&!p.$('stleft').hasAttribute('aria-live'))}
+// Not for the example; an area alone isn't a spot; there once a spot is picked.
+{const p=mk(N,{});t('not offered for the example',p.$('standbtn').hidden);p.$('standbtn').click();t('not opened for the example',!p.$('stand').open);p.$('asktown').click();p.root.querySelector('#regions [data-r="S"]').click();t('not offered for half a spot',p.$('standbtn').hidden);
+p.root.querySelector('#zones [data-z="C"]').click();t('offered once there is a spot',!p.$('standbtn').hidden)}
+// Opening and leaving: a tap, Esc (the dialog's own close) and Back; the page's history is left as it was; nothing saved, counted or sent.
+for(const how of ['tap','esc','back']){const p=mk(N,HUNT.big),was=JSON.stringify([...p.store]),cn=p.counts.length;p.$('standbtn').click();await wait();
+t(`open (${how})`,p.$('stand').open&&p.doc.activeElement.id==='standt'&&p.w.history.length===2&&p.locks.held.length===1&&p.locks.asked===1);
+if(how==='tap'){p.$('stnum').click();t('a double tap on the row leaves it open',p.$('stand').open);p.leave()}else if(how==='esc')p.$('stand').close();else p.back();await wait();await wait();
+t(`left (${how})`,!p.$('stand').open&&p.w.history.length===1&&!p.w.history.state&&p.locks.held.length===0,`${p.w.history.length} ${p.locks.held.length}`);t(`nothing saved or counted (${how})`,JSON.stringify([...p.store])===was&&p.counts.length===cn);
+p.$('standbtn').click();await wait();t(`opens again (${how})`,p.$('stand').open&&p.locks.held.length===1&&p.w.history.length===2)}
+// The screen lock: with "Keep screen on" already on there is one lock, and it stays after leaving. Taken again after the phone slept.
+{const p=mk(N,{...HUNT.big,wiWake:'1'});p.$('standbtn').click();await wait();p.run30();await wait();t('one lock with Keep screen on',p.locks.asked===1&&p.locks.held.length===1);p.leave();await wait();await wait();t('Keep screen on stays after leaving',p.locks.held.length===1&&p.store.get('wiWake')==='1')}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();p.vis(true);await wait();const none=p.locks.held.length===0;p.clock.t=N+9*36e5;p.vis(false);await wait();t('after sleep: lock and state again',none&&p.locks.held.length===1&&tx(p,'stwake')===''&&tx(p,'sthead')==='Over for today');
+p.locks.held[0].release();await wait();await wait();p.run1();t('says when the phone takes the lock away',/^Can’t keep the screen on/.test(tx(p,'stwake'))&&p.$('stsr').textContent.includes('Can’t keep the screen on'));p.run30();await wait();t('asked for again while it is open',p.locks.held.length===1&&tx(p,'stwake')==='')}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.vis(true);p.vis(false);await wait();await wait();t('the page came back during a request',p.locks.held.length===1)}
+{const p=mk(N,HUNT.big);p.run30();await wait();t('no lock asked for by the page alone',p.locks.asked===0)}
+// A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
+for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
+  t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
+// A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:44.68,longitude:-90.001,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();await wait();done();const now=!p.$('stand').open&&p.$('settings').open;await wait();await wait();
+t('closed before Your spot opens over it',now&&p.$('settings').open&&p.w.history.length===1&&p.locks.held.length===0&&p.doc.activeElement.id==='found',`${now} ${p.w.history.length} ${p.doc.activeElement.id}`)}
+// The second tap of a double tap to leave does nothing on the page behind; a key (a click with detail 0) and a later tap do.
+{const p=mk(N,HUNT.big),tap=i=>p.$(i).click(1);p.$('standbtn').click();p.clock.t+=1000;tap('stnum');p.clock.t+=300;tap('spotbtn');t('a second tap does nothing on the page',!p.$('stand').open&&!p.$('settings').open);
+p.$('spotbtn').click();t('a key works at once after leaving',p.$('settings').open);p.$('settings').close();p.clock.t+=300;tap('spotbtn');t('a later tap works',p.$('settings').open)}
+for(const w of ['no','none']){const p=mk(N,HUNT.big,{wake:w});p.$('standbtn').click();await wait();p.run1();t('says when the phone refuses',tx(p,'stwake')==='Can’t keep the screen on here. It may go dark.',w)}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();t('says nothing when it is kept on',tx(p,'stwake')==='')}
+// iPhone app: opening it starts no second banner and asks for no rating over it.
+{const calls=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[]}),schedule:async()=>{},cancel:async()=>{}}},nativePromise:async(a,b)=>{calls.push(a+'.'+b);return{ok:true}}};
+const p=mk(N,{...HUNT.big,wiDays:'{"n":2,"last":"2026-12-22"}'},{native:nat,protocol:'capacitor:'});await wait();const n0=calls.length;p.$('standbtn').click();await wait();p.run1();t('no second banner',calls.length===n0&&calls.filter(x=>x==='LiveHunt.start').length===1,calls.join());
+p.clock.t=N+864e5;p.vis(false);await new Promise(r=>setTimeout(r,40));t('no rating over it',!calls.includes('LiveHunt.review'))}
+return bad};
+(async()=>{const out=[];for(const p of pages)out.push(await play(p));console.log(JSON.stringify(out));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
+def check_in11():
+    """IN11, the stand countdown: every state's words and number against a second reading of the data (three hunts, clock changes, teal,
+    midnight, the last data day), what screen readers hear, who it is offered to, the ways out, the screen lock, the iPhone app; its colors."""
+    d = re.search(r'<dialog class="sd" id="stand".*?</dialog>', html, re.S).group(0)
+    check('<button type="button" class="sx" data-x aria-label="Leave the stand countdown">' in d and d.count("<button") == 1 and 'aria-describedby="stsr"' in d and "var(--org)" not in d and "var(--go)" not in d,
+          "IN11: the whole screen is one button that leaves, with no orange")
+    row = re.search(r'<button type="button" class="r" id="standbtn"[^>]*>.*?</button>', html, re.S)
+    check(bool(row) and " hidden" in row.group(0).split(">")[0] and 'class="go"' not in row.group(0), "IN11: a plain row opens it, hidden until there is a spot")
+    rules = dict(re.findall(r"(?m)^((?:\.night )?\.sd(?:::backdrop)?)\{([^}]*)\}", html))
+    var = {k: dict(re.findall(r"--(s\w+):([^;}]+)", rules.get(k, ""))) for k in (".sd", ".night .sd")}
+    night = COLORS3["night"]
+    for mode, v in var.items():
+        c = {k: night[x[6:-1]] if x.startswith("var(--") else "#" + "".join(h * 2 for h in x[1:]) if len(x) == 4 else x for k, x in v.items()}
+        check(set(c) == {"sbg", "sfg", "sq"} and lum(c["sbg"]) < .004 and all(ratio(c[k], c["sbg"]) >= 4.5 for k in ("sfg", "sq")) and lum(c["sfg"]) < .4, f"IN11, {mode}: near black, and text that is dim but reads at 4.5:1: {c}")
+    check(not re.search(r"\.s[dx][^{}]*\{[^}]*(?:animation|transition)", html) and "env(safe-area-inset-top)" in html.split(".sx{")[1].split("}")[0] and "-webkit-tap-highlight-color:transparent" in html.split(".sx{")[1].split("}")[0], "IN11: no motion or flash, clear of the notch")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
+    muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
+            "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
+            "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
+            "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
+    r = subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([html, *(html.replace(o, n) for o, n in muts.values())]), capture_output=True, text=True, encoding="utf-8", timeout=240)
+    if r.returncode:
+        return check(False, f"IN11: the page failed in Node: {r.stderr.strip()[-400:]}")
+    got, *broken = json.loads(r.stdout)
+    check(not got, f"IN11: {got}")
+    check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN11: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
+
+
+timed(check_in11)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
@@ -1340,7 +1451,7 @@ def check_chart():
     check(said and all("eal" in x and "at sunrise" in x for x in said) and "Ducks, geese and spring turkey" in words and "This isn’t a DNR page" in words
           and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
     check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
-    check("table-layout:fixed" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: fixed columns, captions, row headers, print style")
+    check("th:first-child{width:22%;" in t and "thead th{width:26%;" in t and "table-layout:fixed" not in t and ".wide{overflow-x:auto}" in t and "classList.toggle('wide',m.scrollWidth>m.clientWidth+1)" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls, captions, row headers, print style")
     check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
@@ -1412,20 +1523,21 @@ def check_chart():
 timed(check_chart)
 
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
-ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date;
-const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++},addEventListener(k,f){this.on[k]=f},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
+ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
+const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
 (async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
-  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){}};
+  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const fetch=async u=>{asks.push(u);if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
   new Function('document','localStorage','Date','fetch','setInterval','addEventListener',js)(doc,st,D2,fetch,()=>0,()=>{});
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
   for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+    if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
-    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused})}
-  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
+    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -1486,7 +1598,16 @@ def check_zones_deer():
     z = sp.zones()
     for w, t in (("/zones/", zt), ("/deer/", dt_)):
         check("This isn’t a DNR page" in t and f'<a class="r" href="{w[1:]}">' in html, f"{w}: 'isn't a DNR page', and a link under the hours page's Next days")
-    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) minutes</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) min</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    # Large text: a time or a word never breaks inside (qa: "6:2 / 6 / AM"). On paper every plain page is dark on white, in night mode too.
+    for f in sorted((ROOT / "src" / "site").glob("*.css")):
+        css = f.read_text(encoding="utf-8")
+        check(not [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"(?:^|[\s,.>])(?:t[dhr]|table|z?t|two|sc)\b", s) and re.search(r"overflow-wrap:|word-break:|hyphens:auto", d)], f"{f.name}: a table rule that breaks a time or a word in the middle")
+    site = (ROOT / "src" / "site" / "site.css").read_text(encoding="utf-8")
+    paper = re.search(r"@media print\{\n(:root,:root\.night,:root\[data-theme\])\{([^}]*)\}", site)
+    v = dict(re.findall(r"(--\w+):(#\w+)", paper.group(2))) if paper else {}
+    full = lambda c: c if len(c) == 7 else "#" + "".join(h * 2 for h in c[1:])
+    check(set(re.findall(r"(--\w+):", re.search(r":root\.night\{([^}]*)\}", site).group(1))) <= set(v) and v["--bg"] == v["--card"] == v["--hero"] == "#fff" and all(ratio(full(v[k]), "#ffffff") >= 7 for k in ("--ink", "--mute", "--on", "--soft")), f"site.css: on paper every color night mode changes is set, dark on white: {v}")
     # The map: letters, minutes, degree lines and city dots, read back into degrees.
     lon, lat = (lambda x: 92.95 - int(x) / 113.6), (lambda y: 47.15 - int(y) / 160)
     drawn = [(q, int(n)) for x, q, n in re.findall(r'<text class="z" x="(\d+)" y="-40">(\w)</text><text class="m" x="\1" y="-6">\+(\d+)</text>', zt)
@@ -1510,7 +1631,8 @@ def check_zones_deer():
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
     want = [(q, *(clock(m + n) for a in "NS" for m in P[new][a][day.month - 1][day.day - 1])) for q, n, _ in z]
     said = f"{day:%A}, {day:%B} {day.day}, {new}{' (expected)' if gun['status'] != 'published' else ''}."
-    check(re.findall(r'<tr><th scope="row">(\w)</th>' + r"<td>(.*?)</td>" * 4 + "</tr>", dt_) == want and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
+    check([(q, *a, *b) for (q, *a), (q2, *b) in zip(*(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(.*?)</td></tr>', x) for x in re.findall(r"<caption>(?:Northern|Southern) area</caption>(.*?)</table>", dt_)[:2])) if q == q2] == want
+          and re.findall(r"<caption>(\w+) area</caption>", dt_) == ["Northern", "Southern"] and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
           f"/deer/: the opening day table or its date ({said}) isn't the data's")
     check("20 minutes after sunset, not 30" in dt_ and '<section id="today" hidden>' in dt_ and '<tbody id="rows"></tbody>' in dt_, "/deer/: the rule, and no dated 'today' in the built HTML")
     # "The same hours" names these; each has its row (kind big) in the season data.
@@ -1541,7 +1663,7 @@ def check_zones_deer():
                          ("caption", swap("Zone F in the west", "Zone A in the west").replace("to Zone A in the east", "to Zone F in the east"))):
         check(broken != zt and any(word in g for g in zone_map_problems(broken, grid)), f"/zones/: a broken map wasn't reported: {word}")
     i = {k: next(n for n, t in enumerate(towns) if f(t)) for k, f in (("plain", lambda t: t[0] == "Eau Claire"), ("zone", lambda t: t[4] and not t[5]), ("area", lambda t: t[5] and not t[4]), ("a", lambda t: t[3] == "A"), ("alias", lambda t: len(t) > 6))}
-    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}]
+    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}, {"type": "54701"}, {"type": "eau", "key": "ArrowDown"}, {"key": "ArrowDown"}, {"key": "ArrowUp"}, {"key": "ArrowUp"}, {"key": "ArrowUp"}, *({"key": "ArrowDown"},) * 9]
     if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
         return
     s, (off, on) = got[0]["shown"], got[1]["shown"]
@@ -1549,6 +1671,7 @@ def check_zones_deer():
     check(s[1]["list"] == "" and "Eau Claire" in s[2]["list"] and "No match" in s[8]["list"] and f'data-i="{i["alias"]}"' in s[7]["list"] and "didn’t load" in off["list"] and "Wausau" in on["list"], "/zones/: what the search lists")
     check(s[7]["href"] == s[9]["href"] == "../chart/" and s[7]["say"] == "See the chart for your zone" and s[9]["ans"] == "" and s[11]["ans"] == s[3]["ans"] and s[11]["href"] == s[3]["href"],
           "/zones/: Enter picks the first town listed (none: nothing), and typing again takes the last town off the chart link")
+    check(s[12]["list"] == "<p>Type a town name.</p>" and [x["at"] for x in s[13:18]] == [0, 1, 0, "box", "box"] and s[-1]["at"] == s[-1]["list"].count("<button") - 1 > 1, f"/zones/: a ZIP is answered, and the arrow keys: {s[12]['list']!r} {[x['at'] for x in s[13:]]}")
     n = dict((q, k) for q, k, _ in z)
     for k, x, warn in (("plain", s[3], ()), ("zone", s[4], ("zone line",)), ("area", s[5], ("Northern and Southern areas",)), ("a", s[6], None)):
         t = towns[i[k]]
@@ -1556,19 +1679,19 @@ def check_zones_deer():
         check(f"<b>{name} area, Zone {t[3]}</b>" in x["ans"] and (f"Add {n[t[3]]} minutes" in x["ans"] if n[t[3]] else "as they are" in x["ans"]) and x["href"] == f"../chart/#{name[:5].lower()}-{t[3].lower()}" and f"{name} area, Zone {t[3]}" in x["say"] and x["focused"]
               and (warn is None or [w for w in ("zone line", "Northern and Southern areas") if w in x["ans"]] == list(warn)), f"/zones/: the answer for a town ({k}): {x['ans'][:200]}")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
-    row = r'<tr><th scope="row">(\w+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
+    row = r'<tr><th scope="row">([\w&;]+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])
     label = lambda d: f"{d:%a}, {d:%b} {d.day}"
     sets = [(d, a, q, k) for a in "NS" for q, k, _ in z for d in (days if q == "C" else days[::9])]
     res = play(dt_, [{"now": f"{d}T18:00Z", "saved": {"wiZone": q, "wiRegion": a, "wiPlace": "Test town"}} for d, a, q, _ in sets])
-    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomorrow", d + timedelta(1))) if str(e.year) in years]
-           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
+    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomor&shy;row", d + timedelta(1))) if str(e.year) in years]
+           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["set"] != "Change your spot on the hours page" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
     check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
     d0 = f"{day}"
     ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
-    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
+    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and x["set"] == "Set your spot on the hours page" and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
     marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
@@ -1576,16 +1699,17 @@ def check_zones_deer():
     bare = lambda x: re.sub(r" \([^)]*\)", "", x)
     for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
         on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
-        head, _, tail = x["open"].partition("Expected to be open today, dates not yet published: ")
+        head, _, tail = x["open"].partition("<p><b>Expected to be open today, dates not yet published</b></p>")
         nxt = min((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"], default=None)
-        named = lambda text, rows: text.count("(to ") + text.count(", to ") == len(rows) and all(f"{bare(s['season'])} ({bare(s['label']) + ', ' * bool(s['label'])}" in text and f"to {date.fromisoformat(s['close']):%b} {int(s['close'][8:])}" in text for s in rows)
-        ok = named(head, on) and named(tail, exp) and ("Open today: " in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
+        # A line each: the season, its units under it, its last day (with the year when it is another one).
+        named = lambda text, rows: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>to (.*?)</i></li>', text)) == sorted((bare(s["season"]) + f"<small>{bare(s['label'])}</small>" if s["label"] else s["season"], f"{(c := date.fromisoformat(s['close'])):%b} {c.day}" + f", {c.year}" * (c.year != d.year)) for s in rows) and text.count("<li") == len(rows)
+        ok = named(head, on) and named(tail, exp) and ("<b>Open today</b>" in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
         if not on and not exp and nxt:
             ok = ok and f"{date.fromisoformat(nxt['open']):%b} {int(nxt['open'][8:])}" in x["open"] and ("(expected)" in x["open"]) == (nxt["status"] != "published")
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
         check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
-    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and "</span> Not every season is listed. <a" in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
+    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p>Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
     check("Over for today" in late.get("rows", "") and "Over for today" not in ex.get("rows", "x") and label(day) in after.get("rows", "") and gone.get("today") is True, "/deer/: after closing, just before midnight in Wisconsin, and past the last year")
     print(f"/zones/: {len(towns)} towns answer as the hours page does; /deer/: {len(sets)} days, areas and zones match the charts")
 
@@ -3918,6 +4042,16 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting Nov 1-30'},'restricted',TL],[{entry:'Y',rest:'No hunting effective Sept 1 through Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting through Nov 30'},'restricted',TL],
   [{rest:'No hunting or trapping (Jackson County Forestry & Parks map)'},'no','No hunting here. Closed to hunting.'],   // LA4, HAND_CLOSED
+  [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Oneida County Code 14.18)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Wood County Ordinance 600)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
+  [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
+  [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
   [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],
   // PR 31 review 4: access limits for vehicles / boats / a structure aren't no-entry bans; abbreviations don't split a
@@ -8126,6 +8260,15 @@ def check_mbc1b_matrix():
           "map-data.yml (mbC1b): county matrix from data/map-counties.json, per-county caches keyed on the county's own "
           "FIPS + bbox (e45: never the whole county list, so a new batch doesn't empty them), a county job never fails the "
           "run, no names file in a fragment while names are off, the assemble job always runs")
+    # A restored copy under any other key than the county's own for this month must be last month's, for the same county, box
+    # and format, and the very next step moves it out of the cached folder, or GitHub saves the old copy as this month's.
+    ck = "map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.%s }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}\n"
+    mv = ("      - if: steps.dnrcopy.outputs.cache-hit != 'true'\n"
+          '        run: if [ -d "$RUNNER_TEMP/map-cache/dnr" ]; then mv "$RUNNER_TEMP/map-cache/dnr" "$RUNNER_TEMP/map-cache/dnr-old"; fi\n')
+    check("restore-keys" not in y or y.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in jj["county"]
+          and "- id: dnrcopy\n" in jj["county"]
+          and 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"' in jj["county"],
+          "map-data.yml: the only fallback cache is last month's DNR copy of the same county, moved out of the cached folder at once")
 
 
 def check_mbc1b_s3_fragments():
@@ -22572,6 +22715,14 @@ def check_in2():
             pg = "no stop"
         except map_data.CwdError:
             pg = len(calls)
+        def pages(*bodies):   # the pages answered in turn: the station count, or "source"
+            it = iter(bodies)
+            map_data.cwd_get = lambda u, d: b'{"maxRecordCount":1000}' if u.endswith("?f=json") else next(it)
+            try:
+                return len(map_data.cwd_fetch(1e18))
+            except map_data.CwdSource:
+                return "source"
+        nolist = (pages(b"{}"), pages(b'{"features":null}'), pages(full, b"{}"), pages(b'{"features":[]}'), pages(full, b'{"features":[]}'))
         map_data.cwd_get = so[0]
         map_data._cwd_clock = lambda: clk[0]
         tos = []
@@ -22595,6 +22746,8 @@ def check_in2():
             redir = "refused"
     finally:
         map_data.cwd_get, map_data._cwd_clock, map_data._cwd_open, map_data._sleep = so
+    check(nolist == ("source", "source", "source", 0, 1000),
+          f"IN2: a CWD answer without a station list is a failed read on any page, an empty list isn't: {nolist}")
     check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "error" and big == "error"
           and drip[0] == "error" and drip[1] <= 6 and kinds == ["source", "source", "source", "error", "error"]
           and redir == "refused" and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,
@@ -22802,6 +22955,62 @@ console.log(JSON.stringify(r));""")
 timed(check_in2)
 
 
+def check_dnr2():
+    """DNR2: a map service that answers 200 with an error body, something that isn't JSON or no list of shapes is asked again
+    (map_data.py ask), and is never read as an empty layer. Made-up answers; no network."""
+    m, box, waits, sent = map_data, (-91.0, 44.0, -90.0, 45.0), [], []
+    meta, good = b'{"objectIdField": "OBJECTID", "maxRecordCount": 1000}', b'{"features": [{"properties": {}, "geometry": null}]}'
+    err = lambda code, msg="Invalid or missing input parameters.": json.dumps({"error": {"code": code, "message": msg, "details": []}}).encode()
+    saved, clock = (m.get, m._sleep, m.time), [0, 0]   # clock: now, seconds one answer takes
+
+    def read(bodies, tries=None, then=good, first=meta):
+        """arcgis() where the query gets `bodies` one by one, then `then` for good: (shapes or the printed failure, queries sent)."""
+        left = list(bodies)
+        waits.clear()
+        sent.clear()
+
+        def get(u, tries=None, timeout=120):
+            if "/query?" not in u:
+                return first, {}
+            sent.append(u)
+            clock[0] += clock[1]
+            return (left.pop(0) if left else then), {}
+        m.get, m._sleep = get, waits.append
+        try:
+            return len(m.arcgis("https://gis.example.test/arcgis/rest/services/Folder/Layer/MapServer/0", "1=1", ["A"], box, tries)), len(sent)
+        except m.Fail as e:
+            return m.where(e), len(sent)
+    try:
+        m.time = type("T", (), {"monotonic": staticmethod(lambda: clock[0])})
+        for what, bad in (("the busy answer of Dec 23 (400)", err(400)), ("a 500 body", err(500)), ("an error without a code", b'{"error": {}}'),
+                          ("a web page", b"<html>busy</html>"), ("an empty answer", b""), ("bytes that aren't text", b"\xff\xfe\xff"),
+                          ("a bare list", b"[]"), ("the word null", b"null"), ("no list of shapes", b"{}"), ("shapes that aren't a list", b'{"features": {}}')):
+            got = read([bad] * 6)
+            check(got == (1, 7) and len(waits) == 6, f"DNR2: {what} six times, then a good answer, must be read: {got}")
+            got = read([], then=bad)
+            check(isinstance(got[0], str) and got[1] == m.BODY_TRIES and 60 < sum(waits) < 240,
+                  f"DNR2: {what} every time fails the layer, in a few minutes: {got}, {sum(waits):.0f} s of waits")
+            check(read([], 1, bad)[1] == 1 and read([], 2, bad)[1] == 2, f"DNR2: {what}: a caller that asks for fewer tries gets them")
+        for code in (401, 403, 404, 498, 499):
+            check(read([], then=err(code))[1] == 2, f"DNR2: error {code} (gone or not allowed) is tried twice, not for minutes")
+        check(read([], then=b'{"features": []}') == (0, 1), "DNR2: an empty list of shapes is an empty layer, asked once")
+        got = read([], then=err(400))[0]
+        check('400 "Invalid or missing input parameters."' in got, f"DNR2: the log has the service's own code and message: {got}")
+        got = read([], then=err(500, "No https://gis.example.test/arcgis/rest/x?token=1 at gis.example.test/arcgis\n::error::x " + "y" * 300))[0]
+        check("://" not in got and "/" not in got and "token" not in got and "\n" not in got and "::" not in got and len(got) < 200,
+              f"DNR2: no address, new line or workflow command from the service reaches the log: {got}")
+        clock[1] = 260   # each answer takes 260 s (two timeouts first)
+        got = read([], then=err(400))
+        check(got[1] == 3 and "400" in got[0], f"DNR2: a service that is slow and busy stops after BODY_SECS, not after 12 slow tries: {got}")
+        clock[1] = 0
+        check(read([], first=err(500))[1] == 0, "DNR2: a layer description that is an error body fails before any shapes are asked for")
+    finally:
+        m.get, m._sleep, m.time = saved
+
+
+timed(check_dnr2)
+
+
 def check_la2():
     """LA2: hunting leases and closed areas read again on every build, and FWS units closed to hunting added to
     the closed layer (docs/map-data.md, Leases and closed areas). Made-up shapes; no network."""
@@ -22840,7 +23049,7 @@ def check_la2():
         if k in answer:
             return json.dumps(answer[k]).encode(), {}
         return json.dumps({"features": [{"properties": src.get(k, {}), "geometry": sq(-90.5)}]}).encode(), {}
-    saved, tmp = m.get, Path(tempfile.mkdtemp())
+    saved, m_rev, tmp = m.get, m.LAYER_REV, Path(tempfile.mkdtemp())
     cfg = {"fips": "053", "bbox": (-91.0, 44.0, -90.0, 45.0)}
     meta = tmp / "dnr" / "053" / "meta.json"
 
@@ -22913,8 +23122,104 @@ def check_la2():
         a, f, lg = county()
         check(f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and "using the copy from" in lg,
               f"LA2: a lease answer without its list of shapes keeps the county's copy: {f['vpa']} {lg}")
+        # DNR1: a changed layer (LAYER_REV) is read again, alone; the others come from the copy even with their service down.
+        answer.clear()
+        base = [k for k in dict.fromkeys(x[0] for x in m.LAYERS) if k not in m.FRESH]
+        old = json.loads(meta.read_text())
+        meta.write_text(json.dumps({**{k: v for k, v in old.items() if k != "rev"}, "fetched": ago(18)}), encoding="utf-8")
+        m.LAYER_REV = {"cfl": 1}
+        down.update(set(base) - {"cfl"})
+        src["cfl"] = {"FR_PROP_NAME": "New name"}
+        a, f, lg = county()
+        check(a == ago(18) and f["cfl"] == [{"name": "New name"}] and set(calls) == {"cfl"} | set(m.FRESH) and set(f) == set(base) | {"vpa", "closed"},
+              f"DNR1: only the changed layer is read again: {a} {sorted(set(calls))} {f['cfl']}")
+        for k in ("cfl", "vpa", "closed"):
+            m.LAYER_REV = {k: 1}
+            down.add(k)
+            try:
+                county()
+                check(False, f"DNR1: {k} changed and can't be read: the county must fail, never use the old copy")
+            except OSError as e:
+                check(f"[layer {k}" in m.where(e), f"DNR1: the log names the layer that failed: {m.where(e)}")
+            down.discard(k)
+        m.LAYER_REV = {"fws": 1}
+        down.add("fws")
+        a, f, lg = county()
+        check("Test NWR, closed part" not in names(f) and "none on the map" in lg, f"DNR1: a changed FWS layer isn't taken from the copy: {names(f)} {lg}")
+        meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(m.DNR_MAX_AGE_DAYS + 1))), encoding="utf-8")
+        m.LAYER_REV = {}
+        try:
+            county()
+            check(False, "DNR1: a copy that is too old must not be used")
+        except OSError:
+            pass
+        # The first build of a month: last month's copy (in dnr-old) is used only when the fresh read fails, and is never put in
+        # the folder GitHub saves under the new month's key.
+        down.clear()
+        for case, age, gone, rev, want in (
+                ("a fresh read works", 40, (), {}, "fresh"), ("nothing answers", 40, url.values(), {}, "old"),
+                ("the read stops halfway", 61, (base[-1],), {}, "old"), ("a changed layer isn't in the old copy", 40, url.values(), {"cfl": 1}, "fail"),
+                ("the old copy is too old", m.DNR_OLD_DAYS + 1, url.values(), {}, "fail"), ("no old copy at all", None, url.values(), {}, "fail")):
+            shutil.rmtree(tmp)
+            tmp.mkdir()
+            down.clear()
+            m.LAYER_REV, src["cfl"] = {}, {"FR_PROP_NAME": "Old name"}
+            had = names(county()[1])
+            if age is None:
+                shutil.rmtree(tmp / "dnr")
+            else:
+                meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(age))), encoding="utf-8")
+                (tmp / "dnr").replace(tmp / "dnr-old")
+            m.LAYER_REV, src["cfl"] = rev, {"FR_PROP_NAME": "New name"}
+            down.update(gone)
+            try:
+                a, f, lg = county()
+                got = "fresh" if a == ago(0) and f["cfl"] == [{"name": "New name"}] else "old" if a == ago(age) and f["cfl"] == [
+                    {"name": "Old name"}] and names(f) == had and "using last month's copy" in lg else f"{a} {f['cfl']} {lg}"
+            except OSError:
+                got = "fail"
+            check(got == want and (tmp / "dnr").exists() == (want == "fresh"),
+                  f"last month's DNR copy: {case}: {got}, wanted {want}; the saved folder exists: {(tmp / 'dnr').exists()}")
+        m.LAYER_REV = {}
+        down.clear()
+        county()
+        # A first read that stops halfway leaves no folder: GitHub would save it under the month's key and never replace it.
+        shutil.rmtree(tmp / "dnr")
+        down.clear()
+        down.add(base[-1])
+        try:
+            county()
+            check(False, "DNR1: a county without a copy fails when a layer can't be read")
+        except OSError:
+            check(not (tmp / "dnr").exists(), "DNR1: a half-read copy must leave no map-cache/dnr folder to be saved")
+        down.clear()
+        m.LAYER_REV = {"cfl": 2}
+        county()
+        calls.clear()
+        county()
+        check(json.loads(meta.read_text())["rev"] == {"cfl": 2} and set(calls) == set(m.FRESH), f"DNR1: a new copy records its layer numbers: {calls}")
+        # get() says which host failed, never the path or the query.
+        uo, m.get = m.urllib.request.urlopen, saved
+
+        def refuse(*_, **__):
+            raise m.urllib.error.URLError(TimeoutError("timed out"))
+        m.urllib.request.urlopen = refuse
+        try:
+            m.get("https://maps.example/secret/path?where=x", 1)
+            check(False, "DNR1: get() must raise")
+        except OSError as e:
+            check(m.where(e).endswith("[maps.example]") and "secret" not in m.where(e), f"DNR1: the log names the host only: {m.where(e)}")
+        finally:
+            m.urllib.request.urlopen = uo
+        # Each layer's row as of its number: a changed row needs a new number in LAYER_REV (then update this table).
+        pinned = {"dnr": (0, "5f1464b7"), "closed": (0, "ce0485d6"), "cfl": (0, "d0fb5dde"), "bcpl": (0, "85384b6c"),
+                  "fed": (0, "e2186059"), "fws": (0, "26dd726a"), "vpa": (0, "27f7a5ee"), "dmu": (0, "7368b7e6"), "mfl": (0, "d8944095")}
+        import hashlib
+        got = {k: (m_rev.get(k, 0), hashlib.sha256(json.dumps([x for x in m.LAYERS if x[0] == k]).encode()).hexdigest()[:8])
+               for k in dict.fromkeys(x[0] for x in m.LAYERS)}
+        check(got == pinned, f"DNR1: a LAYERS row changed: raise that layer's LAYER_REV (not DNR_CACHE_VERSION), then pin: {got}")
     finally:
-        m.get = saved
+        m.get, m.LAYER_REV = saved, m_rev
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -22929,7 +23234,7 @@ def check_w1w2():
     check('id="here"><svg' in tp and re.search(r'<p class="[^"]*" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
           and "$('loc').addEventListener('click',()=>locate('loc'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
-          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
+          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){winClose('stand');setOpen(true);" in tp
           and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
           and "if(was0)countEv('use-location','Use my location');else countEv('here-row','Here row');" in tp,
           "W2/W1/W5: Use my location on a first visit and in the Your spot window, one locate() with a 60 s fix, the window opening or "
@@ -28819,6 +29124,48 @@ def check_la4():
     check(all(m._in_rings(x, y, [w]) for y, x in ((44.2885, -90.7220), (44.3050, -90.7145), (44.3010, -90.7405)))
           and not any(m._in_rings(x, y, [w]) for y, x in ((44.2900, -90.7440), (44.26725, -90.74458), (44.30735, -90.73840), (44.2850, -90.7060)))
           and 600 < m.area_m2([[[list(p) for p in w]]]) / 1e4 < 650, "LA4: the Wazee Lake area is the county's (624 ha, both lakes in)")
+    # LA5: the five county parks. Points in the campground or the woods beside it, points across the road, river or line, size.
+    for name, ha, yes, no in (
+            ("East Arbutus", (101, 110), ((44.4150, -90.7080), (44.4210, -90.7020), (44.4085, -90.7090)),
+             ((44.4120, -90.6990), (44.4070, -90.7050), (44.4110, -90.7120))),
+            ("West Arbutus", (4.5, 5.5), ((44.4160, -90.7260), (44.4164, -90.7250), (44.4150, -90.7284)), ((44.4160, -90.7300), (44.4140, -90.7285), (44.4175, -90.7260))),
+            ("Merlin Lambert", (5.8, 7.5), ((44.3038, -90.5042), (44.3050, -90.5015)), ((44.3055, -90.5050), (44.3020, -90.5030))),
+            ("Crawford Hills", (9.3, 11), ((44.3430, -90.5715), (44.3420, -90.5703)), ((44.3405, -90.5715), (44.3430, -90.5685))),
+            ("Spaulding Pond", (6, 7.5), ((44.3430, -90.4235), (44.3445, -90.4210)), ((44.3425, -90.4205), (44.3430, -90.4260)))):
+        a = [h["ring"] for h in m.HAND_CLOSED["053"] if h["name"] == name + " County Park"]
+        check(len(a) == 1 and all(m._in_rings(x, y, a) for y, x in yes) and not any(m._in_rings(x, y, a) for y, x in no)
+              and ha[0] < m.area_m2([[[list(p) for p in a[0]]]]) / 1e4 < ha[1], f"LA5: {name} County Park is the county's closed area")
+    # LA6: five more counties. Each area's size (ha) and a point inside it, all of them listed, so none is dropped or moved unseen.
+    la6 = {"035": {"Coon Fork County Park": (180, 44.6977, -91.0129), "L.L. Phillips County Park": (29, 44.8163, -91.3752),
+                   "Lake Eau Claire County Park": (16, 44.7561, -91.1401), "Harstad County Park": (16, 44.7395, -91.1678),
+                   "Lowes Creek County Park": (124, 44.7581, -91.4657), "Big Falls County Park": (58.2, 44.8190, -91.2973),
+                   "Lake Eau Claire County Beach": (0.77, 44.7659, -91.1164), "Beaver Creek Reserve": (167.5, 44.8130, -91.2750)},
+           "057": {"Castle Rock County Park": (92, 43.8868, -89.9774), "Kennedy County Park": (83, 43.9163, -90.1752),
+                   "Wilderness County Park": (128.4, 44.1610, -89.9840)},
+           "075": {"Veterans Memorial County Park": (67, 45.2700, -88.2068), "Goodman County Park": (100, 45.5184, -88.3365),
+                   "McClintock County Park": (130, 45.4773, -88.3292), "Morgan County Park": (64, 45.6716, -87.8935),
+                   "Menominee River County Park": (24, 45.2814, -87.7029), "Twelve Foot Falls County Park": (63.5, 45.5800, -88.1354),
+                   "Twin Bridge County Park": (40, 45.3145, -88.1971), "Thunder Mountain County Park": (67, 45.3058, -88.2922),
+                   "Lake Noquebay County Park": (8.2, 45.2445, -87.9061), "Lake Noquebay County Park, west lot": (2.2, 45.2436, -87.9082),
+                   "Dave's Falls County Park": (20, 45.4951, -87.9898), "Dolan Lake County Park": (8.8, 45.5129, -88.1159),
+                   "Long Slide Falls County Park": (16.8, 45.6861, -87.9320), "Camp Bird Youth Center": (131.7, 45.2700, -88.2700)},
+           "085": {"Almon County Park": (66, 45.5879, -89.4116), "Perch Lake County Park": (5.1, 45.6328, -89.5734),
+                   "Enterprise County Forest Campground": (14.3, 45.4898, -89.3982)},
+           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}}
+    for fips, want in la6.items():
+        got = {h["name"]: h["ring"] for h in m.HAND_CLOSED[fips]}
+        check(set(got) == set(want) and len(m.HAND_CLOSED[fips]) == len(want) and all(
+                  m._in_rings(x, y, [got[k]]) and abs(m.area_m2([[[list(p) for p in got[k]]]]) / 1e4 / ha - 1) < .03
+                  for k, (ha, y, x) in want.items()), f"LA6: {cos[fips]['name']}: every park's closed area is the county's")
+    # Camp Bird is Section 9's quarter and two forties too, and the piece of the NW NE west of the highway, not east of it.
+    cb = [h["ring"] for h in m.HAND_CLOSED["075"] if h["name"] == "Camp Bird Youth Center"]
+    check(all(m._in_rings(x, y, cb) for y, x in ((45.2680, -88.2624), (45.2645, -88.2600), (45.2702, -88.2567)))
+          and not any(m._in_rings(x, y, cb) for y, x in ((45.2720, -88.2550), (45.2645, -88.2700))), "LA6: Camp Bird is what the county's code describes")
+    # Land that stays out: Tower Ridge (hunting in season), forest south of Big Falls, private land north-west of Wilderness, the
+    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd.
+    check(not any(m._in_rings(x, y, [h["ring"]]) for f in la6 for h in m.HAND_CLOSED[f] for y, x in (
+        (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
+        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320))), "LA6: land the counties leave open stays out")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
@@ -28827,9 +29174,9 @@ def check_la4():
             f = m.with_hand_closed({"closed": old, "dnr": old}, "053", tmp)
             ln = f["closed"].read_text(encoding="utf-8").splitlines()
             none = m.with_hand_closed({}, "053", tmp)["closed"].read_text(encoding="utf-8")
-        check(ln[0] == '{"a":1}' and len(ln) == 2 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
+        check(ln[0] == '{"a":1}' and len(ln) == 7 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
                   ("name", "name"), ("rest", "rest"), ("url", "page"))} and old.read_text(encoding="utf-8") == '{"a":1}\n'
-              and f["dnr"] == old and none.count("\n") == 1 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
+              and f["dnr"] == old and none.count("\n") == 6 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
               and "    layers = with_hand_closed(layers, fips, work)\n" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
               "LA4: the hand-listed area joins the county's closed layer, the cached copy stays as it was, other counties are unchanged")
     finally:

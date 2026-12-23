@@ -85,6 +85,11 @@ summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rota
 details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
 .lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+/* Paper: dark text on white, the header's name too, whatever the screen shows (browsers leave the dark backgrounds out). chart.css has its own layout. */
+@media print{
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#bbb;--edge:#666;--sel:#eee;--north:#ddd;--hero:#fff;--on:#000;--soft:#333;--rail:#ddd;--tint:#eee;--org:#000;--go:#eee;--oi:#000}
+.ib{display:none}
+}
 @media(min-width:900px){
 :root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
 .hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
@@ -94,12 +99,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-to
 footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
 h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}
 @media(min-width:900px){main{padding-top:40px}}
-.t{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.3}
-.t th,.t td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}.t tr>:last-child{padding-right:0}
+/* No break inside a time or a word, at any text size: AM and PM may go under the time, and a table wider than the screen scrolls in its own box. */
+.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.3}
+.t th,.t td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}.t tr>:last-child{padding-right:0}
 .t thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.t tbody th{font-weight:600}
-.t caption{padding-bottom:8px;text-align:left;font-size:15px;color:var(--mute)}
+.t caption{padding-bottom:4px;text-align:left;font:700 17px/1.2 var(--cond)}
 #today td{font-weight:600}#today th small{display:block;font-weight:400;font-size:15px;color:var(--mute)}#today p{margin-top:8px}#spot{margin:0 0 8px}
-.open th:first-child{width:14%}.open .g{border-bottom:0;padding-bottom:0}
+.two{display:flex;flex-wrap:wrap;gap:24px;margin-top:16px}.two>div{flex:1 1 auto;max-width:100%;overflow-x:auto}.sc{overflow-x:auto}
+#open{margin:16px 0 8px}#open>*+*{margin-top:8px}#setspot,.which{margin-top:16px}
 main p+p{margin-top:8px}
 </style></head><body>
 <header class="hd"><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
@@ -107,8 +114,8 @@ main p+p{margin-top:8px}
   <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></header>
 <main>
 <div><h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p></div>
-<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table><p id="est" hidden></p><p><span id="open"></span> Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p><a class="r" href="../"><span>Set your spot on the hours page</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></section>
-<section><h2>Gun deer opening day, 2027</h2><p><b>Saturday, November 20, 2027 (expected).</b> The DNR hasn’t published this date yet, so check it before you go.</p><p id="past" hidden>The statewide season is over.<span id="metro"> Metro sub-units run to December 8 (expected).</span></p><table class="t open"><caption>Shooting hours that day, by area and zone</caption><thead><tr><td class="g"></td><th class="g" scope="colgroup" colspan="2">Northern area</th><th class="g" scope="colgroup" colspan="2">Southern area</th></tr><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody><tr><th scope="row">A</th><td>6:26 AM</td><td>4:35 PM</td><td>6:21 AM</td><td>4:41 PM</td></tr><tr><th scope="row">B</th><td>6:30 AM</td><td>4:39 PM</td><td>6:25 AM</td><td>4:45 PM</td></tr><tr><th scope="row">C</th><td>6:34 AM</td><td>4:43 PM</td><td>6:29 AM</td><td>4:49 PM</td></tr><tr><th scope="row">D</th><td>6:38 AM</td><td>4:47 PM</td><td>6:33 AM</td><td>4:53 PM</td></tr><tr><th scope="row">E</th><td>6:42 AM</td><td>4:51 PM</td><td>6:37 AM</td><td>4:57 PM</td></tr><tr><th scope="row">F</th><td>6:46 AM</td><td>4:55 PM</td><td>6:41 AM</td><td>5:01 PM</td></tr></tbody></table><p><a href="../zones/">Which zone am I in?</a></p></section>
+<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><div class="sc"><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table></div><p id="est" hidden></p><div id="open"></div><p>Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p><a id="setspot" class="r" href="../"><span>Set your spot on the hours page</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></section>
+<section><h2>Gun deer opening day, 2027</h2><p><b>Saturday, November 20, 2027 (expected).</b> The DNR hasn’t published this date yet, so check it before you go.</p><p id="past" hidden>The statewide season is over.<span id="metro"> Metro sub-units run to December 8 (expected).</span></p><p class="nt">Shooting hours that day, by area and zone:</p><div class="two"><div><table class="t"><caption>Northern area</caption><thead><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody><tr><th scope="row">A</th><td>6:26 AM</td><td>4:35 PM</td></tr><tr><th scope="row">B</th><td>6:30 AM</td><td>4:39 PM</td></tr><tr><th scope="row">C</th><td>6:34 AM</td><td>4:43 PM</td></tr><tr><th scope="row">D</th><td>6:38 AM</td><td>4:47 PM</td></tr><tr><th scope="row">E</th><td>6:42 AM</td><td>4:51 PM</td></tr><tr><th scope="row">F</th><td>6:46 AM</td><td>4:55 PM</td></tr></tbody></table></div><div><table class="t"><caption>Southern area</caption><thead><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody><tr><th scope="row">A</th><td>6:21 AM</td><td>4:41 PM</td></tr><tr><th scope="row">B</th><td>6:25 AM</td><td>4:45 PM</td></tr><tr><th scope="row">C</th><td>6:29 AM</td><td>4:49 PM</td></tr><tr><th scope="row">D</th><td>6:33 AM</td><td>4:53 PM</td></tr><tr><th scope="row">E</th><td>6:37 AM</td><td>4:57 PM</td></tr><tr><th scope="row">F</th><td>6:41 AM</td><td>5:01 PM</td></tr></tbody></table></div></div><p class="which"><a href="../zones/">Which zone am I in?</a></p></section>
 <section><h2>Every deer season, the same hours</h2><p>The DNR has one shooting hours chart for deer. It covers the archery, crossbow, gun and muzzleloader seasons, the youth hunt, the December antlerless-only hunt and the holiday hunt.</p></section>
 <section><h2>More</h2><a class="r" href="../chart/"><span>2027 shooting hours chart</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a><a class="r" href="../map/"><span>Find public land on the hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></section>
 <p class="nt">Source: the Wisconsin DNR’s 2027 <a href="https://dnr.wisconsin.gov/node/119961" target="_blank" rel="noopener">charts for deer, bear, small game and fall turkey</a>. This isn’t a DNR page.</p>
@@ -146,21 +153,22 @@ const noon=iso=>new Date(iso+'T12:00:00Z'),next=iso=>new Date(+noon(iso)+864e5).
 const name=iso=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const hours=(iso,a,z)=>{const s=Y[iso.slice(0,4)]?.[a],i=Math.round((noon(iso)-noon(iso.slice(0,4)+'-01-01'))/864e5)*4;return s?[parseInt(s.substr(i,2),36)+ADD[z],parseInt(s.substr(i+2,2),36)+ADD[z]]:null};
 const short=(iso,now)=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',...(iso.slice(0,4)!==now.slice(0,4)?{year:'numeric'}:{})});
-// What the list has open today (never "open" for a date the DNR hasn't published), else what it has next.
+// What the list has open today, one season a line (never "open" for a date the DNR hasn't published), else what it has next.
 function seasons(d){
-  const on=p=>S.filter(s=>s[4]===p&&s[2]<=d&&d<=s[3]).sort((a,b)=>!!a[1]-!!b[1]||(a[3]<b[3]?-1:1)),bare=x=>x.replace(/ \([^)]*\)/g,''),say=l=>l.map(([n,u,,c])=>`${u?bare(n):n} (${u?bare(u)+', ':''}to ${short(c,d)})`).join('; ')+'.',a=on(1),e=on(0),
+  const on=p=>S.filter(s=>s[4]===p&&s[2]<=d&&d<=s[3]).sort((a,b)=>!!a[1]-!!b[1]||(a[3]<b[3]?-1:1)),bare=x=>x.replace(/ \([^)]*\)/g,''),say=(h,l)=>l.length?`<p><b>${h}</b></p><ul class="rows">${l.map(([n,u,,c])=>`<li class="r"><span>${u?bare(n)+`<small>${bare(u)}</small>`:n}</span><i>to ${short(c,d)}</i></li>`).join('')}</ul>`:'',a=on(1),e=on(0),
     al=a.concat(e).filter(s=>/antlerless-only/i.test(s[0])).length,next=S.filter(s=>s[2]>d).sort((x,y)=>x[2]<y[2]?-1:x[2]>y[2]?1:0)[0];
-  return [a.length?'Open today: '+say(a):'',e.length?'Expected to be open today, dates not yet published: '+say(e):'',al&&a.length+e.length>al?'No bucks where an antlerless-only hunt is open.':'',
-    a.length+e.length?'':'No deer season in our list is open today.'+(next?` Next: ${next[0]}, ${short(next[2],d)}${next[4]?'':' (expected)'}.`:'')].filter(Boolean).join(' ')}
+  return say('Open today',a)+say('Expected to be open today, dates not yet published',e)+(al&&a.length+e.length>al?'<p>No bucks where an antlerless-only hunt is open.</p>':'')+
+    (a.length+e.length?'':'<p>No deer season in our list is open today.'+(next?` Next: ${next[0]}, ${short(next[2],d)}${next[4]?'':' (expected)'}.`:'')+'</p>')}
 let was='';
 function show(){
   let z='E',a='N',place='',own=false;
   try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(s)){own=true;z=s;if(r==='S')a='S';place=localStorage.getItem('wiPlace')||''}}catch(e){}
   const now=chicago(),days=[['Today',now.iso],['Tomorrow',next(now.iso)]].map(([w,d])=>[w,d,hours(d,a,z)]).filter(x=>x[2]),over=days[0]&&days[0][0]==='Today'&&now.min>=days[0][2][1];
   const key=[now.iso,over,own,a,z,place].join();if(key===was)return;was=key;
-  $('today').hidden=!days.length;$('past').hidden=now.iso<=CLOSED;if($('metro'))$('metro').hidden=now.iso>METRO;$('open').textContent=seasons(now.iso);
+  $('today').hidden=!days.length;$('past').hidden=now.iso<=CLOSED;if($('metro'))$('metro').hidden=now.iso>METRO;$('open').innerHTML=seasons(now.iso);
+  $('setspot').querySelector('span').textContent=`${own?'Change':'Set'} your spot on the hours page`;
   $('spot').textContent=own?`${place?place+': ':''}${AREA[a]} area, Zone ${z}`:`Example: ${AREA[a]} area, Zone ${z} (Eau Claire area). Set your spot on the hours page to see your own times.`;
-  $('rows').innerHTML=days.map(([w,d,[o,c]])=>`<tr><th scope="row">${w}<small>${name(d)}${over&&w==='Today'?'. Over for today':''}</small></th><td>${time(o)}</td><td>${time(c)}</td></tr>`).join('');
+  $('rows').innerHTML=days.map(([w,d,[o,c]])=>`<tr><th scope="row">${w.replace('morrow','mor&shy;row')}<small>${name(d)}${over&&w==='Today'?'. Over for today':''}</small></th><td>${time(o)}</td><td>${time(c)}</td></tr>`).join('');
   const e=days.find(x=>EST.includes(x[1].slice(0,4)));$('est').hidden=!e;if(e)$('est').textContent=`Estimated. The DNR hasn’t published its ${e[1].slice(0,4)} chart yet.`}
 show();setInterval(show,30000);document.addEventListener('visibilitychange',show);addEventListener('pageshow',show);
 }
