@@ -140,8 +140,8 @@ function closedState(q,today){const c=closedRule(q);if(c)return c[0];const e=Str
   return e==='N'||r.no?'no':r.now?refugeDeer(q)?'except':'no':r.about?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,except:3,no:4};
 // CZ3: the closed areas at a spot, strictest today first, whatever order the data has (qa: at Horicon the Fur Farm's "Other hunting isn't closed" stood
-// above "no public entry"). By CZ_RANK, and within it: a dated refuge or closure outside its dates comes after one that applies today, and an area
-// that limits one kind of hunting comes last of the warnings. A tie keeps the data's order.
+// above "no public entry"). By CZ_RANK, and within it: a refuge or no-entry rule outside its dates comes after one that applies today (any other
+// dated closure outside its dates keeps its place among the restricted ones), and an area that limits one kind of hunting comes last of the warnings. A tie keeps the data's order.
 const czOrder=(l,today)=>{const w=q=>{const c=closedRule(q),k=closedState(q,today);if(c&&c[3])return .5;const lt=!c&&k==='restricted'&&closedInfo(q,today).later;
   return lt&&(lt.ref||lt.en)?1.5:CZ_RANK[k]};return l.map(q=>[w(q),q]).sort((a,b)=>b[0]-a[0]).map(x=>x[1])};
 function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
@@ -429,9 +429,15 @@ function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
+  const uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
+    // The closed or restricted areas alone, strictest first and outlined, over the one line (tail) that is all there is to say about the land; '' = none here.
+    closedOnly=(q,tail)=>{const z=czOrder(q.filter(x=>closedState(x)));highlight(z.length?{closed:z[0].name}:{});return z.length?'<h3>Land</h3><div class="land">'+z.map(x=>closedCard(x)).join('')+'</div>'+tail:''};
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
-    highlight({});return outsideHtml(cn)}
+    // A refuge can reach over water past every county's outline (Green Bay): its card comes first, read off the spot's own tile; with any
+    // land tile in view still on the way, drawn once more (LANDC).
+    let z='';if(map.getZoom()>=PZ){const far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),`<p class="warn">${outsideTxt(cn)}</p><p class="sub">${PAL}</p>`)}
+    if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
   if(map.getZoom()<PZ){highlight({});return closer}
   // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
@@ -443,16 +449,15 @@ function landHtml(lat,lng){
   const mr=mflPx(lat);
   const got=landHits(lat,lng),
     pts=map.queryRenderedFeatures([[p.x-mr,p.y-mr],[p.x+mr,p.y+mr]],{layers:['hit-mfl']}),
-    uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below is said unless this county's land tile for the spot was read.
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
     if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
-    // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
-    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
-    if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];highlight(z.length?{closed:z[0].name}:{});
-      return z.length?'<h3>Land</h3><div class="land">'+z.map(q=>closedCard(q)).join('')+'</div>'+closer.replace(/^.*?class="sub"/,'<p class="warn"'):ovLoaded()?closer:noDataHtml(cn,'wait')}}
+    // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
+    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it, also while
+    // other land tiles in view load: it was read off the spot's own tile (landWait, above).
+    if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(by('closed'),closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
@@ -465,15 +470,19 @@ function landHtml(lat,lng){
   const nc=L.length,lim=(t,ls)=>cz?stopCard(t,[warnTxt(esc(CZ_LINE[cz])),...ls]):card(t,ls);
   // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether the source is loaded; the
   // MFL lines first, so a DNR card points to the MFL card only when it's shown.
-  const mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh,f=>mflM(f,lat,lng));
+  // MW1: parcels can lie on each other (a house lot on a big MFL parcel) and the drawing order says nothing: "likely open" only when every real one
+  // under the tap is open, by the tax roll or by its own DNR point. A road, water or gap shape isn't one; a lot with no county number is.
+  const real=by('parcel').filter(x=>!['gap','row','water'].includes(phKind(x.pid))||pidKind(x.pid)==='nocode'),ptsOf=x=>pts.filter(f=>mflHere(f,lat,lng,x));
+  const mh=[...new Set((real.length?real:[parcel]).flatMap(ptsOf))],mp=mflLines(mh,f=>mflM(f,lat,lng));
   const dn=by('dnr'),cf=by('cfl'),under=by('parcel'),pv=dn.length||cf.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
   // LA1: the DNR's list says open, the tax roll says closed (any parcel under the tap): the card says they disagree, never "likely open".
-  const dis=cls!=='mfl-open'&&mp.length>0&&under.some(x=>x.cls==='mfl-closed'),mo=cls==='mfl-open'||mp.length>0&&!dis;
+  const shut=under.some(x=>x.cls==='mfl-closed'),dis=mp.length>0&&shut,
+    mo=!shut&&(real.length?real.every(x=>x.cls==='mfl-open'||ptsOf(x).length>0):cls==='mfl-open'||mp.length>0);
   {const r=mr;if(landEdge(lat,lng,p,r)&&(!ovLoaded()||map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:[...HIT,'hit-mfl']}).some(landFar)))LANDC=true}
-  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))}
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(lim('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
-  for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
+  for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
     L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
@@ -653,7 +662,7 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){folEnd(true);viewAway();countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){folEnd(true);viewAway();countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),LOTZ)});
     if(map.isMoving())map.once('moveend',go);else go()}
   // OFF1 "Try again": the land tiles are asked for again when that can change this spot's answer (relandRe), then the spot
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).
