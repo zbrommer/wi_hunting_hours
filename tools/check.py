@@ -1380,7 +1380,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("[own(p),[...own(t),1]]", "[[...own(t),1]]"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("[own(p),[...own(t),1]]", "p[9]?[own(p)]:[[...own(t),1]]"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
@@ -1452,7 +1452,7 @@ def check_tc1():
         return check(build.HOURS_AT_CENTRES or os.environ.get("GITHUB_ACTIONS") != "true", "TC1: Node is missing on the runner")
     rows = lambda h, r: re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(r, separators=(',', ':'))};", h, count=1)
     spots = [[round(la / 100, 4), round(lo / 100 + .003, 4)] for la in range(4255, 4700, 15) for lo in range(8705, 9280, 15)]
-    muts = {"a picked town": ("(region==='N')).map(own):", "(region==='N')).map(p=>own(townAt(p))):"), "a town on the map": ("placePt()||[lat,lon]", "[lat,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "[[...own(t),1]]"),
+    muts = {"a picked town": ("(region==='N')).map(own):", "(region==='N')).map(p=>own(townAt(p))):"), "a town on the map": ("placePt()||[lat,lon]", "[lat,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "p[9]?[own(p)]:[[...own(t),1]]"),
             "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(k&&p[7]*k)-lon", "0-lon")}
     check(all(html.count(m[0]) == 1 for m in muts.values()), f"TC1: a broken copy no longer applies: {[k for k, m in muts.items() if html.count(m[0]) != 1]}")
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours would move, and some more.
