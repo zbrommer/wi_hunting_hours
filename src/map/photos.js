@@ -7,7 +7,8 @@
 // Raster sources on top of each other: photo (z5-14), photo-hi (z15-16) and, when the index has close-up files, photo-close
 // (z17), so close in the coarser photo is there at once, enlarged, and stays where the sharp one is missing or can't be
 // read; past the last one MapLibre enlarges. A tile is in one file only, a chunk is opened
-// only when a tile in it is in view, and no tile is read twice while it is among the last SATC_N (SATC).
+// only when a tile in it is in view, and no tile is read twice while it is among the last SATC_N (SATC: about 2 MB; a big
+// window up close shows some 180 tiles of all three).
 // Zoomed out, below PHZ[1], the photos fade into the normal map and below PHZ[0] none is drawn or asked for: from far off
 // they show patches of haze and color between flights (LY5 statewide note), and the map is easier to find your way on.
 // The zoom button then says "Zoom in for photos ..." (zoomHint), and Satellite keeps the roads and names until they are in.
@@ -17,7 +18,7 @@
 // bare ground, until a view has a photo (satBare); the reason goes in the status line too.
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a sharper tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
-const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
+const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=192,PH_RED='#6e1006',PHZ=[9,PZ];
 // Property lines over the photos: from PHPL on, faint there and full from z14.5, or a city's lots cover the photo (LY6c). None is
 // drawn below PHPL (LY6e): a condo's parcels are up to 174 shapes on top of each other, and however faint each line is, together
 // they are a solid one. s: 1, or less for the black edge.

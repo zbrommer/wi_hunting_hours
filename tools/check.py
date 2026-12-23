@@ -27749,7 +27749,7 @@ await T(15,126*64+63,185*64,true);t('a tile at the chunk edge doesn’t open the
 {const n=RN,g=AGOOD;d=await T(16,126*128+5,185*128+7,true);await T(6,16,22);t('a tile read before is not read again, and counts as good',d.data.n===3&&RN===n&&AGOOD===g+1)}
 {const n=RN;d=await T(16,130*128,185*128,true).catch(e=>({data:e}));t('no chunk there: a clear tile, no request, not counted',d.data instanceof Uint8Array&&d.data.length===0&&RN===n&&ABAD===0&&names().length===2)}
 RDATA=async()=>undefined;d=await T(7,40,60);t('a tile the file doesn’t have is clear, not an error',d.data.length===0&&ABAD===0&&!DEMNOTE);
-for(let i=0;i<130;i++)satKeep('k'+i,Promise.resolve(1));t('kept tiles are capped',SATC.size===SATC_N&&SATC_N<=128);
+for(let i=0;i<300;i++)satKeep('k'+i,Promise.resolve(1));t('kept tiles are capped',SATC.size===SATC_N&&SATC_N>=180&&SATC_N<=256);
 // Night: the photo times the dim red, never the photo itself.
 RDATA=async()=>({data:new Uint8Array([1,2]).buffer});d=await T(7,41,60,false,undefined,1);
 t('night: recolored by the dim red, clear parts stay clear',!!d.data.night&&d.data.night.join('|')==='img source-over|fill multiply '+PH_RED+'|img destination-in');
