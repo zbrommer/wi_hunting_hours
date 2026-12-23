@@ -19,7 +19,7 @@ function findHits(raw){const v=raw.trim(),m=/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d
   if(!FINDNP)FINDNP=PLACES.map(p=>[p[0],...(p[5]||'').split('|').filter(Boolean)].map(findNorm));
   const only=/\s(county|co\.?)$/i.test(v),rank=n=>n.some(x=>x.startsWith(q))?0:n.some(x=>x.includes(q))?1:2,by=(a,b)=>a.r-b.r||a.t.localeCompare(b.t);
   const cs=COUNTIES.c.map(([n])=>({k:'county',t:n+' County',s:findNo(n)?'no land data yet':'county',no:findNo(n),n,r:rank([findNorm(n)])})),
-    ts=only?[]:PLACES.map((p,i)=>({k:'town',t:p[0],s:p[1]+' County'+(findNo(p[1])?', no land data yet':''),no:findNo(p[1]),i,r:rank(FINDNP[i])}));
+    ts=only?[]:PLACES.map((p,i)=>{const c=townAt(p)[1],no=findNo(c);return {k:'town',t:p[0],s:c+' County'+(no?', no land data yet':''),no,i,r:rank(FINDNP[i])}});
   return cs.filter(x=>!x.r).sort(by).slice(0,3).concat(ts.filter(x=>x.r<2).sort(by),cs.filter(x=>x.r===1).sort(by)).slice(0,FIND_MAX)}
 const findOpen=on=>{$('findbox').hidden=!on;$('findq').setAttribute('aria-expanded',on)};
 function findSel(i){FINDI=i;[...$('findlist').children].forEach((e,j)=>e.setAttribute('aria-selected',String(j===i)));if(i>=0)$('findq').setAttribute('aria-activedescendant','find'+i);else $('findq').removeAttribute('aria-activedescendant')}
@@ -33,7 +33,7 @@ function findGo(h){if(!h||h.no)return;if(!map){$('findno').textContent='The map 
   if(!$('spot').hidden)clearSpot();viewAway();countyAt(0,0);
   if(h.k==='county'){countEv('map-picker','Map county picker');const c=CO.find(x=>x[0]===h.n);if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})}
   // A town counts nothing: its county is taken as seen before the flight (as markGo does), and no moveend of the flight itself (town) is counted, also one cut short.
-  else{const p=PLACES[h.i],n=countyAt(p[2],-p[3]),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);map.flyTo({center:[-p[3],p[2]],zoom:12},{town:true})}
+  else{const p=townAt(PLACES[h.i]),n=countyAt(p[2],-p[3]),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);map.flyTo({center:[-p[3],p[2]],zoom:12},{town:true})}
   mkSay(`The map shows ${h.t}`)}
 $('findq').addEventListener('input',findDraw);$('findq').addEventListener('focus',()=>{if($('findq').value)findDraw()});
 $('findq').addEventListener('keydown',e=>{const n=FINDL.length;

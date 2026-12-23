@@ -279,7 +279,8 @@ def towns(places: list) -> list:
             best = min(best, ((px - ax - t * dx) ** 2 + (lat - y0 - t * dy) ** 2) ** .5)
         return best * 111
     out = []
-    for name, county, lat, lon, _, *alias in places:
+    for name, county, lat, lon, _, *more in places:
+        alias = [a for a in more[:1] if a]
         zone, near = "ABCDEF"[max(0, min(5, int(lon) - 87))], int(lon + .5)
         out.append([name, county, "N" if county in north else "S", zone, near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0, int(km(lat, lon) < 5), *alias])
     return out

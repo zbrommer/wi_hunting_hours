@@ -182,10 +182,17 @@ def _short_of(a: str, b: str) -> bool:
     return a != b and len(a) < len(b) and len(wa) == len(wb) and all(sub(x, y) for x, y in zip(wa, wb))
 
 
-def build_places():
-    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier, aliases?] (tier: see TOWN_TIER1 / COUNTY_SEATS;
-    aliases = the USPS short names folded into this row, "|"-joined, present only when there are any; town search
-    matches them too)."""
+# The switch for the hours of a town: False = from the middle of its ZIP area, as always; True = from where the town really is
+# (data/town-centres.json). It moves the hours of the 22 towns in tools/check.py's HOURS_MOVE and no others. The owner's decision.
+HOURS_AT_CENTRES = False
+
+
+def build_places(centres=HOURS_AT_CENTRES):
+    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier, aliases, d_lat, d_lon, town_county] (tier: see TOWN_TIER1 /
+    COUNTY_SEATS; aliases = the USPS short names folded into this row, "|"-joined; town search matches them too).
+    The first four give a town's hours. The last three are where it really is (tools/make_town_centres.py), for places on a map and
+    "Near <town>" only (townAt() in src/shared.js): how far from lat, lon_west in thousandths of a degree, and its county when it isn't county. Empty ends of a row are left off.
+    centres=True: hours from the real place too, so it moves into the first four. None: without the real places."""
     import zipcodes
     g = collections.defaultdict(list)
     for z in zipcodes.filter_by(state="WI"):
@@ -227,6 +234,15 @@ def build_places():
         p.append(1 if (p[0], p[1]) in TOWN_TIER1 else 2 if (p[0], p[1]) in seats else 3)
         if (p[0], p[1]) in alias:
             p.append("|".join(sorted(set(alias[(p[0], p[1])]))))
+    real = {} if centres is None else {(n, c): r for n, c, *r in json.loads((ROOT / "data" / "town-centres.json").read_text(encoding="utf-8"))["towns"]}
+    for p in out:
+        lat, lon, *county = real.get((p[0], p[1]), (None, None))
+        if lat is None:
+            continue
+        if centres:
+            p[1:4] = [*(county or [p[1]]), lat, lon]
+        else:
+            p += [""] * (6 - len(p)) + [round((lat - p[2]) * 1000), round((lon - p[3]) * 1000), *county]
     return sorted(out)
 
 
