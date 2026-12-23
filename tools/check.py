@@ -22973,7 +22973,7 @@ def check_w1w2():
     check('id="here"><svg' in tp and re.search(r'<p class="[^"]*" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
           and "$('loc').addEventListener('click',()=>locate('loc'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
-          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
+          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){winClose('stand');setOpen(true);" in tp
           and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
           and "if(was0)countEv('use-location','Use my location');else countEv('here-row','Here row');" in tp,
           "W2/W1/W5: Use my location on a first visit and in the Your spot window, one locate() with a 60 s fix, the window opening or "
