@@ -30940,11 +30940,11 @@ OFF1_MUTANTS = {
     "a late neighbour tile holds up the first run": ("need():landIn()||soon&&soon())g()},", "need():landIn())g()},"),
     "a late neighbour tile holds up the answer after the lookup": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(ovLoaded())await end();"),
     "the answer after the lookup never waits": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(true)await end();"),
-    "a neighbour tile's parcel starts the lookup": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(f=>f.layer.id==='hit-parcel')"),
-    "a spot with no parcel isn't waited for": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(own)"),
-    "a shape that doesn't say its tile starts the lookup": ("!map.isMoving()&&!landWait(lat,lng)&&landHits", "!map.isMoving()&&landHits"),
+    "a neighbour tile's parcel starts the lookup": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(f=>f.layer.id==='hit-parcel')"),
+    "a spot with no parcel isn't waited for": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(own)"),
+    "a shape that doesn't say its tile starts the lookup": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(map.isMoving())return false;"),
     "a finer tile from before a zoom out counts as its own": ("own=f=>f._z===landZ()&&landHere(", "own=f=>landHere("),
-    "a lookup while the map moves": ("return !map.isMoving()&&!landWait(lat,lng)", "return !landWait(lat,lng)"),
+    "a lookup while the map moves": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(landWait(lat,lng))return false;"),
     "a bare spot waits for every land tile": ("{try{if(bareIn(lat,lng))return true;const own=", "{try{const own="),
     "a bare spot's tile is said to be loading": ("if(!ovLoaded()&&!bareIn(lat,lng)){highlight({});", "if(!ovLoaded()){highlight({});"),
     "a bare spot's parcel line is said to be loading": ("else own=ovLoaded()||bareIn(lat,lng)?", "else own=ovLoaded()?"),
@@ -30958,8 +30958,10 @@ OFF1_MUTANTS = {
     "a bare spot is judged where lots are left out": ("&&map.getZoom()>=LOTZ&&landHits(", "&&landHits("),
     "a coarser tile's deer unit counts as the spot's own": ("==='hit-dmu'&&!landFar(f))", "==='hit-dmu')"),
     "a spot with public land on it counts as bare": ("landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))", "!landHits(lat,lng).some(f=>f.layer.id==='hit-parcel')"),
-    "the late same-owner source isn't waited for": ("&&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}", "}"),
-    "a coarser same-owner shape counts as its own": ("{layers:['hit-own']}).some(own))}", "{layers:['hit-own']}).length>0)}"),
+    "a lot waits for the property lines' tile": ("return l.length>0&&!lineOut(lat,lng,l)}", "return l.length>0&&!lineOut(lat,lng,l)&&ownLoaded()}"),
+    "a lot at the line of a county that failed is answered early": ("return l.length>0&&!lineOut(lat,lng,l)}", "return l.length>0}"),
+    "a county on its way doesn't hold back a lot at its line": ("!['ok','none'].includes(landState(c,lat,lng))\n", "!['ok','none','wait'].includes(landState(c,lat,lng))\n"),
+    "a county that failed far off holds back every lot": ("&&(c.name===cn||borderKm(lat,lng,n=>n===c.name)<=EDGE_KM))};", ")};"),
     "every frame looks the owner up again": ("g=()=>{if(!d){d=true;map.off('render',c);f()}}", "g=()=>{f()}"),
     # LY6f: the parcel to draw is looked up when it isn't the one that was, once a tap, and only for the hunter's own tap.
     "the drawn parcel is never looked up": ("if(!unasked()){draw();return}", "if(true){draw();return}"),
@@ -31048,7 +31050,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 247
+OFF1_MIN_CASES = 290
 
 
 def _off1_js(src):
@@ -31361,8 +31363,14 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      HITS=[FARP(),OWNP()];MV=true;await REN();w.push(WAITS());MV=false;T(k+', its own parcel not in, or the map moving: no lookup, no answer',w.every(x=>x));
      await REN();T(k+', its own tile in, a neighbour’s late: answered on that frame, one lookup, its kind of tap kept',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&OWNF1===(mine||quiet)&&HL.parcel[2]==='123000000001');
      await REN();FIRE();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();SRC=true;await REN();T(k+', later frames and the late tile: still one lookup',LOOK===1&&said().includes('MFL land closed'))}
-    await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)],[OWNP(),own(7,13,1)]]){HITS=h;await REN();w.push(WAITS())}T('the same-owner shape’s own tile not in: no lookup yet',w.every(x=>x))}
-    HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
+    await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)]]){HITS=h;await REN();w.push(LOOK===1&&said().includes('MFL land closed')&&HL.parcel[2]==='123000000001'&&HL.own[2]!==7);await go();OL=false}T('the same-owner shape’s own tile not in (or only a coarser one): answered, one lookup, the tax parcel outlined',w.every(x=>x))}
+    // SPD3: that shape comes later: outlined then, with no other lookup and no other word.
+    HITS=[OWNP()];await REN();{const h=EL.innerHTML,a=LOOK===1&&HL.parcel[2]==='123000000001';HITS=[OWNP(),own(8,13)];OL=true;T1(LAND_FOL);await tick();await REN();T('... and the shape when its tile is in: no second lookup, the same words',a&&HL.own[2]===8&&HL.parcel[2]===null&&LOOK===1&&EL.innerHTML===h)}
+    // SPD3: at the line of a county whose tile failed (the tile is drawn without it) or is on its way, a lot is never answered early; off the line, or with that county read, it is.
+    for(const [k,v,km,w] of [['failed','fail',.2,true],['on its way','abort',.2,true],['read','none',.2,false],['failed, 500 m off','fail',.5,false]]){await go();P91.v=v;await read();EDGE=pick=>pick('Pepin')?km:Infinity;HITS=[OWNP()];await REN();
+     const a=WAITS()===w&&(w||LOOK===1&&said().includes('MFL land closed'));if(w){HITS=[OWNP(),at(hit('parcel',P(null,'091000000003')),13)];P91.v='none';await read();await REN()}
+     T('a lot at the line of a county, its tile '+k+': '+(w?'waits, and answers once it is read':'answered'),a&&LOOK===1&&(!w||said().includes('Private land')||said().includes('MFL land closed')))}
+    await go();HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
     await go();HITS=[at(hit('parcel',P('mfl-closed','123000000001')),14)];await REN();T('zoomed out, a finer tile kept until its own is in: no lookup yet',WAITS());
     await go();HITS=[OWNP(),hit('dnr',HQ)];await REN();T('a shape that doesn’t say its tile, the tile not read: no lookup yet',WAITS());
     await go();napiTap=async p=>{LOOK++;HITS=[FARP()]};HITS=[OWNP()];await REN();T('zoomed in during the lookup, land tiles late: not answered at once',LOOK===1&&said().includes('Looking up the owner')&&HL.parcel[2]===null);T1(LOAD_WAIT);await tick();T('... then still loading, never the coarser parcel',NOD(said(),LATE)&&HL.parcel[2]===null);

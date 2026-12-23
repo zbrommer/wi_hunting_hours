@@ -354,18 +354,23 @@ function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,
 // Is the edge of the spot's own tile within r pixels of the spot (p, on the screen)? What lies past it is in another tile.
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
 // LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
-// spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
+// spot's own tile with nothing coarser over it (landWait). SPD3: not the property lines' tile (hit-own): nothing in the words comes from it, and the
+// outline goes from the tax parcel to the same-owner shape when it is in (OWNW). Nor near the line of a county whose tile here failed or is on its way (lineOut).
 // Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
 // Without a parcel it is so only for a bare spot (bareIn, SPD3): "no parcel" and "no public land" need the whole land source or proof that the spot's
 // own tile is on the map. What a neighbour tile adds comes later without a new lookup (LANDC).
 // bareIn: a street or a gap between lots: nothing there but the deer unit, the spot's own tile was read, and a lot of the spot's own county from that same tile is drawn close by, so the
 // tile is on the map (all of a tile comes at once). It waited for every land tile in view, or 4 s (LAND_FOL). Never while the map moves, below LOTZ (lots are left out there) or near a
 // county line (the other county's part may be missing).
+// lineOut: a county whose land tile at the spot isn't in (landState), its line within EDGE_KM or the spot's own; not one whose lot is there (l), that is
+// the data. A lot of such a county can lie on the one drawn (a tile is drawn without the county that failed), so the answer is never given early there.
+const lineOut=(lat,lng,l)=>{const cn=countyAt(lat,lng);return MAN.counties.some(c=>hasData(c)&&!l.some(f=>fipsOf((f.properties||{}).pid)===c.fips)&&!['ok','none'].includes(landState(c,lat,lng))
+  &&(c.name===cn||borderKm(lat,lng,n=>n===c.name)<=EDGE_KM))};
 const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]);
   return !!c&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&landState(c,lat,lng)==='ok'&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM
     &&map.queryRenderedFeatures([[p.x-BARE_PX,p.y-BARE_PX],[p.x+BARE_PX,p.y+BARE_PX]],{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}catch(e){return false}};
-const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
-  &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
+const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);if(map.isMoving()||landWait(lat,lng))return false;
+  const l=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&own(f));return l.length>0&&!lineOut(lat,lng,l)}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
