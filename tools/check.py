@@ -1355,7 +1355,7 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
       for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t(was?'never hidden for a spot kept by the older points':'never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
-for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
+for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&!p.$('opener').hidden&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
 // Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
 // isn't in the saved zone) the lists are the ones of a page that knows no zones.
 for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
@@ -2358,13 +2358,14 @@ def open1_problems(node, page, sets, want):
 OPEN1_LINK_JS = r"""const {page}=require(process.argv[1]),{home,html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&bad.length<9)bad.push(n+': '+x)};
 const EX="window.T={go(k,at,g){hunt=g;kind=KINDS[g].data;[region,zone,place,first]=k?[k.wiRegion,k.wiZone,k.wiPlace,false]:['N','E','',true];spotPt=at;spotExact=!!at;const n=chi(),was=()=>JSON.stringify([region,zone,place,first,spotPt]),a=was();openers(n);allOpen(n);return a===was()}};";
 const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...o});p.code.forEach(c=>p.run(c));return p},h=open(home.replace("$('slow').remove();",m=>m+EX)),s=open(html),show=s.timers.find(x=>x[1]===30000)[0];
-const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0;
+const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0,none=0;
 for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])}
  const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=+(/ (\d+) seasons? open/.exec(s.$('day').textContent)||[0,0])[1],a=h.$('allopen');seen.add(n>3);
  t('the number',a.textContent===(n>3?`All ${n} open today`:'Season dates'),id+' '+a.textContent+' / '+s.$('day').textContent);t('the spot of this visit is left alone',same,id);
  if(here)continue;   // a spot of this visit that isn't kept: the link counts for the kept one, the lists are for this one
  const names=new Set(s.$('list').querySelectorAll('.s').map(l=>base(l.querySelector('b').textContent))),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
- t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);t('its place',h.$(on.length?'onlist':'oplist').nextElementSibling===a,id)}
+ t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);t('its place',h.$(on.length?'onlist':'oplist').nextElementSibling===a&&!a.hidden&&!h.$('opener').hidden,id);none+=!on.length&&!h.$('oplist').innerHTML&&n>3}
+t('days when this hunt has nothing left and many others are open',none>0);
 t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
 // The app: files are named, our lettering stays on the website, nothing is counted or asked for.
 for(const [w,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]]){const app=w==='app',a=open(home,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}}),b=open(html,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});
@@ -2533,14 +2534,14 @@ def check_open1():
     check(old == ["Saved on this device Nov 19. Season dates may have changed since."] and new_ == [], f"/seasons/: an old kept copy says {old}, a newer one {new_}")
     # The hours page's link, for spots as that page keeps them; an exact spot of this visit must not change the number.
     kept = [None, *({"wiZone": z, "wiRegion": a, "wiPlace": p} for z, a, p in (("E", "N", "Eau Claire"), ("C", "S", "Madison"), ("D", "N", "Near Hamburg"), ("B", "S", ""), ("E", "S", "La Crosse")))]
-    marks = sorted({(d, m) for d in ("2026-10-17", "2026-10-31", "2026-11-21", "2026-12-16", "2026-12-23", "2027-01-03", "2027-01-31", "2027-02-28", "2027-03-24", "2027-04-17", "2027-06-02", "2027-10-20") for m in (0, 480, 545, 720, 1050, 1439)})
+    marks = sorted({(d, m) for d in ("2026-10-17", "2026-10-31", "2026-11-21", "2026-12-16", "2026-12-23", "2027-01-03", "2027-01-10", "2027-01-31", "2027-02-28", "2027-03-24", "2027-04-17", "2027-06-02", "2027-10-20") for m in (0, 480, 545, 720, 1050, 1439)})
     runs = [[utc(d, m, 0), k, [44.95, 90.0] if k and k["wiPlace"] == "Near Hamburg" and m != 720 else None, ("big", "bird", "turkey")[(i + j) % 3]] for i, (d, m) in enumerate(marks) for j, k in enumerate(kept)]
     runs += [[*r[:3], "big", kept[1]] for r in runs if r[1] in (None, kept[2])]
     def link(home):
         r = subprocess.run([node, "-e", OPEN1_LINK_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": home, "html": t, "runs": runs}), capture_output=True, text=True, encoding="utf-8", timeout=300)
         return json.loads(r.stdout) if not r.returncode else [f"crashed: {r.stderr.strip()[-400:]}"]
     said, *broken = par_map(link, [html, *(html.replace(o, n) if html.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
-                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("n>3?`All", "n>0?`All")))])
+                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("n>3?`All", "n>0?`All"), ("$('opener').hidden=false;put('onh'", "$('opener').hidden=!list.length&&!on.length&&!zn;put('onh'")))])
     check(not said, f"the hours page's link to /seasons/: {said}")
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # Broken copies, each on the days it is about.

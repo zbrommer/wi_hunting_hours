@@ -757,7 +757,7 @@ function openers(now){
     list=near.filter((r,i)=>i<room||r.open===now.iso),
     row=(name,notes,at)=>`<li class="r"><span>${esc(name)}${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`;
   const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
-  $('opener').hidden=!list.length&&!on.length&&!zn;put('onh',on.length?'In season':list.length?'Opens next':'Seasons');$('oph').hidden=!on.length||!list.length;
+  $('opener').hidden=false;put('onh',on.length?'In season':list.length?'Opens next':'Seasons');$('oph').hidden=!on.length||!list.length;
   put('onlist',top.map(r=>{const x=r.longer,till=r.close===now.iso?'ends today':`to ${yr(r.close)}`;
     return row(r.season,[r.where&&esc(r.where),x&&`${esc(x.where.replace(/ only$/,''))}: to ${yr(x.close)}`,r.buck],till)}).join(''),1);
   put('oplist',list.map(r=>{
@@ -768,7 +768,8 @@ function openers(now){
 }
 // The way to /seasons/, under what is open for this hunt: how many seasons that page has open now, every hunt counted. That page only knows the
 // spot this phone keeps ("Near Wausau"), so the number is for that one, never for the exact spot of this visit. Three or fewer are no list to
-// promise: then it leads to the dates. With nothing of this hunt open it stands under the openers.
+// promise: then it leads to the dates. With nothing of this hunt open it stands under the openers,
+// and the card stays for it when this hunt has no dates left at all: then it matters most.
 function allOpen(now){
   const was=[region,zone,place,first,spotPt,hid];let n;
   try{[region,zone,place,first]=keptSpot();spotPt=null;n=openList(now).length}finally{[region,zone,place,first,spotPt,hid]=was}
