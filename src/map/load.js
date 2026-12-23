@@ -56,8 +56,9 @@ async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
 // The page's first read takes the request the head has already made (wiEarly), once. The whole read, answer and body, has the one limit (within), whoever asked, and what is late is
-// also ended. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait.
-async function manifest(db){const w=wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;wiEarly=null;
+// also ended. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait. A head
+// script that didn't run is no early answer.
+async function manifest(db){const w=typeof wiEarly==='undefined'?null:wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;if(w)wiEarly=null;
   const ask=async()=>{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);return r.text()};
   try{const text=await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man).catch(e=>{ac.abort(e);if(w)w.off(e);throw e});
     const m=JSON.parse(text);

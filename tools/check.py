@@ -3817,14 +3817,16 @@ def check_strip():
     run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=60)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
+    r = run("")
+    check('"one request"' not in r.stdout and '"no signal' not in r.stdout and '"a signal that hangs' not in r.stdout and '"asked no-store"' not in r.stdout and r.stdout.startswith("["), f"/map/: with no early request at all the page asks for the list itself: {r.stdout.strip()[:300]} {r.stderr.strip()[-200:]}")
     for name, (o, w) in {"one request": ("early?w.text:ask()", "ask()"), "not an old answer": ("&&Math.abs(Date.now()-w.at)<3e4", ""), "after a failure the page asks": ("&&!w.bad", ""),
                          "a failure while the page waits: no second wait": ("early?w.text:", "early?w.text.catch(ask):"), "a body cut short is a failure": ("e.text.catch(()=>{e.bad=true})", "e.text.catch(x=>{e.bad=x.message!=='cut'})"),
-                         "read once": ("<3e4;wiEarly=null;", "<3e4;"), "asked no-store": ("{cache:'no-store',signal:c.signal}", "{signal:c.signal}"), "not from the app": ("location.protocol!=='capacitor:'&&", ""),
+                         "read once": ("if(w)wiEarly=null;", ""), "asked no-store": ("{cache:'no-store',signal:c.signal}", "{signal:c.signal}"), "not from the app": ("location.protocol!=='capacitor:'&&", ""),
                          "a signal that hangs: the kept copy": ("await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man)", "await (early?w.text:ask())"), "what is late is ended": ("if(w)w.off(e);", "")}.items():
         inh = early.count(o) == 1
         r = run(early.replace(o, w), own) if inh else run(early, own.replace(o, w))
         check((inh or own.count(o) == 1) and name in r.stdout, f"/map/: the early manifest request, a broken copy wasn't reported: {name}: {r.stdout.strip()[:200]} {r.stderr.strip()[-200:]}")
-    check("wiEarly" not in mp_src[mp_src.index("async function recheckNames"):mp_src.index("async function recheckNames") + 2500] and mp_src.count("wiEarly") == 6 and "window.fetch=" not in mp_src,
+    check("wiEarly" not in mp_src[mp_src.index("async function recheckNames"):mp_src.index("async function recheckNames") + 2500] and mp_src.count("wiEarly") == 7 and "window.fetch=" not in mp_src,
           "/map/: only manifest() takes the head's early answer (never the names re-check), and nothing stands in for fetch")
 
 
@@ -28167,7 +28169,7 @@ const ftx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.g
 // A browser-like IndexedDB for the real tx: a put's error goes to the request first (t.onerror with the request as target,
 // t.error still null), then the transaction aborts.
 const later=f=>setTimeout(f,0);
-const NEVER=new Promise(()=>{});let wiEarly=null,START=async()=>{},PLAIN=false;const start=()=>START();
+const NEVER=new Promise(()=>{});let START=async()=>{},PLAIN=false;const start=()=>START();
 let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async f=>{DROPS.push(f)},satDrop=demDrop;
 const FDB={transaction(st,mode){const t={};t.objectStore=()=>({get:k=>{const q={result:GETMOD&&GETMOD(k)||STORE.get(k)};later(()=>t.oncomplete());return q},
   put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);if(HANG&&HANG(v.file)){t.abort=()=>{GONE++;later(()=>t.onabort())};return q}later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
