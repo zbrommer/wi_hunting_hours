@@ -921,6 +921,7 @@ BRAND_OK = (r'<meta name="apple-mobile-web-app-title" content="WI Hours">', r"ne
 for name, txt in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")),
                   ("src/privacy.html", (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")),
                   ("src/seo.json", (ROOT / "src" / "seo.json").read_text(encoding="utf-8")),
+                  *((f"src/site/{f.name}", f.read_text(encoding="utf-8")) for f in sorted((ROOT / "src" / "site").iterdir())),
                   ("src/sw.js", (ROOT / "src" / "sw.js").read_text(encoding="utf-8"))):
     for pat in BRAND_OK:
         txt = re.sub(pat, "", txt)
@@ -1006,7 +1007,7 @@ app = ld.get("WebApplication", {})
 check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {}).get("price") == "0" and app.get("name"), "WebApplication JSON-LD missing or incomplete")
 # Don't name the Android app before the Play app is live (both store apps live first). Drop this check then.
 check("android" not in app.get("operatingSystem", "android").lower(), f"JSON-LD operatingSystem names Android before the Play app is live: {app.get('operatingSystem')!r}")
-faq = ld.get("FAQPage", {}).get("mainEntity", [])
+faq = ld.get("FAQPage", {}).get("mainEntity", [])   # the questions the home page shows; check_pages holds /questions/ to its own
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
@@ -1065,9 +1066,9 @@ def check_hp1_short_bottom():
           "HP1: the rules / FAQ summaries are 52 px tap targets with one marker (the CSS + / −)")
     # Built page: both blocks closed there too, and every FAQ entry is a closed row inside the second one (FAQ9).
     sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
-    seo_n = len(json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))["faq"])
+    seo_n = len(build.site_pages.faq_on(build.site_pages.seo_copy(2027), "home"))
     want = [(q["name"], q["acceptedAnswer"]["text"]) for q in faq]
-    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json has {seo_n}")
+    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json marks {seo_n} for the home page")
     built = sec_d.group(0) if sec_d else ""
     for b in faq9_problems(built, want):
         check(False, f"HP1/FAQ9: {b}")
@@ -1279,8 +1280,73 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"],
-      f"sitemap.xml URLs: {locs}")
+check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
+      + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"],
+      f"sitemap.xml URLs (every page of the build, once): {locs}")
+
+def check_pages():
+    """HP3a: every plain page (site_pages.PAGES, built into the frame of src/site/): its own title, description, address, share and
+    breadcrumb data and sitemap line; the shared header, style and app check; nothing asked of another site, nothing counted, only night
+    mode stored; every link to a file of this build; question data word for word the closed rows it shows. The style's text colors
+    read at 4.5:1 by day, dark and night."""
+    import site_pages as sp
+    H = {p.path: (ROOT / "dist" / p.path / "index.html").read_text(encoding="utf-8")
+         for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
+                      "estimated": [int(y) for y in EST]}) for f in sp.PAGES)}
+    unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
+    home_title = one(r"<title>(.*?)</title>", html)
+    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', t, re.S)]
+    data = lambda t: [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S)]
+    asked = lambda t: [(q["name"], q["acceptedAnswer"]["text"]) for o in data(t) if o["@type"] == "FAQPage" for q in o["mainEntity"]]
+    sm = {e.find("{*}loc").text: e.findtext("{*}lastmod") for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot()}
+    titles = [home_title] + [one(r"<title>(.*?)</title>", t) for t in H.values()]
+    check(len(set(titles)) == len(titles), f"plain pages: two pages share a title: {titles}")
+    gate = sp.src("head.html")
+    code = re.sub(r"(?m)^\s*//.*$", "", gate)
+    check("var wiApp=location.protocol==='capacitor:'" in code and code.count("if(!wiApp)") == 1 and "@font-face" not in code.split("if(!wiApp)")[0]
+          and "http" not in code, "src/site/head.html: the app check comes before the website's own lettering, and it asks no other site for anything")
+    for path, t in H.items():
+        up, url, w = sp.root(path), sp.SITE + path, f"/{path}"
+        title, desc = unesc(one(r"<title>(.*?)</title>", t)), unesc(one(r'<meta name="description" content="([^"]*)">', t))
+        check(10 <= len(title) <= 60 and 50 <= len(desc) <= 155, f"{w}: title {len(title)} (10-60) or description {len(desc)} (50-155) characters")
+        check(f'<link rel="canonical" href="{url}">' in t and f'<meta property="og:url" content="{url}">' in t and t.count("<h1>") == 1
+              and not re.search(r"__[A-Z]", t), f"{w}: its own address in canonical and og:url, one h1, no unfilled placeholder")
+        crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
+        check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
+        check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
+        check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
+        check(not re.search(r"https?://(?!www\.w3\.org)|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon", own)
+              and re.findall(r"(?:local|session)Storage\.setItem\('(\w+)'", own.replace(gate.replace("__ROOT__", up), "")) == ["wiNight"],
+              f"{w}: asks no other site for anything, counts nothing and stores only night mode")
+        for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
+            if not re.match(r"https://|mailto:", h):
+                f = (ROOT / "dist" / path / h).resolve()
+                check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
+        check(rows(t) == asked(t) and t.count("<details") == t.count('<details class="q">'), f"{w}: its question data isn't word for word the closed rows it shows")
+    # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
+    copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
+    check(len(by("home")) == 5 and sorted(rows(H["questions/"])) == sorted(by("questions", "both")), "/questions/ shows every entry marked questions or both, the hours page has its own five")
+    for off in (False, True):
+        a = build.fill_seo(tp, {**copy, "home_drops_both": off})
+        check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
+    check("'questions/'," in (ROOT / "src" / "sw.js").read_text(encoding="utf-8").split("const CORE", 1)[1].split("\n")[0], "sw.js keeps /questions/ for no signal")
+    css = sp.src("site.css")
+    root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
+    night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
+    hx = lambda v: "#" + "".join(c * 2 for c in v[1:]) if len(v) == 4 else v
+    for mode in ("day", "dark", "night"):
+        def col(k):
+            m = re.fullmatch(r"light-dark\((#\w+),(#\w+)\)", root[k])
+            return hx(night[k] if mode == "night" and k in night else m.group(2 if mode != "day" else 1) if m else root[k])
+        for fg, bg in (("ink", "bg"), ("mute", "bg"), ("on", "hero"), ("soft", "hero"), ("on", "tint")):
+            a, b = sorted((lum(col(fg)), lum(col(bg))))
+            check((b + .05) / (a + .05) >= 4.5, f"src/site/site.css, {mode}: --{fg} on --{bg} is under 4.5:1")
+
+
+timed(check_pages)
+
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
 
@@ -2543,7 +2609,8 @@ _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted"
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
 # Land map page (Map Step B, card B4): dist/map/index.html from src/map/. Vendored MapLibre GL JS 5.24.1 (UMD),
-# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
+# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here;
+# fonts/: Barlow v13, the latin files of Google Fonts, byte for byte (MP1, docs/land-map.md).
 # A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
 # hash here; no CACHE bump. Adding a file needs no bump either (the
 # service worker caches /map/vendor/ files when first used): LY10 added maplibre-contour 0.2.0's add-protocol-worker.js.
@@ -2552,6 +2619,11 @@ VENDOR = {
     "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f",
     "LICENSE-maplibre.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
     "LICENSE-pmtiles.txt": "9500fb7d824af20acfb30e32e8350d98ba60525610a91008e91fd83e16da7bb5",
+    "fonts/barlow-condensed-v13-700.woff2": "3787a5a419171630e6890cfa47c4da067474d005cd0ff8dc11ec090fdc3ee2b8",
+    "fonts/barlow-v13-400.woff2": "b0a8ad37ac45f5fb22ced461576db72e44e295107aad7a9c8a7a4bad728fd03b",
+    "fonts/barlow-v13-500.woff2": "cd759df8ef9efc98fee14307b4eb5ba27f08b1f8f2f3ad2872432e25c89907a8",
+    "fonts/barlow-v13-600.woff2": "4b52ddd4836b592df0e4832b8286956883cdc651b015126bdd18f184b7f90cc3",
+    "fonts/OFL.txt": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
     "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
     "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
     "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
@@ -9774,6 +9846,7 @@ def check_site_deploy():
             check(False, f"site_deploy.py: no content-type rule for dist/{p}")
     want = {".well-known/assetlinks.json": ("application/json", "public, max-age=300"),
             "index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/index.html": ("text/html; charset=utf-8", sd.HTML_CC),
+            "questions/index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/vendor/fonts/barlow-v13-400.woff2": ("font/woff2", "public, max-age=86400"),
             "privacy.html": ("text/html; charset=utf-8", sd.HTML_CC), "404.html": ("text/html; charset=utf-8", sd.HTML_CC),
             "sw.js": ("text/javascript; charset=utf-8", "no-cache"),
             "manifest.webmanifest": ("application/manifest+json", "public, max-age=300"),
@@ -9864,7 +9937,7 @@ def check_site_deploy():
     check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
           and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
           and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
-          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["https://fonts.gstatic.com"]
+          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["'self'", "https://fonts.gstatic.com"]
           and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
           and "blob:" in dirs.get("worker-src", []),
           "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
@@ -9876,7 +9949,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
@@ -10037,7 +10110,7 @@ E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml
                   "data/api-contract-names-v1.json"}
 # NA12: the assemble job runs these only as the repo-wide site check (pr-check already ran it on the PR); they change no
 # map byte, so a push touching only them skips the map build (an open "Map data build failing" issue still builds).
-E48_SITE_ONLY = {"tools/check.py", "build.py", "requirements.txt"}
+E48_SITE_ONLY = {"tools/check.py", "build.py", "site_pages.py", "requirements.txt"}
 
 
 def check_e48_map_paths():
@@ -10812,16 +10885,18 @@ def check_h8_support():
     pages = {p: (ROOT / "src" / p).read_text(encoding="utf-8")
              for p in ("template.html", "privacy.html", "404.html", "seo.json", "sw.js", "manifest.webmanifest")}
     pages["map/"] = mp_src
+    pages.update((f"site/{f.name}", f.read_text(encoding="utf-8")) for f in sorted((ROOT / "src" / "site").iterdir()))
+    pages["site_pages.py"] = (ROOT / "site_pages.py").read_text(encoding="utf-8")
     for p, t in pages.items():
         check("github.com" not in t.lower() and "github.io" not in t.lower(), f"src/{p}: no GitHub links on public pages (H8)")
     # Static pages: the only mailto is the support link (subject only, no body). The map's JS-built removal
     # mailto is checked near REMOVAL_EMAIL above.
-    for p in ("template.html", "privacy.html", "404.html"):
+    for p in ("template.html", "privacy.html", "404.html", "site/footer.html", "site/page.html", "site_pages.py"):
         for m in re.findall(r'href="(mailto:[^"]*)"', pages[p]):
             check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
-    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
+    check(f'<p class="fine flinks"><a href="questions/" id="qlink">Questions</a> · <a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
           f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
           and ".flinks a{padding:10px 0 19px}" in tp,

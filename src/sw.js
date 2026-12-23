@@ -20,7 +20,7 @@
 // bump would delete the cached map page and vendor files that let a hunter open saved counties offline. The wind file
 // (/map/wx/, WX1) is the same.
 const CACHE = 'wi-v6';
-const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const CORE = ['./', 'questions/', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
