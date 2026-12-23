@@ -1437,7 +1437,8 @@ IN7_JS = r"""const {page,Ev}=require(process.argv[1]),{html,runs}=JSON.parse(req
   if(!o.hidden)for(const id of r.tap||['*']){const s0=JSON.stringify([...p.store]),c0=p.counts.length,a=id==='*'?p.$('calall'):list.querySelector(`[data-cal="${id}"]`),e=new Ev('click'),n=files.length;let stopped=false;e.preventDefault=()=>{stopped=true};a.dispatchEvent(e);
     const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
   out.push(o)}
-console.log(JSON.stringify(out).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)})()"""
+// Leave only when it is all written: on Linux an exit right after console.log() cuts a pipe at 64 KB.
+process.stdout.write(JSON.stringify(out).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))+'\n',()=>process.exit(0))})()"""
 
 
 def check_in7():
