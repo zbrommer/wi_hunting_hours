@@ -1367,22 +1367,28 @@ timed(check_pages)
 
 
 CHART_JS = r"""
-const fs=require('fs'),[src,runs,years]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+const fs=require('fs'),[src,runs,years,page]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+// The built page's own words: its HTML cut at the spans and links the script writes in, put together again after every step.
+const cut=(html,mk)=>{const S=[],T=html.split(/(<span class="(?:yr|z|ad)">[^<]*<\/span>|<a href="#[ns]\d+">)/).map(x=>{const m=/^<span class="(\w+)">([^<]*)/.exec(x),h=/^<a href="([^"]*)"/.exec(x);if(!m&&!h)return x;
+  const e=mk(m?{cls:'.'+m[1],textContent:m[2]}:{cls:'.ms a',set:{href:h[1]}});S.push(e);return e});return {of:q=>S.filter(e=>e.cls===q),text:()=>T.map(e=>typeof e==='string'?e:e.cls==='.ms a'?`<a href="${e.set.href}">`:e.textContent).join('')}};
+const part=a=>page.slice(page.indexOf(`<section class="ar" id="area${a}">`)).split('</section>')[0],top=page.slice(page.indexOf('<main>')).split('<section class="ar"')[0];
 for(const [hash,saved,clicks] of runs){
   const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
-  let at='',writes=0;const get=i=>els[i]??=mk({id:i});
+  let at='',writes=0,printed=0,hashed;const get=i=>els[i]??=mk({id:i});
   const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
   for(const a of 'ns')for(let m=1;m<=12;m++){const body=mk(),dst=mk();els[a+m]=mk({id:a+m,body,dst,closest:()=>({querySelector:q=>q==='tbody'?body:dst})})}
-  const ms={N:Array.from({length:12},()=>mk()),S:Array.from({length:12},()=>mk())},spans={'.yr':[mk()],'.z':[mk()],'.ad':[mk()]};
-  const document={title:'Chart '+years.at(-1),getElementById:get,querySelectorAll:q=>q==='.ms a'?[...ms.N,...ms.S]:q==='#pick .g button'?B:spans[q]||B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q)};
-  get('areaN').querySelectorAll=q=>q==='.ms a'?ms.N:spans[q];get('areaS').querySelectorAll=q=>q==='.ms a'?ms.S:spans[q];
+  const A={N:cut(part('N'),mk),S:cut(part('S'),mk)},P={T:cut(top,mk),...A},every=q=>Object.values(P).flatMap(x=>x.of(q));
+  const document={title:'Chart '+years.at(-1),getElementById:get,querySelectorAll:q=>q==='#pick .g button'?B:q[0]==='['?B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q):every(q)};
+  for(const a of 'NS')get('area'+a).querySelectorAll=A[a].of;
   const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
   const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
   const net=()=>{throw new Error('a request')};
-  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,()=>{},()=>{},net,net,{sendBeacon:net});
-  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,zone:spans['.z'][0].textContent,year:spans['.yr'][0].textContent,ad:spans['.ad'][0].textContent,now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
-    on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),link:ms[a][10].set.href,rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
-  const s=[snap()];for(const c of clicks){B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
+  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net});
+  const on=k=>B.filter(b=>b.dataset[k]&&b.set['aria-pressed']==='true').map(b=>b.dataset[k]).join();
+  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
+    on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
+  const s=[snap()];for(const c of clicks){at='';const m=/^m(\d+)$/.exec(c);  // a button's value, a month link of the area shown, a changed address, or Print
+    if(m)P[snap().area].of('.ms a')[m[1]-1].on.click({preventDefault(){}});else if(c[0]==='#'){location.hash=c;hashed()}else if(c==='print')get('pr').on.click();else B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -1435,13 +1441,34 @@ def check_chart():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
     js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
+
+    def labels(ar, y, a, zone, add):
+        """What is wrong with the words an area shows (its HTML after the script): heading, 12 captions, 2 print lines, 12 month links."""
+        bare = lambda x: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?span\b[^>]*>", "", x)))).strip()
+        name = {"N": "Northern", "S": "Southern"}[a]
+        head, caps, papers, hrefs = [[bare(x) for x in re.findall(rx, ar, re.S)] for rx in
+                                     (r"<h2>(.*?)</h2>", r"<caption>(.*?)(?:<p class=\"nt\">[^<]*</p>)?</caption>", r'<p class="po">(.*?) charts, which', r'<a href="([^"]*)">')]
+        said = f"{add} minutes added to" if add else "The same as"
+        return [f"{k}: {g}" for k, g, e in (
+            ("heading", head, [f"{name} area, {y}"]), ("captions", caps, [f"{m} {y} {name} area, Zone {zone}" for m in sp.MONTHS]),
+            ("print lines", papers, [f"Wisconsin shooting hours {y}, {name} area, Zone {zone} {said} the Wisconsin DNR’s {y}"] * 2),
+            ("month links", hrefs, [f"#{name[:5].lower()}-{zone.lower()}-{y}-{m}" for m in range(1, 13)])) if g != e]
+    part = lambda a: t.split(f'<section class="ar" id="area{a}">')[1].split("</section>")[0]
+    for a in "NS":
+        wrong = labels(re.sub(rf'href="#{a.lower()}(\d+)"', rf'href="#{ {"N": "north", "S": "south"}[a] }-a-{new}-\1"', part(a)), new, a, "A", 0)   # the built links go to #n1..#s12
+        check(not wrong, f"/chart/, as built, area {a}: a wrong label: {wrong}"[:400])
+        check("teal opens at sunrise, 30 minutes after the time here" in part(a).split(f'id="{a.lower()}9"')[1].split("<tbody>")[0], "/chart/: the early teal note is above September's rows")
     clicks = [c for y in ys for a in "NS" for c in (y, a, *"ABCDEF")]
     runs = [["", {}, clicks], ["", {"wiZone": "E", "wiRegion": "S"}, ["B"]], ["#south-c-2026-11", {"wiZone": "E", "wiRegion": "N"}, []], ["#s7", {}, []],
-            ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []]]
-    r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys]), capture_output=True, text=True, encoding="utf-8", timeout=120)
-    if r.returncode:
-        return check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
-    full, saved, link, month, junk, est = json.loads(r.stdout)
+            ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []],
+            ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", f"#south-b-{ys[0]}-7", "print"]]]
+
+    def play(page, runs):
+        r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys, page]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
+    if not (played := play(t, runs)):
+        return
+    full, saved, link, month, junk, est, odd = played
     check([x.strip() for x in full[0]["rows"]] == [built["N", m] for m in range(12)], "/chart/: the script's first tables are the built page's, letter for letter")
     n, seen = 0, set()
     for s in full[1:]:
@@ -1450,8 +1477,10 @@ def check_chart():
         ok = got == exp and s["dst"] == [j[0] for j in jump[s["year"], s["area"]]] and s["both"] is False and s["on"] == s["area"] + s["zone"] + s["year"]
         check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the pressed buttons are wrong")
         name = {"N": "North", "S": "South"}[s["area"]]
-        check(f"{name}ern area, Zone {s['zone']}, {s['year']}: " in s["now"] and (f"{add} minutes added" in s["now"] and s["ad"] == f"{add} minutes added to" if add else "own times" in s["now"] and s["ad"] == "The same as")
-              and s["title"] == f"Chart {s['year']}" and s["hash"] == f"#{name.lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the paper's line, the title or the address: {s['now']!r} {s['hash']!r}")
+        check(f"{name}ern area, Zone {s['zone']}, {s['year']}: " in s["now"] and (f"{add} minutes added" in s["now"] if add else "own times" in s["now"])
+              and s["title"] == f"Chart {s['year']}" and s["hash"] == f"#{name.lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['hash']!r}")
+        wrong = labels(s["ar"], s["year"], s["area"], s["zone"], add)
+        check(not wrong and f"chart, {s['year']}<" in s["top"] and s["pr"] == f"Print {name}ern area, Zone {s['zone']}", f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong or [s['pr']]}"[:400])
         if ok and (k := (s["year"], s["area"], s["zone"])) not in seen:
             seen.add(k)
             n += 3 * sum(map(len, got))
@@ -1460,6 +1489,15 @@ def check_chart():
     check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["at"], st(month[0]), month[0]["at"], st(junk[0]), st(est[0])]
           == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), "s11", ("S", "A", new), "s7", ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
           "/chart/: the saved area and zone, a link with a picked one, a month link, a bad link and one with an estimated year")
+    # A saved value the hours page never writes; a month link, a changed address and Print.
+    o0, o1, o2, o3, o4 = odd
+    check(st(o0) == ("N", "A", new) and "saved spot" not in o0["now"] and st(o1) == ("N", "D", new) and (o2["at"], o2["hash"]) == ("n5", f"#north-d-{new}-5")
+          and (st(o3), o3["at"]) == (("S", "B", ys[0]), "s7") and [table(b) for b in o3["rows"]] == [want(ys[0], "S", m, 4) for m in range(12)] and not labels(o3["ar"], ys[0], "S", "B", 4)
+          and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month link, a changed address or the Print button")
+    # Deliberately broken: one caption whose zone is plain text.
+    head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
+    broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])
+    check(head.count('<span class="z">A</span>') == 1 and broken and [x[:8] for x in labels(broken[0][1]["ar"], new, "N", "E", 16)] == ["captions"], "/chart/: a caption stuck on Zone A wasn't reported")
     print(f"/chart/: {n} times in {len(seen)} year, area and zone sets match the DNR PDFs; {len(days)} days of waterfowl = deer - 20")
 
 
@@ -24567,7 +24605,11 @@ await fresh('');NET.set('/','home');NET.set('/questions/','stall');NET.set('/cha
 t('a page that never answers does not hold up the install',done&&has('/','/chart/')&&!has('/questions/'));
 const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()==='home');
 const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
-ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1)}
+ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);
+// A day later the kept copies are asked for again; a page that fails keeps the copy that was there, and with no signal nothing is asked.
+const now=Date.now;NET.set('/chart/','corrected');Date.now=()=>now()+9e7;UP=false;ASK.length=0;await get('/');await settle();const quiet=ASK.length===1&&await text('/chart/')==='chart';UP=true;NET.set('/questions/',503);
+await get('/');await settle();t('a corrected page gets here within a day',quiet&&await text('/chart/')==='corrected'&&await text('/questions/')==='questions');
+Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()==='home')}await tick();await expire();await settle();Date.now=now}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -24592,6 +24634,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
         "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
+        "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
         "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
@@ -24599,7 +24642,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 22, f"FT1b: {len(res)} of 22 worker runs")
+    check(len(res) == 23, f"FT1b: {len(res)} of 23 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
