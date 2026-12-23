@@ -39,6 +39,8 @@ fatal. AccessDenied never means "missing".
   LY5: a naip build may hold only part of its area: the live entry's archives of the same set are kept (merge_live), so
   a re-run adds what was missing; the entry's "missing" lists the chunks the area still lacks (a ::warning::), and a
   build that would drop chunks the live entry has is refused like a narrower area.
+  LY5c: --area pilot-z17 / all-z17 publishes a build of close-up files only (the entry's optional "close"): everything
+  else is the live entry's, which must be of the same set; a later photo build of that set keeps them.
 --off --kind K (LY5, what=naip-off): hides one kind and leaves the others as they are (off_one; needs a readable index).
 --off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (+ the live "revoked"
   list when the live index reads, LY4b; never a failure when it doesn't) (LY3d: no entries, so the
@@ -159,6 +161,11 @@ def valid_area(area):
     if not isinstance(area, str) or not AREA_RE.fullmatch(area):
         raise Fail("area must be 1-64 characters of a-z, 0-9, ',', '/', '-' (e.g. test, pilot, north, all)")
     return area
+
+
+def photo_area(area):
+    """layers.yml's area input for photos -> (area, close): "all-z17" = only the close-up (z17) files of area all (LY5c)."""
+    return (area[:-4], True) if area.endswith("-z17") else (area, False)
 
 
 # ---------- tiny PMTiles v3 / PNG writer + reader (stub builds, and the publish's format check) ----------
@@ -284,7 +291,7 @@ ENTRY_KEYS = {
 def check_entry(kind, entry, partial=False):
     """Validates one index entry; returns every archive name it points at. partial (a naip build's own entry, never the
     index's): low may be None = keep the live one (LY5, merge_live)."""
-    if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS[kind]:
+    if not isinstance(entry, dict) or set(entry) - ({"close"} if kind == "naip" else set()) != ENTRY_KEYS[kind]:
         raise Fail(f"index entry {kind}: missing or unknown keys")
     s = entry["set"]
     if not isinstance(s, str) or not SET_RE[kind].fullmatch(s):
@@ -316,6 +323,8 @@ def check_entry(kind, entry, partial=False):
         if entry["missing"] != sorted(set(entry["missing"]) - set(entry["chunks"])):
             raise Fail("index entry naip: missing must be a sorted list of chunk keys that aren't in chunks")
         files += [_file_ref(v, s, ("max",)) for v in entry["chunks"].values()]
+        if "close" in entry:
+            files += check_close(entry, s)
     if not isinstance(entry["packs"], dict):
         raise Fail(f"index entry {kind}: packs malformed")
     for k, v in entry["packs"].items():
@@ -323,6 +332,28 @@ def check_entry(kind, entry, partial=False):
             raise Fail(f"index entry {kind}: a pack key isn't a 3-digit county FIPS")
         files.append(_file_ref(v, s, ("max",) if kind == "naip" else ()))
     return files
+
+
+def check_close(entry, set_name):
+    """LY5c: the entry's optional close-up files, exactly as src/map/photos.js (satOf) takes them: z17 beside photos to z16,
+    one file per chunk square, named after it. The entry's own max stays 16 (older pages turn down more)."""
+    c = entry["close"]
+    if not isinstance(c, dict) or set(c) != {"max", "chunk_z", "chunks"} or entry["max"] != 16 or not _int(c["max"], 17, 17) \
+            or not _int(c["chunk_z"], 0, 17) or c["chunk_z"] != entry["chunk_z"] or not isinstance(c["chunks"], dict) or not c["chunks"]:
+        raise Fail("index entry naip: close must be {max: 17, chunk_z, chunks} beside photos to z16")
+    files = []
+    for k, v in c["chunks"].items():
+        f = _file_ref(v, set_name, ("max",))
+        if not re.fullmatch(r"\d{1,2}/\d{1,7}/\d{1,7}", k) or int(k.split("/")[0]) != c["chunk_z"] or v["max"] != c["max"] \
+                or not f.startswith(f"{set_name}/z17-{k.replace('/', '-')}-"):
+            raise Fail("index entry naip: a close-up file isn't <chunk_z>/<x>/<y>: <set>/z17-<chunk_z>-<x>-<y>-<sha12>.pmtiles")
+        files.append(f)
+    return files
+
+
+def close_chunks(entry):
+    """{chunk key: file ref} of an entry's close-up files ({} without any)."""
+    return ((entry or {}).get("close") or {}).get("chunks") or {}
 
 
 def check_contours(c):
@@ -433,7 +464,8 @@ def build(kind, area, out, env=os.environ, now=None, dem=None):
 
 def entry_refs(kind, entry):
     """Every {file, size, sha256} dict in an (already checked) entry."""
-    refs = [entry] if kind == "dem" else [*([entry["low"]] if entry["low"] else []), *entry["chunks"].values()]
+    refs = [entry] if kind == "dem" else [*([entry["low"]] if entry["low"] else []), *entry["chunks"].values(),
+                                                *close_chunks(entry).values()]
     return refs + list(entry["packs"].values())
 
 
@@ -606,13 +638,22 @@ class Refused(Fail):
 def merge_live(kind, new, live):
     """LY5: a naip build's entry completed from the live entry of the same set (content-hashed archives of the same photos
     and recipe): the live chunks it didn't build stay, and a build without low takes the live low + packs, if those cover
-    its area. "missing" is what the area still lacks. Any other build is returned as it is. Fail when low is nowhere."""
+    its area. "missing" is what the area still lacks. Any other build is returned as it is. Fail when low is nowhere.
+    LY5c: a build of close-up files only is the live entry (which must be that set, for that area) with them added; any
+    other build of the same set keeps the live close-up files."""
     if kind != "naip" or new["stub"]:
         return new
     same = isinstance(live, dict) and not live["stub"] and live["set"] == new["set"]
+    if new.get("close"):   # tools/layers_naip.py --join: such a build holds nothing else
+        if new["low"] is not None or new["chunks"] or not same or live["area"] not in (new["area"], STATEWIDE):
+            raise Fail(f"close-up photos go onto live photos of the same set ({new['set']}) for area {new['area']}, and the live "
+                       f"index has none; nothing published. Run what=naip area={new['area']} first")
+        return {**live, "close": {**new["close"], "chunks": {**close_chunks(live), **new["close"]["chunks"]}}}
     out = dict(new)
     if same:
         out["chunks"] = {**live["chunks"], **new["chunks"]}
+        if live.get("close"):
+            out["close"] = live["close"]
     out["missing"] = sorted(set(new["missing"]) - set(out["chunks"]))
     if out["low"] is None:
         if not same or live["area"] not in (new["area"], STATEWIDE):
@@ -743,7 +784,8 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             print(f"would upload {URL}{n} ({s} bytes) unless it's already there")
         if kind == "naip":
             print(f"photos: {len(layer['entry']['chunks'])} chunk(s) in this build, {len(layer['entry']['missing'])} of "
-                  f"the area's not (a publish takes off the ones the live index has, and lists the rest as missing)")
+                  f"the area's not (a publish takes off the ones the live index has, and lists the rest as missing); "
+                  f"{len(close_chunks(layer['entry']))} close-up (z17) file(s)")
         if revoke:
             print(f"would add {len(revoke)} set(s) to the index's revoked list: {', '.join(revoke)}")
         print(f"would check the live {URL}index.json may take this entry (area {layer['area']}), write "
@@ -805,6 +847,19 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             print(f"::warning::map layers: {len(entry['missing'])} photo chunk(s) of area {entry['area']} aren't published "
                   f"(listed as missing in {URL}index.json; the map keeps the coarser z{entry['low']['max']} photos there): "
                   f"{', '.join(entry['missing'][:20])}. Run what=naip area={entry['area']} again: it builds only those")
+        # A new set starts without close-up files, and an index that went off no longer knows them. Said, not refused: the
+        # one override (replace_statewide) would let failed chunks through too.
+        was = len(close_chunks(live.get(kind)))
+        if not close_chunks(entry) and (was or first_off):
+            print(f"::warning::map layers: these photos have no close-up (z17) files"
+                  f"{f'; the replaced ones had {was}' if was else ' (any from before the switch-off are not listed)'}. The map "
+                  f"shows the z16 photos up close until what=naip area={entry['area']}-z17 has run")
+        far = sorted(set(entry["chunks"]) - set(close_chunks(entry)))
+        if close_chunks(entry):
+            print(f"close-up photos (z17): {len(close_chunks(entry))} square(s) listed, {len(far)} without")
+        if close_chunks(entry) and far:
+            print(f"::warning::map layers: {len(far)} square(s) have no close-up photos (the map keeps the z16 ones there): "
+                  f"{', '.join(far[:20])}. Run what=naip area={entry['area']}-z17: it builds only those")
     invalidate([URL + "index.json"], dist_id, run, f"the new {URL}index.json")
     return "published"
 
@@ -972,6 +1027,8 @@ def main(argv=None):
             return 0
         if a.publish and a.kind not in KINDS:
             raise Fail(f"--kind must be one of {', '.join(KINDS)}")
+        if a.publish and a.kind == "naip" and a.area_given:   # LY5c: "all-z17" is a build for area all (close-up files only)
+            a.area = photo_area(a.area)[0]
         bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
         if not a.dry_run and not (bucket and dist_id):
             raise Fail("SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")

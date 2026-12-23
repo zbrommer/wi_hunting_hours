@@ -22161,6 +22161,96 @@ def check_s77():
         g5b, log = quiet(L.publish, td / "p5", "naip", B, D, fp, override=True)
         check(g5b == "published" and "::warning::" in log and json.loads(fp.objs[IX][0])["naip"]["set"] == sn2,
               "LY5: replace_statewide lets the smaller new set through on purpose")
+        # LY5c: close-up files go onto the live entry and change nothing else in it; later photo builds keep them
+        def nearby(dst, keys, area="all", set_name=sn):
+            e = photos(dst, [], [], low=False, area=area, set_name=set_name)
+            lay_ = json.loads((dst / "layer.json").read_text(encoding="utf-8"))
+            ch = {}
+            for k in keys:
+                body = L.pmtiles_one(L.png(4, 4, (3, 2, 1)), 2, {"n": k + set_name})
+                h = hashlib.sha256(body).hexdigest()
+                n = f"{set_name}/z17-{k.replace('/', '-')}-{h[:12]}.pmtiles"
+                (dst / n).write_bytes(body)
+                ch[k] = {"file": n, "size": len(body), "sha256": h, "max": 17}
+                lay_["files"].append({"name": n, "size": len(body), "sha256": h})
+            lay_["entry"] = {**e, "close": {"max": 17, "chunk_z": 9, "chunks": ch}}
+            (dst / "layer.json").write_text(json.dumps(lay_), encoding="utf-8")
+            return lay_["entry"]
+        fc = Fake({**fp.objs, IX: obj(json.dumps({**topo, "naip": i3}).encode())})
+        n1 = nearby(td / "n1", ["9/1/1"], area="pilot")
+        g1, l1 = quiet(L.publish, td / "n1", "naip", B, D, fc, area="pilot")
+        c1 = json.loads(fc.objs[IX][0])["naip"]
+        n2 = nearby(td / "n2", ["9/1/2", "9/2/2"])
+        g2, _ = quiet(L.publish, td / "n2", "naip", B, D, fc, area="all")
+        c2 = json.loads(fc.objs[IX][0])
+        check(g1 == g2 == "published" and c1 == {**i3, "close": n1["close"]} and "3 square(s) have no close-up" in l1
+              and c2["naip"] == {**i3, "close": {"max": 17, "chunk_z": 9, "chunks": {**n1["close"]["chunks"], **n2["close"]["chunks"]}}}
+              and {k: v for k, v in c2.items() if k not in ("naip", "built")} == {k: v for k, v in topo.items() if k != "built"},
+              f"LY5c: a close-up publish (a pilot one over statewide photos too) adds its files and leaves low, packs, chunks, the "
+              f"area and Topo as they were; the next one adds to them: {g1}, {g2}")
+        photos(td / "p7", ["9/3/3"], ["9/1/1", "9/1/2", "9/1/3", "9/2/2"], low=False, area="all")
+        g3, _ = quiet(L.publish, td / "p7", "naip", B, D, fc, area="all")
+        c3 = json.loads(fc.objs[IX][0])["naip"]
+        before, n0 = fc.objs[IX], len(fc.puts())
+        photos(td / "p8", list(c3["chunks"])[1:], [], area="all", set_name=sn2)
+        nearby(td / "n3", ["9/1/1"], set_name=sn2)
+        g4, _ = quiet(L.publish, td / "p8", "naip", B, D, fc)
+        g5, _ = quiet(L.publish, td / "n3", "naip", B, D, fc)
+        fe = Fake()
+        g6, _ = quiet(L.publish, td / "n2", "naip", B, D, fe)
+        check(g3 == "published" and c3["close"] == c2["naip"]["close"] and len(c3["chunks"]) == 5 and "1 photo chunk(s)" in str(g4)
+              and "same set" in str(g5) and "same set" in str(g6) and all(isinstance(g, L.Fail) for g in (g4, g5, g6))
+              and fc.objs[IX] == before and len(fc.puts()) == n0 and fe.puts() == [],
+              f"LY5c: a later photo build of the set keeps the close-up files; a new set with a failed chunk is still refused, and "
+              f"close-up files never go onto another set or an empty index: {[str(g)[:90] for g in (g3, g4, g5, g6)]}")
+        fw = Fake(fc.objs)
+        photos(td / "p10", list(c3["chunks"]), [], area="all", set_name=sn2)
+        g8, l8 = quiet(L.publish, td / "p10", "naip", B, D, fw)
+        fo_ = Fake(fc.objs)
+        quiet(L.off_one, "naip", B, D, fo_)
+        photos(td / "p11", list(c3["chunks"]), [], area="all")
+        g9, l9 = quiet(L.publish, td / "p11", "naip", B, D, fo_, switch_on=True)
+        check(g8 == g9 == "published" and "the replaced ones had 3" in l8 and "before the switch-off" in l9 and "area=all-z17" in l8
+              and "close" not in json.loads(fw.objs[IX][0])["naip"] and "close" not in json.loads(fo_.objs[IX][0])["naip"],
+              f"LY5c: a new set, or photos switched back on, start without close-up files, and the log says so: {g8}, {g9}")
+        fx = Fake({k: v for k, v in fc.objs.items() if "/z17-9-1-1-" not in k})
+        photos(td / "p9", ["9/4/4"], [], low=False, area="all")
+        g7, _ = quiet(L.publish, td / "p9", "naip", B, D, fx)
+        check(isinstance(g7, L.Fail) and "aren't there" in str(g7) and "index.json" not in fx.puts(),
+              f"LY5c: a close-up file that is gone from the bucket stops the publish: {g7}")
+
+        def bad_near(f_):
+            e = json.loads(json.dumps(c3))
+            f_(e["close"], e)
+            try:
+                L.check_entry("naip", e)
+                return False
+            except L.Fail:
+                return True
+        r0 = c3["close"]["chunks"]["9/1/1"]
+        check(not bad_near(lambda q, e: None) and all(bad_near(f_) for f_ in (
+                  lambda q, e: q.update(max=18), lambda q, e: q.update(x=1), lambda q, e: q.update(chunks={}), lambda q, e: q.update(chunk_z=10),
+                  lambda q, e: q["chunks"].update({"9/1/2": r0}), lambda q, e: q["chunks"].update({"9/1/1": e["chunks"]["9/1/1"]}),
+                  lambda q, e: q["chunks"]["9/1/1"].update(max=16), lambda q, e: e.update(max=17), lambda q, e: e.update(close=None))),
+              "LY5c: the index takes close-up files only as the page reads them (z17, named after their square, beside photos to z16)")
+        pg = re.search(r"^const demRef=.*?;\n(?=const \w+=)", mp_src, re.M | re.S), re.search(r"^function satOf\(ix\)\{.*?(?=^const satRec)", mp_src, re.M | re.S)
+        node_ = _sh.which("node")
+        if node_:
+            js_ = ("const HEX64=/^[0-9a-f]{64}$/,NSET=/^naip2024-[0-9a-f]{12}$/;\n" + "".join(m_.group(0) if m_ else "" for m_ in pg)
+                   + "const s=satOf(JSON.parse(process.argv[1]));console.log(s?[s.max,s.close&&s.close.z,Object.values(s.close.chunks).sort().join()].join(' '):'null')")
+            r_ = subprocess.run([node_, "-e", js_, json.dumps({"v": 1, "naip": c3})], capture_output=True, text=True)
+            check(r_.stdout.strip() == "16 17 " + ",".join(sorted(v["file"] for v in c3["close"]["chunks"].values())),
+                  f"LY5c: the page reads exactly the close-up files this publish writes: {r_.stdout.strip()[:200]} {r_.stderr[:200]}")
+        # layers.yml passes its area input as it is: "all-z17" reaches the publish as area all
+        seen_, pub0 = [], L.publish
+        L.publish = lambda *a_, **k_: seen_.append((k_["area"], k_["dry"]))
+        try:
+            for a_ in ("all-z17", "pilot-z17", "all"):
+                L.main(["--publish", "--dry-run", "--kind", "naip", "--dir", "x", f"--area={a_}"])
+        finally:
+            L.publish = pub0
+        check(seen_ == [("all", True), ("pilot", True), ("all", True)] and L.photo_area("all-z17") == ("all", True),
+              f"LY5c: a close-up run's area reaches the publish without its -z17: {seen_}")
         fg = Fake({IX: obj(json.dumps({"v": 1, "naip": e1}).encode())})   # e1's archives aren't in the bucket
         got, _ = quiet(L.publish, td / "p2", "naip", B, D, fg)
         check(isinstance(got, L.Fail) and "index.json" not in fg.puts() and "aren't there" in str(got),
@@ -23141,6 +23231,33 @@ def check_ly5():
           "LY5: the plan stops before building on a revoked set or a bad revoke name, and when a run with nothing to build "
           "asks for a revoke or a narrower area (it would end green without doing it)")
 
+    # LY5c: close-up files only, onto the live set
+    def near_of(live, keys):
+        return {**live, "naip": {**live["naip"], "close": {"max": 17, "chunk_z": 9, "chunks": {
+            k: {**ref("z17-" + k.replace("/", "-"), 17)} for k in keys}}}}
+    zk = lambda ks: ["z17-" + k for k in ks]
+    fullc = L.check_index(near_of(full, allk))
+    ns = pn("pilot", full, close=True), pn("all", near_of(full, allk[2:]), close=True), pn("all", fullc, close=True), \
+        pn("all", {}, close=True, dry=True)
+    check([(g["low"], g["chunks"]) for g in ns] == [(False, zk(pil)), (False, zk(allk[:2])), (False, []), (False, zk(LN.sample(allk)))]
+          and all("run what=naip" in stops(a_, l_, close=True) for a_, l_ in (
+              ("all", {}), ("all", {"v": 1, "naip": entry(pil, "pilot")}), ("all", {"v": 1, "naip": entry(allk, "all", oldset)})))
+          and "publish nothing" in stops("all", fullc, close=True, revoke=[oldset])
+          and "switch_on" in stops("all", {"v": 1, "off": ["naip"]}, close=True)
+          and pn("all", fullc)["chunks"] == [] and pn("all", near_of({"v": 1, "naip": entry(allk[1:], "all")}, allk[1:]))["chunks"] == allk[:1]
+          and stops("all", {"v": 1, "naip": json.loads(json.dumps(fullc["naip"]).replace(sn, oldset))}) == "",
+          "LY5c: a close-up plan lists only the files the live set lacks, needs that set published for the area first, and a "
+          "plain run never builds them")
+    bx9 = (LD.x2lon(kx, 9), LD.y2lat(ky + 1, 9), LD.x2lon(kx + 1, 9), LD.y2lat(ky, 9))
+    nph = LN.photos_for(pin["photos"], bx9, LN.CLOSE_PAD)
+    d17 = LN.covered(cells, 17, (9, kx, ky))
+    j17 = LN.expected(LN.tile_job(nph, [(13, bx, by) for bx in range(kx << 4, (kx + 1) << 4) for by in range(ky << 4, (ky + 1) << 4)],
+                                  17, 17, 17, cells))
+    check(j17 == {17: d17} and {(x >> 1, y >> 1) for x, y in d17} == d16 and {p_["cell"] for p_ in nph} >= {
+              q for x, y in LN.covered(cells, 13, (9, kx, ky)) for q in LN.tile_cells(13, x, y) if q in cells
+              and LN.cell_bbox(q)[0] < bx9[2] and LN.cell_bbox(q)[2] > bx9[0] and LN.cell_bbox(q)[1] < bx9[3] and LN.cell_bbox(q)[3] > bx9[1]},
+          f"LY5c: a close-up file holds z17 only, under every z16 tile of its chunk, from every photo of its square ({len(d17)} tiles)")
+
     def http(code):
         return _ue.HTTPError("u", code, "x", {}, None)
 
@@ -23217,6 +23334,34 @@ def check_ly5():
 
     def ok(a, b, **h):
         return Resp(f0[a:b], **{"ETag": ph["etag"], "Content_Range": f"bytes {a}-{b - 1}/{len(f0)}", **h})
+    # LY5c: the full-size picture, and only the tile rows a box needs (1024 x 2048 px: 2 tiles across, 4 down, 100 bytes each)
+    def big(tiles=8):
+        at, ex = 16, 16 + 8 + 20 * 6 + 8
+        out = bytearray(1000 + 108 * 8)
+        out[:16] = b"II+\0" + struct.pack("<HHQ", 8, 0, at)
+        struct.pack_into("<Q", out, at, 6)
+        for i, (t_, v_) in enumerate(((256, 1024), (257, 2048), (322, 512), (323, 512))):
+            struct.pack_into("<HHQQ", out, at + 8 + 20 * i, t_, 3, 1, v_)
+        struct.pack_into("<HHQQ", out, at + 88, 324, 16, tiles, ex)
+        struct.pack_into("<HHQQ", out, at + 108, 325, 4, tiles, ex + 64)
+        struct.pack_into("<8Q8I", out, ex, *(1000 + 108 * i for i in range(8)), *[100] * 8)
+        return bytes(out)
+
+    def rng(b_, *rows):
+        try:
+            return LN.overview_range(b_, LN.FULL, (lambda h: rows) if rows else None)
+        except LN.Fail:
+            return "fail"
+    check([rng(big()), rng(big(), 0, 2048), rng(big(), 600, 1025), rng(big(), 512, 1024), rng(big(7), 0, 9), rng(big(), 9, 9),
+           rng(big(), 0, 2049)] == [(1000, 1856), (1000, 1856), (1216, 1640), (1216, 1424), "fail", "fail", "fail"],
+          "LY5c: a close-up job reads the full-size picture's tile rows it needs, whole rows, and refuses rows that don't add up")
+    cw, cs, ce, cn = LN.cell_bbox(c)
+    rows_ = [LN.photo_rows({"cell": c}, (cw, lo_, ce, hi_), 12400) for lo_, hi_ in
+             ((cs, cn), (44, 45), (cn - 0.01, 45), (44, cs + 0.01), (cn, 45), (44, cs))]
+    m_ = 500 / 0.6   # a box edge on the quarter quad's edge: at most half the spill (227 m) + the 500 m to spare
+    check(rows_[0] == rows_[1] == (0, 12400) and rows_[2][0] == 0 and 414 + 1852 + m_ - 60 < rows_[2][1] < 414 + 1852 + m_ + 60
+          and rows_[3] == (12400 - rows_[2][1], 12400) and 800 < rows_[4][1] < 1300 and rows_[5][0] > 12400 - 1300,
+          f"LY5c: of a photo that only partly lies in the square, the rows inside it and 500 m to spare: {rows_}")
     masked, reqs, waits = [], [], []
 
     def rd(answers, a=0, b=50):
@@ -23255,6 +23400,15 @@ def check_ly5():
         sp = (td / "x.tif").read_bytes()
         check(len(sp) == len(f0) and sp[r1[0]:r1[1]] == f0[r1[0]:r1[1]] and got_n == len(f0) + r1[1] - r1[0] + 16,
               "LY5: a photo lands as a file of its full size holding the header and the one overview")
+        fb = big()
+        pb = {**ph, "size": len(fb)}
+        ob = lambda a, b: Resp(fb[a:b], **{"ETag": ph["etag"], "Content_Range": f"bytes {a}-{b - 1}/{len(fb)}"})
+        rows0, LN.photo_rows = LN.photo_rows, lambda p_, b_, h: (600, 700)
+        try:
+            LN.Source(opener=seq([ob(0, len(fb)), ob(1216 - 16, 1424)], [])).fetch(pb, LN.FULL, td / "y.tif", (0, 0, 1, 1))
+        finally:
+            LN.photo_rows = rows0
+        check((td / "y.tif").stat().st_size == len(fb), "LY5c: a photo's needed rows are read in one range")
 
         # the tile report: gaps are loud
         def zs(**k):
@@ -23288,18 +23442,19 @@ def check_ly5():
                 nm = f"{set_name}/{stem}-{h[:12]}.pmtiles"
                 (d / set_name / "t").rename(d / nm)
                 return {"file": nm, "size": (d / nm).stat().st_size, "sha256": h, "max": z}
-            body = {"part": "chunk", "chunk": arc("c9-" + kw["key"][2:].replace("/", "-"), 16)} if "key" in kw else \
+            body = {"part": "close", "close": arc("z17-" + kw["key"].replace("/", "-"), 17)} if kw.pop("near", 0) else \
+                {"part": "chunk", "chunk": arc("c9-" + kw["key"][2:].replace("/", "-"), 16)} if "key" in kw else \
                 {"part": "low", "low": arc("low", 14), "packs": {"053": arc("pack-053", 14)}, "area": "pilot"}
             (d / "part.json").write_text(json.dumps({"v": 1, "set": set_name, **body, **kw}), encoding="utf-8")
 
-        def joined(*parts):
+        def joined(*parts, **jk):
             _sh.rmtree(td / "parts", ignore_errors=True)
             _sh.rmtree(td / "out", ignore_errors=True)
             for i, kw in enumerate(parts):
                 part(f"photo-{i}", **kw)
             with _cl.redirect_stdout(_io.StringIO()):
                 try:
-                    lay = LN.join("pilot", td / "parts", td / "out", counties=cos)
+                    lay = LN.join("pilot", td / "parts", td / "out", counties=cos, **jk)
                     return lay, L.check_local(td / "out", "naip")[1]
                 except (LN.Fail, L.Fail) as e_:
                     return str(e_), None
@@ -23314,6 +23469,13 @@ def check_ly5():
               and all(x[1] is None for x in bad),
               f"LY5: join makes a layer.json layers_s3 accepts, lists the chunks this run lacks, and refuses no parts, "
               f"another area's low, a stray or repeated chunk and another set: {[str(x[0])[:60] for x in [both, only, *bad]]}")
+        near = joined({"key": pil[0], "near": 1}, {"key": pil[1], "near": 1}, close=True)
+        bad = [joined({"key": pil[0], "near": 1}), joined({"key": pil[0]}, close=True), joined({}, close=True), joined(close=True)]
+        ne = near[0]["entry"] if near[1] else {}
+        check(near[1] and len(near[1]) == 2 and ne["low"] is None and ne["chunks"] == ne["packs"] == {} and ne["missing"] == []
+              and sorted(ne["close"]["chunks"]) == sorted(pil[:2]) and ne["max"] == 16 and all(x[1] is None for x in bad),
+              f"LY5c: close-up parts join into an entry layers_s3 accepts that holds nothing else, and never mix with the others: "
+              f"{[str(x[0])[:60] for x in [near, *bad]]}")
 
     # the page as it is: a real photo entry next to dem changes nothing for Topo
     node = _sh.which("node")
