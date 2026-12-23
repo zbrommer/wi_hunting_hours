@@ -1,6 +1,6 @@
 // Service worker: offline use and Android notifications.
 // Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
-// or when the network takes over 4 s).
+// when the whole page isn't here after 4 s, or when it stops halfway).
 // The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (questions/, chart/, privacy.html) under their own
 // path.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
@@ -43,7 +43,7 @@ const extras = all => Promise.all(EXTRA.map(async p => {
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(p => c.add(p).catch(() => {})))).catch(() => {}));  // each by itself: an icon that fails doesn't cost the hours page its copy
   // Not waited for: a stalled answer must not keep this worker, and so the hours page, from working with no signal.
   extras(true);
 });
@@ -88,8 +88,20 @@ async function keepNow(r, mode) {
   for (const p of was) if (!files.includes(p)) await c.delete(p);
   for (const p of GLYPHS) await have(c, p);
 }
+// The hours page, only when it is ours and whole: a sign-in page some network answers with never takes the copy's place.
+// The other pages are asked for after it, so on a weak signal they never slow it down.
+async function keepHome(r) {
+  const t = await r.text();
+  if (!t.includes('<div id="card"')) return;
+  await (await caches.open(CACHE)).put('./', new Response(t, { headers: r.headers }));
+  await extras();
+}
 let keeping = Promise.resolve();
-const keepMap = (r, mode) => keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});
+// The page's body is read before it joins the queue: a load that stalls must not keep a later one from being stored.
+const keepMap = async (r, mode) => {
+  if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);
+  if (r || mode) await (keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}));
+};
 const keepFonts = () => keeping = keeping.then(async () => { const c = await caches.open(CACHE); for (const p of FONTS) await have(c, p); }).catch(() => {});
 const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache'], ['keep-fonts', 'fonts']]);
 self.addEventListener('message', e => { const m = ASKED.get(e.data); if (m) e.waitUntil(m === 'fonts' ? keepFonts() : keepMap(null, m)); });
@@ -124,18 +136,22 @@ self.addEventListener('fetch', e => {
     const key = p === root || p === root + 'index.html' ? './' : p === root + 'map/' || p === root + 'map/index.html' ? 'map/' : p;
     // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
     const net = fetch(req, { cache: 'no-cache' }).then(r => {
-      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c) : caches.open(CACHE).then(x => x.put(key, c))); }
+      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c) : key === './' ? keepHome(c) : caches.open(CACHE).then(x => x.put(key, c))); }
       return r;
     });
     e.waitUntil(net.catch(() => {}));
-    if (key === './') e.waitUntil(net.then(r => r.ok ? extras() : 0).catch(() => {}));
+    // With a copy kept, the page is shown only once all of it is here: one that stops halfway, or isn't whole after 4 s, gives way to the
+    // copy. So does a server error, and for the hours page any error (a phone the firewall refuses gets the site's 404 page); a 404
+    // elsewhere is shown as it is. Without a copy the answer goes to the page as it comes. The first of these to call show() decides.
     e.respondWith(new Promise(resolve => {
-      let done = false;
-      const fromCache = () => caches.match(key);
-      const timer = setTimeout(() => fromCache().then(r => { if (r && !done) { done = true; resolve(r); } }), 4000);
-      // A server error (5xx) gives way to the kept copy when there is one; any other answer, a 404 too, is shown as it is.
-      net.then(r => (r.status >= 500 ? fromCache().catch(() => {}) : Promise.resolve()).then(k => { if (!done) { done = true; clearTimeout(timer); resolve(k || r); } }),
-        () => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
+      const kept = () => caches.match(key).catch(() => {}), show = r => { if (r) { clearTimeout(timer); resolve(r); } };
+      const timer = setTimeout(() => kept().then(show), 4000);
+      net.then(async r => {
+        const k = r.status && await kept();
+        if (!k) return show(r);
+        if (key === './' ? !r.ok : r.status >= 500) return show(k);
+        show(new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers }));
+      }).catch(async () => show(await kept() || Response.error()));
     }));
   }
 });

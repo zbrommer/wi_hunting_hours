@@ -1032,7 +1032,7 @@ timed(check_hp3_questions)
 # copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
 # What people type for a town, on both pages -> the first town listed, "" = say what to type, None = no match.
 TOWN_TYPED = {"WI 54701": "", "54701 WI": "", "54701, wi": "", "Wisconsin 54701": "", "WI 547": "", "54701-1234": "", "Eau Claire, WI": "Eau Claire", "green bay, wi": "Green Bay", "Eau Claire WI 54701": "Eau Claire",
-              "54701 Eau Claire": "Eau Claire", "WI 54701 Eau Claire": "Eau Claire", "eau claire, w": "Eau Claire", "Eau Claire, Wis.": "Eau Claire", "eau claire wisc": "Eau Claire", "Eau Claire Wisconsin": "Eau Claire", "eau claire wisconsi": "Eau Claire", "St Croix Falls Wisconsin": "Saint Croix Falls", "Eau Cl Wisconsin": None, "Wisconsin Dells Wisconsin": "Wisconsin Dells", "Eau Claire, Wisconsin": "Eau Claire", "Eau Claire Wisconsin 54701": "Eau Claire", "Lake Wisconsin": None, "Lake Wiscons": None,
+              "54701 Eau Claire": "Eau Claire", "WI 54701 Eau Claire": "Eau Claire", "eau claire, w": "Eau Claire", "Eau Claire, Wis.": "Eau Claire", "eau claire wisc": "Eau Claire", "Eau Claire Wisconsin": "Eau Claire", "eau claire wisconsi": "Eau Claire", "St Croix Falls Wisconsin": "Saint Croix Falls", "Eau Cl Wisconsin": None, "Wisconsin Dells Wisconsin": "Wisconsin Dells", "Eau Claire, Wisconsin": "Eau Claire", "Eau Claire Wisconsin 54701": "Eau Claire", "Lake Wisconsin": None, "Lake Wiscons": None, "Lake Wisconsin 53555": None, "53555 Lake Wisconsin": None, "Lake Wisconsin, 53555": None, "Eau Cl Wisconsin 54701": None, "Eau Claire, Wisconsin 54701": "Eau Claire", "Eau Claire Wis 54701": "Eau Claire",
               "Wis. 54701": "", "Wisc 54701": "", "54701 Wis.": "", "Wis. 54701 Eau Claire": "Eau Claire", "Wisc Dells 53965": "Wisconsin Dells", "Eau Claire, WI,": "Eau Claire",
               "wi": "Wild Rose", "Wi": "Wild Rose", "wil": "Wild Rose", "wild rose, wi": "Wild Rose", "Winter": "Winter", "wint": "Winter", "Winter 54896": "Winter", "Wisconsin": "Wisconsin Dells", "Wisconsin Dells, WI 53965": "Wisconsin Dells",
               "wisconsin r": "Wisconsin Rapids", "St. Croix Falls, WI": "Saint Croix Falls", "zzzz, wi": None}
@@ -1046,6 +1046,10 @@ const type=(p,v)=>{p.$('q').value=v;p.$('q').dispatchEvent(new Ev('input'))},day
 const example=p=>p.$('share').hidden&&p.$('landrow').getAttribute('href')==='map/'&&!p.store.has('wiZone')&&!p.store.has('wiRegion')&&!p.store.has('wiPlace')&&p.$('spotbox').classList.contains('first');
 // The first visit's example is nobody's spot: not shared, saved or sent on by any button that doesn't pick one.
 const N='2026-12-22T18:27:00Z',X='#settings [data-x]';
+// The page before its script (it hasn't all arrived, or stopped halfway): no time in the panel, and a line that says so; gone once the times are there.
+{const p=page(H,{now:Date.parse(N)}),c=p.$('card'),s=p.$('slow');t('before the script: no time, and a line for a slow network',!/\d:\d\d/.test(c.textContent)&&!!s&&/^The hours are slow to load\./.test(s.textContent)&&c.parentNode===s.parentNode);p.code.forEach(x=>p.run(x));t('the line goes with the times',/\d:\d\d/.test(c.textContent)&&!!s&&!s.parentNode)}
+// A screen reader hears each time whole, with its name, when only the number changed.
+{const p=mk(N,{});for(const i of ['open','close']){const w=p.$(i).parentNode;t('a new time is read with its name',w.getAttribute('aria-atomic')==='true'&&w.closest('[aria-live]')?.id==='card'&&!w.querySelector('button')&&/^(Opens|Closes)/.test(w.textContent))}}
 {const p=mk(N,{geo:{getCurrentPosition(f,e){setTimeout(()=>e({code:1}),0)}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
 p.$('asktown').click();t('share on a first visit',example(p));
 p.$('here').click();await wait();t('share after a refused location',example(p));
@@ -1174,6 +1178,8 @@ p.locks.held[0].release();await wait();await wait();p.run1();t('says when the ph
 {const p=mk(N,HUNT.big);p.run30();await wait();t('no lock asked for by the page alone',p.locks.asked===0)}
 // A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
 for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
+  // At 320 px with large text the note would cover how to leave: it waits for that to go, then shows (and is announced).
+  const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();for(let i=0;i<200&&p.$('tbnote').hidden;i++)await new Promise(r=>setTimeout(r,1));t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 // A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
@@ -1273,7 +1279,7 @@ t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([
 t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]));
 // Opened again, a rough fix is only "Around <town>": every zone's rows, none called the hunter's own. A good one is "Near <town>".
 const back=mk(H,at('2026-12-02T12:00'),Object.fromEntries(c.store)),old=mk(plain,at('2026-12-02T12:00'),Object.fromEntries(c.store));
-t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.test(c.store.get('wiPlace'))&&['onlist','oplist'].every(i=>back.$(i).innerHTML===old.$(i).innerHTML)&&!note(back)&&/^Set from a spot around /.test(back.$('adjfrom').textContent),`${a.store.get('wiPlace')}, ${c.store.get('wiPlace')}: ${JSON.stringify(list(back,'onlist'))} ${back.$('adjfrom').textContent}`);
+t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.test(c.store.get('wiPlace'))&&['onlist','oplist'].every(i=>back.$(i).innerHTML===old.$(i).innerHTML)&&note(back)==='Your saved spot is a rough one, so dates for every zone are listed. Pick a closer spot to see only yours.'&&!note(mk(H,at('2027-04-22T12:00'),{...Object.fromEntries(c.store),wiMode:'turkey'}))&&/^Set from a spot around /.test(back.$('adjfrom').textContent),`${a.store.get('wiPlace')}, ${c.store.get('wiPlace')}: ${JSON.stringify(list(back,'onlist'))} ${back.$('adjfrom').textContent}`);
 const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of a lake county',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
 // Open water for a spot in a lake county kept as its nearest town, which may be in the next county.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
@@ -1292,7 +1298,10 @@ _AR27, _GR = _AR + " | Expected: not yet published, check the DNR regulations | 
 IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx, n] for d, z, a, p, k, on, nx, n in (
     ("2026-12-01T12:00", "E", "N", "Eau Claire", "bird", ["Canada goose | Your goose zone: North | to Dec 16"], [], "Your duck zone: North. No more duck dates for it in our list."),
     # Nothing left for the north: the section stays, with the reason.
-    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your goose zone: North. No more goose dates for it in our list."),
+    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your duck and goose zones: North. No more duck or goose dates for them in our list."),
+    ("2027-01-04T12:00", "C", "S", "Madison", "bird", [], [], "Your duck and goose zones: South. No more duck or goose dates for them in our list."),
+    # Goose is still open there, and listed: no line.
+    ("2026-12-23T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Jan 2"], [], ""),
     ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
     ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
      "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
@@ -1434,7 +1443,7 @@ IN7_JS = r"""const {page,Ev}=require(process.argv[1]),{html,runs}=JSON.parse(req
   p.code.forEach(c=>p.run(c));const list=p.$('calist');
   const o={hidden:p.$('cal').hidden,label:p.$('calall').textContent,more:p.$('calmore').hidden?null:[...list.querySelectorAll('a')].map(a=>a.getAttribute('data-cal')),files:[]};
   if(!o.hidden)for(const id of r.tap||['*']){const s0=JSON.stringify([...p.store]),c0=p.counts.length,a=id==='*'?p.$('calall'):list.querySelector(`[data-cal="${id}"]`),e=new Ev('click'),n=files.length;let stopped=false;e.preventDefault=()=>{stopped=true};a.dispatchEvent(e);
-    const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
+    const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,seen:(x=>x&&x.id==='calsee'&&x.getAttribute('aria-hidden')==='true'?x.textContent:'nothing beside the row')(a.parentNode.children[a.parentNode.children.indexOf(a)+1]),quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
   out.push(o)}
 // Leave only when it is all written: on Linux an exit right after console.log() cuts a pipe at 64 KB.
 process.stdout.write(JSON.stringify(out).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))+'\n',()=>process.exit(0))})()"""
@@ -1495,6 +1504,7 @@ def check_in7():
     if isinstance(got, str):
         return check(False, f"IN7: the page failed in Node: {got}")
     check(zones == [got, got], "IN7: the file depends on the phone's own time zone")
+    check(not (odd := [(f["said"], f["seen"]) for g in got for f in g["files"] if f["seen"] != f["said"] or not f["said"]]), f"IN7: what is announced isn't shown right under the row that was tapped: {odd[:3]}")
     row, ZN, n = {r["id"]: r for r in SEASONS}, dict(zip("ABCDEF", range(0, 24, 4))), 0
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
     read = lambda f: ics_problems(base64.b64decode(f["text"]))
@@ -25881,6 +25891,8 @@ def check_ft1b():
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
           and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
           "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
+    mark = re.search(r"if \(!t\.includes\('([^']+)'\)\) return;", code)
+    check(bool(mark) and (ROOT / "dist" / "index.html").read_text(encoding="utf-8").count(mark.group(1)) == 1, "FT1b: the words the worker knows the hours page by are not in the built page: phones would never store it again")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -25892,22 +25904,26 @@ const abs=x=>{const u=new URL(typeof x==='string'?x:x.url,O+'/sw.js');u.hash='';
 // Cache Storage: put reads the whole body first (a cut body or a full phone stores nothing).
 const STORE=new Map(),ORDER=[];let FULL=()=>false;
 const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k));return v&&v.clone()},put:async(k,v)=>{const u=v.url,b=await v.arrayBuffer();if(FULL(P(k)))throw new Error('QuotaExceededError');const s=new Response(b,{status:v.status,headers:v.headers});s.from=u;m.set(abs(k),s);ORDER.push(P(k))},
-  delete:async k=>m.delete(abs(k)),addAll:async l=>{for(const k of l)m.set(abs(k),new Response('core'))}}};
+  delete:async k=>m.delete(abs(k)),add:async k=>{const v=await fetch(k);if(!v.ok)throw new TypeError('bad');m.set(abs(k),new Response(await v.arrayBuffer(),{headers:v.headers}))},
+  addAll:async l=>{const V=await Promise.all(l.map(k=>fetch(k)));if(!V.every(v=>v.ok))throw new TypeError('bad');for(const [i,v] of V.entries())m.set(abs(l[i]),new Response(await v.arrayBuffer(),{headers:v.headers}))}}};
 globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
 const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?v.clone().text():''};
 // The network: what each path answers now; every request and its cache mode.
-const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{};
+const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{},LATE=()=>{};
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
 globalThis.fetch=async(q,o={})=>{const u=P(q);const sg=o.signal||(typeof q==='object'&&q.signal);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(v==='stall'||typeof q==='object'&&HOLD===u)return new Promise((k,no)=>{DROP=()=>no(new TypeError('gone'));if(sg)sg.addEventListener('abort',()=>no(new Error('AbortError')))});if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
+  if(v==='late')return new Response(new ReadableStream({start(c){const w=x=>c.enqueue(new TextEncoder().encode(x));w('<div id="card">');LATE=()=>{w('home of the new year');c.close()}}}),{headers:{'x-csp':'1'}});
+  if(v==='stuck')return new Response(new ReadableStream({start(c){c.enqueue(new Uint8Array(9))}}),{headers:{'x-csp':'1'}});
   if(v==='cut'){let i=0;const s=new Response(new ReadableStream({pull(c){i++?c.error(new TypeError('network error')):c.enqueue(new Uint8Array(9))}}));return s}
   const s=typeof v==='number'?real('no',{status:v}):real(v);Object.defineProperty(s,'url',{value:O+u});const c=s.clone.bind(s);s.clone=()=>{const x=c();Object.defineProperty(x,'url',{value:O+u});return x};return s};
 const H={},WAIT=[];globalThis.self={registration:{scope:O+'/'},skipWaiting(){},clients:{claim(){}},addEventListener:(k,f)=>{H[k]=f}};globalThis.location={origin:O};
 const settle=async()=>{await tick();while(WAIT.length)await Promise.race([WAIT.shift().catch(()=>{}),(async()=>{for(let i=0;i<9;i++)await tick()})()]);await tick()};
 const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()};
 // The worker's time limit runs out when expire() is called.
-const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4&&ms!==1e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
-const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
+// REAL4: the 4 s limits on a page still running.
+const REALT=globalThis.setTimeout,TO=new Map(),R4=new Map(),REAL4={[Symbol.iterator]:()=>[...R4.values()][Symbol.iterator]()};let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms===4000){R4.set(++TN,f);return TN}if(ms!==12e4&&ms!==1e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i);R4.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
+const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>{p.catch(()=>{});WAIT.push(p)},respondWith:p=>{a=p}});return a};
 const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
 const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
 const pair=v=>['/map/',...['gl-'+v+'.css','gl-'+v+'.js','pm.js'].map(f=>'/map/vendor/'+f)],has=(...l)=>l.every(x=>kept().includes(x)),whole=async v=>has(...pair(v))&&(await text('/map/')).includes('<title>'+v);
@@ -25950,20 +25966,33 @@ await msg('keep-map');t('and asks for nothing again',ASK.length===0);
 // The fonts: only when the page asks (the website), each once; one that can't be had leaves the kept page alone.
 {const FN=['barlow-v13-400','barlow-v13-500','barlow-v13-600','barlow-condensed-v13-700'].map(f=>'/map/vendor/fonts/'+f+'.woff2');await fresh();for(const f of FN)NET.set(f,'font');await msg('keep-map');t('the fonts are not asked for by themselves',!kept().some(x=>/fonts/.test(x))&&ASK.length===0);
  await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
+const HM='<div id="card">home';
 // The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
-await fresh('');NET.set('/','home');NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
+await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
 t('a page that never answers does not hold up the install',done&&has('/','/chart/','/zones/','/zones/towns.json','/deer/')&&!has('/questions/'));
-const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()==='home');
+const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()===HM);
 const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
 ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);
 // A day later the kept copies are asked for again; a page that fails keeps the copy that was there, and with no signal nothing is asked.
 const now=Date.now;NET.set('/chart/','corrected');Date.now=()=>now()+9e7;UP=false;ASK.length=0;await get('/');await settle();const quiet=ASK.length===1&&await text('/chart/')==='chart';UP=true;NET.set('/questions/',503);
 await get('/');await settle();t('a corrected page gets here within a day',quiet&&await text('/chart/')==='corrected'&&await text('/questions/')==='questions');
-Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()==='home')}await tick();await expire();await settle();Date.now=now}
+Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()===HM)}await tick();await expire();await settle();Date.now=now}
 // A server error shows the kept copy and is never stored; without a copy the error shows, and a 404 stays a 404.
-await fresh('');NET.set('/','home');NET.set('/privacy.html','privacy');await get('/');await get('/privacy.html');await settle();NET.set('/',503);NET.set('/privacy.html',500);NET.set('/chart/',503);
-{const a=await get('/?place=x'),b=await get('/privacy.html'),c=await get('/chart/');await settle();t('a server error shows the kept copy',a.status===200&&await a.text()==='home'&&await b.text()==='privacy'&&c.status===503&&!has('/chart/')&&await text('/')==='home'&&await text('/privacy.html')==='privacy');
+await fresh('');NET.set('/',HM);NET.set('/privacy.html','privacy');await get('/');await get('/privacy.html');await settle();NET.set('/',503);NET.set('/privacy.html',500);NET.set('/chart/',503);
+{const a=await get('/?place=x'),b=await get('/privacy.html'),c=await get('/chart/');await settle();t('a server error shows the kept copy',a.status===200&&await a.text()===HM&&await b.text()==='privacy'&&c.status===503&&!has('/chart/')&&await text('/')===HM&&await text('/privacy.html')==='privacy');
 NET.set('/privacy.html',404);const d=await get('/privacy.html');await settle();t('a real 404 stays a 404',d.status===404&&await text('/privacy.html')==='privacy')}
+// A kept page answers for one that stops halfway, never finishes, or comes as any error (the site's 404 page is also what a blocked phone gets); without
+// a copy the answer goes to the page as it comes. A page that isn't ours never takes the copy's place.
+for(const [k,v,u] of [['cut halfway','cut','/'],['stuck halfway','stuck','/'],['stuck halfway','stuck','/chart/'],['cut halfway','cut','/chart/'],['a 404',404,'/'],['a 403',403,'/'],['a 429',429,'/']]){await fresh('');NET.set('/',HM);NET.set('/chart/','chart');await get('/');await get('/chart/');await settle();NET.set(u,v);
+  const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await Promise.race([a.text().catch(()=>'cut'),tick().then(()=>'stuck')])===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
+// The copy never hides a newer page for long: one that comes whole after the 4 s is kept, and the next visit shows it.
+{await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await Promise.race([a.text(),tick().then(()=>'')]):'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',was===HM&&await (await get('/')).text()===HM+' of the new year')}
+{await fresh();NET.set('/map/','stuck');const g=get('/map/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]);await settle();site('2');await get('/map/');await settle();t('a map page that stalls does not keep the next one from being stored',!!a&&(await Promise.race([a.text(),tick().then(()=>'')])).includes('<title>1')&&await whole('2'))}
+{await fresh('');NET.set('/','late');const q=()=>ASK.some(a=>a[0]==='/questions/');const g=get('/');await tick();await tick();const early=q();LATE();await g;await settle();t('the other pages wait until the hours page is whole',!early&&q())}
+await fresh('');NET.set('/','stuck');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nothing kept: the page as it comes',!!a&&a.headers.get('x-csp')==='1')}
+await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','<title>sign in</title>');{const a=await get('/');await settle();t('a page that is not the hours page is never kept',(await a.text()).includes('sign in')&&await text('/')===HM)}
+{const m=caches.match;await fresh('');caches.match=async()=>{throw new Error('storage')};UP=false;const a=await Promise.race([get('/'),tick().then(()=>null)]);caches.match=m;t('storage that fails: an answer all the same',!!a&&a.type==='error')}
+{await fresh('');NET.set('/',HM);NET.set('/icons/icon-192.png',404);const w=[];H.install({waitUntil:p=>w.push(p)});await Promise.all(w);await settle();t('a missing icon does not cost the hours page its copy',await text('/')===HM&&!has('/icons/icon-192.png'))}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -25978,7 +26007,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a request the page gave up on does not stop the keeping": ("  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});", "  if (f) { await f; }"),
         "no signal: the page opens, with a query or a place too": ("new Response(html, { headers: r.headers })", "new Response(html)"),
         "a controlled visit: each file asked for once": ("        FLY.set(p, kept);\n", ""),
-        "the visit address is not stored": ("await c.put('map/', new Response(html, { headers: r.headers }));", "const keepUrl = new Response(html, { headers: r.headers }); Object.defineProperty(keepUrl, 'url', { value: r.url }); await c.put('map/', keepUrl);"),
+        "the visit address is not stored": ("key === 'map/' ? keepMap(c)", "key === 'map/' ? caches.open(CACHE).then(x => x.put(key, c))"),
         "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); await", "await"),
         "update, no room for the file: the old pair stays": ("await c.put(p, r); });", "await c.put(p, r).catch(() => {}); });"),
         "update, lost: the next visit has the new pair": ("if (!files.includes(p)) await c.delete(p);", ";"),
@@ -25987,17 +26016,27 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
+        "the other pages wait until the hours page is whole": ("  const t = await r.text();\n  if (!t.includes('<div id=\"card\"')) return;", "  extras(); const t = await r.text();\n  if (!t.includes('<div id=\"card\"')) return;"),
         "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
         "a server error shows the kept copy": ("r.status >= 500", "false"),
+        "the hours page or the chart cut halfway: the kept copy": ("new Response(await r.blob(), { status", "new Response(r.body, { status"),
+        "the hours page or the chart stuck halfway: the kept copy": ("setTimeout(() => kept().then(show), 4000)", "0"),
+        "the hours page or the chart a 404: the kept copy": ("key === './' ? !r.ok : ", ""),
+        "nothing kept: the page as it comes": ("if (!k) return show(r);", "if (!k) return show(new Response(await r.blob(), { status: r.status }));"),
+        "a map page that stalls does not keep the next one from being stored": ("  if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);\n", ""),
+        "a page that is not the hours page is never kept": ("if (!t.includes('<div id=\"card\"')) return;", ""),
+        "a page that came late is the next visit’s": ("key === './' ? keepHome(c) : ", "key === './' ? 0 : "),
+        "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
+        "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => c.add(p).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
-        "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
+        "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode))).catch(() => {})"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"FT1b: sw.js keepMap tests failed: {res[0][1][:900]} {res[0][2][:400]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 24, f"FT1b: {len(res)} of 24 worker runs")
+    check(len(res) == 34, f"FT1b: {len(res)} of 34 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
