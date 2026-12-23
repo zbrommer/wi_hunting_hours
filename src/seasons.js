@@ -85,10 +85,10 @@ const shore=()=>zmemo.shore=zmemo.shore||(()=>{const n={},own=[],S=[];
   for(const [c,R] of COUNTIES.c)for(const i of R.flat()){const j=i<0?~i:i;n[j]=(n[j]||0)+1;if(LAKECO.has(c))own.push([j,c])}
   for(const [j,c] of own)if(n[j]<2){const a=COUNTIES.a[j];for(let i=2,x=a[0],y=a[1];i<a.length;i+=2){if(y>=42500&&(c!=='Marinette'||y<=45100))S.push([x*.71e-3,y/1e3,a[i]*.71e-3,a[i+1]/1e3]);x+=a[i];y+=a[i+1]}}
   return S})();
-// The Open Water duck zone: a spot on that water or within 5 miles of its shore, a town within 10 (a spot kept as its nearest town is in there). Crivitz is
-// in a county on the bay and 25 miles inland: not there.
+// The Open Water duck zone: a spot on that water or within 10 miles of its shore, a town within 15 (so a spot kept as its nearest town stays in: check_open1).
+// Crivitz is in a county on the bay and over 20 miles inland: not there.
 const lakeAt=s=>{const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
-  return zmemo[key]=s.at.some(([la,lo])=>{const x=-lo*.71,most=(s.town?16:8+s.km)/111.2;return la<46&&lo<88.1&&!countyAt(la,lo)||shore().some(([ax,ay,dx,dy])=>{const t=along(x,la,ax,ay,dx,dy);return Math.hypot(x-ax-t*dx,la-ay-t*dy)<=most})})};
+  return zmemo[key]=s.at.some(([la,lo])=>{const x=-lo*.71,most=(s.town?25:16+s.km)/111.2;return la<46&&lo<88.1&&!countyAt(la,lo)||shore().some(([ax,ay,dx,dy])=>{const t=along(x,la,ax,ay,dx,dy);return Math.hypot(x-ax-t*dx,la-ay-t*dy)<=most})})};
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
   for(const [la,lo,,other] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,other);let bd=9,bk=1,z='';
     for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
