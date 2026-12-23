@@ -29583,6 +29583,7 @@ def check_ly10():
           and "let dr='',cw=true;if(dp)try{cw=await demSave(" in mp_src and "if(DEMP.size)ctrWarm()}" in mp_src
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src
+          and "style:style(),transformRequest:ctrReq,...(view?" in mp_src
           and "async function demFetch(p,ac){if(/\\?c=1$/.test(p.url))return demCont(p,ac);" in mp_src,
           "LY10: contours only with Topo showing (topoOn); the worker script is our own /map/vendor/ file and its "
           "DEM reads go through wiTile (wi://dem ?c=1); Save and start warm it for offline and the Save line says when it "
@@ -29639,6 +29640,15 @@ const O=LIB.decodeOptions(S.tiles[0]),lv=z=>{try{return LIB.getOptionsForZoom(O,
 t('intervals by zoom, read by the library: none below z11, 40 ft z11, 20 ft z12-13, 10 ft z14+, index = every fifth',
   lv(10)===''&&lv(11)==='40/200'&&lv(12)==='20/100'&&lv(13)==='20/100'&&lv(14)==='10/50'&&lv(17)==='10/50');
 t('meters to feet',Math.abs(O.multiplier-1/0.3048)<1e-4&&O.contourLayer==='contours'&&O.elevationKey==='ele'&&O.levelKey==='level');
+// MW3: which height tiles the library itself asks for, per contour tile, at the address MapLibre is given.
+{const PR={},HD={},ask=async(z,x,y)=>{const got=new Set(),u=S.tiles[0].replace('{z}',z).replace('{x}',x).replace('{y}',y),sf={worker:{actor:{registerMessageHandler(k,f){HD[k]=f},sendAsync(){}}},
+    addProtocol(k,f){PR[k]=f},makeRequest:async r=>{got.add(/dem\/(\d+\/\d+\/\d+)/.exec(r.url)[1]);throw new Error('stop')}};
+    new Function('self',LIBSRC)(sf);await HD['contour-worker'](0,(BC[0]||[])[1]||{demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1',encoding:'terrarium',maxzoom:12});await PR['dem-contour']((typeof ctrReq==='function'&&ctrReq(u,'Tile'))||{url:u},new AbortController()).catch(()=>{});await tick();return [...got].sort().join()};
+  const ring=(z,x,y,d)=>{const o=new Set();for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)o.add([z-d,(x+i)>>d,(y+j)>>d].join('/'));return [...o].sort().join()};
+  t('MW3: z11 lines from the heights one zoom out',await ask(11,503,728)===ring(11,503,728,1)&&ring(11,503,728,1).split(',').length===4);
+  t('MW3: z12 lines from its own nine tiles',await ask(12,1007,1456)===ring(12,1007,1456,0));
+  t('MW3: z13 and z14 from the z12 heights round them',await ask(13,2014,2912)===ring(13,2014,2912,1)&&await ask(14,4029,5825)===ring(14,4029,5825,2));
+  t('MW3: other addresses untouched',ctrReq('wi://ov/11/503/728?g=1')===undefined&&ctrReq('dem-contour://12/1/1?a=1')===undefined)}
 // Feet measured: a 200-263 m slope through the library's own isolines at z12 gives lines at 20 ft steps in 656-863 ft.
 const lvl=lv(12)==='x'?[1]:LIB.getOptionsForZoom(O,12).levels,T=new LIB.HeightTile(64,64,(x,y)=>200+y).scaleElevation(O.multiplier).materialize(1);
 const iso=Object.keys(LIB.generateIsolines(lvl[0],T,4096,1)).map(Number),idx=iso.filter(e=>Math.max(...lvl.map((l,i)=>e%l===0?i:0))===1);
@@ -29697,6 +29707,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     blk_t = blk.replace("CTR_LOAD_MS=15e3", "CTR_LOAD_MS=60").replace("CTR_WARM_MS=10e3", "CTR_WARM_MS=60")   # the load timeout, shortened for the Node run only
     muts = [("no Topo gate on the source", "const ctrSrc=()=>{if(!topoOn())return {};", "const ctrSrc=()=>{if(false)return {};"),
             ("no gate on the layers", "const ctrLayers=C=>CTR===2&&topoOn()?[", "const ctrLayers=C=>CTR===2?["),
+            ("MW3: z11 reads its own ring again", "?{url:u+'&overzoom=1'}:undefined", "?undefined:undefined"),
+            ("MW3: z12 from coarser heights too", "/^dem-contour:\\/\\/11\\//.test(u)", "/^dem-contour:\\/\\/1[12]\\//.test(u)"),
             ("meters, not feet", "CTR_M=3.28084", "CTR_M=1"),
             ("10 ft from z13", "CTR_FT={11:40,12:20,14:10}", "CTR_FT={11:40,12:20,13:10}"),
             ("index every fourth line", "`${z}*${f}*${f*5}`", "`${z}*${f}*${f*4}`"),
