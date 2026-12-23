@@ -22413,8 +22413,9 @@ def check_la2():
           and sp("fws", {"hunt": "No"}) is None and set(fws("No", web="http://x.example/")) == {"name", "rest"}
           and fws("No", web="https://www.fws.gov/x")["url"] == "https://www.fws.gov/x",
           "LA2: only an FWS unit whose status is exactly No reads closed; any other or missing status adds nothing")
-    gr = lambda t, a="Hiking, Fishing": sp("grant", {"rest": t, "uses": a})
-    check(all(gr(t) == {"name": "State-grant land", "rest": "No hunting (DNR Stewardship grant record)"} for t in (
+    gr = lambda t, a="Hiking, Fishing", no="S-ADLP2-7": sp("grant", {"rest": t, "uses": a, "no": no})
+    check(gr("No Hunting", no="Jane Seller")["name"] == gr("No Hunting", no=None)["name"] == "State-grant land"
+          and all(gr(t) == {"name": "State-grant land (grant S-ADLP2-7)", "rest": "No hunting (DNR Stewardship grant record)"} for t in (
               "No Hunting", "(no hunting)", "No Hunting due to proximity of houses", "No Hunting is Village Ordinance"))
           and not any(gr(t) for t in ("35 acres closed to hunting", "No hunting or trapping from April 16 to October 14.", "Hunting by Permit",
                                       "Nokes Parcel not open to hunting.", "No hunting north of the road", None))
@@ -22429,7 +22430,7 @@ def check_la2():
     url = {x[1]: x[0] for x in m.LAYERS}
     src = {"vpa": {"PROGRAM": "VPA", "REC_NO": "V1"}, "closed": {"PROP_NAME_LABEL": "Refuge", "RESTRICTIONS": "No entry"},
            "fws": {"Organization_Name": "Test NWR", "Hunt_Unit_Name": "Closed", "Huntable": "No"},
-           "grant": {"SPECIAL_RESTRICTION_TEXT": "No Hunting", "PUBLIC_ACCESS_TEXT": "Hiking"}}
+           "grant": {"SPECIAL_RESTRICTION_TEXT": "No Hunting", "PUBLIC_ACCESS_TEXT": "Hiking", "GRANT_NO": "HA2-5"}}
     count, down, calls = {k: 200 for k in src}, set(), []
 
     def get(u, tries=None, timeout=120):
@@ -22454,12 +22455,12 @@ def check_la2():
             a, f = m.dnr_layers(cfg, tmp)
         return a, {k: [json.loads(x)["properties"] for x in p.read_text(encoding="utf-8").splitlines()] for k, p in f.items()}, o.getvalue()
     names = lambda f: sorted(p.get("name") for p in f["closed"])
-    all3 = ["Refuge", "State-grant land", "Test NWR, closed part"]
+    all3 = ["Refuge", "State-grant land (grant HA2-5)", "Test NWR, closed part"]
     m.get = get
     try:
         a, f, lg = county()
         check(a == ago(0) and f["vpa"] == [{"prog": "VPA", "rec": "V1"}] and names(f) == all3 and not {"fws", "grant"} & set(f)
-              and calls.count("vpa") == 2 and "::warning::" not in lg and set(f) == {x[0] for x in m.LAYERS} - set(m.JOIN),
+              and calls.count("vpa") == 3 and "::warning::" not in lg and set(f) == {x[0] for x in m.LAYERS} - set(m.JOIN),
               f"LA2: a county read for the first time isn't asked twice, and fws / grant shapes are in the closed layer: {a} {calls} {lg}")
         # 18 days later the lease has ended and the refuge is renamed: the cached copy gives neither.
         meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(18))), encoding="utf-8")
@@ -22469,7 +22470,7 @@ def check_la2():
               and len(calls) == 12 and "::warning::" not in lg,
               f"LA2: leases and closed areas come from the service on every build, the rest from the copy, and the as-of date stays the copy's: {a} {calls} {lg}")
         down.update(("closed", "fws"))
-        count.update(vpa=3)
+        count.update(vpa=60)
         a, f, lg = county()
         check(a == ago(18) and f["vpa"] == [{"prog": "VPA", "rec": "V1"}] and names(f) == all3 and lg.count(f"using the copy from {ago(18)}") == 3,
               f"LA2: a service that fails or is half loaded keeps the last good copy, with a warning: {a} {f} {lg}")
@@ -22478,16 +22479,19 @@ def check_la2():
         down.add("fws")
         count.update(vpa=200)
         a, f, lg = county()
-        check(a == ago(0) and names(f) == ["New refuge", "State-grant land"] and lg.count("::warning::") == 1 and "none on the map" in lg,
+        check(a == ago(0) and names(f) == ["New refuge", "State-grant land (grant HA2-5)"] and lg.count("::warning::") == 1 and "none on the map" in lg,
               f"LA2: without any copy, a missing FWS answer never fails the county: {a} {names(f)} {lg}")
         shutil.rmtree(tmp / "dnr")
         down.clear()
-        down.add("vpa")
-        try:
-            county()
-            check(False, "LA2: a county without any copy of the leases must fail (its last good map stays)")
-        except OSError:
-            pass
+        for k, how in (("vpa", "down"), ("closed", "half")):
+            down.update({k} if how == "down" else ())
+            count.update({k: 120} if how == "half" else {})
+            try:
+                county()
+                check(False, f"LA2: a county without any copy of {k} must fail when the service is {how} (its last good map stays)")
+            except (OSError, m.Fail):
+                check(not meta.exists(), "LA2: a failed first read is never kept as a good copy")
+            down.clear()
     finally:
         m.get = saved
         shutil.rmtree(tmp, ignore_errors=True)

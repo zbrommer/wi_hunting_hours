@@ -92,7 +92,7 @@ LAYERS = [
     ("fws", "https://services.arcgis.com/QVENGdaPbd4LUkLV/arcgis/rest/services/FWS_NWRS_HQ_PublicHuntUnits_view/FeatureServer/0",
      "State='WI' AND Huntable='No'", {"org": "Organization_Name", "unit": "Hunt_Unit_Name", "hunt": "Huntable", "web": "Hunting_Website"}, {}),
     ("grant", DNR + "LF_DML/CF_Stewardship_Grant_Acquisitions_WTM_Ext/MapServer/0",
-     "UPPER(SPECIAL_RESTRICTION_TEXT) LIKE '%NO HUNTING%'", {"rest": "SPECIAL_RESTRICTION_TEXT", "uses": "PUBLIC_ACCESS_TEXT"}, {}),
+     "UPPER(SPECIAL_RESTRICTION_TEXT) LIKE '%NO HUNTING%'", {"rest": "SPECIAL_RESTRICTION_TEXT", "uses": "PUBLIC_ACCESS_TEXT", "no": "GRANT_NO"}, {}),
     ("vpa", DNR + "WM_VPA/WM_VPA_HUNT_LEASE_LAND_WTM/MapServer/0", "1=1",
      {"prog": "PROGRAM", "rec": "REC_NO", "map": "PDF_MAP", "acres": "PROPERTY_ACRE_AMT"}, {}),
     ("dmu", DNR + "WM_CWD/WM_DMU_MSU_DMZ_Ext/MapServer/2", "1=1",
@@ -106,8 +106,9 @@ DNR_MAX_AGE_DAYS = 30
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). Each
 # with the fewest shapes the whole state must have for its answer to be believed (a half-loaded layer must not empty the
-# map); a layer that fails keeps the cached copy, whose date is the county's as-of date.
-FRESH = {"vpa": 40, "closed": 100, "fws": 5, "grant": 5}
+# map); a layer that fails keeps the cached copy, whose date is the county's as-of date. About 60-80% of the Dec 23 2026
+# counts (146, 290, 12, 16): lower a floor when the DNR or FWS really drops below it, which every build then warns about.
+FRESH = {"vpa": 90, "closed": 200, "fws": 8, "grant": 10}
 JOIN = {"fws": "closed", "grant": "closed"}   # read as their own files, drawn as part of this layer
 FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting",
                "grant": 'state-grant land marked "No Hunting"'}
@@ -3320,7 +3321,9 @@ def small_props(name, p):
         uses = re.sub(r"\bno hunting\b", " ", str(p.get("uses") or ""), flags=re.I)
         if not GRANT_NO.fullmatch(str(p.get("rest") or "").strip()) or re.search(r"\bhunt", uses, re.I):
             return None
-        return {"name": "State-grant land", "rest": "No hunting (DNR Stewardship grant record)"}
+        no = str(p.get("no") or "").strip()   # the page outlines closed areas by name: one per grant, never all of them
+        return {"name": "State-grant land" + (f" (grant {no})" if re.fullmatch(r"[A-Z]+\d*(?:-[A-Z]*\d*)+", no) else ""),
+                "rest": "No hunting (DNR Stewardship grant record)"}
     return p
 
 
@@ -3337,15 +3340,15 @@ def layer_lines(name, bbox, tries=None, timeout=120):
     return out
 
 
-def fresh_lines(name, bbox):
-    """A FRESH layer read now, after its statewide count shows the service is whole (LA2). Two short tries, so a service
-    that is down costs a county about a minute."""
+def fresh_lines(name, bbox, tries=2, timeout=30):
+    """A FRESH layer read now, after its statewide count shows the service is whole (LA2). Two short tries unless told
+    otherwise, so a service that is down costs a county about a minute."""
     _, url, where_, _, _ = next(x for x in LAYERS if x[0] == name)
     n = json.loads(get(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
-                       2, 30)[0]).get("count")
+                       tries, timeout)[0]).get("count")
     if type(n) is not int or n < FRESH[name]:
         raise Fail("the service answered with too few shapes statewide")
-    return layer_lines(name, bbox, 2, 30)
+    return layer_lines(name, bbox, tries, timeout)
 
 
 def dnr_layers(cfg, cache):
@@ -3391,7 +3394,8 @@ def dnr_base(cfg, cache):
     files, counts = {}, {}
     for name in dict.fromkeys(x[0] for x in LAYERS):
         try:
-            lines = layer_lines(name, cfg["bbox"]) if name not in JOIN else fresh_lines(name, cfg["bbox"])
+            lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"]) if name in JOIN
+                     else fresh_lines(name, cfg["bbox"], None, 120))   # leases and DNR closed areas: needed, so all the tries
         except Exception:
             if name in JOIN:   # LA2: these only add closed areas; without them the county still builds (dnr_layers warns)
                 continue
