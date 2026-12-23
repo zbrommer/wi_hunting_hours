@@ -67,8 +67,8 @@ const satLive=()=>SATWHY==='offline'&&!demOff()?'server':SATWHY;
 const satNote=()=>!satAvail()?PH_GONE[SAT&&SATFRESH?'norange':satLive()]||PH_GONE.server:SATFRESH?'':satLive()==='offline'?'You’re offline: aerial photos show only for counties saved on this device.'
   :'The list of aerial photos couldn’t be read right now: they show only for counties saved on this device.';
 const satFail=(k,was)=>`${STN[was]} didn’t load${k==='offline'?': you’re offline and this area’s photos aren’t saved on this device. Showing Map.':k==='norange'?' on this connection. Showing Map. Save the county offline to use its photos here.':', so you’re seeing Map. Try again later.'}`;
-const satCov=()=>(SAT.area==='all'?(demAvail()?'Topo and aerial photos cover':'Aerial photos cover')+' Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
-  +' The photos were taken August 19 to October 10, 2024.';
+const satCov=()=>(SAT.area==='all'?'Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
+  +' Photos from August 19 to October 10, 2024.';
 // n: night (the recolored tile is another tile to MapLibre); r: asked again after the signal came back.
 const satUrl=hi=>`wi://photo${hi?'-hi':''}/{z}/{x}/{y}?g=${DEMGEN}&n=${night()?1:0}&r=${SREL}`;
 const satStream=()=>RANGE&&SATFRESH;

@@ -357,7 +357,8 @@ function landHtml(lat,lng){
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml(cn)}
-  if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`}
+  const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
+  if(map.getZoom()<PZ){highlight({});return closer}
   // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
   // this block waits for its tiles) is never judged: an empty answer there would read "No public land here".
   const p=map.project([lng,lat]),bx=map.getContainer();if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){highlight({});
@@ -371,12 +372,15 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below is said unless this county's land tile for the spot was read.
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
-    if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}}
+    if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
+    // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
+    // because no private parcel speaks against it (dnrVerdict).
+    if(map.getZoom()<12){highlight({});return ovLoaded()?closer:noDataHtml(cn,'wait')}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
   const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
-  const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
+  const dmu=by('dmu').map(q=>card(`<span class="vh">Deer unit </span>${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
   // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether the source is loaded; the
@@ -530,12 +534,14 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 // MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Looking up the owner…"), as landHtml
-// wrote them in #land, word for word; there they are then not shown a second time (.led), and Deer unit, Owner and the notices stay. A picture says what kind of
+// wrote them in #land, word for word; there they are then not shown a second time (.led); Deer unit, Owner and the notices stay in Land details, and "Zoom in to check exact boundaries" comes along to the first lines. A picture says what kind of
 // answer it is: the tick only where today's card itself reads as open (DNR land, county forest; not a state park, open in parts) and no card here is a warning; the warning
 // one also where a card without the warning colors asks for permission. For a place with no name of its own the
 // card's title is the land's ("Coon Fork County Forest", "Private land"). Runs after every write in the panel (the observer), so no caller can forget it.
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
-function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML:l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);
+// The words under "Land details": what is in it. Written only when they change (the observer sees this write too).
+function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')?['More hours','coordinates']:[u&&u.textContent,o&&'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
+function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
   const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
   d.className=box?open?'open':stop||ask?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));

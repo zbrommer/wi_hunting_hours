@@ -386,17 +386,19 @@ async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);a
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
-function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,sm=c&&sv.has(c.fips)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
+// rowTxt: a row in Tools, what it does and under it the size.
+function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${esc(n)}</small></span>`},c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,sm=c&&sv.has(c.fips)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
   $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
-    b.textContent=up?`Update ${c.name} County offline (${MB(n)})`:dm||sm?`${(!dm||DEMP.has(c.fips))&&(!sm||SATP.has(c.fips))?'Update':'Save'} ${[dm&&'Topo',sm&&'aerial photos'].filter(Boolean).join(' and ')} for ${c.name} County offline (${MB((dm?dm.size:0)+(sm?sm.size:0))})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
+    const pt=!up&&(dm||sm),ph=pt?sm:satNeed(c);rowTxt(b,up?`Update ${c.name} County offline`:pt?`${(!dm||DEMP.has(c.fips))&&(!sm||SATP.has(c.fips))?'Update':'Save'} ${[dm&&'Topo',sm&&'aerial photos'].filter(Boolean).join(' and ')} for ${c.name} County offline`:RANGE?`Save ${c.name} County offline`:`Download ${c.name} County to see its land`,
+      pt?MB((dm?dm.size:0)+(sm?sm.size:0)):MB(n)+(ph?', with its photos':''))}
   const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
   // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
-  if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secMi(SECN,ce.lat)} miles square)`;
+  if(!sb.hidden)rowTxt(sb,'Save owner names here',`An area about ${secMi(SECN,ce.lat)} miles across`);
   const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
-      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
 // Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
 let SECN=4;const secMi=(n,lat)=>Math.round(n*24901*Math.cos(lat*Math.PI/180)/8192);

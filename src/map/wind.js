@@ -112,8 +112,8 @@ function windView(w,at,now,gone){
   return{r,when:r.iso===at.iso?h:full,full,age,days,end:wxLocal(w.end)}}
 const WXLT='Light wind. Direction can’t be trusted.';
 // One hour in words: [shown, its small words, read out]. gusts only when they are above the wind.
-function wxWords(v){const r=v.r,m=Math.round(r.mph),g=Math.round(r.gust),gu=g>m?`, gusts ${g}`:'',at=v.when==='Now'?'now':'at '+v.when;if(wxLight(r))return[`Light wind ${at}.`,'Direction can’t be trusted.',`${v.full}: ${WXLT}`];
-  return[`${wx8(r.from)[0]} wind ${m} mph${gu}`,`${at}, <span class="nb">scent to ${wx8(wxTo(r))[0]}</span>`,`${v.full}: Wind from the ${wx8(r.from)[1]}, ${m} miles an hour${gu}. Your scent goes ${wx8(wxTo(r))[1]}.`]}
+function wxWords(v){const r=v.r,m=Math.round(r.mph),g=Math.round(r.gust),gu=g>m?`, gusts ${g}`:'',at=v.when==='Now'?'Now':'At '+v.when;if(wxLight(r))return['Light wind, under 5 mph',`${at}. Direction can’t be trusted.`,`${v.full}: ${WXLT}`];
+  return[`${wx8(r.from)[0]} wind, ${m} mph${gu}`,`${at}, <span class="nb">scent goes ${wx8(wxTo(r))[1]}</span>`,`${v.full}: Wind from the ${wx8(r.from)[1]}, ${m} miles an hour${gu}. Your scent goes ${wx8(wxTo(r))[1]}.`]}
 // The arrow points up (north) before it is turned to where the wind is going. A hollow circle = light wind, no direction.
 const wxIcon=r=>`<svg class="wa" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${wxLight(r)?'<circle cx="8" cy="8" r="4.5"/>':`<path transform="rotate(${Math.round(wxTo(r))} 8 8)" d="M8 14V2M4.8 5.2 8 2l3.2 3.2"/>`}</svg>`;
 const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
@@ -121,8 +121,8 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
 // The hours of one day (day: the one chosen; the first when it has none any more), with a button for each day.
 const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
   return`<div class="days" role="group" aria-label="Day">${v.days.map((x,i)=>`<button type="button" data-wxd="${x.iso}" aria-pressed="${x===d}">${x.name.startsWith('To')?x.name.split(',')[0]:wxDay(x.iso,'short')}</button>`).join('')}</div>`+
-  `<table class="wt"><caption>${d.name}: legal ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
-  `<p class="fine">Letters say where the wind comes from. Arrows show where your scent goes.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine">Forecast for the area, not your tree. Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour after each time. Other forecasts can read higher.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`};
+  `<table class="wt"><caption>${d.name}: legal ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
+  `<p class="fine">Letters show where the wind comes from, and arrows where your scent goes. The forecast is for the area, not your tree: hills, trees and water turn the wind. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart. Rain or snow is the chance in the hour after each time; other forecasts can read higher. Based on NOAA/National Weather Service data.</p>`};
 
 // ---- on the page ----
 // In show(): the line and, under it, the hours it opens. WXDAY: the day chosen there.
@@ -133,7 +133,7 @@ function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){W
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windTag(null)}
 // A card the hunter has scrolled: what is under the line stays where it is on screen when the line comes, grows or goes.
-function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('#land'),y=g?g.getBoundingClientRect().top:0;
+function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('#landbtn'),y=g?g.getBoundingClientRect().top:0;
   return()=>{fitSheet();const d=g?g.getBoundingClientRect().top-y:0;if(d)p.scrollTop+=d}}
 function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!more)return;
   try{WXAT.iso=SPOTLV?SPOTLV.iso:'';const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);

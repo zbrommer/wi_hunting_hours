@@ -1,7 +1,7 @@
 </style></head><body>
-<header class="hd" id="hd"><div><a class="logo" href="../"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="currentColor" opacity=".13"/><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 22.5h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span><i>WI Shooting</i> <i>Hours</i></span></a>
+<header class="hd" id="hd"><div><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 23h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
 <nav aria-label="Site"><a href="../">Hours</a><a aria-current="page">Land map</a></nav>
-<button type="button" class="moon" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></div></header>
+<button type="button" class="moon" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></header>
 <main class="app">
 <h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>
 <div class="toprow" id="toprow">
@@ -69,10 +69,10 @@
   <div class="shead"><div><h2 id="mkh" tabindex="-1">My spots</h2></div><button type="button" class="x" data-close aria-label="Close my spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
     <div id="mklist"></div>
-    <div class="acts"><button type="button" class="btn" id="bksave" hidden>Save a backup</button><button type="button" class="btn" id="bkopen">Open a backup</button><input type="file" id="bkfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,text/plain,application/octet-stream" hidden></div>
+    <div class="acts"><button type="button" class="btn" id="bksave" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Save a backup</button><button type="button" class="btn" id="bkopen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h6l2 3h10v11H3z"/></svg>Open a backup</button><input type="file" id="bkfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,text/plain,application/octet-stream" hidden></div>
     <p class="fine bknote" id="bknote" role="status"></p>
     <div class="acts"><button type="button" class="btn" id="bkundo" hidden></button></div>
-    <p class="fine">A backup is a file with all your spots: their names, places and when you saved them. Anyone who has the file can see them. You can also open a GPX file from another hunting map.</p>
+    <p class="fine">A backup file holds all your spots. Anyone with the file can see them. You can also open a GPX file from another hunting map.</p>
   </div>
 </section>
 <section class="sheet dlg" id="menusheet" role="dialog" aria-modal="true" aria-labelledby="menuh" hidden>
@@ -80,36 +80,36 @@
   <div class="body">
     <div id="livebox" hidden><p><b>Your location is on.</b></p><p class="fine" id="livelbl"></p><div class="acts"><button type="button" class="btn" id="livehrs" hidden>Hours here</button><button type="button" class="btn" id="liveend">Turn off</button></div></div>
     <button type="button" class="rw" id="measure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></svg><span>Measure<small>A distance, or a ring around a spot</small></span></button>
-    <button type="button" class="rw" id="check" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Check a spot<small>Aim with a cross-hair instead of a tap</small></span></button>
+    <button type="button" class="rw" id="check" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Check a spot<small>Aim with a cross-hair</small></span></button>
     <h2 class="gp">Save offline and map info</h2>
     <div class="rwi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><button type="button" class="rw" id="save" hidden>Save this county offline</button></div>
-    <div class="rwi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><button type="button" class="rw" id="savesec" hidden>Save owner names for this area offline</button></div>
-    <p class="fine" id="satsave" hidden>Saving a county includes its aerial photos. Saved photos are less sharp up close than with a signal.</p>
+    <div class="rwi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><button type="button" class="rw" id="savesec" hidden>Save owner names here</button></div>
+    <p class="fine" id="satsave" hidden>Saved photos are less sharp up close than with a signal.</p>
     <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
     <div id="saved"></div>
     <details class="about" id="about"><summary class="rw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1"/></svg><span>About this map<small>Data dates, sources and notices</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
     <p class="fine" id="covm"></p>
     <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot or a backup you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
     </details>
-    <p class="fine"><b>Not an official Wisconsin DNR tool. Not a survey.</b> Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
+    <p class="fine end">Not an official Wisconsin DNR tool. Not a survey. Signs on the ground override this map.</p>
   </div>
 </section>
 <section class="sheet dlg" id="namesheet" role="dialog" aria-modal="true" aria-labelledby="nameh" hidden>
   <div class="shead"><div><h2 id="nameh" tabindex="-1">Name this spot</h2></div><button type="button" class="x" data-close aria-label="Close without renaming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
-    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you send the spot or a backup.</label>
+    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you share the spot or a backup.</label>
     <input class="namein" id="namein" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <p class="mkacc weak" id="nameerr" role="alert"></p>
     <div class="acts"><button type="button" class="btn go" id="namesave">Save name</button></div>
   </div>
 </section>
 <section class="sheet dlg" id="sendsheet" role="dialog" aria-modal="true" aria-labelledby="sendh" hidden>
-  <div class="shead"><div><h2 id="sendh" tabindex="-1">Send this spot</h2></div><button type="button" class="x" data-close aria-label="Close without sending"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="shead"><div><h2 id="sendh" tabindex="-1">Share this spot</h2></div><button type="button" class="x" data-close aria-label="Close without sharing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
     <p class="mkacc" id="sendnote"></p>
     <p class="sendtxt" id="sendtxt"></p>
-    <div class="acts"><button type="button" class="btn go" id="sendgo">Send</button></div>
+    <div class="acts"><button type="button" class="btn go" id="sendgo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>Share</button></div>
   </div>
 </section>
 </main>

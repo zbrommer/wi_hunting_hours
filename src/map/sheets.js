@@ -4,7 +4,7 @@
 // (WIDE) it, keeping the visible map still (the new padded center is the point already under that pixel), so
 // the cross-hair (CSS --padb / --padl) and fitBounds use the clear part; a tapped spot left under the card is eased into
 // view. These camera moves carry {lm1:true}: moveend never counts a county for them (AN2: a move the hunter didn't make,
-// and My location's own county stays uncounted). The panels (Layers, Map style, Mark, My spots, Tools, a name, Send) are modal dialogs (focus to the
+// and My location's own county stays uncounted). The panels (Layers, Map style, Mark, My spots, Tools, a name, Share) are modal dialogs (focus to the
 // title on open, back to the button on close, Tab stays inside, Esc / × / backdrop close); one at a time: on a phone a panel hides
 // the tap card until it closes, on a wide or short screen they stand side by side. Nothing here is stored or counted.
 // DOCK: a computer (the bars stand at the left, the four buttons at the right). WIDE: that, or a phone on its side: the card is docked at the left.
@@ -31,10 +31,10 @@ function lowFit(bar){const lo=document.querySelector('.col.low');if(!bar||!lo||!
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
 function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
-// The tap card's height on a phone: 58 % of the screen (the design), less where that would leave no room for the search box, the pin and Here
+// The tap card's height on a phone: 60 % of the screen (the design), less where that would leave no room for the search box, the pin and Here
 // over it; with Check a spot on, at most what keeps the cross-hair, in the clear map's middle, under the search box. The land comes first
 // in the card and its buttons stay at its bottom, so both always show.
-function peekFit(open,wide){const H=innerHeight,tb=topY();RS.setProperty('--peekh',open&&!wide?Math.round(Math.max(180,Math.min(.58*H,H-tb-120,checking?H-2*(tb+25):H)))+'px':'58vh')}
+function peekFit(open,wide){const H=innerHeight,tb=topY();RS.setProperty('--peekh',open&&!wide?Math.round(Math.max(180,Math.min(.6*H,H-tb-120,checking?H-2*(tb+25):H)))+'px':'60vh')}
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
@@ -133,3 +133,5 @@ const credFold=()=>{if($('cbar').contains(document.activeElement)){clearTimeout(
 function credMap(){credSet(true);let on=true;const f=credOnce=()=>{if(on){on=false;credFold()}};map.once('load',()=>{if(on)CREDT=setTimeout(f,8e3)});map.on('movestart',e=>{if(e.originalEvent)credBegin()});map.on('click',credBegin)}
 $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});
+// Land details, opened or closed; on a phone the card is made tall and the row goes to its top, as for the wind's hours.
+$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});

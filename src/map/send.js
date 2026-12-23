@@ -1,4 +1,4 @@
-// ---- FT3: send a spot, and open one that was sent (docs/land-map.md, Page: Send a spot) ----
+// ---- FT3: share a spot, and open one that was shared (docs/land-map.md, Page: Share a spot) ----
 // A link holds the place, the zoom and a kind from the fixed list (MKK), all after the #, which browsers send to no server.
 // The spot's name is only in the message text. Nothing here is fetched, counted or logged, and the only thing stored is
 // that the first-use line was read (wiSendOk). check.py check_ft3.
@@ -10,10 +10,10 @@ const sendLink=p=>`${SEND_URL}${p.lat.toFixed(5)},${p.lon.toFixed(5)},${SEND_Z},
 const sendText=p=>`${p.label}: ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}\n${sendLink(p)}`;
 // The open sheet's place: a saved spot, the spot a link brought, or any other place.
 const sendFrom=()=>{const m=markBy(MKSEL);if(m)return m;if(!lastShow||lastShow[2]==='your location')return null;const [lat,lon,,id]=lastShow,k=id===SENT_ID&&SPOTIN?SPOTIN.kind:'other';return {kind:k,label:kindName(k),lat,lon}};
-// Every sheet's action row gets Send (spotHead calls it), but not "You are here" (privacy.html: the phone's own position is
+// Every sheet's action row gets Share (spotHead calls it), but not "You are here" (privacy.html: the phone's own position is
 // never sent; the hunter can mark it, then send that), nor a place a link can't open (outside Wisconsin).
-function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&lastShow[2]!=='your location'&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn" data-snd="send"><span>Send</span></button>`)}
-// The first Send says who can see the link before anything is made to leave the page; after that Send goes straight on.
+function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&lastShow[2]!=='your location'&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn" data-snd="send">${mkSvg(ICN.share)}<span>Share</span></button>`)}
+// The first Share says who can see the link before anything is made to leave the page; after that Share goes straight on.
 let SENDING=null;
 function sendSpot(p,b){let ok=false;try{ok=localStorage.getItem('wiSendOk')==='1'}catch(e){}if(ok)sendGo(p,b);else sendSheet(p,b,'Anyone with this link can see this spot.',true)}
 function sendSheet(p,b,note,go){SENDING=[p,b];$('sendnote').textContent=note;$('sendtxt').textContent=sendText(p);$('sendgo').hidden=!go;openDlg('sendsheet',b.isConnected?b:$('mark'))}
@@ -33,13 +33,13 @@ $('panel').addEventListener('click',e=>{const b=e.target.closest('[data-snd]');i
 // It is shown as a spot marked from the sender's phone, which it can be: no owner lookup by itself, its label squares held
 // (hashView holds them before there is a map), its view and county never kept or counted.
 let SPOTIN=null;
-const sentMark=()=>SPOTIN&&{...SPOTIN,id:SENT_ID,label:`${kindName(SPOTIN.kind)}, sent to you`,gps:true,acc:null,sent:true};
+const sentMark=()=>SPOTIN&&{...SPOTIN,id:SENT_ID,label:`${kindName(SPOTIN.kind)}, shared with you`,gps:true,acc:null,sent:true};
 // By itself it opens once (sentAuto), and again on the map that Try again brings only if its sheet was still open (plainEnd),
 // so it never takes the place of the way back. With no map its hours, numbers and Save show all the same. Until it is saved
 // it is also in Tools (sentRow), so a closed sheet or a full list of spots doesn't lose it.
 function sentAuto(){if(SPOTIN&&!SPOTIN.shown)sentShow()}
 function sentShow(far){if(!SPOTIN)return;SPOTIN.shown=true;markGo(SPOTIN.lat,SPOTIN.lon,far||0,true);show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}
-function sentRow(box){if(SPOTIN)box.insertAdjacentHTML('beforeend',`<p class="fine" style="margin:8px 0 0">Not saved: <button type="button" class="qbtn" data-sent>${kindName(SPOTIN.kind)}, sent to you</button></p>`)}
+function sentRow(box){if(SPOTIN)box.insertAdjacentHTML('beforeend',`<p class="fine" style="margin:8px 0 0">Not saved: <button type="button" class="qbtn" data-sent>${kindName(SPOTIN.kind)}, shared with you</button></p>`)}
 $('mklist').addEventListener('click',e=>{if(e.target.closest('[data-sent]')&&SPOTIN){closeDlg(false);folEnd(true);if(BAR)barHide();if(checking)setChecking(false);sentShow(2);$('panel').focus({preventScroll:true})}});
 // back: Undo right after Save.
 async function sentSave(){const s=SPOTIN;if(!s)return;const ok=await markSave(s.kind,{lat:s.lat,lon:s.lon,gps:true,acc:null,back:()=>{SPOTIN=s}});if(ok&&SPOTIN===s){SPOTIN=null;marksList()}}

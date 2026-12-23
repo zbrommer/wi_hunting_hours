@@ -14,7 +14,7 @@ const MKP={stand:'M5 8h14M8 8V4.5h8V8M9 8v13M15 8v13M9 12h6M9 16.5h6',
   camp:'M12 4.5 3 19.5h18zM12 11.5l-4 8M12 11.5l4 8',other:'M6 21V3.5M6 4.5h12l-3 4 3 4H6'};
 const mkSvg=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const plate=k=>`<span class="plate" aria-hidden="true">${mkSvg(MKP[k])}</span>`;
-const kindsHtml=on=>Object.keys(MKK).map(k=>`<button type="button" data-kind="${k}"${on===undefined?'':` aria-pressed="${k===on}"`}>${mkSvg(MKP[k])}${MKK[k]}</button>`).join('');
+const kindsHtml=on=>Object.keys(MKK).map(k=>`<button type="button" data-kind="${k}"${on===undefined?'':` aria-pressed="${k===on}"`}>${MKK[k]}</button>`).join('');
 // MARKS: the spots on this phone (kept: false = the phone didn't store it, so it lasts only while the page is open).
 // MKREAD: '' not read yet, 'ok', or 'err' (the list then says so, never "No spots yet"). MKBAD: stored rows this page can't read.
 // MKV: bumped by every change made here, so a read that overlapped one is done again. MKSEL: the id of the selected spot.
@@ -133,7 +133,7 @@ const distTxt=yd=>yd<5?'under 5 yd':yd<880?`${Math.round(yd/5)*5} yd`:`${(yd/176
 const markDist=(m,long)=>{if(!fixOk())return '';const yd=ydOf(m);return distTxt(yd)+(yd<5?'':' '+cwdDir(FIX.lat,FIX.lng,m.lat,m.lon,!long))};
 function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn?` · Zone ${zn}`:''}<span class="ll"><br>${ll}</span>`);
   $('sph').querySelector('h2').textContent=m.label;$('sph').insertAdjacentHTML('afterbegin',plate(m.kind));const s=$('mksr');if(s)s.textContent=m.label;
-  {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn go" data-snd="save">Save spot</button>':'<button type="button" class="btn go" data-mk="go">'+mkSvg(GOP)+'Go</button>';if(g)g.insertAdjacentHTML('afterbegin',b);else $('mkbox').insertAdjacentHTML('afterend','<div class="go1">'+b+'</div>')}
+  {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn go" data-snd="save">'+mkSvg(ICN.spot)+'Save spot</button>':'<button type="button" class="btn go" data-mk="go">'+mkSvg(GOP)+'Go</button>';if(g)g.insertAdjacentHTML('afterbegin',b);else $('mkbox').insertAdjacentHTML('afterend','<div class="go1">'+b+'</div>')}
   $('mkbox').innerHTML=(m.sent?'':(m.kept===false?'<p class="mkbad"><b>Not saved.</b> '+mkStay(m)+' <button type="button" class="qbtn" data-mk="again">Try again</button></p>':'')+
     '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+ringHtml)+
     `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`;if(!m.sent)ringSync(m)}
@@ -154,7 +154,7 @@ async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastSho
 // focus: the keyboard goes to the box (a tap on Saved).
 // A spot saved in one tap has no name of its own yet: "Spot saved", not "Other saved".
 const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
-function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;x.hidden=!m;b.textContent=m?'Saved':'Save spot';b.classList.toggle('go',!m);if(!m){x.innerHTML='';return}
+function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
   x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(focus)$('svnm').focus({preventScroll:true})}
@@ -177,7 +177,7 @@ function hoursKeep(id,m){try{const v=JSON.parse(localStorage.getItem('wiSpotName
 let barTm=0,VIRT=false,PTR=0;
 addEventListener('pointerdown',e=>{PTR=e.pointerType&&!(e.width===0&&e.height===0)?Date.now():0},true);
 addEventListener('click',e=>{VIRT=e.detail===0||Date.now()-PTR>3000},true);
-function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Send</button>':'';
+function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Share</button>':'';
   el.innerHTML=`<div class="tbr">${plate(o.k)}<div class="tbt" id="tbt" tabindex="-1"><b></b><small></small></div>${row}${o.undo?'<button type="button" class="btn" data-tb="undo">Undo</button>':''}${o.name?'<button type="button" class="btn" data-tb="name">Name it</button>':''}${o.again?'<button type="button" class="btn" data-tb="again">Try again</button>':''}${VIRT||o.bad?'<button type="button" class="btn" data-tb="x">Close</button>':''}</div>`;
   el.querySelector('b').textContent=o.h;el.querySelector('small').textContent=o.s||'';
   barShow('said',()=>{clearTimeout(barTm);el.onclick=null;if(!$('spot').hidden)return;if(MKSEL){MKSEL='';marksDraw()}pinAt=null});
@@ -185,7 +185,7 @@ function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=
   $('tbt').focus({preventScroll:true});
   if(!o.bad&&!VIRT){const tick=()=>{const a=document.activeElement;if(dlg||a!==$('tbt')&&el.contains(a)){barTm=setTimeout(tick,1000);return}const had=el.contains(a);barHide();if(had&&$('mark').getClientRects().length)$('mark').focus({preventScroll:true})};barTm=setTimeout(tick,10000)}}
 // Said of a spot the phone didn't keep. Send only where a link opens (Wisconsin).
-const mkStay=m=>'It stays on the map until you close it.'+(linkIn(m.lat,m.lon)?' Send it to yourself to keep it.':'');
+const mkStay=m=>'It stays on the map until you close it.'+(linkIn(m.lat,m.lon)?' Share it with yourself to keep it.':'');
 const unsaved=(m,e)=>saidBar({k:m.kind,h:`${m.label} isn’t saved`,s:`${markWhy(e).replace(/^./,c=>c.toUpperCase())}. ${mkStay(m)}`,again:()=>markAgain(m),...(linkIn(m.lat,m.lon)?{send:()=>sendSpot(m,$('mark'))}:{}),bad:true});
 // A bar still open is closed first (its end drops its own spot's selection).
 const markSelect=m=>{if(BAR)barHide();MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};pinDue=Date.now();marksDraw()};
@@ -249,7 +249,7 @@ const mkWeak=y=>`GPS is only good to ±${y} yd here. Wait in the open for a bett
 let MKL='',MKY=0;
 function markAcc(acc,live){const y=Math.round(acc*YD),k=y>MK_ROUGH?'rough':y>MK_WEAK?'weak':'good';if(live&&k===MKL&&(k==='good'||Math.abs(y-MKY)<10))return;
   const keep=live&&k===MKL;MKL=k;MKY=y;if(keep&&k==='weak'){$('markacc').textContent=mkWeak(y);return}
-  if(y>MK_ROUGH)markNote(`Your phone is only sharing a rough location, good to ±${y.toLocaleString('en-US')} yd. Turn on Precise Location, wait in the open, or use the cross-hair. You can also mark it now and move it later.`,true,[ACT_X,ACT_R]);
+  if(y>MK_ROUGH)markNote(`Your location is rough (±${y.toLocaleString('en-US')} yd). Turn on Precise Location or use the cross-hair.`,true,[ACT_X,ACT_R]);
   else if(y>MK_WEAK)markNote(mkWeak(y),true,[ACT_R]);
   else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
@@ -313,7 +313,7 @@ async function nameSave(){const m=NAMING&&markBy(NAMING.id);if(!m||MKBUSY)return
 $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();nameSave()}});
 
 // ---- the My spots panel: nearest first with a position, else the newest first ----
-const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one or share a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
+const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you share one or a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
 function marksList(){goCheck();bkList();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
@@ -322,9 +322,9 @@ function marksList(){goCheck();bkList();const box=$('mklist');box.textContent=''
   const fx=fixOk(),l=[...MARKS].sort(fx?(a,b)=>ydOf(a)-ydOf(b):(a,b)=>b.t-a.t),ul=document.createElement('ul');ul.className='mklist';
   if(fx&&Date.now()-FIX.t>12e4)p(`Distances are from where you were ${Math.round((Date.now()-FIX.t)/6e4)} min ago.`);
   for(const m of l){const li=document.createElement('li');li.innerHTML=`<button type="button" data-id="${esc(m.id)}">${plate(m.kind)}<span><b></b><small></small></span></button>`;
-    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.innerHTML=mkSvg(GOP)+'Go';li.append(g)}
+    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.textContent='Go';li.append(g)}
     li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+PLACES[nearest(m.lat,-m.lon)][0];
-    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.innerHTML=mkSvg('M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2')+'Hours';li.append(a)}ul.append(li)}
+    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.textContent='Hours';li.append(a)}ul.append(li)}
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
 $('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
   if(e.target.closest('[data-mkread]')){marksLoad();return}const g=e.target.closest('button[data-go]'),t=g&&markBy(g.dataset.go);if(t){goStart(t);return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
