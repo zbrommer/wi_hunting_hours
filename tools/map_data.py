@@ -3333,8 +3333,8 @@ def arcgis(url, where, fields, bbox, tries=None, timeout=120):
         out += feats
         if len(feats) < page and not d.get("exceededTransferLimit") and not d.get("properties", {}).get("exceededTransferLimit"):
             return out
-        if not feats:
-            return out
+        if not feats:   # it says there are more but sends none: an unfinished read, never the whole layer
+            raise Fail("the map service says it has more shapes but sent none")
         off += len(feats)
 
 

@@ -22926,6 +22926,12 @@ def check_dnr2():
         for code in (401, 403, 404, 498, 499):
             check(read([], then=err(code))[1] == 2, f"DNR2: error {code} (gone or not allowed) is tried twice, not for minutes")
         check(read([], then=b'{"features": []}') == (0, 1), "DNR2: an empty list of shapes is an empty layer, asked once")
+        # A page without shapes that still says there are more is an unfinished read, not the end of the layer.
+        for more in ({"exceededTransferLimit": True}, {"properties": {"exceededTransferLimit": True}}):
+            page = json.dumps({"features": [{"properties": {}, "geometry": None}], **more}).encode()
+            got = read([page], then=json.dumps({"features": [], **more}).encode())
+            check(got[1] == 2 and "more shapes" in str(got[0]), f"DNR2: an empty page that says there are more fails the read: {got}")
+            check(read([page]) == (2, 2), f"DNR2: a page that says there are more is followed by the next one: {read([page])}")
         got = read([], then=err(400))[0]
         check('400 "Invalid or missing input parameters."' in got, f"DNR2: the log has the service's own code and message: {got}")
         got = read([], then=err(500, "No https://gis.example.test/arcgis/rest/x?token=1 at gis.example.test/arcgis\n::error::x " + "y" * 300))[0]

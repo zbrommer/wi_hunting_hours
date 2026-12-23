@@ -159,7 +159,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## CWD stations (IN2)
 
-`check_dnr2()` (made-up answers, no network): a map service answer that is an error body, isn't JSON or has no list of shapes is asked again (`ask()`), fails in a few minutes when it never gets better, is never an empty layer, and the log line has the service's code and message but no address.
+`check_dnr2()` (made-up answers, no network): a map service answer that is an error body, isn't JSON or has no list of shapes is asked again (`ask()`), fails in a few minutes when it never gets better, is never an empty layer, an empty page that says there are more shapes fails the read, and the log line has the service's code and message but no address.
 
 `check_la2()` (made-up shapes, no network): leases and closed areas read on every build (`docs/map-data.md`, Leases and closed areas): only an FWS status of exactly No adds a closed area; no contact or title field is requested; an ended lease goes; a service that fails or is half loaded keeps the cached copy and its date; a lower count is used, with a warning, by a county without a copy; an answer without its list of shapes is an error for every layer; a missing FWS answer never fails a county. DNR1: a layer with a new `LAYER_REV` is read again alone and never taken from the old copy; a copy over 30 days old isn't used; a half-read copy leaves no folder for GitHub to save; the failure line has the layer and the host, never the address; each `LAYERS` row is pinned with its number.
 
