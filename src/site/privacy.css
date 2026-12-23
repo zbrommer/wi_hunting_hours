@@ -1,6 +1,6 @@
 /* /privacy.html: the four lines at the top, then the long parts as rows (privacy.js folds them) and the short ones in the open. */
 .sum li{padding:12px 0;border-top:1px solid var(--line)}.sum li:first-child{border-top:0;padding-top:0}.sum+p{margin-top:4px}
-summary>h2{margin:0}details>p,details>ul{padding-bottom:12px}
+section p{overflow-wrap:anywhere}summary>h2{margin:0}details>p,details>ul{padding-bottom:12px}
 /* Paper: every word, also where the browser prints without telling the page. */
 @media print{summary>svg{display:none}}
 @media print{details::details-content{content-visibility:visible;block-size:auto}}
