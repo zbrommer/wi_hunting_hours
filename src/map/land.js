@@ -449,6 +449,17 @@ const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>
 function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
   return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
     u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}
+// "Zoom in to check exact boundaries." (QA MB3): below LINE_Z a finger covers far more than the pixel that is read (7 m at zoom 13, 53 m at zoom 10), so it stands under the land
+// where another kind of land, or none that the tile has, lies within LINE_PX of the tap. landKey: what makes a kind; a road or water parcel is none, more of the same land isn't another.
+const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
+function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${hatchLine(q.name)?q.name:''}`;
+  return l!=='hit-parcel'?l:k!=='nocode'&&['gap','row','water'].includes(phKind(q.pid))?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
+function lineNear(p,hits,mo){const got=hits.filter(f=>LINE_L.includes(f.layer.id)),r=LINE_PX,box=[[p.x-r,p.y-r],[p.x+r,p.y+r]],here=new Set(got.map(landKey)),own=new Set(got.map(f=>(f.properties||{}).pid)),pt=mo&&!here.has('lot mfl-open '),
+    over=[...here].filter(k=>k&&!k.startsWith('lot ')),near=map.queryRenderedFeatures(box,{layers:LINE_L});
+  // An open MFL point: it opens its own lot only, so any other lot is another kind; and one near by that isn't the spot's.
+  if(near.some(f=>{const k=landKey(f);return k&&(!here.has(k)||pt&&f.layer.id==='hit-parcel'&&!own.has(f.properties.pid))})||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length)return true;
+  // The end of a layer that lies over the lots; and below LOTZ a place with no lot, as small ones are left out there.
+  return [-r,0,r].some(x=>[-r,0,r].some(y=>{if(!x&&!y)return false;const g=map.queryRenderedFeatures({x:p.x+x,y:p.y+y},{layers:LINE_L}),ks=g.map(landKey);return over.some(k=>!ks.includes(k))||map.getZoom()<LOTZ&&!g.some(f=>f.layer.id==='hit-parcel')}))}
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -548,8 +559,7 @@ function landHtml(lat,lng){
   // OFF1: "No parcel here" only from a loaded overlay source, or with the spot's own tile on the map (tin): a tile still on its way to the map answers nothing.
   else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
-  // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
-  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
+  const near=map.getZoom()<LINE_Z&&lineNear(p,got,mo)?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
   // A parcel there, but a county's land isn't in (landGap): the closed areas, then that, then the owner; nothing about the land itself (nor "Hunting isn’t closed by this area": another one could be missing), and no kind counted.
   if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;

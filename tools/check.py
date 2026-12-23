@@ -4923,8 +4923,8 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
 check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
-check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
-      "map page: land results below z12 add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
+check("map.getZoom()<LINE_Z&&lineNear(p,got,mo)?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "const LINE_Z=14,LINE_PX=15," in mp_src and "own=ownerHtml(pid,cls,trl)" in _lh,
+      "map page: land results below z14 near another kind of land add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
@@ -30545,6 +30545,41 @@ console.log(JSON.stringify(r));"""
 
 
 timed(check_la1)
+
+
+def check_near1():
+    """MB3: "Zoom in to check exact boundaries" below zoom 14, only where another kind of land lies within 15 pixels of the tap."""
+    if not node:
+        check(False, "MB3: Node is needed for the land card near a line")
+        return
+    js = lambda src: _pl4_pre(src) + r"""
+const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),SAY='Zoom in to check exact boundaries.',big=f=>({...f,half:1e5}),ST=big(PA('state')),DN=big(D()),CL=at=>hit('closed',{name:'REFUGE',entry:'N'},at),PRV=at=>PA(null,'035000000002',at);
+// Every real tap has a deer unit under it too: its line is no other kind of land.
+const go=(z,hs)=>{Z=z;HITS=[...hs,hit('dmu',{unit:'201',zone:'Zone A'})];LANDK=null;for(let q=PZ;q<=TILEZ;q++)ovMark(GEN,'035',q+'/'+tileXY(LNG0,LAT0,q).join('/'),true);return landHtml(LAT0,LNG0)};
+for(const z of [10,11.9,12,12.9,13,13.9]){Z=z;const n='z'+z+' ',m=10*mpp(),far=20*mpp(),y=(w,hs)=>{const h=go(z,hs);t(n+w+': says it',h.includes(SAY)&&h.includes('data-zoomin'))},no=(w,hs)=>t(n+w+': does not',!go(z,hs).includes(SAY));
+  no('DNR land all around',[ST,DN]);no('private land all around',[big(PRV())]);no('the private lot is 20 pixels off',[ST,DN,PRV([far,0])]);no('private land, another private lot near by',[big(PRV()),PA(null,'035000000003',[m,0])]);
+  no('DNR land, a road near by',[ST,DN,PA(null,'035ROW',[m,0])]);no('open MFL land, more of it near by',[big(PA('mfl-open')),PA('mfl-open','035000000003',[m,0])]);
+  y('DNR land, a private lot near by',[ST,DN,PRV([m,0])]);y('private land, a state lot near by',[big(PRV()),PA('state','035000000003',[0,-m])]);y('county forest, a closed area near by',[big(PA('cfl')),big(hit('cfl',{name:'TEST'})),CL([m,0])]);
+  y('in a closed area, a stricter one near by',[ST,DN,big(hit('closed',{name:'MILD',entry:'Y',rest:'No motor vehicles. Archery hunting only.'})),CL([m,0])]);y('DNR land, a part without hunting near by',[ST,DN,hit('dnr',{...HQ,ease:'1121'},[m,0])]);
+  y('on a road, a private lot near by',[big(PA(null,'035ROW')),PRV([m,0])]);y('private land, a lot with no county number and a state class near by',[big(PRV()),PA('state','999123456',[m,0])]);
+  y('the lease ends near by, on the same lot',[big(PRV()),{...hit('vpa',{prog:'VPA',rec:'9'}),half:m}]);no('the lease goes on all around',[big(PRV()),big(hit('vpa',{prog:'VPA',rec:'9'}))]);
+  if(z<11)y('private land, an open-lands point near by, too far to be its own',[big(PRV()),MF('O',m,0)]);y('open by a point, another private lot near by',[big(PA(null)),MF('O',5,0),PRV([m,0])]);
+  (z<13?y:no)('a place with no lot near by (small ones are left out below zoom 13)',[{...PA('county'),half:m}])}
+for(const z of [14,15,16.9])Z=z,t('z'+z+' DNR land, a private lot near by: not said',!go(z,[ST,DN,PRV([10*mpp(),0])]).includes(SAY));
+console.log(JSON.stringify(r));"""
+    muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
+            "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['gap','row','water'].includes(phKind(q.pid))?'':`lot", "['gap','water'].includes(phKind(q.pid))?'':`lot"),
+            "the end of a layer": ("over.some(k=>!ks.includes(k))||", ""), "no lot there": ("map.getZoom()<LOTZ&&!g.some", "false&&!g.some"), "a point near by": ("||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length", ""),
+            "a point opens every lot": ("pt=mo&&!here.has('lot mfl-open ')", "pt=false"), "what a closed area says": ("closedState(q)?'closed '+closedState(q)+' '+q.name:''", "'closed'"), "what the DNR's code says": ("`dnr ${q.ease} ", "`dnr "), "a deer unit counts": ("LINE_L=HIT.filter(l=>l!=='hit-dmu')", "LINE_L=HIT")}
+    for k, (a, _) in muts.items():
+        check(mp_src.count(a) == 1, f"MB3 mutant '{k}' no longer applies (update it)")
+    runs = node_many(node, [js(mp_src)] + [js(mp_src.replace(a, b, 1)) for a, b in muts.values()])
+    check(runs[0][0] == 0 and runs[0][1].strip() == "[]", f"MB3: 'Zoom in to check exact boundaries' near another kind of land, below zoom 14: {runs[0][1][:700]} {runs[0][2][:300]}")
+    for k, (rc, so, se) in zip(muts, runs[1:]):
+        check(rc == 0 and so.startswith("[") and so.strip() != "[]", f"MB3 mutant '{k}' was not caught: {so[:200]} {se[:200]}")
+
+
+timed(check_near1)
 
 
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
