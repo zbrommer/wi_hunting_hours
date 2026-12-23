@@ -20,10 +20,11 @@ SITE = "https://wishootinghours.com/"
 
 
 def home_src() -> str:
-    """src/template.html with the parts it shares with the plain pages (src/site/): head script, style, header and the notice at the bottom."""
+    """src/template.html with the parts it shares with the plain pages: head script, style, header and the notice at the bottom (src/site/), and which seasons are open (src/seasons.js)."""
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     for k, v in (("__SITE_HEAD__", site_pages.src("head.html").replace("__ROOT__", "")), ("__SITE_CSS__", site_pages.src("site.css")),
-                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice())):
+                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice()),
+                 ("__SEASONS_JS__", (ROOT / "src" / "seasons.js").read_text(encoding="utf-8").rstrip())):
         if t.count(k) != 1:
             sys.exit(f"src/template.html: {k} must be there once")
         t = t.replace(k, v)
@@ -322,9 +323,9 @@ def home_page(ctx: dict, live: list) -> str:
                                   f" (they matched the {ctx['charts'][-1]} charts to within a minute) and are marked “Estimated”.")
     t = t.replace("__EST__", json.dumps([str(y) for y in ctx["estimated"]]))
     t = t.replace("__DATA__", json.dumps(ctx["data"], separators=(",", ":")))
-    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields.
-    seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields. Its lists leave out the rows with "only" (`mine`): they are for the number of seasons open on /seasons/ (OPEN1).
+    seasons = site_pages.season_table()
+    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am", "closed_counties", "hours", "only")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))

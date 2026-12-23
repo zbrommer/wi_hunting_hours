@@ -181,7 +181,9 @@ function hoursKeep(id,m){try{const v=JSON.parse(localStorage.getItem('wiSpotName
 // keyboard or a screen reader is in it (virt: opened without a finger or mouse, which also gets a Close), nor when it says a
 // spot wasn't saved.
 let barTm=0,VIRT=false,PTR=0;
-addEventListener('pointerdown',e=>{PTR=e.pointerType&&!(e.width===0&&e.height===0)?Date.now():0},true);
+addEventListener('pointerdown',e=>{PTR=e.pointerType&&!(e.width===0&&e.height===0)?Date.now():0;if(PTR)document.documentElement.classList.add('fing')},true);
+// fing (page.css): the last thing used was a finger or the mouse. Typing in a box, or Return there, doesn't end it: a phone's keyboard is no sign of one.
+addEventListener('keydown',e=>{if(/^(?:Tab|Escape)$/.test(e.key)||!/^(?:INPUT|TEXTAREA)$/.test(e.target.tagName))document.documentElement.classList.remove('fing')},true);
 addEventListener('click',e=>{VIRT=e.detail===0||Date.now()-PTR>3000},true);
 function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Share</button>':'';
   el.innerHTML=`<div class="tbr">${plate(o.k)}<div class="tbt" id="tbt" tabindex="-1"><b></b><small></small></div>${row}${o.undo?'<button type="button" class="btn" data-tb="undo">Undo</button>':''}${o.name?'<button type="button" class="btn" data-tb="name">Name it</button>':''}${o.again?'<button type="button" class="btn" data-tb="again">Try again</button>':''}${VIRT||o.bad?'<button type="button" class="btn" data-tb="x">Close</button>':''}</div>`;
