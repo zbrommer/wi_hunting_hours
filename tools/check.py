@@ -17395,7 +17395,7 @@ def s1b_node(tp, sh):
             "const wiApp=true;let region='N',setAlert=0;\n"
             + "\n".join(cut(sh, a, "\n") for a in ("const ZONES=[", "const fmt=", "const plain=", "const addDays=", "const sname=", "const TEAL=")).replace("const ZONES=[", "const ZONES=" + json.dumps([{"z": z} for z in "ABCDEF"]) + ";", 1)
             + "\nconst load=()=>{\n" + cut(tp, "const KINDS={", "\nconst PLACES=") + "\n" + cut(sh, "const teal=", "\n") + "\n"
-            + cut(tp, "let zone='E',place=''", "\n// Top-bar countdown") + "\n" + cut(tp, "const esc=s=>", "\n")
+            + cut(tp, "let zone='E',place=''", "\n// Countdown (HTML)") + "\n" + cut(tp, "const esc=s=>", "\n")
             + "\nconst get=()=>[331,kind==='big'?1204:1184],countEv=p=>COUNTS.push(p),renderZones=()=>{},render=()=>{};\n"
             + cut(tp, "const closeAs=", '// "Opens next", under') + cut(tp, "function setHunt(k){", "\n$('kinds')")
             + "\nreturn {hunt,kind,set:setHunt,teal,note:turkeyNote}};\n" + S1B_CASES)
