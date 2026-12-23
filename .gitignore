@@ -15,6 +15,8 @@ store/
 dist/map/data/
 # Map layers (imagery, terrain) are built in CI only (layers.yml) and published to S3: never commit them
 dist/map/layers/
+# The wind file is made in AWS every 3 hours (WX1): never commit it
+dist/map/wx/
 IDEAS.md
 .claude/settings.local.json
 # Agent git worktrees (parallel pilots): never commit

@@ -18562,6 +18562,10 @@ def check_na5():
     check("if (url.origin === location.origin && url.pathname.includes('/map/layers/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 6
           and sw.index("includes('/map/layers/')) return;") < sw.index("if (url.origin === location.origin) {"),
           "LY4: sw.js passes /map/layers/ straight to the network before any caching")
+    # WX1: the wind file too. A cached copy would outlive its 72 hours and an "off" file.
+    check("if (url.origin === location.origin && url.pathname.includes('/map/wx/')) return;" in sw
+          and sw.index("includes('/map/wx/')) return;") < sw.index("if (url.origin === location.origin) {"),
+          "WX1: sw.js passes /map/wx/ straight to the network before any caching")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check("<b>Saved map areas.</b>" in pv and "keeps no record of which places or parcels were looked up" in pv
           and "can’t be turned back into your IP address" in pv and "deleted if they haven’t been updated for 14 days" in pv
@@ -20063,6 +20067,11 @@ def check_s77():
           and _sd.plan({"map/layers/index.json": "a", "map/index.html": "b"}, {"map/layers/x.pmtiles": "c"}) == (["map/index.html"], [])
           and _sd.invalidation_paths(["map/layers/index.json"]) == [],
           "S77: site_deploy.py EXCLUDE has map/layers/ (the site deploy never puts, deletes or invalidates there)")
+    check("map/wx/" in _sd.EXCLUDE and _sd.excluded("map/wx/wi.bin") and _sd.excluded("map/wx")
+          and _sd.plan({"map/wx/wi.bin": "a", "map/index.html": "b"}, {"map/wx/wi.bin": "c", "map/wx/old.bin": "d"}) == (["map/index.html"], [])
+          and _sd.invalidation_paths(["map/wx/wi.bin"]) == []
+          and re.search(r"^dist/map/wx/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M),
+          "WX1: site_deploy.py EXCLUDE has map/wx/ (the wind job's folder) and .gitignore lists it")
     check(re.search(r"^dist/map/layers/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M),
           "S77: .gitignore lists dist/map/layers/ (layers are built in CI only)")
     try:
@@ -23584,7 +23593,7 @@ await fresh('');HOLD='/map/vendor/gl-1.js';get('/map/vendor/gl-1.js').catch(()=>
 // An older worker's cache has the same name: taking over drops other caches only.
 await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
-for(const u of ['/map/data/manifest.json','/map/layers/index.json','/api/names/x'])t('data, layers and names never pass through',get(u)===null);
+for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
     muts = {
