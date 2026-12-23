@@ -4318,6 +4318,18 @@ for(const [q,d,k,lead] of [
   FAKE=d;t('window '+d+' '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);if(lead)t('window lead '+d+' '+closedLead(q),closedLead(q)===lead);
   t('window never open '+d,!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))));
   t('window explicit today '+d,closedState(q,d)===k)}
+// CZ2: the refuges whose rule allows gun and muzzleloader deer hunting, by the DNR's own links as the tiles carry them (30 of NR 11.05 to 11.07, Dec 23 2026):
+// said for 28; Horicon Marsh (the DNR's dates aren't the rule's) and Meadow Valley (its link names no paragraph) read as before. Never open, never softer than 'no' outside the rule's own words.
+const LG='https://docs.legis.wisconsin.gov/',RD=[['document/administrativecode/NR%2011.05(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.05(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.05(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2m)(a)','Jan 1 - Dec 31'],['document/administrativecode/NR%2011.06(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(5)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(6)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(7)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.07(1)(a)'],['document/administrativecode/NR 11.07(10)(a)'],['document/administrativecode/NR%2011.07(11)(a)'],['document/administrativecode/NR%2011.07(12)(a)'],['document/administrativecode/NR%2011.07(13)(a)'],['document/administrativecode/NR 11.07(14)(b)'],['document/administrativecode/NR%2011.07(15)(a)'],['document/administrativecode/NR%2011.07(1m)'],['document/administrativecode/NR%2011.07(2)(a)'],['document/administrativecode/NR%2011.07(3)(a)'],['document/administrativecode/NR 11.07(4)'],['document/administrativecode/NR 11.07(5)(a)'],['document/administrativecode/NR 11.07(6)(a)'],['document/administrativecode/NR%2011.07'],['document/administrativecode/NR 11.07(8)(a)'],['code/admin_code/nr/001/11/ii/07/9/a'],['document/administrativecode/NR 11.07(9)(b)'],['code/admin_code/nr/001/11/ii/07/9/c'],['document/administrativecode/NR%2011.07(9)(d)']].map(([a,c])=>({name:'X',entry:'L',rest:RF,closed:c||'Sep 1 - Nov 30',auth:LG+a})),
+  ALLOW=n=>`The refuge rule (NR 11.${n}) allows ${n==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. It names no other deer season.`;
+t('cz2 count',RD.length===30&&RD.filter(refugeDeer).length===28&&REF_DEER.size===28);
+for(const q of RD){const n=refugeDeer(q),a=q.auth,x=n&&(/11(?:\.|\/ii\/)(0[567])/.exec(a)||[])[1];t('cz2 section '+a,n===x||!n&&/11\.07$|2m/.test(a));
+  FAKE='2026-10-15';t('cz2 in the refuge dates '+a,closedState(q)===(n?'except':'no')&&closedLead(q)===(n?`No entry or hunting here now, until ${n==='07'?'Nov 30':'Dec 31'}. (Refuge Sep 1–${n==='07'?'Nov 30':'Dec 31'}.) `+ALLOW(n):/2m/.test(a)?'No hunting here. No public entry.':'No entry or hunting here now, until Nov 30. (Refuge Sep 1–Nov 30.)'));
+  FAKE='2026-07-15';if(!/2m/.test(a))t('cz2 outside them '+a,closedState(q)==='restricted'&&closedLead(q)===`Refuge Sep 1–${/11\.07|\/07\//.test(a)?'Nov 30':'Dec 31'}: no entry or hunting then.${n?' '+ALLOW(n):''} Check the rules below. Limited entry.`);
+  t('cz2 never open '+a,!/open/i.test(closedLead(q)));
+  for(const d of [{entry:'N'},{entry:'Y'},{closed:'Jan 1 - Dec 31'},{closed:'Sep 1 - Oct 31'},{rest:RF+', rookeries'},{auth:a.replace('docs.legis','docs.example')},{auth:a.replace(/0[567]/,'04')},{auth:LG+'document/administrativecode/NR%2011.07(20)(a)'},{auth:undefined,url:a}])t('cz2 changed '+a+JSON.stringify(d),refugeDeer({...q,...d})===''&&!closedLead({...q,...d}).includes('allows'))}
+FAKE='2026-10-15';{const d=dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},'except');t('cz2 the DNR card under it',d.includes('No entry or hunting here now, except as the refuge rule above says.')&&d.includes('lc stop')&&!/open to hunting/i.test(d))}
+t('cz2 a full closure over it wins',CZ_RANK.no>CZ_RANK.except&&CZ_RANK.except>CZ_RANK.restricted&&Object.keys(CZ_RANK).every(k=>!k||CZ_LINE[k]));
 FAKE='2026-07-15';
 t('mbc2b no firearms lead not on timed bans',!closedLead({entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'}).includes('no firearms'));
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
@@ -28385,6 +28397,36 @@ const NOSOFT=l=>!Object.values(DNR_SOFT).some(x=>l.includes(x)),SAME=l=>l.includ
 const PRIV=l=>l.includes(HEDGE)&&strip(l).includes(strip(LEAD))&&!OPEN.test(l);
 """)
 
+
+def check_cz2():
+    """CZ2: the "Closed / restricted" hatch leaves out the areas that close no hunting (hatched(), src/map/land.js), and only
+    those, judged by the vendored MapLibre's own filter compiler (a filter it refuses would leave the page without its map)."""
+    m = mp_src
+    a, b = m.index("const NOTHUNT="), m.index("const REF_DEER=")
+    check("{id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',filter:hatched()," in m, "CZ2: the closed-area hatch uses hatched()")
+    if not node:
+        return
+    js = r"""const ml=require('fs').readFileSync(process.env.ML,'utf8'),K=';class to extends bt{constructor(',w=globalThis,r=[];
+if(ml.split(K).length!==2)throw new Error('MapLibre changed: find its featureFilter again');
+w.window=w.self=w;w.document={createElement:()=>({getContext:()=>null,style:{}}),documentElement:{style:{}},addEventListener(){}};w.matchMedia=()=>({matches:false});URL.createObjectURL=()=>'blob:x';
+const M=new (require('module'))('ml');M._compile(ml.replace(K,';globalThis.FF=yi'+K),'ml.js');
+const val=v=>v!=null&&String(v).trim()!=='';
+/*CODE*/
+const f=FF(hatched()),A='Jan 1 - Dec 31',N=['Marten protection area','Beaver/otter closed area','Quiet area zone'];
+const on=p=>f.filter({zoom:12},{type:3,properties:p,geometry:[]});
+for(const rest of N)for(const entry of ['Y','y',undefined])if(on({entry,rest,closed:A}))r.push('hatched: '+rest+' '+entry);
+for(const p of [{},{entry:'N'},{rest:'No hunting'},...N.flatMap(rest=>[{entry:'L',rest,closed:A},{entry:'N',rest,closed:A},{entry:'?',rest,closed:A},{entry:'Y',rest},{entry:'Y',rest,closed:'Sep 1 - Nov 30'},{entry:'Y',rest:rest+'; no hunting',closed:A}]),
+  ...Object.keys(CZ_RULE).filter(k=>CZ_RULE[k][0]).map(k=>({entry:'Y',rest:k.split('|')[0],closed:k.split('|')[1]}))])if(!on(p))r.push('not hatched: '+JSON.stringify(p));
+let bad=0;try{FF(['any',['nope',1]])}catch(e){bad=1}if(!bad)r.push('MapLibre took a broken filter');
+console.log(JSON.stringify(r));""".replace("/*CODE*/", m[a:b])
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "cz2.js"
+        f.write_text(js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ML": str(ROOT / "src" / "map" / "vendor" / "maplibre-gl.js")})
+    check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"CZ2: hatch filter tests failed: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:400]}")
+
+
+timed(check_cz2)
 
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""

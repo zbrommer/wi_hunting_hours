@@ -122,20 +122,30 @@ const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't
   // The DNR's name for these says less than its rule: every animal, not only waterfowl.
   ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, except deer in the gun and muzzleloader deer seasons (NR 11.14).']};
 const closedRule=q=>/^Y?$/i.test(String(q.entry||'').trim())?CZ_RULE[`${val(q.rest)?q.rest:''}|${val(q.closed)?q.closed:''}`]:undefined;
+// The map's hatch (style()) leaves out the areas that close no hunting: any other entry code, dates or text is still hatched.
+const hatched=()=>['any',['!',['in',['upcase',['coalesce',['get','entry'],'']],['literal',['Y','']]]],
+  ['!',['in',['concat',['coalesce',['get','rest'],''],'|',['coalesce',['get','closed'],'']],['literal',Object.keys(CZ_RULE).filter(k=>!CZ_RULE[k][0])]]]];
+// CZ2: refuges whose rule lets people in to hunt deer in the gun and muzzleloader seasons (NR 11.05, 11.07) and to trap (NR 11.06), each read in the rule on
+// Dec 23, 2026. Only where the DNR's own rule link names that one refuge's paragraph ('079d' = NR 11.07 (9)(d)) and its dates are the rule's. Horicon Marsh
+// (NR 11.06 (2m): the DNR's dates aren't the rule's) and Meadow Valley (its link names no paragraph) read as before.
+const REF_DEER=new Set('051a 053a 054a 061a 062a 063a 064a 065a 066a 067a 071a 071m 072a 073a 074 075a 076a 078a 079a 079b 079c 079d 0710a 0711a 0712a 0713a 0714b 0715a'.split(' '));
+function refugeDeer(q){const m=/^https:\/\/docs\.legis\.wisconsin\.gov\/(?:document\/administrativecode\/NR(?:%20| )11\.|code\/admin_code\/nr\/001\/11\/ii\/)(0[567])([\w()\/]+)$/.exec(String(q.auth||'').trim());
+  return !!m&&REF_DEER.has(m[1]+m[2].replace(/\W/g,''))&&String(q.entry||'').trim().toUpperCase()==='L'&&q.rest==='No entry wildlife refuge'&&q.closed===(m[1]==='07'?'Sep 1 - Nov 30':'Sep 1 - Dec 31')?m[1]:''}
 function closedState(q,today){const c=closedRule(q);if(c)return c[0];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today);
-  return e==='N'||r.no||r.now?'no':r.about?'restricted':'other'}
-const CZ_RANK={'':0,other:1,restricted:2,no:3};
+  return e==='N'||r.no?'no':r.now?refugeDeer(q)?'except':'no':r.about?'restricted':'other'}
+const CZ_RANK={'':0,other:1,restricted:2,except:3,no:4};
 function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
-    nw=r.now,lt=r.later,ne=x=>x.ref||x.en;
-  if(k==='no')return e==='N'||r.no?'No hunting here. '+(e==='N'||r.entry?ENTRY.N:'Closed to hunting.')
-    :(ne(nw)?'No entry or hunting here now':'No hunting here now')+`, until ${MONS[nw.w[2]-1]} ${nw.w[3]}. (${nw.ref?'Refuge':ne(nw)?'Closed':'Closed to hunting'} ${winTxt(nw.w)}.)`;
-  if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then. Check the rules below.`
+    nw=r.now,lt=r.later,ne=x=>x.ref||x.en,rd=refugeDeer(q),
+    ex=rd?` The refuge rule (NR 11.${rd}) allows ${rd==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. It names no other deer season.`:'';
+  if(k==='no'||k==='except')return e==='N'||r.no?'No hunting here. '+(e==='N'||r.entry?ENTRY.N:'Closed to hunting.')
+    :(ne(nw)?'No entry or hunting here now':'No hunting here now')+`, until ${MONS[nw.w[2]-1]} ${nw.w[3]}. (${nw.ref?'Refuge':ne(nw)?'Closed':'Closed to hunting'} ${winTxt(nw.w)}.)${ex}`;
+  if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then.${ex} Check the rules below.`
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
 function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth),c=closedRule(q),l0=esc(closedLead(q,today)),soft=c&&!c[0];return `<div class="lc${soft?'':' stop'}"><p><b>${c&&c[1]||`Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}`}</b></p>`+[soft?l0:warnTxt(l0),!c&&val(q.rest)?'Restrictions: '+esc(q.rest):'',!c&&val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
-const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
+const CZ_LINE={no:'No hunting here: closed area (see above).',except:'No entry or hunting here now, except as the refuge rule above says.',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
 // PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data), so the
 // DNR card is judged against the tax parcels at the tap before it can read open. dnrVerdict(q, under, near, ok, mfl, agree)
 // per DNR unit (PL4d: and per county forest unit, agree = CFL_AGREE; DNR units use DNR_AGREE): under = the parcels under the tap (the panel's order), near = the parcels within NEAR_M of it (parcelEvidence, from
