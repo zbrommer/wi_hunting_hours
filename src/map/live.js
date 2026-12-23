@@ -12,7 +12,7 @@
 const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_STILL=1e4,LV_STEADY=1e4,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
-  LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
+  LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',LV_SLOW='Any map saved on your phone couldn’t be opened. Reload the page to try again.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
 let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLB=null,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
@@ -140,7 +140,7 @@ function mePoint(){if(!ME)return;const h=facing(FIX);ME.h.hidden=h===null;if(h!=
 function liveDraw(){cmpSync();const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
   if(f&&map){if(!ME)ME=meMake();ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);mePoint();ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
   meHead();goDraw();goLine();hereBtn();liveBox();meaLive();
-  const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?aheadNote()||(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
+  const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?aheadNote()||(PLAIN?SLOWALL||SLOWC.size?LV_SLOW:LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
   if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc,true)}}}
 // A tap within 24 px of the dot.
 const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);return Math.hypot(q.x-p.x,q.y-p.y)<=24};
