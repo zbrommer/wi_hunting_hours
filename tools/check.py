@@ -4413,7 +4413,7 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
-check("mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+check("mh=[...new Set((real.length?real:[parcel]).flatMap(ptsOf))],mp=mflLines(mh," in mp_src and "ptsOf=x=>pts.filter(f=>mflHere(f,lat,lng,x));" in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
       and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
       and "'line-opacity':parcelOp()," in mp_src,
       "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
