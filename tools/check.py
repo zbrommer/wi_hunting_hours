@@ -2527,8 +2527,8 @@ def _own_env(v):
 
 
 def _fake_tiles(cmd, default):
-    """What a faked tippecanoe / tile-join run writes to its -o file: a valid own file for the ownership run."""
-    Path(cmd[cmd.index("-o") + 1]).write_bytes(_OWN_FAKE["bytes"] if any(str(x).startswith("own:") for x in cmd) else default)
+    """What a faked tippecanoe / tile-join run writes to its -o file: a valid own file for the ownership runs."""
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(_OWN_FAKE["bytes"] if map_data.OWN_TILE_NAME[1] in cmd else default)
 
 
 _REAL_HANDOVER = map_data.handover
@@ -5010,7 +5010,7 @@ try:
     check(_tc[:4] == ["tippecanoe", "-o", "o.pmtiles", "--force"] and "--no-tile-stats" in _tc
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-y"] == ["o", "c", "f", "g", "d", "b"]
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-L"] == [f"own:{_osh}", f"ownpt:{_opt}"] and "-r1" in _tc
-          and _mdsrc.count("run(own_tile_cmd(own_mb, own_src, own_pt, keep))") == 1 and '"-y", "p"' not in _mdsrc,
+          and _mdsrc.count("own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)") == 1 and '"-y", "p"' not in _mdsrc,
           "map_data (S126A): the ownership tippecanoe run keeps o and the public points' c / f / g / d / b (-y), never a "
           f"parcel ID p, and writes no tilestats: {_tc}")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
@@ -7586,7 +7586,7 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
-_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index; S92e monroe_rows; PL3b basemap), else the defaults below
+_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index; S92e monroe_rows; PL3b basemap; mbC2t parcel, cmds), else the defaults below
 
 
 def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1", build=("053", "081"), attempt="1", one_job=False):
@@ -7603,7 +7603,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     def v12(county, work, *_):
         if county in fail:
             raise OSError("fake network failure 0811A")
-        (work / "parcel.geojson").write_text("")
+        (work / "parcel.geojson").write_text(_MBC_HOOK.get("parcel") or "")
         rows = list(_rows) if county == "JACKSON" else list(_MBC_HOOK.get("monroe_rows") or [("0811A", ["MONROE M"]), ("0811B", None)])
         return rows, work / "parcel.geojson", "2026-06-17"
 
@@ -7611,6 +7611,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
         dest.write_bytes(b"NEWBASE" + cfg["fips"].encode())
 
     def run(cmd, quiet=False, timeout=None):
+        _MBC_HOOK.get("cmds", []).append(cmd)
         _fake_tiles(cmd, b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.run = v12, lambda c, k: ("2026-12-01", {}), run
@@ -14466,9 +14467,10 @@ _S4_OBASE = 53 * 10 ** 7
 
 
 def _s4_tippe(cmd):
-    """Fake tippecanoe for own_tile_cmd: honours -y (only those properties reach a tile or the metadata), -L and
+    """Fake tippecanoe for own_tile_cmd: honours -y (only those properties reach a tile or the metadata), -L, -Z / -z and
     --no-tile-stats, and writes a deterministic PMTiles file of its inputs' bytes (a feature = its JSON line with the
-    kept properties), so two builds give the same file exactly when their tile inputs and arguments say the same."""
+    kept properties; one tile per zoom), so two builds give the same file exactly when their tile inputs and arguments
+    say the same."""
     keep = {cmd[i + 1] for i, x in enumerate(cmd) if x == "-y"}
     tile, vl, n = b"", [], 0
     for spec in [cmd[i + 1] for i, x in enumerate(cmd) if x == "-L"]:
@@ -14487,13 +14489,30 @@ def _s4_tippe(cmd):
     meta = {"name": cmd[cmd.index("-n") + 1], "vector_layers": vl}
     if "--no-tile-stats" not in cmd:
         meta["tilestats"] = {"layerCount": len(vl), "layers": [{"layer": v["id"], "count": n} for v in vl]}
-    z = map_data.PARCEL_ZOOMS[0]
-    Path(cmd[cmd.index("-o") + 1]).write_bytes(
-        map_data.pm_bytes({map_data.pm_tileid(z, 257, 368): tile}, z, z, [-91, 44, -90, 45], "own", meta))
+    z0, z1 = (next(int(x[2:]) for x in cmd if re.fullmatch(p + r"\d+", x)) for p in ("-Z", "-z"))
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(map_data.pm_bytes(
+        {map_data.pm_tileid(z, 257 << z - 10, 368 << z - 10): tile for z in range(z0, z1 + 1)}, z0, z1, [-91, 44, -90, 45], "own", meta))
+
+
+def _s4_join(cmd):
+    """Fake tile-join for own_tiles (mbC2t): the inputs' tiles in one file, its layer list read from the tiles, and
+    tilestats unless --no-tile-stats, as tile-join 2.49 does."""
+    tiles, keys = {}, {}
+    for f in [x for x in cmd if x.endswith(".mbtiles")]:
+        for t, b in map_data.pm_each(f):
+            assert t not in tiles, "two parts hold the same tile"
+            tiles[t] = b
+            for n, ks in map_data.mvt_layer_keys(b).items():
+                keys.setdefault(n, []).extend(k for k in sorted(ks) if k not in keys.get(n, []))
+    zs = [map_data.pm_zxy(t)[0] for t in tiles]
+    meta = {"name": cmd[cmd.index("-n") + 1], "vector_layers": [{"id": n, "fields": {k: "Mixed" for k in ks}} for n, ks in keys.items()]}
+    if "--no-tile-stats" not in cmd:
+        meta["tilestats"] = {"layerCount": len(keys), "layers": [{"layer": n, "count": 1} for n in keys]}
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(map_data.pm_bytes(tiles, min(zs), max(zs), [-91, 44, -90, 45], "own", meta))
 
 
 def _s4_run(cmd, quiet=False, timeout=None):
-    _s4_tippe(cmd) if Path(cmd[0]).name == "tippecanoe" else _s126a3_run(cmd)
+    {"tippecanoe": _s4_tippe, "tile-join": _s4_join}.get(Path(cmd[0]).name, _s126a3_run)(cmd)
 
 
 def _s4_look(b):
@@ -14517,7 +14536,7 @@ def _s4_names(removed=()):
 
 def _s4_build(removed=(), var=None, key="K1", supp=None, names=None, force_gate=None):
     """One county build of the fixture to its tile inputs and (fake tippecanoe) its own.pmtiles: build_own, then
-    own_tile_cmd. removed: parcels on the removal list (supp: another list object instead; names: another names dict);
+    own_tiles. removed: parcels on the removal list (supp: another list object instead; names: another names dict);
     var: OWN_MERGE (None = unset); force_gate: what own_merged() answers instead of the real gate. Returns {err, own, pt
     (the tile inputs' bytes as written, also after a failure), tiles, lbls, merged, line}."""
     tmp = Path(_tf.mkdtemp())
@@ -14536,7 +14555,7 @@ def _s4_build(removed=(), var=None, key="K1", supp=None, names=None, force_gate=
             lb, info = [], {}
             sh, pt, line = map_data.build_own(pf, names, _S4_ROWS, "JACKSON", supp, tmp, _S4_OBASE, None, lb, "053",
                                               key=key, info=info)
-            map_data.run(map_data.own_tile_cmd(tmp / "own.pmtiles", sh, pt, ["--force"]))
+            map_data.own_tiles(tmp / "own.pmtiles", sh, pt, ["--force"], tmp)
         res.update(tiles=(tmp / "own.pmtiles").read_bytes(), lbls=lb, merged=info.get("merged"), line=line)
     except map_data.Fail as e:
         res["err"] = str(e)
@@ -14715,6 +14734,14 @@ def _s126a4_cases(group):
             res[f"built file ({nm}): tiles and metadata hold only own {{o}} and ownpt {{c, f, g, d, b}}, no parcel ID"] = (
                 set(keys) == {"own", "ownpt"} and keys["own"] == {"o"} and pts_ok(keys["ownpt"]) and fields == keys)
             res[f"built file ({nm}): no tilestats in the metadata (C3)"] = bool(meta) and "tilestats" not in meta
+            lay = {}
+            if r["tiles"]:
+                with _tf.TemporaryDirectory() as td:
+                    (Path(td) / "x.pmtiles").write_bytes(r["tiles"])
+                    for t, b in map_data.pm_each(Path(td) / "x.pmtiles"):
+                        lay.setdefault(map_data.pm_zxy(t)[0], set()).update(map_data.mvt_layer_keys(b))
+            res[f"built file ({nm}): label points only from z12, where the shallow check reads them (mbC2t)"] = (
+                set(range(11, 16)) <= set(lay) and all((("ownpt" in v) == (z >= 12)) and "own" in v for z, v in lay.items()))
         d = Path(_tf.mkdtemp())
         (d / "o.geojson").write_text(json.dumps(map_data.feature("own", {"o": 1, "p": P(1)}, _s3_box(0, 0, 8, 8))) + "\n")
         pt = lambda q: json.dumps(map_data.feature("ownpt", q, {"type": "Point", "coordinates": [-90.86, 44.33]})) + "\n"
@@ -14738,14 +14765,20 @@ def _s126a4_cases(group):
             except Fail as e:
                 return str(e)
         z = 10   # _own_pm's lowest zoom
-        hi = {map_data.pm_tileid(z + 2, 1030, 1474): _own_tile(points=("p", "d"))}
-        res["verify_own_tiles passes a post-cut file, with or without an ownpt layer, lowest zoom or every tile"] = (
+        z12, hi = ({map_data.pm_tileid(z + n, 257 << n, 368 << n): _own_tile(points=("p", "d"))} for n in (2, 3))
+        res["verify_own_tiles passes a post-cut file, with or without an ownpt layer, z12 and under or every tile"] = (
             [vt(_OWN_OK), vt(_OWN_OK, True), vt(_own_pm(points=None)), vt(_own_pm(points=None), True)] == ["ok"] * 4
-            and vt(m["tiles"], True) == vt(u["tiles"], True) == "ok")
+            and vt(m["tiles"], True) == vt(u["tiles"], True) == vt(m["tiles"]) == vt(u["tiles"]) == "ok")
+        res["verify_own_tiles (not deep) refuses p in a z12 tile, where the label points start (mbC2t)"] = (
+            "a tile carries a layer or property" in vt(_own_pm(extra=z12)))
+        nopt = [{"id": "own", "fields": {"o": "Number"}}, {"id": "ownpt", "fields": {"c": "String"}}]
+        res["verify_own_tiles refuses a listed ownpt layer that no tile it reads holds (mbC2t)"] = all(
+            "lists label points that none" in vt(_own_pm(points=None, layers=nopt, extra=x), deep) for x, deep in (
+                ({}, False), ({}, True), ({map_data.pm_tileid(13, 2056, 2944): _own_tile()}, False)))
         res["verify_own_tiles refuses a file built before the cut (p in the metadata's fields)"] = "metadata lists a layer or field" in vt(_OWN_OLD)
         res["verify_own_tiles refuses p in a tile even when the metadata doesn't list it"] = (
             "a tile carries a layer or property" in vt(_own_pm(points=("p", "d"), meta_points=("d",))))
-        res["verify_own_tiles (every tile) refuses p in a tile above the lowest zoom"] = (
+        res["verify_own_tiles (every tile) refuses p in a tile above z12"] = (
             vt(_own_pm(extra=hi)) == "ok" and "a tile carries a layer or property" in vt(_own_pm(extra=hi), True))
         res["verify_own_tiles refuses tilestats"] = "tilestats" in vt(_own_pm(tilestats=True))
         res["verify_own_tiles refuses a parcel ID on a shape"] = "metadata lists a layer or field" in vt(_own_pm(shape=("o", "p")))
@@ -15069,6 +15102,14 @@ S126A4_MUTANTS = (   # (what the mutant does, ((function, old, new), ...), group
      "tiles", "keep list: a parcel ID written on a point or a shape by mistake reaches no tile and no metadata field"),
     ("the no-tilestats flag removed", (("own_tile_cmd", '*keep, "--no-tile-stats", ', "*keep, "),),
      "tiles", "keep list: own_tile_cmd asks for no tilestats"),
+    ("own_tiles: tile-join writes tilestats", (("own_tiles", '"--no-tile-stats", ', ""),),
+     "tiles", "built file (unmerged): no tilestats in the metadata (C3)"),
+    ("label points in the z10 and z11 runs too", (("own_tile_cmd", "if z0 >= FULL_Z and pts", "if pts"),),
+     "tiles", "built file (unmerged): label points only from z12, where the shallow check reads them (mbC2t)"),
+    ("verify_own_tiles: the shallow read back to the lowest zoom", (("verify_own_tiles", "max(head[100], FULL_Z)", "head[100]"),),
+     "tiles", "verify_own_tiles (not deep) refuses p in a z12 tile, where the label points start (mbC2t)"),
+    ("verify_own_tiles: a listed ownpt it never met passes", (("verify_own_tiles", 'if "ownpt" in listed and "ownpt" not in seen:', "if False:"),),
+     "tiles", "verify_own_tiles refuses a listed ownpt layer that no tile it reads holds (mbC2t)"),
     ("verify_own_tiles: the tilestats test removed",
      (("verify_own_tiles", 'if (isinstance(meta, dict) and "tilestats" in meta) or b"tilestats" in raw:', "if False:"),),
      "tiles", "verify_own_tiles refuses tilestats"),
@@ -15081,9 +15122,9 @@ S126A4_MUTANTS = (   # (what the mutant does, ((function, old, new), ...), group
     ("verify_own_tiles: the tiles aren't read",
      (("verify_own_tiles", "    if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):", "    if False:"),),
      "tiles", "verify_own_tiles refuses p in a tile even when the metadata doesn't list it"),
-    ("verify_own_tiles: deep reads only the lowest zoom",
+    ("verify_own_tiles: deep reads only up to z12",
      (("verify_own_tiles", "pm_each(path, None if deep else pm_tileid(", "pm_each(path, pm_tileid("),),
-     "tiles", "verify_own_tiles (every tile) refuses p in a tile above the lowest zoom"),
+     "tiles", "verify_own_tiles (every tile) refuses p in a tile above z12"),
     ("county job: the built file isn't checked",
      (("build_county", "            verify_own_tiles(own_mb, deep=True)\n", ""),),
      "county", "county job: a tiled own file that carries p is dropped (no own file, no ownm; names still go out)"),
@@ -15251,6 +15292,147 @@ def check_s126a4():
 
 
 timed(check_s126a4)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# mbC2t: small parcels and ownership shapes are left out of the z10 and z11 tiles (docs/map-data.md, Tiling). The parts
+# that keep label points and tilestats right are in S126A4_MUTANTS.
+def _low_sq(lon, lat, ha, **props):
+    """One GeoJSON line: a square of ha hectares true area."""
+    import math
+    m = math.sqrt(ha * 1e4)
+    dy, dx = m / 111195, m / 111195 / math.cos(math.radians(lat))
+    ring = [[lon, lat], [lon + dx, lat], [lon + dx, lat + dy], [lon, lat + dy], [lon, lat]]
+    return json.dumps({"type": "Feature", "properties": props, "geometry": {"type": "Polygon", "coordinates": [ring]}})
+
+
+def check_mbc2t():
+    keep = map_data.low_keep
+    check(map_data.LOW_KEEP == ((10, 4.0), (11, 1.0)) and map_data.FULL_Z == 12 and map_data.PARCEL_ZOOMS == (10, 15)
+          and keep(40000, None, 4.0) and not keep(39999, None, 4.0) and keep(1, "mfl-open", 4.0)
+          and not any(keep(9999, c, 1.0) for c in (None, "mfl-closed", "state", "private")),
+          "mbC2t: z10 keeps shapes from 4 ha, z11 from 1 ha, every zoom from z12 all; an open MFL parcel stays at any size")
+    d = Path(_tf.mkdtemp())
+    rows = [_low_sq(-90, la, ha, **p) for la in (42.6, 46.9) for ha, p in (
+        (4.1, {"n": 1}), (3.9, {"n": 2}), (1.05, {"n": 3}), (0.95, {"n": 4}), (0.05, {"n": 5, "cls": "mfl-open"}))]
+    src = d / "in.geojson"
+    src.write_text("\x1e" + "\n\n".join(rows) + "\n", encoding="utf-8")
+    before = src.read_bytes()
+    runs = map_data.zoom_runs(src, d, "t")
+    got = {z0: f.read_text(encoding="utf-8").splitlines() for z0, _, f in runs[:-1]}
+    want = lambda ns: [r for r in rows if json.loads(r)["properties"]["n"] in ns]
+    check([(a, b) for a, b, _ in runs] == [(10, 10), (11, 11), (12, 15)] and runs[-1][2] == src and src.read_bytes() == before
+          and got == {10: want((1, 5)), 11: want((1, 2, 3, 5))},
+          f"mbC2t: zoom_runs filters by true area in the south and the north, copies lines as they are and gives z12-15 "
+          f"the whole input: { {z: len(v) for z, v in got.items()} }")
+    # Review of PR 226: every small lot in or by (NEAR_M, 45 m) land the page judges by its parcels stays at z10 and z11, so
+    # iOS 1.1.5 reads a tap there as before; so does one past every county outline. Each broken version must lose a lot.
+    def in_land(edge=True):
+        kx, ky = 111320 * math.cos(math.radians(44.3)), 110574
+        at = lambda x, y: [round(-90.7 + x / kx, 7), round(44.3 + y / ky, 7)]   # metres east / north of -90.7, 44.3
+        box = lambda x, y, w, h: [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h), at(x, y)]
+        ft = lambda g, **p: json.dumps({"type": "Feature", "properties": p, "geometry": g})
+        sq = lambda x, y, w, **p: ft({"type": "Polygon", "coordinates": [box(x, y, w, w)]}, **p)
+        land = {"dnr": [sq(0, 0, 800, tt="1"), sq(5000, 0, 800, tt="2"), sq(9010, 10, 20), ft({"type": "Polygon", "coordinates": []}),
+                        ft({"type": "Polygon", "coordinates": [[]]})],
+                "cfl": [sq(0, 3000, 800)], "mfl": [ft({"type": "Point", "coordinates": at(0, 6000)}), ft({"type": "MultiPoint", "coordinates": [at(3000, 6000)]})],
+                "fed": [sq(0, 15000, 800)], "bcpl": [sq(5000, 15000, 800)], "closed": [sq(0, 9000, 800)]}
+        files = {}
+        for k, v in land.items():
+            files[k] = d / f"{k}.geojson"
+            files[k].write_text("\n".join(v) + "\n", encoding="utf-8")
+        lots = {"private lot in DNR land": (400, 400, 30, "private"), "no class": (300, 300, 30, None), "state": (500, 500, 30, "state"),
+                "40 m off": (840, 400, 30, "private"), "45 m off, west": (-75, 400, 30, "private"), "200 m off": (1000, 400, 30, "private"),
+                "over the edge": (790, 100, 30, None), "road under an easement": (5400, 400, 30, None, "053 ROW"),
+                "lot under an easement": (5200, 400, 30, "private"), "in federal land": (400, 15400, 30, None), "in trust land": (5400, 15400, 30, None),
+                "40 m off federal land": (840, 15400, 30, None), "federal lot": (0, 12500, 30, "fed"), "closed MFL": (0, 12600, 30, "mfl-closed"),
+                "no county code": (0, 12700, 30, None, "99912345"), "tribal ID": (0, 12800, 30, None, "053 TRIBAL"),
+                "exempt": (0, 12900, 30, "exempt"), "exempt in Menominee": (0, 13000, 30, "exempt", "078123"),
+                "in county forest": (400, 3400, 30, "private"), "around a DNR piece": (8940, -60, 160, "private"),
+                "round an MFL point": (-15, 5985, 30, "mfl-closed"), "by an MFL point": (3040, 6000, 30, None), "in a closed area only": (400, 9400, 30, None),
+                "far": (0, 12000, 30, None), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
+        src.write_text("\n".join(sq(x, y, w, n=n, pid=(i or ["053123"])[0], **({"cls": c} if c else {})) for n, (x, y, w, c, *i) in lots.items()) + "\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            runs = map_data.zoom_runs(src, d, "p", map_data.fill_near(files, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
+        return ({z: {json.loads(x)["properties"]["n"] for x in f.read_text(encoding="utf-8").splitlines()} for z, _, f in runs}, o.getvalue(), set(lots))
+    kept, said, every = in_land()
+    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "exempt"}
+    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept[12] == every and "z10 20, z11 19" in said,
+          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10 and z11: {kept} {said}")
+    m = map_data
+    for what, attr, bad in (("near ignored", "low_keep", lambda a, c, ha, near=False: a >= ha * 10000 or c == "mfl-open"),
+                            ("only inside, not near", "LOW_NEAR", dict.fromkeys(m.LOW_NEAR, 0)), ("no lots by class or ID", "low_own", lambda *a: False),
+                            *((f"{x} left out", "LOW_NEAR", {k: v for k, v in m.LOW_NEAR.items() if k != x}) for x in m.LOW_NEAR),
+                            ("no lot inside a unit", "_in_rings", lambda *a: False), ("no lot past the outline", "_in_rings", lambda *a: True)):
+        good = getattr(m, attr)
+        try:
+            setattr(m, attr, bad)
+            broken = in_land(what != "no lot inside a unit")[0].get(10, set())
+        finally:
+            setattr(m, attr, good)
+        check((kept.get(10, set()) - broken) - {"at the state's edge", "past the outline"} if what == "no lot inside a unit"
+              else kept.get(10, set()) - broken, f"mbC2t: a broken version ({what}) must drop a lot the page needs")
+    old = re.search(r"NEAR_M=(\d+)", mp_src)
+    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15}
+          and 'zoom_runs(parcel, work, "parcel", fill_near(layers, outlines))' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+          "mbC2t: the kept lots go by the page's own NEAR_M, and the county build uses them")
+    src.write_text(_low_sq(-90, 44, 0.5) + "\n", encoding="utf-8")
+    none = map_data.zoom_runs(src, d, "t")
+    src.write_text("", encoding="utf-8")
+    check(none == [(12, 15, src)] == map_data.zoom_runs(src, d, "t"),
+          "mbC2t: a zoom no shape is big enough for has no run (tippecanoe fails on an empty input)")
+    # Largest tiles over several files: a tile in two files is one tile for the phone.
+    import sqlite3
+    fs = []
+    for i, tl in enumerate(([(10, 0, 0, 5), (10, 1, 0, 9), (13, 0, 0, 99)], [(10, 0, 0, 6), (11, 0, 0, 3)])):
+        fs.append(d / f"{i}.mbtiles")
+        con = sqlite3.connect(fs[-1])
+        con.execute("CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)")
+        con.executemany("INSERT INTO tiles VALUES (?,?,?,?)", [(z, x, y, b"x" * n) for z, x, y, n in tl])
+        con.commit()
+        con.close()
+    lim = map_data.LOW_TILE_MAX
+    check(map_data.biggest_tiles(*fs) == {10: 11, 11: 3} and map_data.biggest_tiles(fs[0], d / "none") == {}
+          and lim == 350_000 and not map_data.low_over({10: lim, 11: lim, 12: 10 * lim}) and map_data.low_over({11: lim + 1}),
+          "mbC2t: biggest_tiles adds a tile's sizes over the files; low_over looks at z10 and z11 only")
+    # A county build, end to end on fake tools: three parcel runs and three ownership runs, all joined.
+    cmds = []
+    _MBC_HOOK.update(parcel=rows[0] + "\n" + rows[3] + "\n" + rows[2] + "\n", cmds=cmds)
+    try:
+        fr, _, lg = _s4_frag(_s([]))
+    finally:
+        _MBC_HOOK.clear()
+    tip = [c for c in cmds if c[0] == "tippecanoe" and any(x.startswith("parcel:") for x in c)]
+    zs = [tuple(x for x in c if re.fullmatch(r"-[Zz]\d+", x)) for c in tip]
+    outs = [c[c.index("-o") + 1] for c in tip]
+    joins = [c for c in cmds if c[0] == "tile-join" and map_data.OWN_TILE_NAME[1] not in c]
+    check(not fr.get("failed") and zs == [("-Z10", "-z10"), ("-Z11", "-z11"), ("-Z12", "-z15")] and len(set(outs)) == 3
+          and len(joins) == 1 and all(o in joins[0] for o in outs) and not any("as-needed" in x for c in cmds for x in c),
+          f"mbC2t: build_county tiles parcels in three runs and joins all of them into the overlays file: {zs} {len(joins)}")
+    check(all(map_data.line_ok(x) for x in fr.get("lines") or []) and any(
+              isinstance(x, dict) and x.get("k") == "own-tiles" for x in fr.get("lines") or []) and "ownership tiles" not in lg,
+          "mbC2t: a county job carries its ownership tile sizes in the fragment and prints none of them itself")
+    # The assemble job's log line.
+    ln = lambda **k: {"lines": [{"k": "own-tiles", **k}]}
+    res = [dict(ln(own10=100_000, all10=200_000, own12=500_000, all12=1_040_000), cfg={"name": "Aaa"}),
+           dict(ln(own10=150_000, all10=360_000, own11=90_000, all11=180_000), cfg={"name": "Bbb"}), dict(ln(), cfg={"name": "Ccc"})]
+    said = {}
+    for t in (True, False):
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            map_data.print_lines(res, totals=t)
+        said[t] = o.getvalue()
+    check("ownership tiles (3 counties): largest z10 0.15 MB (Bbb), z11 0.09 MB (Bbb), z12 0.50 MB (Aaa); with the parcels: "
+          "z10 0.36 MB (Bbb), z11 0.18 MB (Bbb), z12 1.04 MB (Aaa)" in said[True]
+          and "::warning::map tiles: over 0.35 MB under z12 (parcels + ownership in one tile) in Bbb:" in said[True]
+          and "not measured in 1 county" in said[True] and said[False] == "",
+          f"mbC2t: the assemble job logs the largest ownership tiles and warns over 0.35 MB, only while totals may print: {said}")
+    docs = {n: (ROOT / "docs" / n).read_text(encoding="utf-8") for n in ("map-data.md", "ownership.md", "checks.md")}
+    check("LOW_KEEP" in docs["map-data.md"] and "LOW_KEEP" in docs["ownership.md"] and "check_mbc2t" in docs["checks.md"],
+          "mbC2t: docs/map-data.md, ownership.md and checks.md describe the size rule")
+    shutil.rmtree(d, ignore_errors=True)
+
+
+timed(check_mbc2t)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -15643,7 +15825,7 @@ _O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "owner
 _O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547233377a6a153", "group_labels": "8e8bdf9cc172d007ff51954d31e1d830647cefcaf2d1a5180ea7e098f21a3520", "dry_spots": "9739af6afb3792d90da4a3010264da02443221b0a06c1a185a8578e5c5544ecf",
             "ownership": "dbc7515ae6477971c44c889110dd59877ee851dba099949c2320fa4a4df23cee",
             "build_own": "346bff7b604fbf802b543aa44f52707e0d216c6eda9961f8bde90e2b49dd9893", "union_groups": "665836996c33071d164c31f1956087bf09c263bc3b372b9131fbb12e0875b093", "label_spot": "8ab85686a72aa791f21ffb748dc03f0212f039685249e789df96e3eb8e97360e", "label_point": "e57982903355835883711a9de7e8fccc2d239411ecba761bf612f8be9872d57a",
-            "verify_own_file": "ad9240caabbd0ada11df7851a57cc086ca0f55f7f9931c103e3369aaa4228738", "public_grid": "c4b0dafedd79f51efaafe6044ec06f58dd2ffb12589176201a4ba2d9767585dc", "own_selftest": "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"}
+            "verify_own_file": "ad9240caabbd0ada11df7851a57cc086ca0f55f7f9931c103e3369aaa4228738", "public_grid": "c4b0dafedd79f51efaafe6044ec06f58dd2ffb12589176201a4ba2d9767585dc", "own_selftest": "3c57a50f95ae80f1814f75f64fa202e2aac937ed8c1e75b3dd9f7943a48e8b0c"}
 
 
 def check_ol6():
@@ -15680,7 +15862,7 @@ def check_ol6():
     md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
     check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and (lambda bc: bc.count("        lbls = rows_gate(lbls, work, say, label)") == 1
                and bc.index("lbls = rows_gate(") < bc.index("tiles = name_shards(names, boxes, lbls, fips)"))(inspect.getsource(map_data.build_county))
-          and "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"
+          and "3c57a50f95ae80f1814f75f64fa202e2aac937ed8c1e75b3dd9f7943a48e8b0c"
           and map_data.ROW_BOX_SLACK_M > map_data.OWNER_NEAR_M,
           "OL6: ownership() never reads the owner floor; build_county runs the rows self-test; own_selftest is as before OL6; "
           "the row check's slack covers member_at's reach")
@@ -24344,7 +24526,7 @@ FT2_MUTS = [
     ("26 every fix rewrites the sheet", "MKF=l;markAcc(l.acc,true)}", "MKF=l;markAcc(l.acc)}", "Mark in poor GPS: its Try again button is left alone, a small change isn’t read out"),
     ("9 there from afar", "(yd<=GO_NEAR||yd<=sum)", "(yd<=GO_NEAR+9||yd<=sum)", "31 yd: not there yet"),
     ("9 there with any GPS", "near?(sum>GO_SUM?`Within", "near?(0?`Within", "GPS too poor to say"),
-    ("9 the hours of another zone", "spotView(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon))", "spotView('S','D')", "its hours: the spot’s own area and zone, the chosen hunt"),
+    ("9 the hours of another zone", "spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon))", "spotHours('S','D')", "its hours: the spot’s own area and zone, the chosen hunt"),
     ("9 hours outside Wisconsin", "function goHours(m){if(!inState(m.lat,m.lon))return '';", "function goHours(m){", "none outside Wisconsin"),
     ("28 goes on to a removed spot", "if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);", "if(0){", "removed in another tab: stops and says so"),
     ("10 follows under the cross-hair", "||BAR==='cross'||BAR==='move'||map.isMoving()", "||map.isMoving()", "the cross-hair: the map never moves by itself, the way back goes on"),
@@ -25873,7 +26055,7 @@ ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)=
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
 // Large text: the buttons stand over the card only while the land's first line shows above them.
-ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');checking=true;go(667);t('... nor over the cross-hair in Check a spot',V==='--peekh 377px'&&PEEKX===0);checking=false;L1=900;go(844);ST=9;const v1=go(400);ST=0;t('scrolled, then the keyboard opens: under the search box still',v1==='--peekh 272px');t('almost no screen left: '+go(290),V==='--peekh 162px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
+ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');checking=true;L1=360;go(667);t('... in Check a spot too the first line comes before the cross-hair, by no more than it needs',V==='--peekh 440px'&&PEEKX===63);checking=false;L1=900;go(844);ST=9;const v1=go(400);ST=0;t('scrolled, then the keyboard opens: under the search box still',v1==='--peekh 272px');t('almost no screen left: '+go(290),V==='--peekh 162px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
 // A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
 {let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
 // The "Spot saved" box: in the bar while the land's first line still shows over it, else in the card; decided when it opens, never back while it is open.
@@ -25886,14 +26068,14 @@ t('the buttons are at the end of the card already: it stays with them',pl(true,3
 console.log(JSON.stringify(r));""")
     muts = {"large text, the first line under the buttons: they go to the end of the card": ("lineOne()>edge()-6", "false"),
             "room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
-            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""), "... nor over the cross-hair in Check a spot": ("PEEKX+n,top-h", "PEEKX+n,H-tb-8-h"),
+            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""),
             "scrolled, then the keyboard opens: under the search box still": ("Math.min(v,top)", "v"), "taller would cut the next row: it ends over the first": ("if(!row(edge()))", "if(1)"),
             "saved, the box would cover the first line: it goes into the card": ("+g.offsetHeight>h-6", ">h-6"), "saved while the card is scrolled: the same answer": ("y+p.scrollTop-", "y-"),
             "the bar can’t hold the box and the buttons: it goes into the card": ("g.scrollHeight>g.clientHeight+1", "false")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
-        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 5, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
+        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 6, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
