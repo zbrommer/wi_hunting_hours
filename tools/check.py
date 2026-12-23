@@ -2321,7 +2321,7 @@ OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(requ
 p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent:''},was=[...p.store.keys()].length;
 for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();
  out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'p'),d.map(x=>[text(x,'span'),text(x,'i')])]})]),p.$('spot').textContent,p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length])}
-console.log(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]));process.exit(0)"""
+process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
 LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the Open Water duck zone is off their shore
 
 
@@ -5263,8 +5263,9 @@ for _th, _mu, _cd, _ik, _no in _themes:
     check(ratio(_cd, _hb) >= 4.5, f"m45 wheel hint ({_th}): --card text on --ink at 92% is {ratio(_cd, _hb):.2f}:1, under 4.5")
 _mp = re.search(r"\nconst MX=.*?\nfunction mapPaint\(\)\{.*?\n\}\n", html, re.S)
 _pl = re.search(r"const PLACES=\[.*?\];", html)
-check(bool(_mp and _pl and _com), "m45: mapPaint / PLACES / COUNTIES not found for the county-name test")
-if node and _mp and _pl and _com:
+_cs = re.search(r"\nfunction coShapes\(\)\{.*?\n *if\(coHas\(R,x,lat\)\)return name\}return null\};\n", html, re.S)   # the county shapes (src/seasons.js)
+check(bool(_mp and _pl and _com and _cs), "m45: mapPaint / PLACES / COUNTIES / coShapes not found for the county-name test")
+if node and _mp and _pl and _com and _cs:
     _js = _pl.group(0) + "\n" + _com.group(0) + "\n" + r"""
 const W=300,A={setAttribute(){}},ov={innerHTML:''},cl={a:{},getAttribute(n){return this.a[n]},setAttribute(n,v){this.a[n]=v}},zls={innerHTML:''};
 const svg={setAttribute(){},querySelector:q=>q==='.cl'?cl:q==='.zls'?zls:ov};
@@ -5276,7 +5277,7 @@ const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
 // Every town where the page draws it (townAt), as its first fields.
 PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
-""" + _mp.group(0) + r"""
+""" + _cs.group(0) + _mp.group(0) + r"""
 const bad=[],cnt={1:[],2:[],4:[],8:[]},t1=[];
 const box=(cls,x,y,t,k,x0,y0)=>{const X=(x-x0)/k,Y=(y-y0)/k;if(cls==='cn'){const w=cw(t,10)+.8*t.length;return[X-w/2,Y-12,w,16]}
   const w=cw(t,12);return cls.includes('ts')?[X,Y-12,w,16]:cls.includes('te')?[X-w,Y-12,w,16]:[X-w/2,Y-12,w,16]};
@@ -5348,7 +5349,7 @@ check("Hold ${mac?'⌘':'Ctrl'} and scroll to zoom the map (or click the map fir
 # cross-hair, and checks (with its own point-in-polygon) that each drawn name's ink box (corners and centre, 1 px inset)
 # is inside its county, and at 4x / 8x that no county-seat dot is left unlabeled when one of its label spots was free of
 # everything placed before seats (bounds, zone strip, scale bar, cross-hair, tier 1-2 and forced labels).
-if node and _mp and _pl and _com:
+if node and _mp and _pl and _com and _cs:
     _js = _pl.group(0) + "\n" + _com.group(0) + "\n" + r"""
 let W=300;const A={setAttribute(){}},ov={innerHTML:''},cl={a:{},getAttribute(n){return this.a[n]},setAttribute(n,v){this.a[n]=v}},zls={innerHTML:''};
 const svg={setAttribute(){},querySelector:q=>q==='.cl'?cl:q==='.zls'?zls:ov};
@@ -5360,7 +5361,7 @@ const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
 // Every town where the page draws it (townAt), as its first fields.
 PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
-""" + _mp.group(0) + r"""
+""" + _cs.group(0) + _mp.group(0) + r"""
 // Independent decode + point-in-polygon (ring points are [-lon, lat]; pip takes lon in degrees W).
 const Ad=COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p});
 const RG={};COUNTIES.c.forEach(([n,rings])=>{RG[n.toUpperCase()]=rings.map(r=>r.flatMap((i,j)=>{const s=i<0?[...Ad[~i]].reverse():Ad[i];return j?s.slice(1):s}))});
