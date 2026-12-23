@@ -815,7 +815,7 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
 check("function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}" in html
-      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
+      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotExact=!!exact;spotPt=exact?[lat,lon]:placePt()||[lat,lon];probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when it or its window closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
@@ -878,7 +878,7 @@ check("co=mz>=3.95" in _mj and "if(mz>=1.95){COUNTIES.c.forEach" in _mj and "!hi
       and ".minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45" in html and "vector-effect:non-scaling-stroke" in html.split(".minimap .cl{")[1].split("}")[0],
       "county lines from 4x (0.8 px --mute, 45%), county names from 2x through the label collision pass (m45)")
 _mres = _mj.split("function mapResult(){")[1][:1500]
-check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
+check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||townAt(PLACES[i])[1]" in html,
       "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
 
 # HP3: Notify me opens a window that holds everything about alerts and the screen, whether alerts are on or off; the switch in it turns
@@ -1273,7 +1273,7 @@ const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rab
 const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
 const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
 // The town a spot is kept as: the nearest one, and [.., 1] the one whose ZIP area is nearest, as phones kept it before Dec 2026.
-const kept=(la,lo)=>[0,1].map(was=>{let b=9,i=0;PL.forEach((q,j)=>{const d=was?(q[2]-la)**2+((q[3]-lo)*.7)**2:(q[2]+(q[6]||0)/1e3-la)**2+((q[3]+(q[7]||0)/1e3-lo)*.7)**2;if(d<b){b=d;i=j}});return [i,was]});
+const kept=(la,lo)=>{const [now,was]=[0,1].map(was=>{let b=9,i=0;PL.forEach((q,j)=>{const k=!!q[9]===!!was?1e-3:0,d=(q[2]+(q[6]||0)*k-la)**2+((q[3]+(q[7]||0)*k-lo)*.7)**2;if(d<b){b=d;i=j}});return [i,was]});return now[0]===was[0]?[now]:[now,was]};
 for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,at(T+'T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind});
   spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
     for(const r of rows){const s=r.zone.split(':')[0],own=truth[s],L=[...new Set([own,...near[s]])],hit=L.filter(l=>fits(r.zone,l)).length,g=got.find(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8)));
@@ -1380,7 +1380,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("[zip(p),[t[2],t[3],t[1],1]]", "[[t[2],t[3],t[1],1]]"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("[own(p),[...own(t),1]]", "[[...own(t),1]]"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
@@ -1406,7 +1406,7 @@ timed(check_in5)
 HOURS_MOVE = """Adell SB SA, Barronett NF NE, Bryant NB NC, Cedarburg SB SA, Eau Galle NE NF, Edgar ND NC, Eleva NE SE, Elkhart Lake SA SB, Green Bay SA SB, Greenfield SA SB, Hamburg ND NC,
 Kiel SA SB, Loretta NE ND, Markesan SC SB, Melrose SE SD, Middle Inlet NB NA, Moquah ND NE, Niagara NB NA, Ogdensburg SB SC, Pembine NB NA, Reedsburg SC SD, Rock Falls SE NE"""
 TC1_JS = r"""const {page}=require(process.argv[1]),{old,now,spots,towns,pick,kinds}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+': '+x)};
-const EX=`window.T={PLACES,nearest,choose,at:()=>spotPt,pt:()=>placePt(),href:()=>landHref()[0],zoneFor,inNorth,see:()=>JSON.stringify([region,zone,get(chi().iso)]),keep(p,z,r){place=p;zone=z;region=r;spotPt=null;spotExact=false;render()}}`;
+const EX=`window.T={PLACES,nearest,choose,at:()=>spotPt,pt:()=>placePt(),href:()=>landHref()[0],zoneFor,inNorth,on:(a,o)=>!!(inLand(a,o)||countyAt(a,o)),see:()=>JSON.stringify([region,zone,get(chi().iso)]),keep(p,z,r){place=p;zone=z;region=r;spotPt=null;spotExact=false;render()}}`;
 const mk=(H,kind)=>{const p=page(H.replace("$('slow').remove();",m=>m+EX),{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind}});p.code.forEach(c=>p.run(c));return p};
 const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=p=>p.w.T.see()+p.$('found').innerHTML+rows(p)+p.$('znote').textContent,
  // [season, its row, its date]: near a line the row's small text says both sides, and its date may stand there.
@@ -1414,8 +1414,10 @@ const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=p=>p.w.T.see()+p
 let more=0,named=0;for(const [k,kind] of ['big','bird'].entries()){const a=mk(old,kind),b=mk(now,kind),A=a.w.T,B=b.w.T;
  A.PLACES.forEach((q,i)=>{if(!pick.includes(i)||kinds<2&&(i>>2)%2!==k)return;const id=q[0]+', '+q[1];for(const T of [A,B])T.choose(q[0],q[1],q[2],q[3],false);t('a picked town: hours, area, zone, warnings and seasons as before',said(a)===said(b),id);
   // On the map a town is where it really is; the dot never sits in another area or zone than the hours are for.
-  const [la,lo]=towns[i],[z,r]=[B.zoneFor(q[3]),JSON.parse(B.see())[0]],ok=B.zoneFor(lo)===z&&(B.inNorth(la,lo)?'N':'S')===r;t('a town on the map',B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String(ok?[la,lo]:[q[2],q[3]])&&String(B.pt())===String(B.at()),id);
+  const [la,lo]=towns[i],[z,r]=[B.zoneFor(q[3]),JSON.parse(B.see())[0]],fit=(a,o)=>B.zoneFor(o)===z&&(B.inNorth(a,o)?'N':'S')===r,ok=fit(la,lo)||!fit(q[2],q[3])&&B.zoneFor(lo)===z;t('a town in the water',B.on(la,lo),id);t('a town on the map',B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String(ok?[la,lo]:[q[2],q[3]])&&String(B.pt())===String(B.at()),id);
   for(const T of [A,B])T.keep('Near '+q[0],z,r);t('a saved Near <town>: hours, area and zone as before',A.see()===B.see(),id);const g=items(b);t('a saved Near <town>: no season gone',items(a).every(x=>g.some(y=>y[0].startsWith(x[0])&&y[1].includes(x[2]))),id);more+=said(a)!==said(b)});
+ // A spot north of the area line kept as a town south of it: the dot is at the town, not at its ZIP area farther away.
+ B.keep('Near Mondovi','E','N');t('a saved Near <town>: its dot',String(B.pt())===String(towns[B.PLACES.findIndex(q=>q[0]==='Mondovi')]),B.pt());
  for(const [la,lo] of spots.filter((s,i)=>kinds>1||i%2===k)){const n=[A,B].map(T=>T.nearest(la,lo)),id=`${la}, -${lo}`;let k=0,m=9;towns.forEach((q,j)=>{const d=(q[0]-la)**2+((q[1]-lo)*.7)**2;if(d<m-1e-12){m=d;k=j}});t('the nearest town',n[1]===k,id);named+=n[0]!==n[1];
   [A,B].forEach((T,j)=>T.choose('Your location, near '+T.PLACES[n[j]][0],'',la,lo,true,20));const cut=(p,i)=>said(p).replace('near '+A.PLACES[n[i]][0]+'<','near <');t('an exact spot: hours, area, zone, warnings and seasons as before',cut(a,0)===said(b).replace('near '+B.PLACES[n[1]][0]+'<','near <'),id)}}
 console.log(JSON.stringify([bad,more,named/kinds,spots.length]));process.exit(0)"""
@@ -1434,7 +1436,9 @@ def check_tc1():
     check([p[:6] if len(p) > 5 and p[5] else p[:5] for p in both] == zip_rows, "TC1: the real places changed what a town's hours come from (the first six fields of a row)")
     there = [[p[0], *real.get((p[0], p[1]), p[2:4])] for p in zip_rows]
     there = [[n, c[0] if c else p[1], la, lo] for (n, la, lo, *c), p in zip(there, zip_rows)]
-    check(sorted(on) == sorted(t + p[4:] for t, p in zip(there, zip_rows)) and len({(p[0], p[1]) for p in on}) == len(on), "TC1: with HOURS_AT_CENTRES on, a row isn't the town's real place")
+    back = {(p[0], p[1], p[2], p[3]): [p[0], p[8] or p[1], round(p[2] + p[6] / 1e3, 3), round(p[3] + p[7] / 1e3, 3)] if len(p) > 6 else p[:4] for p in on}
+    check(back == {tuple(t): p[:4] for t, p in zip(there, zip_rows)} and all(len(p) < 7 or p[9:] == [1] for p in on) and len({(p[0], p[1]) for p in on}) == len(on),
+          "TC1: with HOURS_AT_CENTRES on, a row isn't the town's real place with the way back to its ZIP area")
     gone = [p[0] for p, t in zip(zip_rows, there) if mt.km(p[2], p[3], t[2], t[3]) > mt.FAR or not (42.4 <= t[2] <= 47.1 and 86.7 <= t[3] <= 92.95)]
     check(not gone, f"TC1: too far from its ZIP area, or outside Wisconsin: {gone}")
     say = lambda c, lo: ("N" if c in NORTH else "S") + "ABCDEF"[max(0, min(5, int(lo) - 87))]
@@ -1448,8 +1452,8 @@ def check_tc1():
         return check(build.HOURS_AT_CENTRES or os.environ.get("GITHUB_ACTIONS") != "true", "TC1: Node is missing on the runner")
     rows = lambda h, r: re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(r, separators=(',', ':'))};", h, count=1)
     spots = [[round(la / 100, 4), round(lo / 100 + .003, 4)] for la in range(4255, 4700, 15) for lo in range(8705, 9280, 15)]
-    muts = {"a picked town": ("p=>[p[2],p[3],p[1]]", "p=>townAt(p).slice(2).concat(p[1])"), "a town on the map": ("placePt()||[lat,lon]", "[lat,lon]"), "a saved Near <town>: no season gone": ("[zip(p),[t[2],t[3],t[1],1]]", "[[t[2],t[3],t[1],1]]"),
-            "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(p[7]||0)/1e3-lon", "0-lon")}
+    muts = {"a picked town": ("(region==='N')).map(own):", "(region==='N')).map(p=>own(townAt(p))):"), "a town on the map": ("placePt()||[lat,lon]", "[lat,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "[[...own(t),1]]"),
+            "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(k&&p[7]*k)-lon", "0-lon")}
     check(all(html.count(m[0]) == 1 for m in muts.values()), f"TC1: a broken copy no longer applies: {[k for k, m in muts.items() if html.count(m[0]) != 1]}")
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours would move, and some more.
     some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] + " " in HOURS_MOVE]
@@ -4252,8 +4256,8 @@ _short = sorted(p[0] for p in PLACES if set(p[0].split()) & set(build.USPS_WORDS
 check(not _short, f"town names still in USPS short form (QA Q2): {_short[:10]}")
 _pk = [(p[0], p[1]) for p in PLACES]
 check(len(_pk) == len(set(_pk)), "a town is listed twice in the same county (QA Q2)")
-check(all(len(p) == 5 or len(p) == 6 and isinstance(p[5], str) and p[5] or len(p) in (8, 9) and isinstance(p[5], str) and all(isinstance(x, int) for x in p[6:8]) and all(x in counties for x in p[8:]) for p in PLACES),
-      "PLACES rows are [name, county, lat, lon, tier, aliases?, d_lat?, d_lon?, town_county?]")
+check(all(len(p) == 5 or len(p) == 6 and isinstance(p[5], str) and p[5] or len(p) in ((10,) if build.HOURS_AT_CENTRES else (8, 9)) and isinstance(p[5], str) and all(isinstance(x, int) for x in p[6:8]) and all(not x or x in counties for x in p[8:9]) for p in PLACES),
+      "PLACES rows are [name, county, lat, lon, tier, aliases?, d_lat?, d_lon?, other_county?, 1?] (build_places)")
 for _full, _ab in (("Wisconsin Dells", "Wisc Dells"), ("Wisconsin Rapids", "Wisc Rapids"), ("Little Suamico", "Ltl Suamico"),
                    ("Lake Nebagamon", "Lk Nebagamon"), ("Richland Center", "Richland Ctr"), ("Mount Pleasant", "Mt Pleasant")):
     check(any(p[0] == _full and _ab in p[5:6][0].split("|") for p in PLACES if len(p) > 5), f"{_full} should carry the alias {_ab} (QA Q2)")
@@ -4993,7 +4997,7 @@ const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/
 const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
 const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
 // Every town where the page draws it (townAt), as its first fields.
-PLACES.forEach(p=>{if(p.length>6){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
+PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
 """ + _mp.group(0) + r"""
 const bad=[],cnt={1:[],2:[],4:[],8:[]},t1=[];
@@ -5077,7 +5081,7 @@ const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/
 const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
 const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
 // Every town where the page draws it (townAt), as its first fields.
-PLACES.forEach(p=>{if(p.length>6){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
+PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
 """ + _mp.group(0) + r"""
 // Independent decode + point-in-polygon (ring points are [-lon, lat]; pip takes lon in degrees W).
@@ -21292,7 +21296,7 @@ def check_dx40():
     time; each guard has a mutant that makes its cases come out wrong."""
     import os
     src = THIS_FILE
-    head, tail = src[:src.index('\nhtml = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
+    head, tail = src[:src.index('\nhtml_bare = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
     limits = {"a check hangs": ("\nWORKER_SECS = 480 ", "\nWORKER_SECS = 1 "), "the run is out of time": ("\nRUN_SECS = 720 ", "\nRUN_SECS = 2 ")}
     for a, _ in limits.values():
         check(head.count(a) == 1, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
@@ -24146,7 +24150,7 @@ t('east-positive lon',H('#44.5,89.5,14')==='null');
 GH.length=0;H('#44.5,-89.5,12');H('#41.9,-89.5,14');H('#abc');t('a town or a refused link holds no squares',GH.length===0);H('#44.5,-89.5,14');t('an exact spot holds its squares',JSON.stringify(GH)==='[[-89.5,44.5,101]]');
 const ZONES=[{z:'A'},{z:'B'},{z:'C'},{z:'D'},{z:'E'},{z:'F'}],zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F',
   NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207],['Wausau','Marathon',44.9591,89.6301]];
-let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + re.search(r"\nconst townAt=[^\n]*\n", shared).group(0) + _lh.group(0) + r"""
+let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0) + _lh.group(0) + r"""
 t('none',JSON.stringify(landHref())==='["map/","Open land map"]');
 place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4850,12","Land map at Hayward"]');
 place='Near Hayward';t('near town',landHref()[1]==='Land map at Hayward');
@@ -24159,7 +24163,7 @@ place='44.5000, -89.5000';t('saved coordinates',JSON.stringify(landHref())==='["
 const capServes=h=>{const u=new URL(h,'capacitor://localhost/index.html'),p=u.pathname;return /\.[^/.]+$/.test(p)?p:'/index.html'};
 location.protocol='capacitor:';spotPt=null;spotExact=false;
 for(const pl of ['','Hayward','44.5000, -89.5000']){place=pl;const h=landHref()[0];
-  t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4846,12':'44.5000,-89.5000,14'):undefined))}
+  t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4850,12':'44.5000,-89.5000,14'):undefined))}
 spotPt=[46.1,91.5];spotExact=true;t('app link opens the map: spot',landHref()[0]==='map/index.html#46.1000,-91.5000,14');
 {const E={},$=i=>E[i]||(E[i]={href:'',textContent:'',setAttribute(k,v){this[k]=v}});""" + _dl.group(0) + r"""drawLand();
  t('app landrow opens the map',capServes(E.landrow.href)==='/map/index.html'&&E.landrow.href.endsWith('#46.1000,-91.5000,14'));t('an exact spot reads Land map here, word for word',E.landt.textContent==='Land map here'&&E.landw.textContent==='');
@@ -24197,7 +24201,7 @@ def check_hp1_page():
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
     if not (lh and nh and all(more) and node):
         return
-    town_at = re.search(r"\nconst townAt=[^\n]*\n", shared).group(0)
+    town_at = re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0)
     js = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let location={protocol:'https:'},spotPt=null,spotExact=false,place='',zone='E',region='N';
 const zoneFor=()=>'E',inNorth=()=>true,NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207]];""" + town_at + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
 t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4850,12');
@@ -25946,7 +25950,7 @@ F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}}
  HLN=0;map.boom=true;await tapPx(250,320);t('land that can’t be worked out: the last outline goes too',HLN>0);map.boom=false;
  OUT=badView();await tapPx(250,320);t('no hours: the land is there',$('land').innerHTML==='<p>LAND</p>');OUT=null;console.error=E}
 // The search box's town and typed coordinates, through the real moveend hook: no county is counted, not for the flight, one cut short, or a nudge after it.
-PLACES.push(['Loyal','Taylor',44.6,90.4,3,'',100,100,'Clark']);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
+TOWNAT PLACES.push(['Loyal','Taylor',44.6,90.4,3,'',100,100,'Clark']);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
 await fresh();town();map.end();await tick();const c0=CNT.length,z0=map.getZoom(),a0=map.getCenter().lat;nudge();t('a town picked counts nothing',c0===0&&CNT.length===0&&z0===12&&a0===44.7);
 await fresh();town();map.stop();await tick();t('a flight cut short counts nothing',CNT.length===0&&map.getCenter().lat<44.6);nudge();t('then a move by hand counts its county',CNT.join()==='map-county-053');
 await fresh();findGo({k:'at',lat:44.7,lng:-90.5});await tick();map.end();VGPS=false;nudge();t('typed numbers count nothing: '+[CNT,map.getCenter().lat],CNT.length===0&&map.getCenter().lat>44.6);
@@ -26116,7 +26120,8 @@ def check_mp1():
     check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
-    run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
+    town_at = "{" + re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0) + "globalThis.townAt=townAt}"
+    run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS.replace("TOWNAT", town_at))
     srcs = [js(ll)] + [js(ll.replace(a, b)) for _, a, b, _ in lm] + [run(mp_src)] + [run(mp_src.replace(a, b)) if mp_src.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, a, b, _ in MP1_MUTS]
     res = node_many(node, srcs)
     want = [("the card's first lines", None)] + [(k, w) for k, a, _, w in lm if check(ll.count(a) == 1, f"MP1: mutant '{k}' no longer applies") is None] + [("Save spot", None)] + [(k, w) for k, _, _, w in MP1_MUTS]

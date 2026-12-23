@@ -807,12 +807,12 @@ function spotFor(){
   if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
   // "Near <town>" was the town with the nearest ZIP area before Dec 2026 and is the nearest town since, so a saved one may be around either.
-  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),zip=p=>[p[2],p[3],p[1]],
-    at=n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')).map(zip):all.flatMap(p=>{const t=townAt(p);return t===p?[zip(p)]:[zip(p),[t[2],t[3],t[1],1]]});
+  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),own=p=>[p[2],p[3],p[1]],
+    at=n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')).map(own):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
   return at.length?{at,km:5,town:n}:null}
 // The zones of a set the spot may be in: its own, and those across every line within km. A town reaches 3 miles, and as far as it is the
 // nearest town (every spot kept as "Near <town>" is in there; 0.014 degree, 1 mile, to spare).
-const townsBy=(s,la,lo,real)=>s.town?(real?PLACES.map(townAt):PLACES).filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];
+const townsBy=(s,la,lo,other)=>s.town?(other?PLACES.map(otherAt):PLACES).filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];
 // How far along a piece of line (from ax,ay by dx,dy) the point nearest to x,y is, and whether the spot may reach the piece (d = how far it is).
 const along=(x,y,ax,ay,dx,dy)=>{const L=dx*dx+dy*dy;return L?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/L)):0};
 function reach(s,near,x,y,ax,ay,dx,dy,d){
@@ -821,11 +821,11 @@ function reach(s,near,x,y,ax,ay,dx,dy,d){
   return false}
 // Whether the spot may be in a county of the Open Water duck zone, or off its shore.
 function lakeAt(s){const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
-  return zmemo[key]=s.at.some(([la,lo,co,real])=>{co=co||countyAt(la,lo);if(!co||LAKECO.has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,real);
+  return zmemo[key]=s.at.some(([la,lo,co,other])=>{co=co||countyAt(la,lo);if(!co||LAKECO.has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,other);
     return coShapes().C.some(([n,R])=>LAKECO.has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
       return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
-  for(const [la,lo,,real] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,real);let bd=9,bk=1,z='';
+  for(const [la,lo,,other] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,other);let bd=9,bk=1,z='';
     for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
       if(d<bd+1e-9){// at a corner, the line that points closest to the spot decides
         const e=t<.5?1:-1,c=t===0||t===1?-e*(dx*(x-ax-t*dx)+dy*(y-ay-t*dy))/Math.sqrt(L||1):0;
@@ -1258,10 +1258,10 @@ $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link 
 // privacy.html names only the "Land map here" link for that.
 function navHref(){const s=spotExact;spotExact=false;try{const [h,t]=landHref();return t==='Land map here'?h.split('#')[0]:h}finally{spotExact=s}}
 // Where the saved place is on the mini map: its exact spot this session, saved coordinates, or its town ([lat, lon °W]; null when unknown or in
-// another zone). A town that is really across a line from its ZIP area stays on the ZIP area's side, where its hours are from.
+// another zone): the town's real place, or its ZIP area's when only that is on the side of the lines the hours are for.
 function placePt(){const h=/#([\d.]+),-([\d.]+),/.exec(landHref()[0]),a=h&&[+h[1],+h[2]],p=spotPt&&spotExact?null:savedTown();
-  if(p&&!(zoneFor(a[1])===zone&&inNorth(...a)===(region==='N')))return zoneFor(p[3])===zone?[p[2],p[3]]:null;
-  return a&&zoneFor(a[1])===zone?a:null}
+  const L=p?[a,[p[2],p[3]]]:a?[a]:[],z=b=>zoneFor(b[1])===zone;
+  return L.find(b=>z(b)&&inNorth(...b)===(region==='N'))||L.find(z)||null}
 // Arrow keys go through the list, and up from the first town back to the box.
 for(const el of [$('q'),$('sugg')])el.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,b=[...$('sugg').querySelectorAll('button')],i=b.indexOf(document.activeElement)+d;if(!d||!b.length||i<-1)return;e.preventDefault();(i<0?$('q'):b[Math.min(i,b.length-1)]).focus()});
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});

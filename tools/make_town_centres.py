@@ -10,7 +10,8 @@ The file is pinned by its SHA-256: with another one the script stops, so a newer
 Rerun it when the town list changes (requirements.txt: zipcodes); tools/check.py says when a town has no row.
 
 A town is the "Populated Place" of its name (or one of its USPS short names) in its county, else the nearest one of that name within 40 km:
-some ZIP areas have their middle in the next county. Format:
+some ZIP areas have their middle in the next county. A place off our simplified shore (data/wi-counties.json) is moved to the nearest
+point on land, or the land map would refuse it. Format:
   towns: [name, county in our list, lat, lon west, the county it is really in when that is another one], one a line
   none:  [name, county] without a match: they keep the ZIP point
 """
@@ -32,9 +33,33 @@ def km(a, b, c, d):
     return math.hypot(a - c, (b - d) * .71) * 111.2
 
 
+def land():
+    """Whether lat, lon west is in one of the county shapes the pages have."""
+    d = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    arcs, rings = [], []
+    for a in d["arcs"]:
+        x, y, pts = a[0], a[1], [(a[0], a[1])]
+        for dx, dy in zip(a[2::2], a[3::2]):
+            x, y = x + dx, y + dy
+            pts.append((x, y))
+        arcs.append(pts)
+    for _, county, _ in d["counties"]:
+        rings.append([[p for i in r for p in (arcs[i] if i >= 0 else arcs[~i][::-1])] for r in county])
+
+    def on(lat, lon):
+        x, y = -lon * 1000, lat * 1000
+        return any(sum((b > y) != (d > y) and x < (c - a) * (y - b) / (d - b) + a for r in county for (a, b), (c, d) in zip(r, r[1:] + r[:1])) % 2 for county in rings)
+    return on
+
+
+def ashore(lat, lon, on):
+    near = sorted(((i, j) for i in range(-20, 21) for j in range(-20, 21)), key=lambda q: math.hypot(q[0], q[1] * .71))
+    return next((round(lat + i / 1000, 3), round(lon + j / 1000, 3)) for i, j in near if on(lat + i / 1000, lon + j / 1000))
+
+
 def match(places, rows):
     """places: build_places()'s; rows: the file's. -> (towns, none)"""
-    by, towns, none = {}, [], []
+    by, towns, none, on = {}, [], [], land()
     for r in rows:
         if r["feature_class"] == "Populated Place" and "(historical)" not in r["feature_name"] and float(r["prim_lat_dec"]):
             by.setdefault(norm(r["feature_name"]), []).append((float(r["prim_lat_dec"]), -float(r["prim_long_dec"]), r["county_name"].replace("Saint", "St.")))
@@ -44,7 +69,7 @@ def match(places, rows):
         near = [g for g in near if g[2] == county or km(lat, lon, g[0], g[1]) < FAR]
         if near:
             a, o, c = near[0]
-            towns.append([name, county, round(a, 3), round(o, 3)] + ([c] if c != county else []))
+            towns.append([name, county, *ashore(round(a, 3), round(o, 3), on)] + ([c] if c != county else []))
         else:
             none.append([name, county])
     return towns, none
