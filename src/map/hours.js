@@ -64,7 +64,8 @@ function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);
   v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});
   // A longer chip or status can wrap and push "Use this spot" down: refit the peek (IN3-1); a layout error never hides the hours.
-  try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}}
+  try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}
+  windTick()}
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
@@ -88,10 +89,11 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     `<h3 id="hday">${dayHead(v)}</h3><ul class="hrs" id="hrows">${rowsHtml(v)}</ul><p class="hend" id="hend"${v.ended?'':' hidden'}>${v.ended}</p>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `</div><div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
+    `</div>${windLine(true)}<div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${windLine(false)}${windMore}${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);
+  windAt(lat,lng,rg,zn,kind); // WX1 (wind.js)
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');

@@ -15,7 +15,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | `docs/site-deploy.md` | touch `site.yml`, `tools/site_deploy.py`, cache / content-type rules, CSP / security headers, CloudFront, S3, DNS or `assetlinks.json` |
 | `docs/ios-app.md` | touch `app/`, `ios.yml`, `widget-preview.yml`, the widget, the Live Activity, or the template's `NATIVE` / `liveSync` code |
 | `docs/map-data.md` | touch `tools/map_data.py`, `tools/mapdata_s3.py`, `map-data.yml`, `data/map-counties.json`, the removal list, names files, kill switch, restores, manifest, or add a county |
-| `docs/land-map.md` | change the land map page (`src/map/`; which file holds what is at its top): loading, streaming, Save, map styles (Map, Topo, Satellite, Hybrid) and layers, Mark and My spots, the tap panel and land cards, tribal land, the removal link |
+| `docs/land-map.md` | change the land map page (`src/map/`; which file holds what is at its top): loading, streaming, Save, map styles (Map, Topo, Satellite, Hybrid) and layers, Mark and My spots, the tap panel, wind and land cards, tribal land, the removal link |
 | `docs/ownership.md` | change ownership lines, public-land merging, label points / grid, `own-*.pmtiles`, or the page's property lines, highlight and owner labels |
 | `docs/names-api.md` | touch the names API: shards, `tools/names_publish.py` (stage / flip / off), its alerts, the manifest `names_api` switch, or the page's `napi*` / saved-area code |
 | `docs/workflows.md` | change `pages.yml` (the "Map data" workflow): the push gate, jobs, S3 publish report, `map-alert`, re-runs |
@@ -51,6 +51,9 @@ This file is the index: what each part of the repo is, the rules every change ke
 
 ### Saved spots (land map, FT1)
 - A hunter's saved spots (name, kind, place) stay on the phone, in IndexedDB `wiMarks`; the name of the spot last used for the hours page (with its "Near <town>", area and zone) also sits in localStorage `wiSpotName`. A spot's name, kind and exact place are never in a request, a link, a count, a log or an error, and no tap counts on the field tools (owner, Dec 21). Nothing else on the site opens, clears or deletes `wiMarks` (not Save's sweep, "Remove saved map" or the names kill switch). A failed write always says so on screen. No saved spot of any kind sends an owner lookup by itself, however it is opened: only a parcel the hunter taps or checks does; one marked from the phone's location also holds back its label tile (`gpsHold`). `check_ft1`; detail in `docs/land-map.md` (Mark and My spots).
+
+### Wind (land map, WX1)
+- Every phone asks for the same statewide file (`/map/wx/wi.bin`), only once a spot is open; nothing about the spot is in a request, a count, a log or in what is stored. Words say where the wind comes FROM, arrows point where it is GOING (scent). Under 5 mph no direction is shown, and an hour the file doesn't have never is. One kept copy, deleted when the forecast runs out or an "off" file comes. `check_wx1`; detail in `docs/land-map.md` (wind at the spot).
 
 ### Brand
 - The brand people read is **WI Shooting Hours** (page copy, install prompts and help titles, App Store promo, alert notes, widget/Live Activity strings via `Brand.name`). "WI Hours" stays only as the icon label / the name iPhone Settings shows: `apple-mobile-web-app-title`, manifest `short_name`, capacitor `appName`, `CFBundleDisplayName` (ios_patch.py, widget Info.plist), and help steps that point at that label ("the new **WI Hours** icon", "Settings → WI Hours → …", "Notifications, then WI Hours"). `tools/check.py` flags any other "WI Hours" in the template, privacy page, seo.json, sw.js and widget Swift strings.

@@ -1,0 +1,21 @@
+{
+ "about": "Wind reports from Wisconsin airports (Iowa State's archive of public weather stations, read Dec 22 2026) at the hours sample.bin holds. sample.bin is a real, shortened wind file: NOAA's forecast of Dec 20 2026 09:00 UTC. dir is where the wind came FROM, in degrees; hour counts from the run.",
+ "reports": [
+  {"station": "MTW", "hour": 1, "lat": 44.1288, "lon": -87.6806, "dir": 250, "knots": 10},
+  {"station": "2P2", "hour": 1, "lat": 45.3883, "lon": -86.924, "dir": 250, "knots": 9},
+  {"station": "SBM", "hour": 1, "lat": 43.7698, "lon": -87.8517, "dir": 240, "knots": 7},
+  {"station": "MTW", "hour": 2, "lat": 44.1288, "lon": -87.6806, "dir": 260, "knots": 9},
+  {"station": "MTW", "hour": 3, "lat": 44.1288, "lon": -87.6806, "dir": 260, "knots": 11},
+  {"station": "2P2", "hour": 3, "lat": 45.3883, "lon": -86.924, "dir": 240, "knots": 9},
+  {"station": "SUE", "hour": 24, "lat": 44.8437, "lon": -87.4216, "dir": 290, "knots": 11},
+  {"station": "2P2", "hour": 24, "lat": 45.3883, "lon": -86.924, "dir": 300, "knots": 9},
+  {"station": "AIG", "hour": 47, "lat": 45.1542, "lon": -89.1107, "dir": 120, "knots": 20},
+  {"station": "ENW", "hour": 47, "lat": 42.595, "lon": -87.9381, "dir": 160, "knots": 10},
+  {"station": "GRB", "hour": 47, "lat": 44.4794, "lon": -88.1367, "dir": 110, "knots": 8},
+  {"station": "AIG", "hour": 48, "lat": 45.1542, "lon": -89.1107, "dir": 120, "knots": 21},
+  {"station": "FLD", "hour": 48, "lat": 43.7712, "lon": -88.4884, "dir": 150, "knots": 10},
+  {"station": "STE", "hour": 48, "lat": 44.5451, "lon": -89.5303, "dir": 120, "knots": 8},
+  {"station": "OCQ", "hour": 51, "lat": 44.8742, "lon": -87.9096, "dir": 140, "knots": 15},
+  {"station": "GRB", "hour": 51, "lat": 44.4794, "lon": -88.1367, "dir": 140, "knots": 9}
+ ]
+}
