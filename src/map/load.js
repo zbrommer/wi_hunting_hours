@@ -46,18 +46,26 @@ const tx=(db,mode,fn,st='files',full)=>new Promise((yes,nay)=>{const t=db.transa
 const stx=(db,mode,fn)=>tx(db,mode,fn,'sections',true);
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const MB=n=>(n/1e6).toFixed(1)+' MB';
+// MP2: opening the map never waits for good. man / kept: the list of counties, without and with a saved county to show meanwhile; file: a
+// saved county's update with nothing coming in, all: all of them together (then the copy that is here is shown); say: when the page says it is still at it.
+const OPEN={man:6e4,kept:15e3,file:15e3,all:3e4,say:8e3};
 // Opening it has a limit too (WAIT.open), and so has its first answer; else null, and this open goes on without it: nothing saved is read, changed, downloaded again or deleted.
 // DBSLOW: it is there but didn't answer (a browser without it is not slow). A storage that opens later is closed again.
 let DBSLOW=false;const SLOWDB='this device’s storage didn’t open; reload the page and try again';
 async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(x=>{if(late)x.close()},()=>{});
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
-async function manifest(db){
+// The page's first read takes the request the head has already made (wiEarly), once. The whole read, answer and body, has the one limit (within), whoever asked, and what is late is
+// also ended. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait. A head
+// script that didn't run is no early answer.
+async function manifest(db){const w=typeof wiEarly==='undefined'?null:wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;if(w)wiEarly=null;
   // FIRST (MW2): no manifest was kept here when the page opened. Asked before this open's own is written; no storage, or one that fails (full: it would never keep one), is no first visit.
-  FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=n===0},()=>{});
-  try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
-    const text=await r.text(),m=JSON.parse(text);
-    if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{FIRST=false});
+  // done: the write failed or was given up (WAIT.open), and a count that answers after that says nothing.
+  let done=false;FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=!done&&n===0},()=>{});
+  const ask=async()=>{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);return r.text()};
+  try{const text=await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man).catch(e=>{ac.abort(e);if(w)w.off(e);throw e});
+    const m=JSON.parse(text);
+    if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{FIRST=false;done=true});
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(x=>{if(slowDb(x))DBSLOW=true;return null});if(have)return JSON.parse(await have.blob.text());throw e}
 }
@@ -71,6 +79,7 @@ async function manifest(db){
 // a newer version can't be downloaded and checked, the device's older record is returned (keep.old, keep.oldf), so an
 // offline open still shows the saved county; never for a record of the same version (a wrong size is broken, not older)
 // or one that doesn't start like a PMTiles archive.
+// keep.until (the start-up refresh): a download still going then is given up, as a stall is.
 // An older record is used only if it still starts like a PMTiles v3 archive (cheap: its first 7 bytes).
 const pmMagic=async b=>{try{return new TextDecoder().decode(await b.slice(0,7).arrayBuffer())==='PMTiles'}catch(e){return false}};
 async function getFile(db,name,info,onp,url,stall,keep){
@@ -84,8 +93,9 @@ async function getFile(db,name,info,onp,url,stall,keep){
   const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason||new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
   const arm=()=>{if(ac){tm();tm=limit(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
   const parts=[];let got=0,blob;
-  try{arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
-    if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;parts.push(value);got+=value.length;onp(got)}}
+  const over=()=>{if(keep&&keep.until&&Date.now()>keep.until){const e=new Error(name+' late');if(ac)ac.abort(e);throw e}};
+  try{over();arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
+    if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;over();parts.push(value);got+=value.length;onp(got)}}
     else parts.push(await w(r.arrayBuffer()));
     blob=new Blob(parts);
     if(blob.size!==info.bytes)throw new Error(name+' size');
@@ -271,10 +281,11 @@ const lowOf=m=>{const l=m&&m.low;return l&&typeof l==='object'&&Number.isInteger
 const tileUrl=k=>`wi://${k}/{z}/{x}/{y}?g=${GEN}`;
 const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;return [lon(x),lat(y+1),lon(x+1),lat(y)]};
 const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+// p.note (a test read, lostTry): what was read goes there ([county, read]) and not into the marks; the map's own request takes both over.
 async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac);if(/^wi:\/\/photo/.test(p.url))return satFetch(p,ac);
   const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
   const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];let gave=null;
-  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
+  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],bad=[],mark=(f,ok)=>{if(p.note)p.note.push([f,ok]);else ovMark(g,f,z+'/'+x+'/'+y,ok)},lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
@@ -301,15 +312,15 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
       if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}if(slow)badSay(c,true)}}
-    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(err.name==='TimeoutError')gave=err;continue}
-    if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
+    if(err){bad.push(c.fips);if(k==='ov'){mark(c.fips,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(!gave)gave=err;continue}
+    if(k==='ov'){mark(c.fips,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
-  // OFF1d: a base or ownership tile a given-up file was part of is an error, never an empty or partial tile MapLibre
-  // would keep as loaded: it asks again later. (A land tile's given-up county is marked failed above: Try again.)
-  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;
-  if(got.length<2)return {data:got[0]||new Uint8Array(0)};
+  // OFF1d, MP2: a base or ownership tile with nothing in it because a file couldn't be read is an error, never an empty tile MapLibre would
+  // keep as loaded. part: drawn without a county that failed (its land, or its property lines; bad: which), for lostTile, which asks again.
+  if(gave&&k!=='ov'&&!got.length)throw gave;
+  const part=!!gave&&k!=='base';if(got.length<2)return {data:got[0]||new Uint8Array(0),part,bad};
   // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
-  try{return {data:mergeMVT(got)}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
+  try{return {data:mergeMVT(got),part,bad}}catch(e){if(k==='ov')for(const f of rd)mark(f,false);throw e}}
 // OFF1d: a county file (streamed or saved) whose header read stalls with no failure is given up after READ_MS and fails
 // like any other read (TimeoutError), so its open object is dropped (reopen) and Try again, the next tile or the range
 // fallback asks afresh. Only the header read is limited: the library makes it without the caller's signal and keeps it
@@ -452,7 +463,7 @@ function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${
   if(!sb.hidden)rowTxt(sb,'Save owner names here',`An area about ${secMi(SECN,ce.lat)} miles across`);
   const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
-      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}),NAPI.gone&&NAPI.on&&!NAPI.off?['<p class="svrow"><span>This device was slow to open; save your owner name areas again.</span></p>']:[]);
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
 // Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
 let SECN=4;const secMi=(n,lat)=>Math.round(n*24901*Math.cos(lat*Math.PI/180)/8192);
@@ -463,7 +474,7 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
   else{SECN=4;say(({ok:`Owner names for this area are saved on this device. They update when you’re online and are deleted if not updated for ${SECTION_DAYS} days.`,
     have:'Owner names for this area are already saved.',big:'Too many properties here to save owner names offline.',
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
-    off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
+    off:'Owner names are off right now.',nodb:DBSLOW?`Couldn’t save owner names: ${SLOWDB}.`:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
 // LY4c: one Save at a time (a second tap while one runs is told so; it would race the first's status lines).
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&SAVING){say('A save is already running.');return}

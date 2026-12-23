@@ -31,16 +31,15 @@ try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){w
 try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
 try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
 if(wiApp)document.documentElement.classList.add('inapp');
-// The list of map files (manifest.json) is asked for here, while the rest of the page is still coming, and the page's own first
-// request for it (manifest() in load.js: the same address, no-store) is given this answer instead of asking twice. Not a preload link: whether a
-// no-store request takes one differs by browser. One answer, once, and never one asked for over 30 seconds ago (names or a layer
-// may have been switched off since); when it had failed by then (its body too, so the whole of it is read here) the page asks for
-// itself. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait. Not where the page reads the live site's files (DATA).
+// The list of map files (manifest.json) is asked for here, while the rest of the page is still coming (wiEarly); manifest() in load.js takes this answer
+// for its first read instead of asking twice, never one asked for over 30 seconds ago (names or a layer may have been switched off since) or one that
+// had failed by then (its body too, so the whole of it is read here). off() ends it. Not a preload link: whether a no-store request takes one differs by
+// browser. Not where the page reads the live site's files (DATA).
+var wiEarly=null;
 try{if(location.protocol!=='capacitor:'&&!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
-  const ask=window.fetch,at=Date.now(),url=new URL('data/',location.href).href+'manifest.json',early=ask(url,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>new Response(t));
-  let lost=false;early.catch(()=>{lost=true});
-  window.fetch=function(u,o){if(u!==url)return ask.apply(this,arguments);window.fetch=ask;
-    return !lost&&Math.abs(Date.now()-at)<3e4?early:ask(u,o)}}}catch(e){}
+  const c=new AbortController(),e={at:Date.now(),bad:false,off:x=>c.abort(x)};
+  e.text=fetch(new URL('data/',location.href).href+'manifest.json',{cache:'no-store',signal:c.signal}).then(r=>{if(!r.ok)throw new Error('manifest '+r.status);return r.text()});
+  e.text.catch(()=>{e.bad=true});wiEarly=e}}catch(e){}
 // The hours page's lettering (Barlow, latin, only the weights this page uses), from our own domain and only on the website: the apps get no @font-face and
 // keep the phone's own. swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
 if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]

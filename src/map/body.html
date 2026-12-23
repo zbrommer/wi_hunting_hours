@@ -13,7 +13,7 @@
   <div id="map"></div>
   <div class="cross" id="cross" hidden aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="17" cy="17" r="7"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8"/></svg></div>
 </section>
-<div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
+<div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><div role="status"><button type="button" class="zoomhint" id="lostbtn" hidden></button><p class="mstat" id="slownote"></p></div><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
 <div class="col low">
   <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
   <button type="button" class="fab sty" id="stybtn" aria-label="Map style: Map" aria-haspopup="dialog" aria-controls="stysheet" aria-expanded="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use id="stypic" href="#sp-map"/></svg><span id="stylbl">Map</span></button>
