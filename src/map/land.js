@@ -551,7 +551,7 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
-  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=false;OWNW=null}
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;try{highlight({})}catch(x){}}
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}

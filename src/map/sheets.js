@@ -42,7 +42,7 @@ function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>
 function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
 // Where the first line of the land's answer ends, in px from the top of the screen.
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
-let PEEKX=0,PEEKH=0,TOP0=false,SVW=false;
+let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
 // top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
 // leaves free. cap: what it takes by itself: in Check a spot also what keeps the cross-hair in the clear; only the land's first line goes past that.
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=H-tb-8,cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
@@ -52,7 +52,7 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
   const y=edge(),q=row(y);if(!q)return;
-  if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
+  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
   // Taller by what that row needs, if no other row is cut then; else it ends over the row.
   const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
@@ -65,12 +65,12 @@ function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySe
 // Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
 // its warning of a weak place, if it has one. The card opens in full where the box needs that.
 function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
-  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight)spotFull(true);const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
+  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
   if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
 // The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
 // until the land's cards are in or the hunter touches the card.
 function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow()}
-for(const e of ['pointerdown','wheel','keydown'])$('panel').addEventListener(e,()=>{SVW=false},{passive:true});
+for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
