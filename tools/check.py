@@ -10798,17 +10798,19 @@ def check_site_deploy():
     csp = sd.CSP
     dirs = {x.split()[0]: x.split()[1:] for x in csp.split("; ")}
     hosts = {re.sub(r"^https://", "", t) for v in dirs.values() for t in v if t.startswith("https://")}
-    check(hosts - {"wishootinghours.com"} <= sd.THIRD_PARTY and sd.THIRD_PARTY == {"fonts.googleapis.com", "fonts.gstatic.com",
-          "gc.zgo.at", "wishootinghours.goatcounter.com"},
-          f"CSP: the only third-party hosts are Google Fonts and GoatCounter, got {sorted(hosts)}")
+    check(hosts - {"wishootinghours.com"} <= sd.THIRD_PARTY and sd.THIRD_PARTY == {"gc.zgo.at", "wishootinghours.goatcounter.com"},
+          f"CSP: the only third party is GoatCounter, got {sorted(hosts)}")
     check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
           and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
           and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
-          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["'self'", "https://fonts.gstatic.com"]
-          and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
+          and dirs.get("style-src") == ["'self'", "'unsafe-inline'"] and dirs.get("font-src") == ["'self'"]
+          and dirs["connect-src"] == ["'self'", "https://wishootinghours.com", "https://wishootinghours.goatcounter.com"]
           and "blob:" in dirs.get("worker-src", []),
-          "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
-          "(+ connect-src for sw.js), blob: workers for MapLibre, frame-ancestors / object-src / form-action 'none'")
+          "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, styles and fonts "
+          "from our own domain only, blob: workers for MapLibre, frame-ancestors / object-src / form-action 'none'")
+    named = [f.relative_to(dist).as_posix() for f in sorted(dist.rglob("*")) if f.suffix in (".html", ".js", ".css", ".json", ".webmanifest")
+             and "vendor" not in f.parts and re.search(r"googleapis|gstatic", f.read_text(encoding="utf-8"))]
+    check(not named, f"no file of the site names a Google Fonts host (the CSP refuses them): {named}")
     H = sd.SECURITY_HEADERS
     check(H.get("Strict-Transport-Security", "").startswith("max-age=31536000") and H.get("X-Content-Type-Options") == "nosniff"
           and H.get("X-Frame-Options") == "DENY" and "geolocation=(self)" in H.get("Permissions-Policy", "")
