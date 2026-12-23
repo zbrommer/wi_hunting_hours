@@ -356,9 +356,15 @@ function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]
 // LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
 // spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
 // Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
-// Without a parcel it is never so: "no parcel" and "no public land" need the whole land source. What a neighbour tile adds
-// comes later without a new lookup (LANDC).
-const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
+// Without a parcel it is so only for a bare spot (bareIn, SPD3): "no parcel" and "no public land" need the whole land source or proof that the spot's
+// own tile is on the map. What a neighbour tile adds comes later without a new lookup (LANDC).
+// bareIn: a street or a gap between lots: nothing there but the deer unit, the spot's own tile was read, and a lot of the spot's own county from that same tile is drawn close by, so the
+// tile is on the map (all of a tile comes at once). It waited for every land tile in view, or 4 s (LAND_FOL). Never while the map moves, below LOTZ (lots are left out there) or near a
+// county line (the other county's part may be missing).
+const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]);
+  return !!c&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&landState(c,lat,lng)==='ok'&&borderKm(lat,lng,n=>n!==cn)>EDGE_KM
+    &&map.queryRenderedFeatures([[p.x-BARE_PX,p.y-BARE_PX],[p.x+BARE_PX,p.y+BARE_PX]],{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}catch(e){return false}};
+const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
   &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
@@ -514,12 +520,12 @@ function landHtml(lat,lng){
     // LY6d: a coarser shape still drawn with the source loaded is the same wait (no frame since its tiles came in).
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
     if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
-  // OFF1: "No parcel here" only from a loaded overlay source (a tile still on its way to the map answers nothing).
-  else own=ovLoaded()?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
+  // OFF1: "No parcel here" only from a loaded overlay source, or with the spot's own tile on the map (bareIn): a tile still on its way to the map answers nothing.
+  else own=ovLoaded()||bareIn(lat,lng)?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
   // OFF1: nothing at all here. While the overlay source is loading that is no answer; next to a county whose land data
   // isn't loaded the spot may be that county's (borders are simplified): its no-data line instead.
-  if(!L.length&&!parcel){if(!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}
+  if(!L.length&&!parcel){if(!ovLoaded()&&!bareIn(lat,lng)){highlight({});return noDataHtml(cn,'wait')}
     const ed=edgeNoData(lat,lng,cn);if(ed){highlight({});return noDataHtml(ed[0],ed[1],true)}}
   highlight(h);
   // The kind of land, for the map-check-<kind> count (AN2): one of LAND_KINDS only, never the parcel or its owner.
