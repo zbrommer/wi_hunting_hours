@@ -123,6 +123,11 @@ a{color:var(--blazeInk)}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
+.mea{display:flex;align-items:baseline;gap:12px;margin-top:10px}.mea b{flex:none;font:700 38px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.mea span,#meaadd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mea span{flex:1;font-size:15px;color:var(--mute)}
+/* The bar's height never depends on a name or a number: a taller bar would move the cross-hair. */
+.seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:56px;padding:0 4px}.acts.meab{flex-wrap:nowrap}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;justify-content:center}#mearule{margin-top:8px;color:var(--ink);font-size:14px}
+.rgh{margin:14px 0 6px;font-size:16px}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{min-height:48px;padding:0 4px;justify-content:center}#rgn:empty{display:none}
+.msv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#13201b;stroke-linecap:round;stroke-linejoin:round}.msv .k{stroke:#fff;stroke-width:7}.msv .g{stroke-width:3.5}.msv .h{stroke-width:2;stroke-dasharray:4 5}.msv .d{fill:#fff;stroke-width:4}.night .msv{stroke:#ff8466}.night .msv .k{stroke:#000}.night .msv .d{fill:#000}
 .sendtxt{margin:10px 0 0;padding:10px 12px;border:2px solid var(--line);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}

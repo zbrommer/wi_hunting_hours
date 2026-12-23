@@ -25,10 +25,10 @@ const markIn=m=>{const i=MARKS.findIndex(x=>x.id===m.id);if(i>=0)MARKS[i]=m;else
 // A name as typed, made safe to store: one line, no control or direction-changing characters, at most 24 letters.
 const markName=v=>[...String(v==null?'':v).replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,' ').replace(/\s+/g,' ').trim()].slice(0,MK_NAME).join('').trim();
 // The one shape a spot is stored in: these fields and no others (check.py pins the list), each checked; null = not a spot.
-// gps: true unless it is exactly false, so a damaged record is never looked up by itself.
+// gps: true unless it is exactly false, so a damaged record is never looked up by itself. ring: its distance ring in yards (FT4), or null.
 function markRec(o){const n5=v=>Math.round(v*1e5)/1e5,ok=o&&typeof o.id==='string'&&/^[a-z0-9-]{6,40}$/i.test(o.id)&&Object.prototype.hasOwnProperty.call(MKK,o.kind)
     &&Number.isFinite(o.lat)&&Number.isFinite(o.lon)&&Math.abs(o.lat)<=90&&Math.abs(o.lon)<=180;
-  return ok?{id:o.id,kind:o.kind,label:markName(o.label)||MKK[o.kind],lat:n5(o.lat),lon:n5(o.lon),t:Number.isFinite(o.t)?o.t:0,gps:o.gps!==false,acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null}:null}
+  return ok?{id:o.id,kind:o.kind,label:markName(o.label)||MKK[o.kind],lat:n5(o.lat),lon:n5(o.lon),t:Number.isFinite(o.t)?o.t:0,gps:o.gps!==false,acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,ring:Number.isInteger(o.ring)&&o.ring>=25&&o.ring<=1000&&o.ring%25===0?o.ring:null}:null}
 const mkErr=n=>Object.assign(new Error(n),{name:n});
 const mkTimed=p=>{let to;return Promise.race([p,new Promise((_,no)=>{to=setTimeout(()=>no(mkErr('timeout')),MK_WAIT)})]).finally(()=>clearTimeout(to))};
 const marksDb=v=>new Promise((ok,no)=>{const r=v?indexedDB.open('wiMarks',v):indexedDB.open('wiMarks');
@@ -80,7 +80,7 @@ const markSrc=()=>({spots:{type:'geojson',data:marksGeo()}});
 // Names from z12, dropped where they would cover something; plates always.
 const markLayers=()=>[{id:'spot-name',type:'symbol',source:'spots',minzoom:12,layout:{'icon-image':['get','n'],'icon-anchor':'top','icon-offset':[0,3],'icon-padding':0,'symbol-sort-key':['get','k']}},
   {id:'spot-pt',type:'symbol',source:'spots',layout:{'icon-image':['get','i'],'icon-anchor':'bottom','icon-allow-overlap':true,'icon-padding':0,'symbol-sort-key':['*',-1,['get','k']]}}];
-function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo())}
+function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo());meaDraw()}
 const mkCanvas=(w,h)=>{const r=Math.max(2,Math.min(4,Math.ceil(window.devicePixelRatio||1))),c=document.createElement('canvas');c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);const x=c.getContext('2d');x.scale(r,r);return [x,()=>[x.getImageData(0,0,c.width,c.height),{pixelRatio:r}]]};
 // Day: white on dark green. Night: pale red on black, so no green or blue light. Selected: a 4 px blaze edge.
 function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#ff8466':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
@@ -104,7 +104,7 @@ function tapNext(p){const h=markHits(p);if(meAt(p))h.push('me');h.push('');if(h.
 // place part of the way there (aimAt).
 let MKAIM=null;
 const aimAt=()=>MKAIM||map.getCenter();
-function mapTap(e){if(BAR==='cross'||BAR==='move'){map.easeTo({center:e.lngLat},{lm1:true});const a=e.lngLat;MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null});return}
+function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR==='move'){map.easeTo({center:e.lngLat},{lm1:true});const a=e.lngLat;MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null});return}
   const h=tapNext(e.point),m=markBy(h);if(m)markShow(m);else if(h==='me')meShow();else show(e.lngLat.lat,e.lngLat.lng,'')}
 
 // ---- a saved spot in the tap sheet ----
@@ -129,8 +129,8 @@ function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn
   $('sph').querySelector('h2').textContent=m.label;$('sph').insertAdjacentHTML('afterbegin',plate(m.kind));const s=$('mksr');if(s)s.textContent=m.label;
   {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn sv" data-snd="save">'+mkSvg(SAVEP)+'Save</button>':'<button type="button" class="btn sv" data-mk="go">'+mkSvg(GOP)+'Go</button>',u=g&&g.querySelector('a.btn.go');if(u)u.insertAdjacentHTML('afterend',b);else $('mkbox').insertAdjacentHTML('beforebegin','<div class="go1">'+b+'</div>')}
   $('mkbox').innerHTML=(m.sent?'':(m.kept===false?'<p class="mkbad"><b>Not saved.</b> '+mkStay(m)+' <button type="button" class="qbtn" data-mk="again">Try again</button></p>':'')+
-    '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>')+
-    `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`}
+    '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+ringHtml)+
+    `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`;if(!m.sent)ringSync(m)}
 $('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
   if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
   if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}

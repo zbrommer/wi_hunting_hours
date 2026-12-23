@@ -22819,9 +22819,9 @@ def check_ft1():
           f"FT1: wiMarks is opened only by marksDb and never deleted or cleared (Save's sweep, Remove saved map and the names kill switch can't reach it): {names}")
     check(re.search(r"return ok\?\{id:o\.id,kind:o\.kind,label:markName\(o\.label\)\|\|MKK\[o\.kind\],lat:n5\(o\.lat\),lon:n5\(o\.lon\),t:[^{}]*?,gps:o\.gps!==false,acc:[^{}]*?\}:null\}", ft) is not None
           and len(re.findall(r"\bs\.put\(", ft)) == 1 and "s.put(rec)" in ft,
-          "FT1: a stored spot is exactly id, kind, label, lat, lon, t, gps, acc (markRec), written in one place (markPut)")
+          "FT1: a stored spot is exactly id, kind, label, lat, lon, t, gps, acc, ring (markRec), written in one place (markPut)")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check("<b>Spots you save on the land map.</b> Spots you mark (what kind it is, its name, where it is, when you saved it and how accurate GPS was) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
+    check("<b>Spots you save on the land map.</b> Spots you mark (what kind it is, its name, where it is, when you saved it and how accurate GPS was, and any distance ring) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
           "FT1: privacy.html says what a saved spot holds and that it stays on the device")
     check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
@@ -22877,7 +22877,7 @@ const P=(o={})=>({lat:44.123456,lon:-90.654321,gps:true,acc:8.4,...o}),reset=()=
 const one=()=>[...DISK.values()][0],click=(sel,v)=>$('markbody')._h.click({target:{closest:s=>s===sel?{dataset:v}:null}});
 (async()=>{
 reset();await markSave('truck',P());
-t('the stored fields',JSON.stringify(Object.keys(one()||{}))==='["id","kind","label","lat","lon","t","gps","acc"]'&&one().lat===44.12346&&one().acc===8&&one().gps===true&&JSON.stringify(MADE)==='["spots","walks"]');
+t('the stored fields',JSON.stringify(Object.keys(one()||{}))==='["id","kind","label","lat","lon","t","gps","acc","ring"]'&&one().ring===null&&one().lat===44.12346&&one().acc===8&&one().gps===true&&JSON.stringify(MADE)==='["spots","walks"]');
 t('saved: says marked and kept, with Undo and Name it',last().h==='Truck marked'&&last().s==='Kept on this phone'&&!!last().undo&&!!last().name&&!last().bad);
 await markSave('truck',P());t('the second is Truck 2',last().h==='Truck 2 marked'&&DISK.size===2);
 for(const [k,f,room] of [['a request error',{put:'UnknownError'}],['a full phone at the request',{put:'QuotaExceededError'},1],['a full phone at commit',{commit:'QuotaExceededError'},1],['a put that throws',{sync:'QuotaExceededError'},1],
@@ -22891,6 +22891,7 @@ reset();await markSave('camp',P());F={count:500};await markSave('camp',P());t('a
 reset();await markSave('stand',P());const m=MARKS[0];let e=null;F={commit:'UnknownError'};try{await markEdit(m,{label:'Oak'})}catch(x){e=x}
 t('a failed change: thrown, the spot as it was',!!e&&MARKS[0].label==='Stand'&&one().label==='Stand'&&/isn’t saved.*Stand is as it was/.test(notChanged(m,e)));
 F={};let n=await markEdit(m,{label:'  Oak\u202e\n <b>x</b> 0123456789012345'});t('a name: one line, 24 letters, no direction marks',n.label==='Oak <b>x</b> 01234567890'&&one().label===n.label);
+for(const g of [150,30,'100',5000,-100]){n=await markEdit(n,{ring:g});t('a ring: 25 to 1,000 yards in steps of 25, or none',n.ring===(g===150?150:null)&&one().ring===n.ring)}
 DISK.clear();e=null;try{await markEdit(n,{label:'Z'})}catch(x){e=x}t('a spot removed in another tab is not written back',e&&e.name==='gone'&&DISK.size===0);await tick();
 // Move: a GPS spot stays one; the answer is a failure when it isn't kept.
 reset();await markSave('stand',P());markMove(MARKS[0]);await $('tbar').onclick({target:{closest:()=>({dataset:{tb:'put'}})}});
@@ -22938,13 +22939,14 @@ LS.set('wiKind','x');t('a bad saved type: the page’s own',kindNow()==='big');
 t('nothing sent or counted',SENT.length===0);clearTimeout(mkSlow);
 console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     muts = {
-        "the stored fields": (",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null}:null}", ",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,extra:1}:null}"),
+        "the stored fields": (",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,ring:", ",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,extra:1,ring:"),
         "failed write, a write that is changed": ("if(JSON.stringify(markRec(back))!==JSON.stringify(rec))throw", "if(!back)throw"),
         "failed write, a put that throws": ("put=()=>{try{s.put(rec)}catch(e){stop(e)}}", "put=()=>s.put(rec)"),
         "at the limit: said, nothing dropped": ("if(c.result>=MK_MAX)stop(mkErr('limit'));else put()", "put()"),
         "a spot removed in another tab is not written back": ("if(edit){stop(mkErr('gone'));return}", ""),
         "a spot not kept stays through a read": ("MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)))", "MARKS=good"),
         "unreadable: said, nothing deleted": ("if(MKREAD!=='ok')MKREAD='err';break}", "MKREAD='ok';break}"),
+        "a ring: 25 to 1,000 yards in steps of 25, or none": ("ring:Number.isInteger(o.ring)&&o.ring>=25&&o.ring<=1000&&o.ring%25===0?o.ring:null", "ring:o.ring||null"),
         "a failed remove is said, the spot stays": ("{out.v=g.result!==undefined}}))throw mkErr('readback')}", "{out.v=false}}))throw mkErr('readback')}"),
         "a GPS spot opens held, before the map moves": ("if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(", "markGo("),
         "marked from the fix: held before the map moves, gps true": ("fixIn(f);MKF=f;", "MKF=f;"),
@@ -22961,7 +22963,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "a hunt type changed since the page opened goes in the link": ("&type=${kindNow()}&place=", "&type=${kind}&place="),
         "and in a link drawn before it changed": ("(x,q)=>q+kindNow()", "(x,q)=>q+kind"),
         "mid-glide: the tapped place counts": ("const aimAt=()=>MKAIM||map.getCenter();", "const aimAt=()=>map.getCenter();"),
-        "Enter on a zoom button does not place the spot": ("e.key==='Enter'&&map&&e.target===map.getCanvas()", "e.key==='Enter'"),
+        "Enter on a zoom button does not place the spot": ("BAR==='move'&&e.key==='Enter'&&map&&e.target===map.getCanvas()", "BAR==='move'&&e.key==='Enter'"),
         "a read during the save: the spot is there once": ("if(i>=0)MARKS[i]=m;else MARKS.push(m)}", "MARKS.push(m)}"),
         "the hours page name: renamed and removed with its spot": ("hoursKeep(m.id,null);clearSpot();", "clearSpot();"),
         "and gone when the spot is moved": ("hoursKeep(m.id,ch.lat===undefined?n:null);", "hoursKeep(m.id,n);"),
@@ -22984,7 +22986,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
               f"FT1 mutant '{k}' must fail by that test: {so[:400]} {se[:300]}")
     red = json.loads(res[-1][1]) if res[-1][1].startswith("[") else []
     check(sum(x.startswith("failed write, ") for x in red) == 8, f"FT1 mutant 'a failed write shown as kept' must fail all 8 failed-write tests: {red}")
-    check(len(res) == len(muts) + 2 == 32, f"FT1: {len(res)} of 32 runs")
+    check(len(res) == len(muts) + 2 == 33, f"FT1: {len(res)} of 33 runs")
     # No lookup by itself, end to end: the real markShow, markOpen, show, landAt and napiTap, with every names request counted
     # (napiGet). A tap and the cross-hair ask once; a saved spot of any kind never does, however it is opened.
     # The spots code draws a spot in three places only: a tap on the map, markShow, and sentShow (FT3).
@@ -23598,6 +23600,62 @@ def check_ft3():
 
 
 timed(check_ft3)
+
+
+# FT4: Measure (a line, a ring) and the ring kept on a spot, on check_ft2's fake page, map and phone. Its storage is in
+# check_ft1 (the stored fields, a ring that isn't one of ours).
+FT4_TESTS = r"""
+const la0=44.3021,lo0=-90.8493,big=()=>$('meabig').textContent,sub=()=>$('measub').textContent,bar=d=>$('tbar').onclick({target:{closest:()=>({dataset:d})}}),near=(a,b,e)=>Math.abs(a-b)<=e,CLK2=()=>MSV?MSV.h:'';
+t('the words for a distance',meaTxt(62.4)==='62 yd'&&meaAlso(62.4)==='187 ft'&&meaTxt(183)==='185 yd'&&meaAlso(183)===''&&meaTxt(1322)==='1,320 yd'&&meaAlso(1322)==='0.75 mi'&&meaTxt(3520)==='2.00 mi'&&meaAlso(3520)===''&&meaTxt(20000)==='11.4 mi');
+await reset();LS.clear();clear();meaOpen();await tick();t('no position: the line starts at the first point',BAR==='measure'&&MEA.pts.length===0&&big()==='0 yd'&&!$('cross').hidden);
+map.c=[lo0,la0];bar({tb:'add'});map.c=[lo0,la0+.01];map.fire('move');t('the number follows the cross-hair',big()==='1,215 yd'&&sub()==='0.69 mi · to the cross-hair, N');
+bar({tb:'add'});map.c=[lo0+.001,la0+.01];map.fire('move');t('with a bend: all of it, and the last leg',MEA.pts.length===2&&big()==='1,305 yd'&&/last leg 87 yd, E$/.test(sub()));
+{const n=MEA.pts.length;await tapPx(60,500);const a=MEA.pts.length,c=map.c.join();await tapPx(63,502);t('a tap adds a point there and opens nothing; a double tap adds one',a===n+1&&MEA.pts.length===a&&BAR==='measure'&&!lastShow&&map.c.join()===c)}
+bar({tb:'undo'});t('Undo takes the last point',MEA.pts.length===2&&/class="g"/.test(CLK2()));bar({tb:'done'});t('Done clears it',BAR===''&&MEA===null&&CLK2()===''&&$('cross').hidden);
+t('measuring stores, sends and counts nothing',LS.size===0&&CNT.length===0&&ASK.filter(p=>p[0]!=='l').length===0);
+await reset();await here(la0,lo0);clear();LS.clear();meaOpen();await tick();await idle();t('with a fresh position the line starts there',MEA.pts.length===1&&MEA.pts[0].me&&MEA.pts[0].lat===la0&&/from you/.test(sub()));
+map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label squares are never asked for',L().every(p=>!NAPI.gh.has(p.slice(2)))&&NAPI.gh.size>0&&!FOL&&CNT.length===0);barHide();
+// ---- the ring
+await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
+{const r=+/class="g"[^>]* r="([\d.]+)"/.exec(CLK2())[1],p=map.project([lo0,la0]),q=map.unproject([p.x+r,p.y]);t('drawn to scale',near(cwdKm(la0,lo0,q.lat,q.lng)*1000*YD,200,.5))}
+bar({size:'100'});t('at 100 yards the rule shows',!$('mearule').hidden&&MEA.yd===100);bar({yd:'25'});t('not at 125',$('mearule').hidden&&MEA.yd===125);for(let i=0;i<9;i++)bar({yd:'-25'});const lo=MEA.yd;for(let i=0;i<60;i++)bar({yd:'25'});t('from 25 to 1,000 yards',lo===25&&MEA.yd===1000&&big()==='1,000 yd');bar({size:'300'});
+bar({tb:'add'});{const h=CLK2();map.c=[lo0+.001,la0];map.fire('move');t('a set ring stays where it was set',sub()==='every way from where you set it'&&MEA.at.lon===lo0&&CLK2()!==h)}
+map.c=[TAP.lon,TAP.lat+.00005];map.fire('move');t('near a spot it can be kept on it',$('meaadd').textContent==='Keep on Oak ridge');bar({tb:'add'});for(let i=0;i<6;i++)await tick();
+t('kept: stored with the spot, said, and drawn after Done',MARKS[0].ring===300&&MARKS[0].label==='Oak ridge'&&BAR==='said'&&MEA===null&&(CLK2().match(/<circle/g)||[]).length===3);
+t('a ring is never in a sent link or its text',!/300/.test(sendText(MARKS[0])));
+markShow(MARKS[0]);await tick();{const b={dataset:{ring:'100'}},pc=async v=>{b.dataset.ring=v;$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});for(let i=0;i<6;i++)await tick()};await pc('100');t('the sheet’s ring: 100, with the rule',MARKS[0].ring===100&&$('rgn').textContent===MEA_RULE);await pc('0');t('and Off',MARKS[0].ring===null&&$('rgn').textContent===''&&CLK2()==='')}
+MARKS=[{...TAP}];markShow(MARKS[0]);await tick();{const b={dataset:{ring:'200'}};$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});for(let i=0;i<9;i++)await tick();t('a ring the phone didn’t take is said',!MARKS[0].ring&&/isn’t saved/.test($('rgn').textContent))}
+await reset();map=null;meaOpen();await tick();t('no map: said',BAR==='said'&&MEA===null);
+"""
+FT4_MUTS = [
+    ("measuring counted", "MEA={ring:false,", "countEv('map-measure');MEA={ring:false,", "measuring stores, sends and counts nothing"),
+    ("a measured line stored", "p.push(c);meaDraw();", "p.push(c);localStorage.setItem('wiLine',JSON.stringify(p));meaDraw();", "measuring stores, sends and counts nothing"),
+    ("the ring in the text", "const sendText=p=>`${p.label}: ", "const sendText=p=>`${p.label} ${p.ring}: ", "a ring is never in a sent link or its text"),
+    ("a failed ring shown as kept", "try{ringSync(await markEdit(m,{ring:+b.dataset.ring||null}))}", "try{m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
+]
+
+
+def check_ft4():
+    ms = (ROOT / "src" / "map" / "measure.js").read_text(encoding="utf-8")
+    check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
+          "FT4: Measure makes no request, count, log line or stored value of its own")
+    rule = "On land you don’t own, public land included, state rules bar firing a gun within 100 yards of a building people live or stay in, without permission from its owner or occupant. This ring is a guide; check the regulations."
+    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", ""))) == 1,
+          "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide")
+    if not node:
+        return
+    runs = [_ft2_js(mp_src, FT4_TESTS)]
+    for _, x, y, _ in FT4_MUTS:
+        runs.append(_ft2_js(mp_src.replace(x, y), FT4_TESTS) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))")
+    res = node_many(node, runs)
+    check(res[0][0] == 0 and res[0][1].strip() == "[]", f"FT4: measure and the distance ring: {res[0][1][:900]} {res[0][2][:400]}")
+    for (k, _, _, w), (rc, so, se) in zip(FT4_MUTS, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT4 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
+    check(len(res) == len(FT4_MUTS) + 1 == 5, f"FT4: {len(res)} of 5 runs")
+
+
+timed(check_ft4)
 
 
 # FT1b (Dec 22): the land map opens with no signal after one visit straight to /map/. That visit's page and MapLibre load
