@@ -249,6 +249,19 @@ a{color:var(--blazeInk)}
 .hrs .rs{flex:none;max-width:50%;font-size:13px;font-weight:600;line-height:1.3;color:var(--blazeInk);text-align:right}
 .hrs li.done .rs,.panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}
 .panel .hours .hend{margin:2px 0 6px;font-size:13px;line-height:1.35;color:var(--mute)}
+/* WX1: the wind line (one button that opens the hours, which sit under the action row), and the arrow on the map around the
+   pin. .old = a forecast 12 to 24 hours old; .old2 and the faded map arrow (.wf) = older. The arrow and circle have an edge in the other tone, so they read on any map. */
+.wl{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:8px 0 0;padding:6px 10px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:400 14px/1.35 var(--sans);text-align:left}
+button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}.wl.old{border-left:6px solid var(--blaze)}
+.wl .wx{flex:1}.wl b{display:block;font:700 18px/1.2 var(--cond)}.wl small{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--mute)}.wl.old small,.wl.old2 small{color:var(--ink)}
+.wl .wa{flex:none;width:30px;height:30px}.wl .wc{flex:none;width:22px;height:22px}.wl[aria-expanded=true] .wc{transform:rotate(180deg)}.night .wl{border-color:var(--mute)}.night .wl.old{border-left-color:var(--blaze)}
+.wt{width:100%;margin:10px 0 14px;border-collapse:collapse;font-size:15px;line-height:1.2;font-variant-numeric:tabular-nums}
+.wt caption{padding:0 0 4px;text-align:left;font:700 17px/1.25 var(--cond)}.wt caption small{font:500 13px/1.3 var(--sans);color:var(--mute)}
+.wt th,.wt td{padding:7px 3px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.wt thead th{border:0;padding:2px 3px;font-size:13px;font-weight:600;color:var(--mute)}
+.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
+.wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}.wmk .wf{opacity:.45}
+.wmk path{fill:#18211d;stroke:#fff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}.wmk circle{fill:none}.wmk .wo{stroke:#fff;stroke-width:8}.wmk .wi{stroke:#18211d;stroke-width:3.5}
+.night .wmk path{fill:#ff8466;stroke:#000}.night .wmk .wo{stroke:#000}.night .wmk .wi{stroke:#ff8466}
 /* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
 .panel a.btn.go{min-height:52px;margin-top:12px;font:700 20px/1.1 var(--cond)}
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--blazeInk);font:600 16px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
