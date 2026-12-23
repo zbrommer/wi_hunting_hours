@@ -31,7 +31,7 @@ async function lostTry(now){clearTimeout(LOSTT);LOSTT=0;if(LOSTB)return;if(now)L
 // A map that takes long: said until its base map is in.
 const baseIn=()=>{try{return !map||map.isSourceLoaded('base')}catch(e){return true}},slowSay=t=>{const n=$('slownote');if(n.textContent!==t)n.textContent=t};
 function slowDue(){SLOWOFF();if(baseIn())slowSay('');SLOWOFF=limit(()=>{if(!baseIn()&&$('lostbtn').hidden)slowSay('The map is still loading. Your signal may be weak.')},SLOW.ms)}
-function lostHooks(){LOST.clear();LOSTF.clear();LOSTN=0;LOSTS=false;lostDraw();slowDue();
+function lostHooks(){LOST.clear();LOSTF.clear();LOSTG.base=LOSTG.ov=LOSTG.own=-1;LOSTN=0;LOSTS=false;lostDraw();slowDue();
   map.on('moveend',()=>{lostDraw();if(lostSeen().length)lostDue();slowDue()});map.on('idle',()=>{if(baseIn()){SLOWOFF();slowSay('')}})}
 $('lostbtn').addEventListener('click',()=>lostTry(true));
 addEventListener('online',()=>lostTry(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)lostTry(true)});
