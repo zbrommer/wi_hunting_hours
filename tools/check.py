@@ -26218,6 +26218,32 @@ console.log(JSON.stringify({same:JSON.stringify(st)===was&&o.layers.every((l,i)=
 timed(check_ly6c)
 
 
+def check_wl1():
+    """WL1 (owner, Dec 23: labels on lakes and rivers): one plain test of the two water name layers in the real style source: from the base map's tiles only, rivers along
+    their line and lakes at their point, a pool or a fountain never named, their place in the order (over the street names, under deer unit, owner and town names and the
+    hunter's spots, which are placed first), Satellite's and Hybrid's rule for names, no tap on them, and a color that reads and isn't another name's."""
+    st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
+    river, lake = (st[st.index("{id:'%s-label'" % k):].split("\n      {id:")[0].split("\n      //")[0] for k in ("river", "water"))
+    check(all("type:'symbol',source:'base','source-layer':'water'" in x and "'text-allow-overlap'" not in x and "'text-ignore-placement'" not in x and "'text-color':C.wtext" in x and "'text-field':name" in x for x in (river, lake))
+          and "['geometry-type'],'LineString'" in river and "'symbol-placement':'line'" in river and "keep-upright" not in river and "minzoom:9," in river and "['any',['>=',['zoom'],12],['!',creek]]" in river
+          and "['geometry-type'],'Point'" in lake and "['!',kindIs('swimming_pool','fountain')]" in lake and "minzoom:7," in lake and "'symbol-sort-key':wmz" in lake,
+          "WL1: rivers are named along their line and lakes at their point, larger ones first, in the water color, giving way to other names")
+    order = [st.index("{id:'" + k + "'") for k in ("road-label", "river-label", "water-label", "dmu-label", "own-label-axis", "own-label", "places")] + [st.index("...markLayers()")]
+    check(order == sorted(order), "WL1: MapLibre places the last layer first: spots, towns, owner and deer unit names keep their place, then lakes, rivers, streets")
+    hit = re.search(r"const HIT=\[(.*?)\]", mp_src, re.S).group(1)
+    base = re.search(r"const PH_BASE=\[(.*?)\]", mp_src).group(1)
+    check("water" not in hit and "'river-label'" in base and "'water-label'" in base, "WL1: a water name is never what a tap reads, and both kinds follow Satellite's rule for names")
+    ph = re.search(r"const PHOTO=\{\s*day:\{(.*?)\}", mp_src, re.S).group(1)
+    look = lambda body: dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
+    for mode, c in (("day", look(_co.group(1))), ("night", look(_co.group(2)))):
+        check(all(ratio(c["wtext"], c[b]) >= 4.5 for b in ("halo", "earth", "forest", "water")) and c["wtext"] not in {v for k, v in c.items() if k != "wtext"}, f"WL1: map {mode}: water names read at 4.5:1 on land, woods, water and their edge, in a color of their own")
+    c = look(ph)
+    check(ratio(c["wtext"], "#000000") >= 12 and c["wtext"] not in (c["text"], c["own"], c["street"]), "WL1: over photos water names are bright on their black edge, in a color of their own")
+
+
+timed(check_wl1)
+
+
 def check_ly6e_tag():
     """LY6e, MP1: the style's name stands inside the style button (it was a tag hung on the Layers button), so large text can't run it off the screen: the button
     grows with it and clips what a word still can't fit; the zoom hint stays inside its column."""

@@ -2,10 +2,10 @@
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
   text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#18211d',hlc:'#ffffff',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
-  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
+  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66',wtext:'#124f73'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#b02a08',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlc:'#120100',waterEdge:'#b8321e',cwd:'#e8553f',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860',wtext:'#d06a5c'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
@@ -20,7 +20,7 @@ const COLORS={
 // on a black edge (satStyle), so they read on dark woods and on pale fields alike. Property lines are yellow, so they
 // never read as Hybrid's white roads. Night: reds only, brighter than the red-dimmed photo (PH_RED).
 const PHOTO={
- day:{text:'#ffffff',mute:'#f1eee2',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
+ day:{text:'#ffffff',mute:'#f1eee2',wtext:'#9fdcff',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
   dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8'},
  night:{parcel:'#f27860',road:'#a03824',path:'#a03824',street:'#d04632',county:'#e8553f'}};
 const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:topoOn()?{...COLORS[n],parcel:COLORS[n].lot}:COLORS[n]};
@@ -188,6 +188,9 @@ function style(){
     noEdge={'fill-antialias':false,'fill-outline-color':'rgba(0,0,0,0)'},
     land=(id,src,key,col)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24,...noEdge}}],
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
+    // WL1: how early a water is named (the base map's own min_zoom: 7 the Great Lakes, 10 Lake Winnebago, 16 a pond), and the running waters whose names wait for zoom 12:
+    // the base map tags them as rivers from zoom 9 like the Wisconsin River, so only the name tells them apart.
+    wmz=['coalesce',['get','min_zoom'],16],creek=['any',...[' Creek',' Brook',' Run',' Slough',' Coulee',' Ditch',' Branch'].map(w=>['in',w,['to-string',name]])],
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6},
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
@@ -247,7 +250,12 @@ function style(){
       ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}},
-      {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
+      // WL1: names on the water, all from the base map's tiles. Rivers and creeks along their line (turning with it, never upside down); lakes, flowages and ponds in the water,
+      // the largest first and in larger letters. Under every other name but the streets': town, owner and deer unit names and the hunter's spots are placed first.
+      {id:'river-label',type:'symbol',source:'base','source-layer':'water',minzoom:9,filter:['all',['==',['geometry-type'],'LineString'],['any',['>=',['zoom'],12],['!',creek]]],
+        layout:{...lbl(['interpolate',['linear'],['zoom'],9,12,14,14]),'text-field':name,'symbol-placement':'line','symbol-spacing':400,'text-max-angle':30,'text-letter-spacing':.04,'text-padding':6},paint:{...txt,'text-color':C.wtext}},
+      {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:7,filter:['all',['==',['geometry-type'],'Point'],['!',kindIs('swimming_pool','fountain')]],
+        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':name,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
       // off), below the town names. Text only through a text field (no HTML). OL1 (owner Dec 6, onX-like): one readable size
