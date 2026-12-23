@@ -42,11 +42,11 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
 function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
   if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
-  liveDraw();folStep()}
+  liveDraw();folStep();aheadStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
 function liveErr(e){if(e&&e.code===1){const m=markBy(GOID);liveOff(false);LVMSG=m?`Turn on location to see the way back. ${m.label} is still on the map.`:location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Location is off for this site.'}else LVERR=true;liveDraw()}
 // Every 2 seconds: ages, the hours line, a move that couldn't happen yet; after 20 seconds without a fix, one fresh start.
-function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){const a=LVAT;watchOff();watchOn();LVAT=a;LVRE=true}liveDraw();folStep()}
+function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){const a=LVAT;watchOff();watchOn();LVAT=a;LVRE=true}liveDraw();folStep();aheadStep()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)watchOff();else{watchOn();liveDraw()}});
 addEventListener('pagehide',watchOff);addEventListener('pageshow',()=>{watchOn();liveDraw()});
 // Turn off (act: the hunter's own tap), or refused: no watch, dot, circle, line or Go. A request of Here or Update still
