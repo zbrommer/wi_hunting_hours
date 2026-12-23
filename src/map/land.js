@@ -118,6 +118,10 @@ const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't
   ['Horicon Marsh Fur Farm'+ALLY]:['restricted','','No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). '+NOTOTHER],
   ['Early waterfowl closed area'+ANNU]:['restricted','','No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). '+NOTOTHER],
   ['No hunting of migratory birds (Clark County Code 28-81)|']:['restricted','','No hunting of migratory birds here at any time (Clark County Code 28-81). '+NOTOTHER],
+  // Land trust places their owners close (data/closed-trust.json): the owner's rule in our words, no link.
+  ['No hunting, the owner says|']:['no','','No hunting here, the owner says.'],
+  ['No hunting on this land, the owner says; hunting only from a boat or the water|']:['no','','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
+  ['No hunting or trapping, the owner says; deer control by its permission|']:['no','','No hunting or trapping here, the owner says. Deer are hunted only with its permission.'],
   ['Closed to jump shooting dove hunting'+ALLY]:['restricted','','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
   // The DNR's name for these says less than its rule: every animal, not only waterfowl.
   ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']};
@@ -401,6 +405,16 @@ let WATW=false;
 const waterAt=p=>map.getLayer('water')?map.queryRenderedFeatures(p,{layers:['water']}):[],
   baseLate=q=>{try{return q.some(landFar)||!map.isSourceLoaded('base')}catch(e){return false}},
   onWater=p=>{const q=waterAt(p),w=q.some(f=>!landFar(f)&&!/^(swimming_pool|fountain)$/.test((f.properties||{}).kind));if(!w&&map.getLayer('water')&&baseLate(q))WATW=true;return w};
+// LA3a: land a state grant helped buy (the tiles' `grant` shapes: a yes, nothing else). It still reads as private land. The link to the owner's own rules
+// shows only when the owner name this page already has for the parcel (nameOf: never a request) is a land trust on our list (data/grant-owners.json) whose page
+// was read in the last 13 months. No name (removed, blank, redacted, not looked up, lookup failed, names off) and any other name: the same card, no link.
+function grantOwner(pid){const n=nameOf(pid),s=String(n&&n[0]||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').split(' ').filter(w=>w&&w!=='THE'&&w!=='AND').join(' ');
+  return s?GRANTORS.find(o=>o[0].some(x=>s.startsWith(x)))||null:null}
+// under = every parcel under the tap: all must be tax-exempt tax parcels, and for the link all of one owner. cz: in a closed area no link either.
+const grantHere=(q,under)=>q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
+function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
+  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
+    u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -472,7 +486,7 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   let priv=false;
   if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?grantCard(under,cz):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).

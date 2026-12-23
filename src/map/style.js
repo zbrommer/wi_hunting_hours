@@ -104,7 +104,7 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
 // Owner labels: one per ownership shape with room (the build's group_labels; tile / zoom copies within LBLD dropped) from OWNZ, text looked up in the verified names file (ownLabels).
 const PZ=10,TAXZ=15,OWNZ=13;
 // Tap queries use invisible, always-on "hit" layers, so a spot's land, deer unit and parcel show whatever layers are switched on.
-const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu'];
+const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu','hit-grant'];
 // Highlight outline of the tapped parcel / property: [source-layer, tile property, value or null].
 // Land is merged by property before tiling (map_data.py DISSOLVE), so a property outline is one shape, not a 40-acre grid;
 // BCPL has no fields, so its merged pieces are numbered (n).
@@ -241,7 +241,7 @@ function style(){
       ...(OWN?[...hlPair({id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':2.4}},C),
         {id:'hit-own',type:'fill',source:'own','source-layer':'own',paint:{'fill-opacity':0}}]:[]),
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
-      ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
+      ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu'],['grant','grant']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
       {id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:{'circle-radius':14,'circle-opacity':0}},
       {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']],layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
       // CWD stations (IN2): sampling = a filled dot, carcass disposal = a ring (shape, not color, so night mode tells them apart).
