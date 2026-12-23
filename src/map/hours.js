@@ -103,7 +103,7 @@ liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden)
 let DREW=false;
 function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
 function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');if(DREW&&l){if(!l.innerHTML)l.innerHTML=LANDBAD;return}
-  landTok++;SPOTLV=null;$('panel').innerHTML="<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map. For shooting hours, check the DNR's charts.</p>";spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
+  landTok++;SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
 function showSpot(lat,lng,why,acc){
   // A distance in words, as on the hours page (its miTxt).
   const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
