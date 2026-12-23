@@ -2688,14 +2688,20 @@ _crx = '<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" 
 check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr.group(1).replace(_crx, "")) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
       and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1) and _cr.group(1).endswith(' · <a href="../privacy.html">Privacy</a>')
       and "attributionControl:false" in mp_src and not re.search(r"\.(credits|cbar)\{[^}]*(display:none|visibility:hidden)", mp_src) and "$('credits')" not in mp_src
-      and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','tbar','gobar','cbar','mbot','lcol'\]\)", "", mp_src).count("'cbar'") == 0,
-      "map page: the credits line with 'MapLibre', 'Protomaps © OpenStreetMap' (linked), the parcels and the land sources, and "
-      "the Privacy link (one tap from the map) must always be shown")
+      and '<div class="cbar open" id="cbar">' in mp_src and ".cbar.open .credits{display:block}" in mp_src
+      and '<p class="credits notes">Not an official Wisconsin DNR tool. Not a survey; signs on the ground override this map.</p>' in mp_src
+      and re.search(r'<button type="button" class="inf" id="credbtn" aria-expanded="true" aria-controls="credits" aria-label="[^"]+">', mp_src) is not None
+      and "function credMap(){credSet(true);" in mp_src and mp_src.count(";credMap();") == 2
+      and "map.once('load',()=>{if(on)CREDT=setTimeout(f,8e3)});map.on('movestart',e=>{if(e.originalEvent)f()})" in mp_src
+      and "$('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));" in mp_src and mp_src.count("credSet(false)") == 1
+      and '<button type="button" class="qbtn" id="credgo">Map credits</button>' in mp_src,
+      "map page: the credits ('MapLibre', 'Protomaps © OpenStreetMap' linked, the parcels and land sources, Privacy) and the notices are open "
+      "when a map loads, fold only after the hunter's first move or 8 s, and are one tap away after that (the \"i\", Map credits in a card) (MP1)")
 # Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
 check('role="region" aria-label="Land map' in mp_src and 'id="panel" aria-live="polite"' in mp_src and 'id="check" aria-pressed="false"' in mp_src
       and "e.key==='Enter'" in mp_src and "checkCenter()" in mp_src, "map page: labelled region, aria-live panel and keyboard Check a spot")
 _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
-check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:44px;height:44px}" in mp_src
+check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:52px!important;height:46px!important}" in mp_src
       and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
 _keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
 check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"] and "type:'raster'" not in re.sub(r"// ---- LY6: Satellite and Hybrid.*?(?=// ---- LM1: full-screen layout)", "", mp_src, flags=re.S),
@@ -2881,7 +2887,49 @@ check(mp_src.count("removalHref(") == 2 and "removalHref(pid,COUNTY)" in mp_src
       "map page: every parcel result gets the removal link and the plain-text fallback")
 check("countEv('name-removal-click','Name removal link')" in mp_src and not re.search(r"countEv\('name-removal-click'[^)]*pid", mp_src),
       "map page: name-removal-click is an anonymous, web-only event (no parcel ID)")
-# FT1: the map page's one text field names a saved spot. _spot_name_leaks(src) lists every way the page could take other text, or
+# MP1: the search box is the map page's other text field. _find_leaks(src) lists every way what is typed there could leave the phone, stay on it, be counted or
+# logged, or reach an owner name; each has a mutant below.
+def _find_leaks(src):
+    a = src.index("// ---- MP1: the search box")
+    b = src.index("// ---- FT1: My spots", a)
+    f, rest = src[a:b], src[:a] + src[b:]
+    out = []
+    if len(re.findall(r'<input id="findq" type="text" role="combobox"[^>]*autocomplete="off"[^>]*>', src)) != 1 or re.search(r"<input id=\"findq\"[^>]*\bname=|<form\b", src, re.I):
+        out.append("the field")
+    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|Image\b|\.src\b|importScripts|location\b|history\b|\.href|window\.open|navigator|postMessage", f):
+        out.append("a request or an address")
+    if re.search(r"localStorage|sessionStorage|indexedDB|\btx\(|\bcookie\b|caches\b", f):
+        out.append("stored")
+    if re.findall(r"countEv\([^;]*?\)", f) != ["countEv('map-picker','Map county picker')"] or "goatcounter" in f:
+        out.append("a count")
+    if "console" in f or "throw" in f:
+        out.append("a log")
+    if re.search(r"\b(?:napi\w*|NAPI|nameOf|ownerOf|namesOf|ensureNames|NAMES|pidAt|parcelAt|landAt|SECS|MARKS|markBy|queryRenderedFeatures|querySourceFeatures|setFilter)\b", f):
+        out.append("owner names, parcels or saved spots")
+    if re.search(r"findq|\bFINDL\b|\bfindHits\b|\bfindDraw\b", rest[rest.index("</body>") if "</body>" in rest[:9] else rest.index('<script src="vendor/maplibre-gl.js">'):]):
+        out.append("read outside the search code")
+    if "FINDAT={lat:h.lat,lng:h.lng};gpsHold(h.lng,h.lat,HOLD_M);markGo(h.lat,h.lng,2,true);show(h.lat,h.lng,TYPED);return}" not in f:
+        out.append("typed numbers not held")
+    return out
+_fl = _find_leaks(mp_src)
+check(_fl == [], f"MP1: what is typed in the search box stays on the phone, unstored and uncounted, and never reaches owner names: {_fl}")
+_fg = "function findGo(h){if(!h||h.no)return;"
+for _k, (_x, _y, _w) in {
+        "sent": (_fg, _fg + "fetch('x?'+h.t);", "a request or an address"),
+        "in the address": (_fg, _fg + "location.hash=h.t;", "a request or an address"),
+        "stored": (_fg, _fg + "localStorage.setItem('q',h.t);", "stored"),
+        "counted": (_fg, _fg + "countEv('find-'+h.t,'Find');", "a count"),
+        "a town counted": ("else map.flyTo({center:[-PLACES[h.i][3]", "else countEv('map-picker','Map county picker'),map.flyTo({center:[-PLACES[h.i][3]", "a count"),
+        "logged": (_fg, _fg + "console.log(h.t);", "a log"),
+        "owner names": (_fg, _fg + "nameOf(h.t);", "owner names, parcels or saved spots"),
+        "remembered by the browser": ('autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"', 'enterkeyhint="search"', "the field"),
+        "read by the owner code": ("function nameOf(pid){", "function nameOf(pid){const q=$('findq').value;", "read outside the search code"),
+        "typed numbers not held": ("gpsHold(h.lng,h.lat,HOLD_M);markGo", "markGo", "typed numbers not held"),
+        "typed numbers held after the move": ("gpsHold(h.lng,h.lat,HOLD_M);markGo(h.lat,h.lng,2,true);", "markGo(h.lat,h.lng,2,true);gpsHold(h.lng,h.lat,HOLD_M);", "typed numbers not held"),
+        "typed numbers as a tap": ("show(h.lat,h.lng,TYPED);return}", "show(h.lat,h.lng,'');return}", "typed numbers not held")}.items():
+    _got = _find_leaks(mp_src.replace(_x, _y, 1)) if mp_src.count(_x) == 1 else ["didn't apply"]
+    check(_w in _got, f"MP1: the search mutant '{_k}' must be reported as '{_w}': {_got}")
+# FT1: the map page's one text field besides the search box names a saved spot. _spot_name_leaks(src) lists every way the page could take other text, or
 # let that name reach owner names, parcels, the names API, a request, an address or a count; each has a mutant below.
 def _spot_name_leaks(src):
     out = []
@@ -2889,7 +2937,9 @@ def _spot_name_leaks(src):
     # FT7: the one file picker (Open a backup) takes no text; backup.js reads the file on the phone (check_ft7).
     if [f for f in fields if 'type="file"' in f] != [f for f in fields if f.startswith('<input type="file" id="bkfile" accept=')] or src.count('type="file"') != 1:
         out.append("another file picker")
-    fields = [f for f in fields if 'type="file"' not in f]
+    # MP1: the search box is checked by _find_leaks.
+    fields = [f for f in fields if 'type="file"' not in f and not f.startswith('<input id="findq" type="text" role="combobox" ')]
+    src = src.replace('<input id="findq" type="text" role="combobox" ', '<input id="findq" type="text" ', 1)
     if len(fields) != 1 or 'id="namein"' not in fields[0] or 'type="text"' not in fields[0]:
         out.append("another text field")
     if re.search(r"<datalist|type=\\?[\"']search|contenteditable|createElement\(['\"](?:input|textarea)|\bprompt\(|role=\\?[\"'](?:searchbox|textbox|combobox)", src, re.I):
@@ -2898,7 +2948,7 @@ def _spot_name_leaks(src):
     spots, rest = src[a:b], src[:a] + src[b:]
     code = rest[rest.index('<script src="vendor/maplibre-gl.js">'):]
     # The rest of the script (owner names, parcels, the names API, tiles, counts) never touches the field, the spots or a spot's name.
-    if re.search(r"namein|\bMARKS\b|\bNAMING\b|\bmarkBy\b|wiSpotName", code) or re.findall(r"\w+\.label\b", code) != ["l.label"] * 2:
+    if re.search(r"namein|\bMARKS\b|\bNAMING\b|\bmarkBy\b|wiSpotName", code) or re.findall(r"\w+\.label\b", code) != ["l.label"]:
         out.append("the name is read outside the spots code")
     # In the spots code the field is read once, and that value goes to the stored name only.
     save = re.search(r"async function nameSave\(\)\{.*?finally\{MKBUSY=false\}\}", spots, re.S)
@@ -2949,11 +2999,10 @@ for _k, (_x, _y, _w) in {
     _got = _spot_name_leaks(mp_src.replace(_x, _y, 1)) if mp_src.count(_x) == 1 else ["didn't apply"]
     check(_w in _got, f"FT1: the mutant '{_k}' must be reported as '{_w}': {_got}")
 check(_sl == []
-      and re.findall(r"<select\b[^>]*>", mp_src, re.I) == ['<select id="county">']
-      and "o=(n,d)=>`<option value=\"${esc(n)}\"" in mp_src and "all=COUNTIES.c.map(c=>c[0]).sort()" in mp_src
+      and not re.search(r"<select\b", mp_src, re.I)
       and not re.search(r"(Object\.(keys|values|entries)\((NAMES|N)\b|\b(in|of)\s+(NAMES|N)\b|NAMES\.(filter|find|some|forEach|map|keys|values|entries))", mp_src)
       and mp_src.count("N[pid]") == 1 and mp_src.count("NAMES.get(") == 1,
-      "map page: no owner-name search: the only text input names a saved spot (the one select lists county names only), and names are only read one parcel at a time")
+      "map page: no owner-name search: the only text inputs name a saved spot and search the page's own towns and counties (check_mp1), and names are only read one parcel at a time")
 _ow = re.search(r"function ownerOf\(pid\)\{(.*?)\}\n", mp_src, re.S)
 check(bool(_ow) and "nameOf(pid)" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
       and mp_src.count("function ownerOf(") == 1,
@@ -18618,7 +18667,7 @@ def check_na5():
           and "await secDropCounty(c);" in mp_src,
           "NA5: the names API path is wired: taps looked up before the panel, set up (and saved areas swept) before the map is "
           "drawn, no names files on that path, the sections store, the memory TTL timers, county removal deletes its areas")
-    check('<p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>\n<div class="cbar" id="cbar"><p class="credits" id="credits">' in mp_src
+    check('<p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>\n<div class="cbar open" id="cbar"><p class="credits" id="credits">' in mp_src
           and re.search(r"\n\.mbot\{position:fixed;[^}]*bottom:calc\(var\(--sheeth\) \+ var\(--credh\) \+ 8px\);[^}]*pointer-events:none\}", mp_src) is not None
           and re.search(r"\.lblnote\{[^}]*pointer-events:none", mp_src) is not None
           and "const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';" in mp_src
@@ -22502,64 +22551,43 @@ def check_lm1():
     check('content="width=device-width,initial-scale=1,viewport-fit=cover"' in mp_src and '<meta name="theme-color" content="#13201b">' in mp_src
           and "html,body{height:100%;overflow:hidden}" in css and rule(".mapwrap").startswith("position:fixed;inset:0")
           and rule("#map") == "position:absolute;inset:0" and not re.search(r"\d+s?vh;min-height:300px|62s?vh|max-width:900px", css)
-          and 'class="wrap"' not in body and '<header class="top">' not in body,
-          "LM1: the map fills the viewport (fixed, inset 0, no page scroll, no header bar or 62svh box), viewport-fit=cover")
+          and 'class="wrap"' not in body and '<header class="hd" id="hd">' in body,
+          "LM1: the map fills the viewport (fixed, inset 0, no page scroll), viewport-fit=cover, the hours page's header over it (MP1)")
     check(all(f"env(safe-area-inset-{k},0px)" in css for k in ("top", "right", "bottom", "left"))
-          and "height:var(--st)" in rule(".scrim") and "pointer-events:none" in rule(".scrim") and "var(--night)" in rule(".scrim")
-          and "top:calc(var(--st) + 8px)" in rule(".toprow") and "calc(var(--sb) + 2px)" in rule(".credits")
-          and "right:calc(var(--sr) + 8px)" in rule(".col") and "left:calc(var(--sl) + 8px)" in rule(".toprow"),
-          "LM1: every floating control uses the safe-area insets; a dark status-bar band (--night) sits under the status bar")
-    # Every z-index rule (media blocks included) whose selector names the credits bar vs any sheet, backdrop or floating
-    # control: the credits must sit above all of them in every layout.
-    _zr = [(sel, int(z)) for sel, body_ in re.findall(r"([^{}]+)\{([^{}]*)\}", css) for z in re.findall(r"z-index:(\d+)", body_)]
-    _zc = [z for sel, z in _zr if ".cbar" in sel]
-    _zo = [(sel.strip()[-40:], z) for sel, z in _zr if ".cbar" not in sel and re.search(r"\.(sheet|dlg|backdrop|col|toprow|mbot|lcol|fab|maphelp|lblnote|mstat|zoomhint)\b", sel)]
-    cb = rule(".cbar")
-    check(cb.startswith("position:fixed;") and "bottom:var(--sheeth)" in cb and _zc and len(_zo) >= 7 and min(_zc) > max(z for _, z in _zo)
-          and "font-size:11px" in rule(".credits") and '<div class="cbar" id="cbar"><p class="credits" id="credits">' in body,
-          f"LM1: the credits strip is fixed at the bottom, rides on an open tap sheet and every z-index rule puts it above every "
-          f"sheet, backdrop and floating control (credits {_zc} vs {_zo})")
-    check("max-height:calc(100dvh - var(--st) - 64px - var(--credh) - var(--lcolh))" in rule(".sheet.full")
-          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px')" in mp_src and "ro.observe" in mp_src and "'lcol'" in mp_src
-          and "document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'))" in mp_src,
-          "LM1: a full tap sheet leaves room under the top row for the status line / Try again / zoom hint (--lcolh), so neither "
-          "the credits nor the sheet covers them, and .spot-full holds only while the tap sheet shows (not under a dialog)")
-    # QA 2026-12-07: at full height the upper buttons and zoom would sit under the credits; on short phone screens (667x375)
-    # the lower row met Night, zoom went under the sheet and the peek cut the waterfowl line; the desktop card's × had a row.
-    _m767 = re.search(r"@media \(max-width:767px\)\{([^\n]*)\}\n", css)
-    _msh = re.search(r"@media \(max-width:767px\) and \(max-height:560px\)\{(.*?)\n(?=\S)", css, re.S)
-    check(bool(_m767) and ".spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}" in _m767.group(1)
-          and bool(_msh) and "#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}" in _msh.group(1)
-          and ".spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}" in _msh.group(1)
-          and "#spot .shead{align-items:flex-start;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}" in css
-          and not re.search(r"#spot \.shead\{[^}]*position:absolute", css) and 'class="shead"><div class="sph" id="sph"></div>' in body,
-          "LM1 (QA): a full sheet (and a peek grown past them, .spot-tall, IN3-1) hides the upper buttons and zoom (no icon under the credits); short phone screens with the sheet "
-          "open get a 60dvh (or taller, --peekh) peek and hide the upper buttons, zoom and chips; the × sits in the sheet's title row (#sph) on phones and the desktop card, never over the panel (UX-TP2)")
-    fab, rnd = rule(".fab"), rule(".fab.round")
-    check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44
-          and px(rule(".zoomhint"), "min-height") >= 44 and "box-shadow:none" in rule(".night .fab,.night .toprow select")
+          and "--hdh:calc(60px + var(--st))" in css and "--barh:calc(64px + var(--sb))" in css and "height:var(--hdh);padding-top:var(--st);background:var(--head)" in rule(".hd")
+          and "height:var(--barh);padding:0 var(--sr) var(--sb) var(--sl)" in rule(".bar") and "right:calc(var(--sr) + 12px)" in rule(".col") and "left:calc(var(--sl) + 12px)" in rule(".toprow")
+          and "calc(var(--sb) + 16px)" in rule(".sheet .panel,.sheet .body") and "calc(var(--sb) + 12px)" in rule(".go1"),
+          "LM1: every floating control uses the safe-area insets; the header fills the status bar's band and the bottom bar the home indicator's")
+    check("bottom:calc(var(--base) + 12px)" in rule(".col") and "RS.setProperty('--base',(sh||low)+'px')" in mp_src and "position:sticky" in rule(".go1") and "bottom:0" in rule(".go1"),
+          "MP1: Here, the map style and the credits stand on the bottom bar or an open card (--base), and the card's buttons stick to its bottom")
+    check("max-height:calc(100dvh - var(--topb) - 12px - var(--lcolh))" in rule(".sheet.full") and "max-height:var(--peekh)" in rule(".sheet")
+          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px')" in mp_src and "for(const id of ['spot','tbar','gobar','lowbar','mbot','lcol'])ro.observe($(id))" in mp_src
+          and "HC.toggle('spot-full',open&&sp.classList.contains('full'))" in mp_src,
+          "LM1: a full tap card leaves room for the search box and the status line / Try again / zoom hint (--lcolh), and .spot-full holds only while the card shows")
+    fab, rnd = rule(".fab"), rule(".x")
+    check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44 and px(rule(".moon"), "width") >= 44 and px(rule(".inf"), "width") >= 44
+          and px(rule(".zoomhint"), "min-height") >= 44 and px(rule(".find"), "height") >= 44 and px(rule(".flist li"), "min-height") >= 44 and px(rule(".qbtn"), "min-height") >= 44 and "--sh:0 0 0 1px #3b0e08" in css
           and "@media (prefers-reduced-motion:reduce){.sheet{animation:none}}" in css
           and re.search(r"@media \(forced-colors: active\)\{\.fab,", css) is not None,
           "LM1: floating buttons are 44 px+ (48), no glow at night, no sheet slide under Reduce Motion, ButtonText borders in forced colors")
     sec = lambda i: (re.search(r'<section [^>]*id="' + i + r'"[^>]*>.*?</section>', body, re.S) or re.match("()", "")).group(0)
     lay, men, spt = sec("laysheet"), sec("menusheet"), sec("spot")
     ok = True
-    for b, d, h in (("laybtn", "laysheet", "layh"), ("menubtn", "menusheet", "menuh")):
-        ok = ok and bool(re.search(r'<button type="button" class="fab ' + ("tools" if b == "menubtn" else "round") + r'" id="' + b + r'" aria-label="[^"]+" aria-haspopup="dialog" aria-controls="' + d + r'" aria-expanded="false">', body))
+    for b, d, h, w in (("laybtn", "laysheet", "layh", "Layers"), ("mark", "marksheet", "markh", "Mark"), ("spotsbtn", "spotsheet", "mkh", "My spots"), ("menubtn", "menusheet", "menuh", "Tools"), ("stybtn", "stysheet", "styh", "")):
+        ok = ok and bool(re.search(r'<button type="button" (?:class="fab sty" )?id="' + b + r'" (?:aria-label="Map style: Map" )?aria-haspopup="dialog" aria-controls="' + d + r'" aria-expanded="false"(?: hidden)?><svg .*?</svg>' + w, body))
         ok = ok and f'id="{d}" role="dialog" aria-modal="true" aria-labelledby="{h}" hidden>' in body and f'<h2 id="{h}" tabindex="-1">' in sec(d)
-        ok = ok and bool(re.search(r'<button type="button" class="fab round x" data-close aria-label="Close [^"]+">', sec(d)))
-    check(ok and all(f'id="{i}"' in lay for i in ("layers", "nightrow"))
+        ok = ok and bool(re.search(r'<button type="button" class="x" data-close aria-label="Close [^"]+">', sec(d)))
+    check(ok and 'id="layers"' in lay and 'id="stylepick"' in sec("stysheet") and all(f'id="{i}"' in sec("spotsheet") for i in ("mklist", "bksave", "bkopen"))
           and all(x in men for x in ('id="save"', 'id="savesec"', 'id="saved"', 'id="iosnote"', 'id="asof"', 'id="covm"', "<b>Not an official Wisconsin DNR tool.</b>", 'href="../privacy.html"'))
           and 'id="panel" aria-live="polite" tabindex="-1"' in spt and 'id="spotx" aria-label="Close spot details"' in spt
-          and 'id="spotmore" aria-expanded="false" aria-controls="panel"' in spt and 'class="sheet" id="spot" aria-label="Spot details" hidden' in spt
-          and re.search(r'<div class="toprow" id="toprow"><a class="fab back" href="\.\./">‹ Hours</a><label class="vh" for="county">[^<]+</label><select id="county">', body)
+          and 'id="spotmore" aria-label="Show more" aria-expanded="false" aria-controls="panel"' in spt and 'class="sheet" id="spot" aria-label="Spot details" hidden' in spt
+          and '<nav aria-label="Site"><a href="../">Hours</a><a aria-current="page">Land map</a></nav>' in body and body.count('href="../"') == 2
           and 'id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"' in body
           and 'aria-describedby="maphelp"' in body and "With a keyboard, turn on Check a spot" in sec("mapwrap") + body
-          and "max-height:45dvh" in rule(".sheet"),
-          "LM1: the Layers and menu sheets are modal dialogs (labelled title, ×, the opening button's aria-controls / -expanded); "
-          "layers + night row in one, Save, saved list, as-of, disclaimers and the privacy link in the other; the tap sheet holds the "
-          "aria-live #panel with × and More (45dvh peek); the county picker and ‹ Hours sit in the top row")
-    a, b = mp_src.index("// ---- LM1: full-screen layout"), mp_src.index("// County picker: every county")
+          "LM1, MP1: Layers, Mark, My spots, Tools and Map style are modal dialogs opened by labelled buttons (title, ×, aria-controls / -expanded); "
+          "layers in one, the spots and their backup in another, Save, saved list, as-of, disclaimers and the privacy link in Tools; the tap card holds the "
+          "aria-live #panel with × and Show more; Hours, Land map and the night switch are in the header")
+    a, b = mp_src.index("// ---- LM1: full-screen layout"), mp_src.index("// ---- the map's credits and notices ----")
     blk = mp_src[a:b]
     men = sec("menusheet")
     _asof = re.search(r'<p class="fine" id="asof">(.*?)</p>', men)
@@ -22590,7 +22618,6 @@ const vars={},docH={},J=[],E=[],HL=[],GEO=[];let MO=null,MOQ=false,WIDE_ON=false
 const document={activeElement:null,documentElement:{style:{setProperty:(k,v)=>{vars[k]=v}},classList:cls()},addEventListener:(k,f)=>{docH[k]=f},
   createElement:()=>({setAttribute(){}})};
 const window={};const addEventListener=()=>{};const matchMedia=()=>({get matches(){return WIDE_ON},addEventListener:()=>{}});
-// peekFit() (IN3-1): no "Use this spot" in these panels, so the peek stays at its CSS 45dvh (--peekh 0).
 const innerHeight=844,getComputedStyle=()=>({paddingBottom:'10px'});document.querySelector=()=>({offsetHeight:0});
 // Like the real one: callbacks batched and run after the current task's writes (a microtask), not inside them.
 class MutationObserver{constructor(f){MO=f}observe(){}}
@@ -22598,8 +22625,8 @@ const EL={};const mk=(id,o={})=>EL[id]=Object.assign({id,hidden:false,_h:{},_a:{
   setAttribute(k,v){this._a[k]=String(v)},getAttribute(k){return this._a[k]},addEventListener(k,f){this._h[k]=f},focus(){document.activeElement=this},
   contains(x){return x===this||(this.kids||[]).includes(x)},getBoundingClientRect(){return {height:this.h,right:this.w,bottom:this.b||0}},getClientRects(){return this.hidden?[]:[1]}},o);
 const $=id=>EL[id]||mk(id);
-for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','nightrow','cross','checkgo','lcol'])mk(id);
-EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});EL.laysheet=mk('laysheet',{hidden:true});EL.menusheet=mk('menusheet',{hidden:true});EL.backdrop.hidden=true;
+for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','cross','checkgo','lcol','lowbar','find','gopill','mark','stybtn','spotsbtn'])mk(id);
+EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});for(const d of ['laysheet','menusheet','stysheet','spotsheet','marksheet','namesheet'])mk(d,{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
 const panel=mk('panel',{childNodes:[],scrollTop:0,querySelector:()=>null});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
@@ -22630,18 +22657,18 @@ const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preven
 const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
-// A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
+// A tap: the card opens (after the observer runs), padding under it keeps the view still, the pin under
 // it is eased up, nothing else moves.
 tap(195,700);await tick();
 t('sheet open',!EL.spot.hidden&&document.documentElement.classList.contains('spot-open')&&EL.maphelp.classList.contains('used'));
 t('the spot is the sheet title',/^<h2>Outside Wisconsin<\/h2><p>700\.0000° N, -195\.0000° W<\/p>$/.test(EL.sph.innerHTML));
-t('vars',vars['--sheeth']==='380px'&&vars['--credh']==='34px'&&vars['--padb']==='414px'&&vars['--padl']==='0px');
-t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===414&&J[0][0].center.lng===195&&J[0][0].center.lat===215&&J[0][1].lm1===true);
+t('vars',vars['--base']==='380px'&&vars['--peekh']==='490px'&&vars['--padb']==='380px'&&vars['--padl']==='0px');
+t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===380&&J[0][0].center.lng===195&&J[0][0].center.lat===232&&J[0][1].lm1===true);
 t('pin under the sheet eased up',E.length===1&&E[0][0].center.lat===700&&E[0][1].lm1===true&&MOVING);
 // The sheet grows mid-ease (the land section): the padding waits for the move to end (one listener), then applies; the
 // pin, now at the old padded center, is still clear, so no second ease.
 EL.spot.h=420;ro();ro();t('mid-ease: no jump yet',J.length===1&&ONCE.moveend.length===1);
-settle();t('after the ease: padding applied',J.length===2&&J[1][0].padding.bottom===454&&vars['--padb']==='454px'&&E.length===1);
+settle();t('after the ease: padding applied',J.length===2&&J[1][0].padding.bottom===420&&vars['--padb']==='420px'&&E.length===1);
 // More opens it full; "Zoom in here" re-shows the same spot (real panel handler): it stays full.
 EL.spotmore._h.click();t('more: full',EL.spot.classList.contains('full')&&document.documentElement.classList.contains('spot-full')&&EL.spotmore._a['aria-expanded']==='true');
 pclick('[data-zoomin]');t('zoom in queued',E.length===2&&ONCE.idle.length===1);settle();await tick();
@@ -22659,7 +22686,7 @@ EL.lcol.offsetHeight=48;ro();t('lcol headroom',vars['--lcolh']==='56px');EL.lcol
 document.activeElement=EL.spotx;const p0=pin,g0=spotGen,l0=landTok;let e=key('Escape');await tick();
 t('esc closes the spot',e.defaultPrevented&&EL.spot.hidden&&panel.childNodes.length===0&&p0.gone&&pin===null&&lastShow===null
   &&JSON.stringify(HL[HL.length-1])==='{}'&&spotGen===g0+1&&landTok===l0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
-t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&!document.documentElement.classList.contains('spot-full')&&vars['--sheeth']==='0px');
+t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&!document.documentElement.classList.contains('spot-full')&&vars['--base']==='0px');
 // MEDIUM 3: a location fix after × (or after a newer tap) is dropped: no reopen, no map jump; on time it shows.
 EL.loc._h.click();await tick();t('locating: sheet open',!EL.spot.hidden&&GEO.length===1);
 EL.spotx._h.click();await tick();const j1=J.length;GEO[0][0]({coords:{latitude:500,longitude:150}});await tick();
@@ -22685,7 +22712,7 @@ t('show it on the map: a newer tap wins',at(wN));
 settle();const e4=E.length;tap(195,40);await tick();t('pin under the top row eased down',E.length===e4+1&&E[e4][0].center.lat===40+DY);settle();
 // A hunter's own drag ends the pin window: the sheet growing afterwards doesn't pull the map back.
 settle();EL.spot.h=380;ro();pin=null;tap(195,380);await tick();settle();const e2=E.length;
-ON.movestart({originalEvent:{}});EL.spot.h=500;ro();settle();t('own drag: no pull back',E.length===e2&&J[J.length-1][0].padding.bottom===534);
+ON.movestart({originalEvent:{}});EL.spot.h=500;ro();settle();t('own drag: no pull back',E.length===e2&&J[J.length-1][0].padding.bottom===500);
 // MEDIUM 4: rotation to landscape with the sheet open: nothing moves until MapLibre has resized; then the docked card's
 // padding applies and the pin under the card is eased out (the pin window reopens, even 5 s after the tap).
 EL.spot.h=380;ro();pin=null;tap(100,200);await tick();settle();const j2=J.length,e3=E.length;
@@ -22696,7 +22723,7 @@ settle();CW=390;CH=844;WIDE_ON=false;resized();settle();
 // sheet closes too, with a result it stays; × ends it and closes.
 EL.spotx._h.click();await tick();setChecking(true);await tick();t('check on: instructions',!EL.spot.hidden&&panel.textContent===CHECK_MSG&&document.activeElement===canvas);
 tap(195,300);await tick();setChecking(true);await tick();t('a message replaces a spot: its title goes',panel.textContent===CHECK_MSG&&EL.sph.innerHTML==='');
-e=key('Escape');await tick();t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.check);
+e=key('Escape');await tick();t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.menubtn);
 setChecking(true);tap(195,300);await tick();e=key('Escape');await tick();t('esc ends Check a spot, a result stays',!checking&&!EL.spot.hidden);
 setChecking(true);EL.spotx._h.click();await tick();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
 tap(195,300);await tick();key('Escape',{defaultPrevented:true});await tick();t('an Esc another handler took leaves the sheet open',!EL.spot.hidden);
@@ -22708,7 +22735,7 @@ document.activeElement=EL.laysheety;e=key('Tab');t('tab wraps',e.defaultPrevente
 document.activeElement=EL.laysheetx;e=key('Tab',{shiftKey:true});t('shift-tab wraps',e.defaultPrevented&&document.activeElement===EL.laysheety);
 EL.menubtn._h.click({currentTarget:EL.menubtn});t('one dialog at a time',EL.laysheet.hidden&&!EL.menusheet.hidden&&EL.laybtn._a['aria-expanded']==='false');
 e=key('Escape');t('esc closes the dialog, focus back',EL.menusheet.hidden&&EL.backdrop.hidden&&document.activeElement===EL.menubtn
-  &&!document.documentElement.classList.contains('dlg-open')&&!EL.spot.hidden&&vars['--padb']==='414px');
+  &&!document.documentElement.classList.contains('dlg-open')&&!EL.spot.hidden&&vars['--padb']==='380px');
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.backdrop._h.click();t('backdrop closes',EL.laysheet.hidden);
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.laysheet._h.click({target:{closest:s=>s==='[data-close]'?{}:null}});t('× closes',EL.laysheet.hidden);
 // BUG-TP2-1: the panel scrolls inside the sheet and setting innerHTML keeps its scroll (as in a browser with long content).
