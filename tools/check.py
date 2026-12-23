@@ -695,34 +695,28 @@ nm = re.search(r":root\.night\{([^}]*)\}", html)
 check(bool(nm), "night-mode tokens not found")
 if nm:
     tok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", nm.group(1)))
-    for k in ("ink", "mute", "blazeInk"):
+    for k in ("ink", "mute"):
         check(ratio(tok[k], tok["card"]) >= 4.5, f"night --{k} on card is {ratio(tok[k], tok['card']):.2f}:1, under 4.5")
     check(ratio("#000000", tok["blaze"]) >= 4.5, "night: black text on --blaze is under 4.5:1")
     win = re.search(r"\.night \.bar \.win\{background:(#[0-9a-f]{6})\}", html)
     check(bool(win) and ratio(win.group(1), "#120100") >= 3, "night legal window on the day bar is under 3:1")
-    # Night top bar (Option A, never a blaze fill): label, countdown, caption and the Notify switch readable on the bar,
-    # the switch's on-track and the rail fill visible (3:1), and the knob dot dark on the on-track.
+    # Night top bar (Option A, never a blaze fill): label, countdown and caption readable on the bar, the rail fill visible
+    # (3:1), and Notify me (HP1: a button, dim red at night) readable on its own fill and, once on, on the bar.
     tbn = re.search(r"\.night \.topbar\{background:(#[0-9a-f]{6});color:var\(--ink\)\}", html)
-    tsw = re.search(r"\.night \.sw\{color:var\(--(\w+)\)", html)
+    tsw = re.search(r"\.night \.ntf,\.night \.first #loc\{background:(#[0-9a-f]{6});border-color:#[0-9a-f]{6};color:var\(--(\w+)\)\}", html)
     tfl = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", html)
-    check(bool(tbn and tsw and tfl), "night top bar rules (.night .topbar / .night .sw / .night #tbfill) not found")
+    check(bool(tbn and tsw and tfl), "night top bar rules (.night .topbar / .night .ntf / .night #tbfill) not found")
     if tbn and tsw and tfl:
         bg = tbn.group(1)
-        for what, k in (("countdown/time", "ink"), ("label/caption", "ink2"), ("accent label", "flare"), ("Notify label", tsw.group(1))):
+        for what, k in (("countdown/time", "ink"), ("label/caption", "ink2"), ("accent label", "flare"), ("Notify on", tsw.group(2))):
             r = ratio(tok[k], bg)
             check(r >= 4.5, f"night top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
         check(ratio(tfl.group(1), bg) >= 3, f"night top bar rail fill is {ratio(tfl.group(1), bg):.2f}:1, under 3")
-        # u13: the on-track is the dim legal-window red (#b4250f), still >= 3:1 on the bar; units at full opacity (--ink >= 4.5).
-        ntr = re.search(r"\.night \.sw\[aria-checked=true\] \.knob\{background:(#[0-9a-f]{6})\}", html)
-        check(bool(ntr) and ntr.group(1) == "#b4250f" and ratio(ntr.group(1), bg) >= 3,
-              "night top bar: the switch's on-track must be #b4250f (>= 3:1 on the bar)")
-        check(".night #tbmain u,.night #tbtime u{opacity:1}" in html and ratio(tok["ink"], bg) >= 4.5,
-              "night top bar: countdown/time units must be full-opacity --ink (AA)")
-        check(".night .tbdot{background:var(--ink);box-shadow:none}" in html, "night top bar: the legal dot must be solid --ink")
-    check(".night .sw[aria-checked=true] .knob::after{background:#000}" in html, "night top bar: the switch knob dot isn't dark")
-    check(".night .topbar.last #tbmain{color:var(--ink)}" in html, "night top bar: the last-light countdown must use --ink")
+        r = ratio(tok[tsw.group(2)], tsw.group(1))
+        check(r >= 4.5 and lum(tsw.group(1)) < 0.02, f"night: Notify me's text is {r:.2f}:1 on its fill (4.5 or more), and the fill must stay dim")
+        check(".night .ntf[aria-checked=true]{background:none}" in html, "night: Notify on has no fill, like the day one")
 # Day top bar (light and dark color scheme backgrounds of --night): label/caption --ink2 and accent --flare >= 4.5:1,
-# white countdown >= 4.5:1, blaze last-light countdown (large bold text) and the switch on-track >= 3:1. No blaze fill.
+# white countdown >= 4.5:1. No blaze fill (HP1: Notify me is the one orange button, spruce text on --blaze).
 rt = re.search(r":root\{([^}]*)\}", html)
 rtok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", rt.group(1))) if rt else {}
 nb = re.search(r"--night:light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)", html)
@@ -730,18 +724,14 @@ check(bool(nb) and {"ink2", "flare", "blaze"} <= set(rtok), "top bar day tokens 
 if nb and {"ink2", "flare", "blaze"} <= set(rtok):
     for bg in nb.groups():
         for what, col, need in (("label/caption --ink2", rtok["ink2"], 4.5), ("accent --flare", rtok["flare"], 4.5),
-                                ("countdown white", "#ffffff", 4.5), ("last-light countdown / switch track --blaze", rtok["blaze"], 3)):
+                                ("countdown white", "#ffffff", 4.5), ("Notify me's fill --blaze", rtok["blaze"], 3)):
             check(ratio(col, bg) >= need, f"top bar {what} on {bg} is {ratio(col, bg):.2f}:1, under {need}")
 check(".topbar.on" not in html, "the top bar no longer turns blaze (.topbar.on, Option A): remove the rule")
-# u13: last-light units are --flare at full opacity (the blaze digits are large text; the small units need 4.5:1), the
-# last-light tick is cut out in the bar color, and the target time's AM/PM is full opacity, bold.
-if nb and "flare" in rtok:
-    for bg in nb.groups():
-        check(ratio(rtok["flare"], bg) >= 4.5, f"top bar last-light units --flare on {bg} is {ratio(rtok['flare'], bg):.2f}:1, under 4.5")
-check(".topbar.last #tbmain u{color:var(--flare);opacity:1}" in html, "top bar: last-light units must be --flare at full opacity (u13)")
-check(".topbar.last #tbtick{background:var(--night)}" in html and "#tbtime u{margin:0 0 0 2px;opacity:1;font-weight:700}" in html,
-      "top bar: last-light tick in the bar color / bold full-opacity time units missing (u13)")
-check(".sw[aria-checked=true] .knob::after{left:19px;background:var(--spruce)}" in html, "top bar switch: the on knob must be spruce on the blaze track")
+# HP1 / u13: in the last 30 minutes the label and the whole countdown, units included, are --flare (4.5:1 above) at full opacity.
+check(".topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}" in html
+      and not re.search(r"#tb(?:main|time) u[^{]*\{[^}]*opacity", html), "top bar: the last-light countdown and its units must be --flare at full opacity (u13)")
+check(".ntf{flex:none;min-height:44px;" in html and "background:var(--blaze);color:var(--spruce)" in html.split(".ntf{")[1][:200],
+      "Notify me is a 44px button with spruce text on blaze")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
@@ -751,8 +741,8 @@ check("if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are 
 # w1: the first town / location / coordinates pick closes the panel and scrolls to the times (only on the first pick,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();" in html and "else if(wasFirst){" in html
-      and re.search(r"function showAnswer\(\)\{setOpen\(false\);.{0,120}?\$\('card'\)\.scrollIntoView\(\{block:'start'", html, re.S),
-      "the first pick must close the spot panel and scroll the times card into view (w1)")
+      and re.search(r"function showAnswer\(\)\{setOpen\(false\);.{0,120}?\$\('spotbox'\)\.scrollIntoView\(\{block:'start'", html, re.S),
+      "the first pick must close the spot panel and scroll the spot line and the times under it into view (w1)")
 # w2: the chart-math line under the times (chart or sunrise/sunset formula + zone minutes); never claims to be official.
 mt = re.search(r"put\('math',[^\n]*", html)
 check('id="math"' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
@@ -888,11 +878,11 @@ _mres = _mj.split("function mapResult(){")[1][:1500]
 check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
       "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
 
-# "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
-# hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
-check('class="spotbox" id="alertcard"' in html and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,
-      "Alerts & screen needs its summary row (#alertcard.spotbox > #alertbtn[aria-controls=alertbody] + #alertsum)")
-check("$('alertcard').hidden=first;" in html, "the Alerts & screen row must show whenever a spot is saved (showFirst)")
+# "Alerts & screen" is a summary row inside Change (HP1, owner Dec 22: one Change opens everything; Notify me and Night mode have
+# their own buttons at the top): hidden only on a first visit, opened by its own 44px+ button, open state for the session only.
+check('<section id="alertcard" aria-labelledby="ach" hidden>' in html.split('id="settings" hidden>')[1].split('id="done"')[0] and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,
+      "Alerts & screen needs its summary row in the Change panel (#alertcard > #alertbtn[aria-controls=alertbody] + #alertsum)")
+check("$('alertcard').hidden=$('zcard').hidden=first;" in html, "the Alerts & screen row must show whenever a spot is saved (showFirst)")
 so = re.search(r"function setOpen\(o\)\{[^\n]*", html)
 check(bool(so) and "alert" not in so.group(0), "Change (setOpen) must not open/close the Alerts & screen card")
 check("sessionStorage.setItem('wiAlertsOpen'" in html and "localStorage.setItem('wiAlertsOpen'" not in html,
@@ -945,7 +935,7 @@ check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Ho
 # Top bar (Option A; QA B19/B21 intent): label, countdown, time and caption never wrap (the apps' system fonts are wider), the
 # label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (fitMain, >= 22px), so the ~68px bar
 # stays under the 100px scroll padding (in the iOS app plus the safe-area inset).
-for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".sw"):
+for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".ntf"):
     check(re.search(re.escape(sel) + r"\{[^}]*white-space:nowrap", html), f"top bar {sel} must be white-space:nowrap (QA B19)")
 check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(first?16:22," in html
       and "if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);" in html and "tbSet(C,cap[1])" in html,
@@ -1070,8 +1060,8 @@ def check_hp1_short_bottom():
               "HP1: the first block is the rules text, summary 'How Wisconsin shooting hours work', with every Northern county and the ZIP-center caveat")
         check(blocks[1] == '<summary><h2 id="faqh">Questions (__SEO_FAQ_N__)</h2></summary>\n__SEO_FAQ__\n',
               "HP1: the second block is the FAQ (__SEO_FAQ__) under the summary 'Questions (__SEO_FAQ_N__)'")
-    check(".about summary{min-height:44px;" in tp and ".about summary::-webkit-details-marker{display:none}" in tp,
-          "HP1: the rules / FAQ summaries are 44 px tap targets with one marker (the CSS chevron)")
+    check(".about summary{min-height:52px;" in tp and ".about summary::-webkit-details-marker{display:none}" in tp,
+          "HP1: the rules / FAQ summaries are 52 px tap targets with one marker (the CSS + / −)")
     # Built page: both blocks closed there too, and every FAQ entry is a closed row inside the second one (FAQ9).
     sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
     seo_n = len(json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))["faq"])
@@ -1132,16 +1122,17 @@ def hw_css_rules(css):
 
 def hw_css_problems(tp):
     """HB1 and F1 (card HW1), read from the template's CSS and the land row's markup. Returns the problems; the mutants in
-    check_home_wave run it too. The banner (#promo) may hide exactly its icon and sub-line, only in the one compact block;
+    check_home_wave run it too. The install card (#promo) may hide exactly its icon, only in the one compact block (HP1: its small
+    line shows at every width, since the card sits under the 14-day table now);
     its title, button, close button and the banner itself are never hidden by any rule, and the close button has exactly
-    its 44 px base rule and the night colour."""
+    its 44 px base rule."""
     css = tp.split("</style>", 1)[0]
     rules = hw_css_rules(css)
     out = []
     promo = [r for r in rules if HW_BANNER.search(r[1])]
     hides = [r for r in promo if HW_HIDES.search(r[2])]
-    if hides != [(HW_BANNER_MAX, ".promo img,.promo-t small", "display:none")]:
-        out.append("HB1 hide: the banner's rules hide exactly its icon and sub-line, once, in the compact block; found %d hiding rule(s): %s"
+    if hides != [(HW_BANNER_MAX, ".promo svg", "display:none")]:
+        out.append("HB1 hide: the install card's rules hide exactly its icon, once, in the compact block; found %d hiding rule(s): %s"
                    % (len(hides), "; ".join("@%s %s" % (m or "base", sel) for m, sel, _ in hides)[:200]))
     medias = sorted({r[0] for r in promo if r[0]})
     if medias != [HW_BANNER_MAX]:
@@ -1152,9 +1143,8 @@ def hw_css_problems(tp):
     if not base.get(".promo-t b", "").startswith("display:block;") or base.get(".promo-t") != "flex:1;min-width:0":
         out.append("HB1 title: the base rules .promo-t{flex:1;min-width:0} and .promo-t b{display:block;...}")
     close = sorted(r for r in promo if any(HW_BANNER.search(part) and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
-    if close != sorted([("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer"),
-                        ("", ".night .promo .x", "color:var(--ink)")]):
-        out.append("HB1 close: the close button has exactly its 44 x 44 px base rule and the night colour; found %d rule(s)" % len(close))
+    if close != [("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:var(--mute);font-size:17px")]:
+        out.append("HB1 close: the close button has exactly its 44 x 44 px base rule; found %d rule(s)" % len(close))
     sub = [r for r in rules if re.search(r"\.wide\b|landrow|\.land\b[^,]*\bspan\s+\S|\.land\b[^,]*\bsmall\s+\S", r[1])]
     if sub != [(HW_SUB_MAX, ".spotacts .land small .wide", "display:none")]:
         out.append("F1 sub-line css: one rule reaches inside the sub-line, hiding 'property ' under 360 px; found %d rule(s)" % len(sub))
@@ -1231,7 +1221,7 @@ def hw_loc_problems(tp, node):
 
 def check_home_wave():
     """Cards HB1, LOC1, F1 and FAQ9's CSS, with HW1's follow-ups, read from src/template.html (sizes on a phone are QA's
-    to measure). HB1: hw_css_problems (the install banner under 430 px drops only its icon and sub-line; 44 px close button);
+    to measure). HB1: hw_css_problems (the install card under 430 px drops only its icon; 44 px close button);
     F1: the land map row's sub-line names topo and is shorter under 360 px; LOC1: hw_loc_problems (run in Node: a denied
     location points the iOS app to Settings > Apps > WI Hours > Location, another native shell to the phone's settings and
     the website to the browser's settings, and the app never says "browser" or "site"). Each has mutants."""
@@ -1285,9 +1275,9 @@ def check_home_wave():
         check(mut != tp and any(g.startswith(word) for g in got), f"LOC1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
     check(tp.count("(older iPhones") == 0 and tp.count("(before iOS 18: ") == 2,
           "HW1: the Settings paths for older phones read '(before iOS 18: ...)' (location and notification help), never 'older iPhones'")
-    check(".about .q{border-bottom:0;border-top:1px solid var(--line)}.about .q summary h3{margin:0;color:var(--ink)}.about .q p{margin:0 0 12px}" in css
-          and ".about summary{min-height:44px;" in css and ".about details[open]>summary::after{" in css,
-          "FAQ9: the question rows use the 44 px summary and chevron of the two blocks, with the question in ink and 12 px under each answer")
+    check(".about details{border-top:1px solid var(--line)}" in css and ".about summary h2,.about summary h3{font:600 17px/1.3 var(--sans);margin:0}" in css
+          and ".about p,.about li{margin:0 0 12px}" in css and ".about summary{min-height:52px;" in css and '.about details[open]>summary::after{content:"\\2212"}' in css,
+          "FAQ9: the question rows use the 52 px summary and + / − of the two blocks, with 12 px under each answer")
 
 
 timed(check_home_wave)
@@ -3782,16 +3772,16 @@ check(".minimap text.cn{font-weight:500;letter-spacing:.08em}" in html and "COUN
 _root = re.search(r":root\{([^}]*)\}", html).group(1)
 _hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
 _ld = {k: (_hx(a), _hx(b)) for k, a, b in re.findall(r"--(\w+):light-dark\((#[0-9a-f]{3}(?:[0-9a-f]{3})?),(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\)", _root)}
-_blz = re.search(r"--blaze:(#[0-9a-f]{6})", _root).group(1)
 def _mix(a, b, t):  # color a over b at opacity t
     return "#" + "".join(f"{round(int(a[i:i + 2], 16) * t + int(b[i:i + 2], 16) * (1 - t)):02x}" for i in (1, 3, 5))
-_themes = [("day", _ld["mute"][0], _ld["card"][0], _ld["ink"][0], _blz), ("dark", _ld["mute"][1], _ld["card"][1], _ld["ink"][1], _blz)]
+_themes = [("day", _ld["mute"][0], _ld["card"][0], _ld["ink"][0], _ld["north"][0]), ("dark", _ld["mute"][1], _ld["card"][1], _ld["ink"][1], _ld["north"][1])]
 if nm:
     # Night: --mute is 4.1:1 on the Northern tint, so county names use --ink there.
     check(".night .minimap text.cn{fill:var(--ink)}" in html, "m45: night county names must use --ink (--mute is under 4.5:1 on the Northern tint)")
-    _themes.append(("night", tok["ink"], tok["card"], tok["ink"], tok["blaze"]))
-for _th, _mu, _cd, _ik, _bz in _themes:
-    for _bg, _what in ((_cd, "card"), (_mix(_bz, _cd, .13), "Northern tint")):
+    _themes.append(("night", tok["ink"], tok["card"], tok["ink"], tok["north"]))
+check(".minimap .north{fill:var(--north)}" in html, "m45: the Northern tint is --north, the color its label contrast is measured on")
+for _th, _mu, _cd, _ik, _no in _themes:
+    for _bg, _what in ((_cd, "card"), (_no, "Northern tint")):
         check(ratio(_mu, _bg) >= 4.5, f"m45 county names ({_th}): text on the {_what} is {ratio(_mu, _bg):.2f}:1, under 4.5")
     _hb = _mix(_ik, _cd, .92)
     check(ratio(_cd, _hb) >= 4.5, f"m45 wheel hint ({_th}): --card text on --ink at 92% is {ratio(_cd, _hb):.2f}:1, under 4.5")
@@ -22406,13 +22396,13 @@ def check_w1w2():
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     check('<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here">' in tp
           and '<a class="land" id="landrow" href="map/">' in tp and '<p class="herenote" id="herenote" role="status"></p>' in tp
-          and "function stripShow(){$('spotacts').hidden=first||!$('settings').hidden}" in tp
+          and "function stripShow(){$('spotacts').hidden=first||$('settings').hidden}" in tp
           and "$('loc').addEventListener('click',()=>locate('panel'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
           and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
           and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
           and "countEv('here-row','Here row')" in tp,
-          "W2/W1/W5: the Here / land map strip (returning visitors, panel closed), one locate() with a 60 s fix, the panel "
+          "W2/W1/W5: the Here / land map row (returning visitors, while Change is open: HP1), one locate() with a 60 s fix, the panel "
           "opening only near a line, the zone-line warning at max(4.7 km, accuracy), and the here-row / map-link-row counts")
     _pvw = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
@@ -22478,6 +22468,59 @@ console.log(JSON.stringify(r));""")
 
 
 timed(check_w1w2)
+
+
+def check_hp1_page():
+    """Card HP1 (Dec 22, the owner's approved mockup): the hours page's frame. One h1, with the search title in it; the header's
+    Land map link never carries an exact spot (privacy.html names only the "Land map here" link for that; run in Node, one
+    mutant) and neither it nor the moon counts a tap; the text colors read at 4.5:1 on every surface, day, dark and night; the
+    address bar goes black at night; the iPhone app keeps the header and the sticky strip clear of the notch."""
+    import os
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    css, body = tp.split("</style>", 1)[0], tp.split("</head>", 1)[1]
+    check(body.count("<h1") == 1 and '<h1><span class="h1t">__SEO_H1__' in body and '<span id="spotsum"></span></h1>' in body,
+          "HP1: one h1, the search title then the spot line (a first visit, and a crawler, sees the title)")
+    root, night = (re.search(p, css).group(1) for p in (r"\n:root\{([^}]*)\}", r":root\.night\{([^}]*)\}"))
+    hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
+    themes = {"day": {}, "dark": {}, "night": {k: hx(v) for k, v in re.findall(r"--(\w+):(#\w+)", night)}}
+    for k, a, b in re.findall(r"--(\w+):light-dark\((#\w+),(#\w+)\)", root):
+        themes["day"][k], themes["dark"][k] = hx(a), hx(b)
+    ran = 0
+    for name, t in themes.items():
+        for fg, bg in (("ink", "bg"), ("ink", "card"), ("ink", "sel"), ("mute", "bg"), ("mute", "card"), ("card", "ink")):
+            check(ratio(t[fg], t[bg]) >= 4.5, f"HP1: --{fg} on --{bg} is {ratio(t[fg], t[bg]):.2f}:1 ({name}), under 4.5")
+            ran += 1
+        check(ratio(t["edge"], t["card"]) >= 3, f"HP1: button edges on the card are {ratio(t['edge'], t['card']):.2f}:1 ({name}), under 3")
+        if name != "night":
+            check(ratio(t["mute"], t["sel"]) >= 4.5, f"HP1: --mute on --sel is {ratio(t['mute'], t['sel']):.2f}:1 ({name}), under 4.5")
+    check(ran == 18, f"HP1: {ran} of 18 text contrasts measured")
+    check(".night td small,.night #tkx{color:var(--ink)}" in css, "HP1: small text on the picked row is --ink at night (--mute is 4.3:1 there)")
+    check(all(lum(themes["night"][k]) < 0.01 for k in ("bg", "card", "sel", "head", "night", "off", "north", "line")),
+          "HP1: every night surface stays near black")
+    check(tp.count('<meta name="theme-color"') == 2 and "themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i])" in tp,
+          "HP1: night mode turns both address-bar colors black, and day brings them back")
+    check(".app .hd{padding-top:env(safe-area-inset-top)}.app .topbar{top:env(safe-area-inset-top)}" in css and ".app body::before{" in css,
+          "HP1: in the iPhone app the header clears the notch and the strip sticks under the covered status bar")
+    check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
+          and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
+    lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
+    node = shutil.which("node")
+    check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
+    if not (lh and nh and node):
+        return
+    js = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let location={protocol:'https:'},spotPt=null,spotExact=false,place='',zone='E',region='N';
+const zoneFor=()=>'E',NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846]];""" + lh.group(0) + nh.group(0) + r"""
+t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4846,12');
+place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4846,12'&&spotExact===true);
+place='46.1000, -91.5000';t('typed coordinates give no place',navHref()==='map/');spotPt=null;spotExact=false;t('saved coordinates give no place',navHref()==='map/');
+location.protocol='capacitor:';t('the app names the file',navHref()==='map/index.html');console.log(JSON.stringify(r)+' 6 cases');"""
+    res = node_many(node, [js, js.replace("spotExact=false;try{", "try{"), js.replace("t==='Land map here'?h.split('#')[0]:h", "h")])
+    check(res[0][0] == 0 and res[0][1].strip() == "[] 6 cases", f"HP1: the header's Land map link: {res[0][1][:300]} {res[0][2][:200]}")
+    check("a GPS spot gives its town only" in res[1][1] and "saved coordinates give no place" in res[2][1],
+          f"HP1: the header link's mutants weren't reported: {res[1][1][:200]} / {res[2][1][:200]}")
+
+
+timed(check_hp1_page)
 
 
 # LM1 (UI/UX spec 2026-12-06, "full-screen land map like onX"): the map fills the screen, the controls float over it in

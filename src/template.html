@@ -300,11 +300,11 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 }
 @media(min-width:900px) and (pointer:fine){td{height:39px}td button{min-height:39px}}
 /* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
-:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#8f2c1d;--blaze:#d8402f;--win:#b4250f;--head:#000;--night:#120100;--off:#1f0602;--sel:#1c0300;--north:#240602}
+:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--blaze:#d8402f;--win:#b4250f;--head:#000;--night:#120100;--off:#180401;--sel:#1c0300;--north:#240602}
 .night .hd{color:var(--ink)}.night .card,.night .promo,.night .spotacts{box-shadow:inset 0 0 0 1px var(--line)}
 .night .topbar{background:#120100;color:var(--ink)}.night .tbrail{background:#3b0e08}.night #tbfill{background:#b4250f}.night #tbnote{border-top-color:var(--line)}
 .night .ntf,.night .first #loc{background:#3b0e08;border-color:#3b0e08;color:var(--ink)}.night .ntf[aria-checked=true]{background:none}
-.night .bar .win{background:#b4250f}
+.night .bar .win{background:#b4250f}.night td small,.night #tkx{color:var(--ink)}
 </style></head><body>
 <header class="hd"><div><a class="logo" href="./"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="currentColor" opacity=".13"/><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 22.5h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span><i>WI Shooting</i> <i>Hours</i></span></a>
   <nav aria-label="Site"><a href="./" aria-current="page">Hours</a><a id="navmap" href="map/">Land map</a></nav>
