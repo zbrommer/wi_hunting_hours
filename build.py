@@ -251,7 +251,7 @@ def build_places(centres=HOURS_AT_CENTRES):
 # The land map page's source: the files of src/map/, joined in this order with nothing between them (docs/land-map.md, Source
 # files). The .js files are one script and share one scope, so their order matters like the order of lines in one file.
 MAP_PARTS = ("head.html", "page.css", "body.html", "load.js", "style.js", "hours.js", "wind.js", "names.js", "land.js", "controls.js",
-             "topo.js", "photos.js", "water.js", "sheets.js", "search.js", "spots.js", "live.js", "compass.js", "send.js", "measure.js", "backup.js", "start.js", "end.html")
+             "topo.js", "photos.js", "water.js", "lost.js", "sheets.js", "search.js", "spots.js", "live.js", "compass.js", "send.js", "measure.js", "backup.js", "start.js", "end.html")
 
 
 def map_source(src: Path = ROOT / "src") -> str:
