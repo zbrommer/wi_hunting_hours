@@ -948,7 +948,7 @@ check(re.search(r'id="topbar" hidden><div role="timer" aria-label="[^"]+"><span 
       and re.search(r'id="mini"><span aria-hidden="true">', html), "countdown screen-reader text: aria-hidden visible pieces + one #tbsr sentence, and none in the strip")
 # HP3: every window opens with the focus on its title, no outline there, and the page has no orange outline anywhere (owner, Dec 22).
 _win = re.findall(r'<dialog class="sh" id="(\w+)" aria-labelledby="(\w+)"><div class="st"><h2 id="(\w+)" tabindex="-1" autofocus>', html)
-check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 4
+check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 5
       and "d.scrollTop=0;d.querySelector('h2').focus()}" in html and html.count("showModal()") == 1 and ".sh h2:focus,.sh h3:focus,.found:focus{outline:none}" in html
       and ":focus-visible{outline:3px solid var(--focus);outline-offset:2px}" in html,
       f"every window opens through winOpen with the focus on its title, which has no outline; controls keep theirs: {_win}")
@@ -1090,7 +1090,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=$('standbtn').hidden=first;", "$('standbtn').hidden=first;"), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -1103,6 +1103,114 @@ def check_hp3_page():
 
 
 timed(check_hp3_page)
+
+# IN11: the stand countdown (#stand), the whole page in Node on tools/page_dom.js. In: the page and its broken copies. Out: what each got wrong.
+IN11_JS = r"""const {page,Ev}=require(process.argv[1]),pages=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,4));
+// Written again here, apart from the page: Chicago's clock, and the instant a Chicago day and minute come.
+const F=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const chi=t=>{const p=Object.fromEntries(F.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
+const when=(iso,m)=>[5,6].map(h=>Date.parse(iso+'T00:00:00Z')+m*6e4+h*36e5).find(t=>{const c=chi(t);return c.iso===iso&&c.min===m});
+const plus=(iso,n)=>new Date(Date.parse(iso+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),clk=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
+const two=n=>String(n).padStart(2,'0'),left=s=>s>=3600?`${Math.floor(s/3600)}h ${two(Math.floor(s%3600/60))}m`:s>=60?`${Math.floor(s/60)}m ${two(s%60)}s`:`${s}s`;
+const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},HUNT={big:{...E,wiKind:'big'},bird:{...E,wiKind:'bird'},turkey:{...E,wiKind:'bird',wiMode:'turkey'}};
+const play=async H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))};
+const D=JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]),hrs=(iso,k)=>{const [y,m,d]=iso.split('-').map(Number),r=D[y]?.[k].N[m-1]?.[d-1];return r&&[r[0]+16,r[1]+16]};
+// A page with its own history, wake lock (asked, held) and app calls. wake: 'ok', 'no' (refused) or 'none' (not in this browser).
+const mk=(now,ls,{wake='ok',...o}={})=>{const p=page(H,{now,ls,...o}),L=p.locks={asked:0,held:[]};
+  if(wake==='none')delete p.w.navigator.wakeLock;else p.w.navigator.wakeLock={request:async()=>{L.asked++;await 0;if(wake==='no'||p.doc.hidden)throw new Error('NotAllowedError');
+    const l={released:false,on:[],addEventListener(k,f){this.on.push(f)},async release(){if(this.released)return;this.released=true;L.held=L.held.filter(x=>x!==this);await 0;this.on.forEach(f=>f())}};L.held.push(l);return l}};
+  const st=[null];p.w.history={get state(){return st.at(-1)},get length(){return st.length},replaceState(s){st[st.length-1]=s},pushState(s){st.push(s)},back(){setTimeout(()=>{if(st.length>1){st.pop();(p.doc.L.wpopstate||[]).forEach(f=>f({state:st.at(-1)}))}},0)}};
+  p.back=()=>p.w.history.back();p.vis=h=>{p.doc.hidden=h;if(h)L.held.slice().forEach(l=>l.release());p.doc.L.visibilitychange.forEach(f=>f())};
+  p.leave=()=>{p.clock.t+=1000;p.$('stnum').click()};p.run30=()=>p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());p.run1=()=>p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());p.code.forEach(c=>p.run(c));return p};
+const tx=(p,i)=>{const e=p.$(i);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent.trim()};
+const N=Date.parse('2026-12-22T18:27:00Z');
+// Every state, each hunt: a plain day, both clock changes, the first and last teal day, a page left open over midnight, the last days of the data.
+const last=`${Math.max(...Object.keys(D))}-12-31`;
+for(const k of ['big','bird','turkey'])for(const day of ['2026-12-22','2026-10-31','2026-11-01','2027-03-13','2027-03-14','2026-09-01','2026-09-09','2026-09-10','2027-04-21','2028-09-05',last]){
+  const kind=k==='big'?'big':'bird',[o,c]=hrs(day,kind),p=mk(when(day,0)+1000,HUNT[k]);p.$('standbtn').click();
+  const at=[0,60,o-61,o-1,o,o+1,o+29,o+30,c-31,c-30,c-1,c,c+1,c+19,c+20,1439].map(m=>when(day,m)).filter(Boolean).flatMap(x=>[x,x+59000]);
+  for(const n of [...at,when(day,1439)+61000]){p.clock.t=n;p.run1();const w=chi(n),id=`${k} ${w.iso} ${clk(w.min)}`,h=hrs(w.iso,kind),T=/^202[68]-09-0/.test(w.iso),tl=(d,m)=>`${d.startsWith('2028')?'Teal, if open, starts':'Teal starts'} ${clk(m)}`,got=['sthead','stnum','stto','stalt'].map(i=>tx(p,i));
+    t('the number is the page’s own',!p.$('stnum').hidden&&(!h||p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&p.$('mmain').innerHTML===p.$('stnum').innerHTML),id);
+    const [O,C]=h||[],m=w.min,start=T&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',es=y=>+y.slice(0,4)>2027?' (estimated)':'',dc=h&&hrs(w.iso,'big')[1],bc=h&&hrs(w.iso,'bird')[1];let e;
+    const deer=k==='turkey'?`Deer and fall turkey end ${clk(dc)}`:`Deer ends ${clk(dc)}`;
+    if(!h)e=['No times for today','','Check the DNR’s shooting hours.',''];
+    else if(m<O)e=['Not legal yet',left((when(w.iso,O)-n)/1000),`${start} ${clk(O)}${es(w.iso)}`,T&&k!=='turkey'?tl(w.iso,O+30):''];
+    else if(T&&k==='bird'&&m<O+30)e=['Geese legal, teal not yet',left((when(w.iso,O+30)-n)/1000),tl(w.iso,O+30)+es(w.iso),`Legal light ends ${clk(C)}. ${deer}`];
+    else if(m<C)e=[m>=C-30?'Last half hour':'Legal now',left((when(w.iso,C)-n)/1000),`Legal light ends ${clk(C)}${es(w.iso)}`,k==='big'?(T&&m<O+30?tl(w.iso,O+30)+'. ':'')+`Waterfowl ${m<bc?'ends':'ended'} ${clk(bc)}`:deer];
+    else{const d2=plus(w.iso,1),n2=hrs(d2,kind),T2=/^202[68]-09-0/.test(d2),s2=T2&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',more=k!=='big'&&m<dc?[deer]:[];
+      e=n2?['Over for today',left((when(d2,n2[0])-n)/1000),`${s2} ${clk(n2[0])} tomorrow${es(d2)}`,more.concat(T2&&k!=='turkey'?tl(d2,n2[0]+30):[]).join('. ')]:['Over for today',clk(C),`Legal light ended ${clk(C)}. We have no times after today yet.`,more.join('. ')]}
+    t('the state '+(h?m<O?'before opening':m<C?'in legal light':'after the close':'without data'),JSON.stringify(got)===JSON.stringify(e),`${id}: ${JSON.stringify(got)} not ${JSON.stringify(e)}`);
+    t('the clock',tx(p,'stnow')===`Now ${clk(m)}`,id);t('the spot',tx(p,'stspot')===tx(p,'spotsum')&&/Eau Claire Zone E, (deer|waterfowl|spring turkey)/.test(tx(p,'stspot')),tx(p,'stspot'))}}
+// Screen readers: once at opening, then only when the state changes; what is left can be read, and isn't announced.
+{const c=hrs('2026-12-22','big')[1],p=mk(when('2026-12-22',c-40),HUNT.big);p.$('standbtn').click();const heard=[];for(let s=0;s<65*60;s+=20){p.clock.t=when('2026-12-22',c-40)+s*1000;p.run1();const x=p.$('stsr').textContent;if(x!==heard.at(-1))heard.push(x)}
+t('heard only at real changes',heard.length===4&&heard[0].startsWith('Legal now. Legal light ends')&&/^Last half hour\./.test(heard[1])&&/Waterfowl ended/.test(heard[2])&&/^Over for today\./.test(heard[3])&&p.$('stsr').getAttribute('role')==='status',JSON.stringify(heard));
+t('the time left can be read',/ in \d+ hours?/.test(p.$('stleft').textContent)&&!p.$('stleft').hasAttribute('role')&&!p.$('stleft').hasAttribute('aria-live'))}
+// Not for the example; an area alone isn't a spot; there once a spot is picked.
+{const p=mk(N,{});t('not offered for the example',p.$('standbtn').hidden);p.$('standbtn').click();t('not opened for the example',!p.$('stand').open);p.$('asktown').click();p.root.querySelector('#regions [data-r="S"]').click();t('not offered for half a spot',p.$('standbtn').hidden);
+p.root.querySelector('#zones [data-z="C"]').click();t('offered once there is a spot',!p.$('standbtn').hidden)}
+// Opening and leaving: a tap, Esc (the dialog's own close) and Back; the page's history is left as it was; nothing saved, counted or sent.
+for(const how of ['tap','esc','back']){const p=mk(N,HUNT.big),was=JSON.stringify([...p.store]),cn=p.counts.length;p.$('standbtn').click();await wait();
+t(`open (${how})`,p.$('stand').open&&p.doc.activeElement.id==='standt'&&p.w.history.length===2&&p.locks.held.length===1&&p.locks.asked===1);
+if(how==='tap'){p.$('stnum').click();t('a double tap on the row leaves it open',p.$('stand').open);p.leave()}else if(how==='esc')p.$('stand').close();else p.back();await wait();await wait();
+t(`left (${how})`,!p.$('stand').open&&p.w.history.length===1&&!p.w.history.state&&p.locks.held.length===0,`${p.w.history.length} ${p.locks.held.length}`);t(`nothing saved or counted (${how})`,JSON.stringify([...p.store])===was&&p.counts.length===cn);
+p.$('standbtn').click();await wait();t(`opens again (${how})`,p.$('stand').open&&p.locks.held.length===1&&p.w.history.length===2)}
+// The screen lock: with "Keep screen on" already on there is one lock, and it stays after leaving. Taken again after the phone slept.
+{const p=mk(N,{...HUNT.big,wiWake:'1'});p.$('standbtn').click();await wait();p.run30();await wait();t('one lock with Keep screen on',p.locks.asked===1&&p.locks.held.length===1);p.leave();await wait();await wait();t('Keep screen on stays after leaving',p.locks.held.length===1&&p.store.get('wiWake')==='1')}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();p.vis(true);await wait();const none=p.locks.held.length===0;p.clock.t=N+9*36e5;p.vis(false);await wait();t('after sleep: lock and state again',none&&p.locks.held.length===1&&tx(p,'stwake')===''&&tx(p,'sthead')==='Over for today');
+p.locks.held[0].release();await wait();await wait();p.run1();t('says when the phone takes the lock away',/^Can’t keep the screen on/.test(tx(p,'stwake'))&&p.$('stsr').textContent.includes('Can’t keep the screen on'));p.run30();await wait();t('asked for again while it is open',p.locks.held.length===1&&tx(p,'stwake')==='')}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.vis(true);p.vis(false);await wait();await wait();t('the page came back during a request',p.locks.held.length===1)}
+{const p=mk(N,HUNT.big);p.run30();await wait();t('no lock asked for by the page alone',p.locks.asked===0)}
+// A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
+for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
+  t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
+// A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:44.68,longitude:-90.001,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();await wait();done();const now=!p.$('stand').open&&p.$('settings').open;await wait();await wait();
+t('closed before Your spot opens over it',now&&p.$('settings').open&&p.w.history.length===1&&p.locks.held.length===0&&p.doc.activeElement.id==='found',`${now} ${p.w.history.length} ${p.doc.activeElement.id}`)}
+// The second tap of a double tap to leave does nothing on the page behind; a key (a click with detail 0) and a later tap do.
+{const p=mk(N,HUNT.big),tap=i=>p.$(i).click(1);p.$('standbtn').click();p.clock.t+=1000;tap('stnum');p.clock.t+=300;tap('spotbtn');t('a second tap does nothing on the page',!p.$('stand').open&&!p.$('settings').open);
+p.$('spotbtn').click();t('a key works at once after leaving',p.$('settings').open);p.$('settings').close();p.clock.t+=300;tap('spotbtn');t('a later tap works',p.$('settings').open)}
+for(const w of ['no','none']){const p=mk(N,HUNT.big,{wake:w});p.$('standbtn').click();await wait();p.run1();t('says when the phone refuses',tx(p,'stwake')==='Can’t keep the screen on here. It may go dark.',w)}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();t('says nothing when it is kept on',tx(p,'stwake')==='')}
+// iPhone app: opening it starts no second banner and asks for no rating over it.
+{const calls=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[]}),schedule:async()=>{},cancel:async()=>{}}},nativePromise:async(a,b)=>{calls.push(a+'.'+b);return{ok:true}}};
+const p=mk(N,{...HUNT.big,wiDays:'{"n":2,"last":"2026-12-22"}'},{native:nat,protocol:'capacitor:'});await wait();const n0=calls.length;p.$('standbtn').click();await wait();p.run1();t('no second banner',calls.length===n0&&calls.filter(x=>x==='LiveHunt.start').length===1,calls.join());
+p.clock.t=N+864e5;p.vis(false);await new Promise(r=>setTimeout(r,40));t('no rating over it',!calls.includes('LiveHunt.review'))}
+return bad};
+(async()=>{const out=[];for(const p of pages)out.push(await play(p));console.log(JSON.stringify(out));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
+def check_in11():
+    """IN11, the stand countdown: every state's words and number against a second reading of the data (three hunts, clock changes, teal,
+    midnight, the last data day), what screen readers hear, who it is offered to, the ways out, the screen lock, the iPhone app; its colors."""
+    d = re.search(r'<dialog class="sd" id="stand".*?</dialog>', html, re.S).group(0)
+    check('<button type="button" class="sx" data-x aria-label="Leave the stand countdown">' in d and d.count("<button") == 1 and 'aria-describedby="stsr"' in d and "var(--org)" not in d and "var(--go)" not in d,
+          "IN11: the whole screen is one button that leaves, with no orange")
+    row = re.search(r'<button type="button" class="r" id="standbtn"[^>]*>.*?</button>', html, re.S)
+    check(bool(row) and " hidden" in row.group(0).split(">")[0] and 'class="go"' not in row.group(0), "IN11: a plain row opens it, hidden until there is a spot")
+    rules = dict(re.findall(r"(?m)^((?:\.night )?\.sd(?:::backdrop)?)\{([^}]*)\}", html))
+    var = {k: dict(re.findall(r"--(s\w+):([^;}]+)", rules.get(k, ""))) for k in (".sd", ".night .sd")}
+    night = COLORS3["night"]
+    for mode, v in var.items():
+        c = {k: night[x[6:-1]] if x.startswith("var(--") else "#" + "".join(h * 2 for h in x[1:]) if len(x) == 4 else x for k, x in v.items()}
+        check(set(c) == {"sbg", "sfg", "sq"} and lum(c["sbg"]) < .004 and all(ratio(c[k], c["sbg"]) >= 4.5 for k in ("sfg", "sq")) and lum(c["sfg"]) < .4, f"IN11, {mode}: near black, and text that is dim but reads at 4.5:1: {c}")
+    check(not re.search(r"\.s[dx][^{}]*\{[^}]*(?:animation|transition)", html) and "env(safe-area-inset-top)" in html.split(".sx{")[1].split("}")[0] and "-webkit-tap-highlight-color:transparent" in html.split(".sx{")[1].split("}")[0], "IN11: no motion or flash, clear of the notch")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
+    muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
+            "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
+            "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
+            "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
+    r = subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([html, *(html.replace(o, n) for o, n in muts.values())]), capture_output=True, text=True, encoding="utf-8", timeout=240)
+    if r.returncode:
+        return check(False, f"IN11: the page failed in Node: {r.stderr.strip()[-400:]}")
+    got, *broken = json.loads(r.stdout)
+    check(not got, f"IN11: {got}")
+    check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN11: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
+
+
+timed(check_in11)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
@@ -22957,7 +23065,7 @@ def check_w1w2():
     check('id="here"><svg' in tp and re.search(r'<p class="[^"]*" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
           and "$('loc').addEventListener('click',()=>locate('loc'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
-          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
+          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){winClose('stand');setOpen(true);" in tp
           and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
           and "if(was0)countEv('use-location','Use my location');else countEv('here-row','Here row');" in tp,
           "W2/W1/W5: Use my location on a first visit and in the Your spot window, one locate() with a 60 s fix, the window opening or "
