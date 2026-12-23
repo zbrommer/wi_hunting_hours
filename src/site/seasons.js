@@ -20,7 +20,7 @@ const hours=(r,now)=>{if(r.hours==='none')return 'No set hours';const h=!first&&
 function season({name,rows},now,bow){
   const H=rows.map(r=>hours(r,now)),one=H.every(x=>x===H[0]),many=rows.length>1,top=one&&H[0]||!many&&till(rows[0],now);   // without hours, a season's one last day stands beside its name
   return `<li class="s"><div><b>${esc(name)}</b>${top?`<i>${top}</i>`:''}</div>${rows[0].hours==='none'&&bow?`<p>${bow}</p>`:''}${rows.map((r,i)=>{
-    const w=[r.where?r.where.replace(/^(DNR’s )?(.*?) only$/,many?'$2':'$1$2 only'):many?'Statewide':'',r.permit&&!/permit/.test(r.where)&&'Permit needed',r.buck,r.nine.length&&r.nine.length<r.label.length&&`${r.nine.join(' and ').replace(/ only$/,'')}: from 9:00 AM today`].filter(Boolean);
+    const w=[r.where?many?r.where.replace(/^DNR’s /,'').replace(/ only\b/,''):r.where:many?'Statewide':'',r.permit&&!/permit/.test(r.where)&&'Permit needed',r.buck,r.nine.length&&r.nine.length<r.label.length&&`${r.nine.join(' and ').replace(/ only$/,'')}: from 9:00 AM today`].filter(Boolean);
     const at=many||H[0]?`<i>${one?'':H[i]+', '}${till(r,now)}</i>`:'';return w.length||at?`<div><span>${w.map(esc).join('. ')}</span>${at}</div>`:''}).join('')}</li>`}
 // The one limit on animals with no set hours: hunting them with a bow or crossbow keeps the deer hours while a season with bow_hours in the table is on
 // (archery deer; bear and elk too: NR 10.06(8)), to that row's own last day, all of it, and for a date that is only expected as well.
@@ -40,7 +40,7 @@ function show(){
   const now=chi(),key=[now.iso,now.min,first,region,zone,place].join();if(key===was)return;was=key;
   const bow=bowLine(now),L=openList(now),on=L.flatMap(x=>x.rows),next=nextUp(now,on,every).filter((r,i)=>i<3||r.open===now.iso),
     exp=hereRows(now.iso,every).filter(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),notes=note([...on,...next,...exp]);
-  $('day').textContent=`${new Date(now.iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}. ${L.length||'No'} season${L.length===1?'':'s'} open${first?' in Wisconsin':' at your spot'}.`;
+  $('day').textContent=`${new Date(now.iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}. ${L.length||'No'} season${L.length===1?'':'s'} open${first||!spotFor()?' in Wisconsin':' at your spot'}.`;
   $('spot').querySelector('span').innerHTML=first?'Set your spot<small>For today’s hours and your own zones</small>':`${esc(place||'Your zone')}<small>${region==='N'?'Northern':'Southern'} area, Zone ${zone}. Change it on the hours page</small>`;
   $('list').innerHTML=GROUPS.map((g,i)=>{const G=L.filter(x=>x.rows[0].g===i);return G.length?`<section><h2>${g}</h2><ul class="rows">${G.map(x=>season(x,now,bow)).join('')}</ul></section>`:''}).join('')+
     (exp.length?`<section><h2>Expected today, not yet published</h2><ul class="rows">${exp.map(r=>plainRow(r.season,[r.label],`to ${day(r.close,now.iso)}`)).join('')}</ul></section>`:'')+
@@ -48,7 +48,8 @@ function show(){
       return plainRow(r.season,[r.label,r.permit&&!/permit/.test(r.label)&&'Permit needed',r.opens_9am&&'From 9:00 AM on opening day',r.status!=='published'&&'Expected, not yet published'],
         d===0?'today'+(t&&(!first||r.opens_9am)?', '+plain(t):''):d===1?'tomorrow':day(r.open,now.iso))}).join('')}</ul></section>`:'');
   $('notes').innerHTML=notes+(!first&&EST.includes(now.iso.slice(0,4))?`<p class="nt">Hours are estimated. The DNR hasn’t published its ${now.iso.slice(0,4)} chart yet.</p>`:'');
-  for(const e of document.querySelectorAll('#dates [data-to]'))e.hidden=e.dataset.to<now.iso}
+  for(const e of document.querySelectorAll('#dates [data-to]'))e.hidden=e.dataset.to<now.iso;
+  for(const g of document.querySelectorAll('#dates div'))g.hidden=[...g.querySelectorAll('li')].every(e=>e.hidden)}
 $('dates').open=false;$('today').hidden=false;
 show();setInterval(show,30000);document.addEventListener('visibilitychange',show);addEventListener('pageshow',show);
 }

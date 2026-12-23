@@ -381,14 +381,14 @@ def seasons_page(ctx: dict) -> Page:
     line = lambda r: (f'<li class="r" data-to="{r["close"]}"><span>{esc(r["season"])}'
                       + "".join(f"<small>{esc(x)}</small>" for x in (r["label"], "Permit needed" if r.get("permit") and "permit" not in r["label"] else "", "Expected, not yet published" if r["status"] != "published" else "") if x)
                       + f"</span><i>{dates(r)}</i></li>")
-    every = "\n".join(f'<h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul>" for i, (g, _) in enumerate(SEASON_GROUPS) if (G := [r for r in rows if r["g"] == i]))
+    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, (g, _) in enumerate(SEASON_GROUPS) if (G := [r for r in rows if r["g"] == i]))
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
         f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
         f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1)}<div id="list"></div><div id="notes"></div></div>',
         f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>',
         f'<div><p class="nt">Some state parks, wildlife areas and federal land set their own hours or close earlier. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
-        f'<p class="nt">Not covered: trapping and snowshoe hare. {out(DNR_DATES, "See the DNR’s dates")}</p>'
+        f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p>'
         f'<p class="nt">“No set hours” comes from the {out(night.pop(), "DNR’s night hunting rules")}.</p></div>'])
     part = lambda f: (ROOT / "src" / f).read_text(encoding="utf-8")
     js, co = src("seasons.js"), geo("wi-counties.json")

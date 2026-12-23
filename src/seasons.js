@@ -64,11 +64,13 @@ function reach(s,near,x,y,ax,ay,dx,dy,d){
   if(d*111.2<=s.km)return true;
   if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.hypot(dx,dy)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014))return true}
   return false}
-// Whether the spot may be in a county of the Open Water duck zone, or off its shore.
-function lakeAt(s){const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
-  return zmemo[key]=s.at.some(([la,lo,co,other])=>{co=co||countyAt(la,lo);if(!co||LAKECO.has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,other);
-    return coShapes().C.some(([n,R])=>LAKECO.has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
+// Whether the spot may be in a county that `has` says yes to, or within reach of one (key: its name in the memo).
+function countyNear(s,k,has){const key=k+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=s.at.some(([la,lo,co,other])=>{co=co||countyAt(la,lo);if(!co||has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,other);
+    return coShapes().C.some(([n,R])=>has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
       return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
+// The Open Water duck zone: in a county on the lake, or off its shore.
+const lakeAt=s=>countyNear(s,'lake',n=>LAKECO.has(n));
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
   for(const [la,lo,,other] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,other);let bd=9,bk=1,z='';
     for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
@@ -85,7 +87,7 @@ function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];cons
 let hid=[];
 function hereRows(iso,which=mine){
   const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];if(!s)return rows;
-  for(const r of rows){if(r.closed_counties&&s.at.every(([la,lo,co])=>r.closed_counties.includes(co||countyAt(la,lo))))continue;if(!r.zone){out.push(r);continue}
+  for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
