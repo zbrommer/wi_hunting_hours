@@ -83,6 +83,16 @@ LAYERS = [
     ("bcpl", PUB + "1", "1=1", {}, {}),
     ("fed", PUB + "2", "1=1", {"name": "ORGNAME", "unit": "UNITNAME"}, {"agency": "USFWS"}),
     ("fed", PUB + "4", "1=1", {"name": "NAME1", "unit": "NAME2"}, {"agency": "USFS"}),
+    # fws / grant (LA2): more closed areas, joined to the layer `closed` by dnr_layers (small_props makes their properties).
+    # fws: U.S. Fish and Wildlife Service hunt units (their public view, the current season), Huntable = "No" only: any
+    # other status, or none, is left out, so that land keeps the federal card's own words. grant: land bought with a DNR
+    # Stewardship grant whose record says "No Hunting" for the whole parcel and doesn't list hunting as a use (Wazee Lake,
+    # inside the Jackson County Forest). The grant layer also has contact names, addresses, phones and a title that can
+    # hold a seller's name: never requested.
+    ("fws", "https://services.arcgis.com/QVENGdaPbd4LUkLV/arcgis/rest/services/FWS_NWRS_HQ_PublicHuntUnits_view/FeatureServer/0",
+     "State='WI' AND Huntable='No'", {"org": "Organization_Name", "unit": "Hunt_Unit_Name", "hunt": "Huntable", "web": "Hunting_Website"}, {}),
+    ("grant", DNR + "LF_DML/CF_Stewardship_Grant_Acquisitions_WTM_Ext/MapServer/0",
+     "UPPER(SPECIAL_RESTRICTION_TEXT) LIKE '%NO HUNTING%'", {"rest": "SPECIAL_RESTRICTION_TEXT", "uses": "PUBLIC_ACCESS_TEXT"}, {}),
     ("vpa", DNR + "WM_VPA/WM_VPA_HUNT_LEASE_LAND_WTM/MapServer/0", "1=1",
      {"prog": "PROGRAM", "rec": "REC_NO", "map": "PDF_MAP", "acres": "PROPERTY_ACRE_AMT"}, {}),
     ("dmu", DNR + "WM_CWD/WM_DMU_MSU_DMZ_Ext/MapServer/2", "1=1",
@@ -91,8 +101,19 @@ LAYERS = [
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 3   # bump when LAYERS changes, so a cached copy isn't reused
+DNR_CACHE_VERSION = 4   # bump when LAYERS changes, so a cached copy isn't reused
 DNR_MAX_AGE_DAYS = 30
+# LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
+# cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). Each
+# with the fewest shapes the whole state must have for its answer to be believed (a half-loaded layer must not empty the
+# map); a layer that fails keeps the cached copy, whose date is the county's as-of date.
+FRESH = {"vpa": 40, "closed": 100, "fws": 5, "grant": 5}
+JOIN = {"fws": "closed", "grant": "closed"}   # read as their own files, drawn as part of this layer
+FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting",
+               "grant": 'state-grant land marked "No Hunting"'}
+# The grant texts that close the whole parcel to hunting, exactly; "35 acres closed", "or trapping from April 16 to
+# October 14", "permit only" and anything new are not this list's to judge.
+GRANT_NO = re.compile(r"\(?no hunting\)?(?: due to proximity of houses| is village ordinance)?\.?", re.I)
 # Zoom ranges of the overlay tiles. Land layers from z7 (the map's minZoom is 7.5, so land shows at every zoom, QA M1/M12);
 # parcel outlines ("property lines") from z10, one press of + from the opening view (z9+, QA M9). Two tippecanoe runs
 # joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}: with that key tippecanoe 2.49 kept ~1 parcel per
@@ -1729,11 +1750,11 @@ def pm_tile(f, head, z, x, y, dirs=None):
 # from the published county files only. Any failure: no low archives this run (a warning), the page reads county files
 # at every zoom as before.
 LOW_MAX = 9
-LOW_OV_LAYERS = frozenset([x[0] for x in LAYERS] + ["mfla"])
+LOW_OV_LAYERS = frozenset([x[0] for x in LAYERS if x[0] not in JOIN] + ["mfla"])
 # The only tile properties a low-zoom land layer may carry: the ones LAYERS declares (field map + constants), plus the BCPL
 # piece number n and the MFL point flag h (an allowlist, so a new owner-like field can't reach the statewide file unnoticed).
 LOW_KEYS = {}
-for _l in LAYERS:
+for _l in [x for x in LAYERS if x[0] not in JOIN]:   # a joined layer (LA2) has only its target's properties
     LOW_KEYS.setdefault(_l[0], set()).update(_l[3], _l[4])
 LOW_KEYS["bcpl"].add("n")
 LOW_KEYS["mfla"] = set()     # MFL1: the open MFL area layer has no properties
@@ -3262,15 +3283,15 @@ def run(cmd, quiet=False, timeout=None):
         raise Fail(f"{Path(cmd[0]).name} failed (exit {r.returncode})")
 
 
-def arcgis(url, where, fields, bbox):
-    meta = json.loads(get(url + "?f=json")[0])
+def arcgis(url, where, fields, bbox, tries=None, timeout=120):
+    meta = json.loads(get(url + "?f=json", tries, timeout)[0])
     oid, page = meta.get("objectIdField") or "OBJECTID", min(int(meta.get("maxRecordCount") or 1000), 1000)
     out, off = [], 0
     while True:
         q = {"where": where, "geometry": ",".join(map(str, bbox)), "geometryType": "esriGeometryEnvelope", "inSR": 4326,
              "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(fields) or oid, "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
-        d = json.loads(get(url + "/query?" + urllib.parse.urlencode(q))[0])
+        d = json.loads(get(url + "/query?" + urllib.parse.urlencode(q), tries, timeout)[0])
         if "error" in d:
             raise Fail(f"DNR service error from {url.split('/services/')[-1]}")
         feats = d.get("features") or []
@@ -3282,8 +3303,81 @@ def arcgis(url, where, fields, bbox):
         off += len(feats)
 
 
+def small_props(name, p):
+    """Pure (LA2): the closed-area tile properties of one fws or grant shape, or None when it isn't one. Any other layer's
+    properties come back as they are."""
+    if name == "fws":
+        org, unit = str(p.get("org") or "").strip(), str(p.get("unit") or "").strip()
+        if p.get("hunt") != "No" or not org:
+            return None
+        web = str(p.get("web") or "")
+        return {"name": (org if unit.lower() in ("", "station") else f"{org}, closed part" if unit.lower() == "closed"
+                         else f"{org}, unit {unit}" if unit.isdigit() else f"{unit}, {org}" if unit.endswith("WPA")
+                         else f"{org}, {unit}"),
+                "rest": "No hunting (U.S. Fish and Wildlife Service hunt units)",
+                **({"url": web} if web.startswith("https://www.fws.gov/") else {})}
+    if name == "grant":   # the record's own free text never reaches the map
+        uses = re.sub(r"\bno hunting\b", " ", str(p.get("uses") or ""), flags=re.I)
+        if not GRANT_NO.fullmatch(str(p.get("rest") or "").strip()) or re.search(r"\bhunt", uses, re.I):
+            return None
+        return {"name": "State-grant land", "rest": "No hunting (DNR Stewardship grant record)"}
+    return p
+
+
+def layer_lines(name, bbox, tries=None, timeout=120):
+    """One LAYERS name (all its rows) near a county, as GeoJSON lines with the tile properties."""
+    out = []
+    for _, url, where_, fields, const in [x for x in LAYERS if x[0] == name]:
+        for ft in arcgis(url, where_, list(fields.values()), bbox, tries, timeout):
+            if ft.get("geometry"):
+                src = ft.get("properties") or {}
+                props = small_props(name, {**{k: src.get(v) for k, v in fields.items() if src.get(v) not in (None, "")}, **const})
+                if props is not None:
+                    out.append(json.dumps(feature(JOIN.get(name, name), props, ft["geometry"]), separators=(",", ":")) + "\n")
+    return out
+
+
+def fresh_lines(name, bbox):
+    """A FRESH layer read now, after its statewide count shows the service is whole (LA2). Two short tries, so a service
+    that is down costs a county about a minute."""
+    _, url, where_, _, _ = next(x for x in LAYERS if x[0] == name)
+    n = json.loads(get(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
+                       2, 30)[0]).get("count")
+    if type(n) is not int or n < FRESH[name]:
+        raise Fail("the service answered with too few shapes statewide")
+    return layer_lines(name, bbox, 2, 30)
+
+
 def dnr_layers(cfg, cache):
-    """Non-name public layers; cached (Actions cache) for up to 30 days."""
+    """The county's non-name public land layers: (as-of date, {layer: file}). The cached copy (dnr_base), with every FRESH
+    layer read again unless that copy was read in this run, and the JOIN layers added to theirs. The as-of date stays the
+    cached copy's: the oldest thing drawn, so it never claims more than it should."""
+    asof, files, new = dnr_base(cfg, cache)
+    files, dst = dict(files), cache / "dnr-now" / cfg["fips"]   # not in the cached folder
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
+    out, said = {}, []
+    for name in FRESH:
+        kept, word = files.pop(name, None), "read now"
+        try:
+            lines = None if new and kept else fresh_lines(name, cfg["bbox"])
+        except Exception as e:   # noqa: BLE001
+            lines, word = None, f"copy from {asof}"
+            print(f"::warning::map data: couldn't read the {FRESH_NAMES[name]} fresh ({where(e)}); " + (
+                f"using the copy from {asof}" if kept else "none on the map this build"))
+        if lines is None:
+            lines = kept.read_text(encoding="utf-8").splitlines(True) if kept else []
+        out.setdefault(JOIN.get(name, name), []).extend(lines)
+        said.append(f"{FRESH_NAMES[name]} {len(lines)} ({word})")
+    for layer, lines in out.items():
+        files[layer] = dst / f"{layer}.geojson"
+        files[layer].write_text("".join(lines), encoding="utf-8")
+    print("leases and closed areas near this county: " + ", ".join(said))
+    return asof, files
+
+
+def dnr_base(cfg, cache):
+    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, read in this run)."""
     d = cache / "dnr" / cfg["fips"]
     meta = d / "meta.json"
     today = dt.date.today()
@@ -3291,25 +3385,24 @@ def dnr_layers(cfg, cache):
         m = json.loads(meta.read_text())
         if m.get("v") == DNR_CACHE_VERSION and (today - dt.date.fromisoformat(m["fetched"])).days <= DNR_MAX_AGE_DAYS:
             print(f"DNR layers: cached copy from {m['fetched']}")
-            return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"]}
+            return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"]}, False
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     files, counts = {}, {}
-    for name, url, where, fields, const in LAYERS:
-        feats = arcgis(url, where, list(fields.values()), cfg["bbox"])
-        with open(d / f"{name}.geojson", "a", encoding="utf-8") as f:
-            for ft in feats:
-                if not ft.get("geometry"):
-                    continue
-                src = ft.get("properties") or {}
-                props = {k: src.get(v) for k, v in fields.items() if src.get(v) not in (None, "")}
-                props.update(const)
-                f.write(json.dumps(feature(name, props, ft["geometry"]), separators=(",", ":")) + "\n")
-                counts[name] = counts.get(name, 0) + 1
+    for name in dict.fromkeys(x[0] for x in LAYERS):
+        try:
+            lines = layer_lines(name, cfg["bbox"]) if name not in JOIN else fresh_lines(name, cfg["bbox"])
+        except Exception:
+            if name in JOIN:   # LA2: these only add closed areas; without them the county still builds (dnr_layers warns)
+                continue
+            raise
+        (d / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
+        if lines:
+            counts[name] = len(lines)
         files[name] = d / f"{name}.geojson"
     meta.write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": today.isoformat(), "layers": sorted(files)}))
     print("DNR layers fetched: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return today.isoformat(), files
+    return today.isoformat(), files, True
 
 
 # ---------- CWD sampling and carcass-disposal stations (card IN2) ----------
@@ -4367,10 +4460,10 @@ TRIM_HOLD = {"dnr": {"025"}}
 TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b", re.I)
 TRIM_TRAIL_LIKE = re.compile(r"(?<!SCENIC )\bTRAIL\b(?!\s+AREA\b)", re.I)   # not the National Scenic Trail
 # Single DNR properties left as drawn (PL4o), by county FIPS and the DNR's whole property name, counted in "named".
-# Waukesha's Ottawa SIATA: its 15.5 ha northern block (43.0010,-88.4406) is one tax parcel the roll shows as state-owned
+# Waukesha's Ottawa SIATA: its 11.3 ha northern block (43.0010,-88.4406) is one tax parcel the roll shows as state-owned
 # (286 of 289 grid points) but leaves without an AUXCLASS, so the trim cut it off the map; not a DNR offset (map-data,
 # Dec 7). Its other owned pieces keep ~0.6 ha of untrimmed edge slivers. Not TRIM_EXEMPT_STATE (the parcel is blank, not
-# X4) and not TRIM_HOLD (that would undo ~54 ha of correct trims in the county). A listed name the county's layer no
+# X4) and not TRIM_HOLD (that would undo ~57 ha of correct trims in the county). A listed name the county's layer no
 # longer has is warned (counts only). Revisit after V13 (June 2027) or once the county codes the parcel.
 TRIM_NAMED = {"dnr": {"133": ("OTTAWA SIATA",)}}
 # Exempt (X4) kept under owned DNR land only in these counties (PL4k, map-data's sample Dec 7: they code state DNR land X4;

@@ -3610,6 +3610,9 @@ FAKE='2026-12-03';
 for(const [q,k,h] of REAL){t('real '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);
   t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
 t('real count',REAL.length===37&&REAL.filter(x=>x[2]).length===16);
+// LA2: the two texts map_data.py writes itself (small_props) read as closed to hunting, all year.
+for(const rest of ['No hunting (U.S. Fish and Wildlife Service hunt units)','No hunting (DNR Stewardship grant record)'])
+  t('la2 '+rest,closedState({name:'X',rest})==='no'&&closedCard({name:'X',rest}).includes('No hunting here. Closed to hunting.'));
 // Dated refuges / closed areas (R&D, NR 11.04-11.08, 11.10): 'no' inside the window (today, America/Chicago), 'restricted'
 // with the dates outside it; boundary days, the year wrap and a year-specific range; never open.
 const RF='No entry wildlife refuge';
@@ -22394,6 +22397,103 @@ console.log(JSON.stringify(r));""")
     check(rc == 0 and so == "[]", f"IN2: map page CWD tests failed: {so[:500]} {se[:300]}")
 
 timed(check_in2)
+
+
+def check_la2():
+    """LA2: hunting leases and closed areas read again on every build, FWS units closed to hunting and "No Hunting" grant
+    land added to the closed layer (docs/map-data.md, Leases and closed areas). Made-up shapes; no network."""
+    import datetime as dt, urllib.parse
+    m = map_data
+    ago = lambda n: (dt.date.today() - dt.timedelta(days=n)).isoformat()
+    sp = m.small_props
+    fws = lambda s, u="1", **k: sp("fws", {"org": "Test NWR", "unit": u, "hunt": s, **k})
+    check([fws(s) for s in ("Yes", "Special Regulations Apply", "", None, "no", "NO", "Unknown")] == [None] * 7
+          and fws("No")["name"] == "Test NWR, unit 1" and fws("No", "Closed")["name"] == "Test NWR, closed part"
+          and fws("No", "Station")["name"] == "Test NWR" == fws("No", None)["name"] and fws("No", "A WPA")["name"] == "A WPA, Test NWR"
+          and sp("fws", {"hunt": "No"}) is None and set(fws("No", web="http://x.example/")) == {"name", "rest"}
+          and fws("No", web="https://www.fws.gov/x")["url"] == "https://www.fws.gov/x",
+          "LA2: only an FWS unit whose status is exactly No reads closed; any other or missing status adds nothing")
+    gr = lambda t, a="Hiking, Fishing": sp("grant", {"rest": t, "uses": a})
+    check(all(gr(t) == {"name": "State-grant land", "rest": "No hunting (DNR Stewardship grant record)"} for t in (
+              "No Hunting", "(no hunting)", "No Hunting due to proximity of houses", "No Hunting is Village Ordinance"))
+          and not any(gr(t) for t in ("35 acres closed to hunting", "No hunting or trapping from April 16 to October 14.", "Hunting by Permit",
+                                      "Nokes Parcel not open to hunting.", "No hunting north of the road", None))
+          and gr("No Hunting", "Hiking, Hunting") is None and gr("No Hunting", "Hiking, no hunting") is not None,
+          "LA2: grant land reads closed only for a whole-parcel No Hunting record that doesn't list hunting; its text stays out")
+    asked = json.dumps([list(x[3].values()) for x in m.LAYERS if x[0] in m.JOIN])
+    check(not re.search(r"CONTACT|ADDRESS|PHONE|EMAIL|FORMAL|OWNER|CITY|ZIP", asked) and set(m.JOIN) == {"fws", "grant"} <= set(m.FRESH)
+          and set(m.JOIN.values()) == {"closed"} and {"vpa", "closed"} <= set(m.CLIP) and not set(m.JOIN) & m.LOW_OV_LAYERS
+          and m.LOW_KEYS["closed"] >= {"name", "rest", "url"},
+          f"LA2: no contact, address or title field is requested, and the joined shapes are closed areas, clipped to the county: {asked}")
+    sq = lambda x, y=44.2: {"type": "Polygon", "coordinates": [[[x, y], [x + .01, y], [x + .01, y + .01], [x, y + .01], [x, y]]]}
+    url = {x[1]: x[0] for x in m.LAYERS}
+    src = {"vpa": {"PROGRAM": "VPA", "REC_NO": "V1"}, "closed": {"PROP_NAME_LABEL": "Refuge", "RESTRICTIONS": "No entry"},
+           "fws": {"Organization_Name": "Test NWR", "Hunt_Unit_Name": "Closed", "Huntable": "No"},
+           "grant": {"SPECIAL_RESTRICTION_TEXT": "No Hunting", "PUBLIC_ACCESS_TEXT": "Hiking"}}
+    count, down, calls = {k: 200 for k in src}, set(), []
+
+    def get(u, tries=None, timeout=120):
+        base, _, q = u.partition("?")
+        k = url[base.removesuffix("/query")]
+        calls.append(k)
+        if k in down:
+            raise OSError("no answer")
+        if not base.endswith("/query"):
+            return b'{"objectIdField": "OBJECTID", "maxRecordCount": 1000}', {}
+        if "returnCountOnly" in q:
+            return json.dumps({"count": count[k]}).encode(), {}
+        check(urllib.parse.parse_qs(q)["geometry"] == ["-91.0,44.0,-90.0,45.0"], "LA2: a county asks only for its own box")
+        return json.dumps({"features": [{"properties": src.get(k, {}), "geometry": sq(-90.5)}]}).encode(), {}
+    saved, tmp = m.get, Path(tempfile.mkdtemp())
+    cfg = {"fips": "053", "bbox": (-91.0, 44.0, -90.0, 45.0)}
+    meta = tmp / "dnr" / "053" / "meta.json"
+
+    def county():
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            a, f = m.dnr_layers(cfg, tmp)
+        return a, {k: [json.loads(x)["properties"] for x in p.read_text(encoding="utf-8").splitlines()] for k, p in f.items()}, o.getvalue()
+    names = lambda f: sorted(p.get("name") for p in f["closed"])
+    all3 = ["Refuge", "State-grant land", "Test NWR, closed part"]
+    m.get = get
+    try:
+        a, f, lg = county()
+        check(a == ago(0) and f["vpa"] == [{"prog": "VPA", "rec": "V1"}] and names(f) == all3 and not {"fws", "grant"} & set(f)
+              and calls.count("vpa") == 2 and "::warning::" not in lg and set(f) == {x[0] for x in m.LAYERS} - set(m.JOIN),
+              f"LA2: a county read for the first time isn't asked twice, and fws / grant shapes are in the closed layer: {a} {calls} {lg}")
+        # 18 days later the lease has ended and the refuge is renamed: the cached copy gives neither.
+        meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(18))), encoding="utf-8")
+        src["vpa"]["REC_NO"], src["closed"]["PROP_NAME_LABEL"] = "V2", "New refuge"
+        a, f, lg = county()
+        check(a == ago(18) and f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and names(f)[0] == "New refuge" and set(calls) == set(m.FRESH)
+              and len(calls) == 12 and "::warning::" not in lg,
+              f"LA2: leases and closed areas come from the service on every build, the rest from the copy, and the as-of date stays the copy's: {a} {calls} {lg}")
+        down.update(("closed", "fws"))
+        count.update(vpa=3)
+        a, f, lg = county()
+        check(a == ago(18) and f["vpa"] == [{"prog": "VPA", "rec": "V1"}] and names(f) == all3 and lg.count(f"using the copy from {ago(18)}") == 3,
+              f"LA2: a service that fails or is half loaded keeps the last good copy, with a warning: {a} {f} {lg}")
+        shutil.rmtree(tmp / "dnr")
+        down.clear()
+        down.add("fws")
+        count.update(vpa=200)
+        a, f, lg = county()
+        check(a == ago(0) and names(f) == ["New refuge", "State-grant land"] and lg.count("::warning::") == 1 and "none on the map" in lg,
+              f"LA2: without any copy, a missing FWS answer never fails the county: {a} {names(f)} {lg}")
+        shutil.rmtree(tmp / "dnr")
+        down.clear()
+        down.add("vpa")
+        try:
+            county()
+            check(False, "LA2: a county without any copy of the leases must fail (its last good map stays)")
+        except OSError:
+            pass
+    finally:
+        m.get = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+timed(check_la2)
 
 
 # W1 + W2 + W5 + IN6 (UX spec 2026-12-05 "Here and map link"): the Here / land map strip on the Your spot row, one locate
