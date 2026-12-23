@@ -2507,7 +2507,9 @@ def low_keep(area, cls, ha, near=False):
 # ~100 m simplified): the page takes a parcel under the tap as proof that the spot is in Wisconsin.
 # By class or ID, anywhere (low_own): the lots with a warning of their own on the page: federal and tribal ones (the tribal
 # card needs the parcel; an exempt one only in Menominee) and closed MFL.
-LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15}   # metres
+# "mflopen" (MW1): the tax roll's open MFL parcels (open_near), which stay at any size: without a house lot lying on one, that parcel
+# answered the tap ("Likely open MFL land").
+LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15, "mflopen": 15}   # metres
 LOW_CLS = ("fed", "tribal", "mfl-closed")
 # MW1, at z12 only: every small lot on or within 15 m of a publicly owned tax parcel (PUBLIC_MERGE) stays too, itself
 # included. Tax parcels overlap: with a house lot left out, the county's parcel under it answered the tap ("County-owned
@@ -2617,15 +2619,24 @@ def fill_near(layers, county=(), metres_of=None):
     return near
 
 
-def tax_near(parcel, work):
-    """MW1: fill_near's test against the publicly owned tax parcels of a county's parcel input (LOW_TAX_M)."""
-    f = work / "parcel-public.geojson"
+def cls_parcels(parcel, f, classes):
+    """The lines of a county's parcel input whose tax-roll class is one of these, copied to f."""
     with open(parcel, encoding="utf-8") as lines, open(f, "w", encoding="utf-8") as out:
         for line in lines:
             line = line.strip().lstrip("\x1e")
-            if line and (json.loads(line).get("properties") or {}).get("cls") in PUBLIC_MERGE:
+            if line and (json.loads(line).get("properties") or {}).get("cls") in classes:
                 out.write(line + "\n")
-    return fill_near({"tax": f}, metres_of=LOW_TAX_M)
+    return f
+
+
+def open_near(layers, parcel, work, county=()):
+    """fill_near with the open MFL parcels of the county's parcel input beside the DNR's layers (LOW_NEAR "mflopen")."""
+    return fill_near({**layers, "mflopen": cls_parcels(parcel, work / "parcel-mflopen.geojson", ("mfl-open",))}, county)
+
+
+def tax_near(parcel, work):
+    """MW1: fill_near's test against the publicly owned tax parcels of a county's parcel input (LOW_TAX_M)."""
+    return fill_near({"tax": cls_parcels(parcel, work / "parcel-public.geojson", PUBLIC_MERGE)}, metres_of=LOW_TAX_M)
 
 
 def zoom_runs(src, work, tag, near=None, near12=None):
@@ -2661,7 +2672,7 @@ def zoom_runs(src, work, tag, near=None, near12=None):
             x[0].close()
     if near:   # the parcels: from the raw roll and the DNR's shapes only, so it says nothing about removals. Never for the
         # ownership shapes: in a merged file their number follows the removal list (S92)
-        print("parcel tiles: small lots kept in or by public land, with a warning of their own or at the state's edge: "
+        print("parcel tiles: small lots kept in or by public land or open MFL, with a warning of their own or at the state's edge: "
               + ", ".join(f"z{z} {n}" for z, n in small.items()))
     return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
 
@@ -6779,7 +6790,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_parts = work / "land.mbtiles", []
     outlines = county_rings(cfg["name"]) + [ring for rs in neighbor_rings(cfg["name"]) for ring in rs]
-    near, by_tax = fill_near(layers, outlines), tax_near(parcel, work)
+    near, by_tax = open_near(layers, parcel, work, outlines), tax_near(parcel, work)
     for z0, z1, f in zoom_runs(parcel, work, "parcel", near, by_tax):   # mbC2t, MW1: z10 to z12 without lots too small to see
         parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
         run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])

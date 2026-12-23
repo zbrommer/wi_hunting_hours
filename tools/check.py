@@ -15937,14 +15937,15 @@ def check_mbc2t():
                 "exempt": (0, 12900, 30, "exempt"), "exempt in Menominee": (0, 13000, 30, "exempt", "078123"),
                 "in county forest": (400, 3400, 30, "private"), "around a DNR piece": (8940, -60, 160, "private"),
                 "round an MFL point": (-15, 5985, 30, "mfl-closed"), "by an MFL point": (3040, 6000, 30, None), "in a closed area only": (400, 9400, 30, None),
-                "far": (0, 12000, 30, None), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
+                "far": (0, 12000, 30, None), "a house lot on an open MFL parcel": (14100, 100, 30, "private"), "10 m off open MFL": (14310, 100, 30, None),
+                "40 m off open MFL": (14340, 100, 30, None), "big open MFL": (14000, 0, 300, "mfl-open"), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
         src.write_text("\n".join(sq(x, y, w, n=n, pid=(i or ["053123"])[0], **({"cls": c} if c else {})) for n, (x, y, w, c, *i) in lots.items()) + "\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()) as o:
-            runs = map_data.zoom_runs(src, d, "p", map_data.fill_near(files, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
+            runs = map_data.zoom_runs(src, d, "p", map_data.open_near(files, src, d, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
         return ({z: {json.loads(x)["properties"]["n"] for x in f.read_text(encoding="utf-8").splitlines()} for z, _, f in runs}, o.getvalue(), set(lots))
     kept, said, every = in_land()
-    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "exempt"}
-    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept.get(12) == every - lose and kept[13] == every and "z10 20, z11 19, z12 19" in said,
+    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "40 m off open MFL", "exempt"}
+    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept.get(12) == every - lose and kept[13] == every and "z10 22, z11 21, z12 21" in said,
           f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10, z11 and z12: {kept} {said}")
     m = map_data
     for what, attr, bad in (("near ignored", "low_keep", lambda a, c, ha, near=False: a >= ha * 10000 or c == "mfl-open"),
@@ -15959,8 +15960,18 @@ def check_mbc2t():
             setattr(m, attr, good)
         check((kept.get(10, set()) - broken) - {"at the state's edge", "past the outline"} if what == "no lot inside a unit"
               else kept.get(10, set()) - broken, f"mbC2t: a broken version ({what}) must drop a lot the page needs")
+    # PR 260's read: without the lot, the open MFL parcel under it answers the tap as open. At each of the three zooms.
+    good = m.LOW_NEAR
+    try:
+        m.LOW_NEAR = {k: v for k, v in good.items() if k != "mflopen"}
+        broken = in_land()[0]
+    finally:
+        m.LOW_NEAR = good
+    lot = {"a house lot on an open MFL parcel", "10 m off open MFL"}
+    check(all(lot <= kept[z] and not lot & broken[z] for z in (10, 11, 12)), f"MW1: a house lot on an open MFL parcel stays at z10, z11 and z12, by that rule alone: {broken}")
     old = re.search(r"NEAR_M=(\d+)", mp_src)
-    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15}
+    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15, "mflopen": 15}
+          and "near, by_tax = open_near(layers, parcel, work, outlines), tax_near(parcel, work)" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
           and 'zoom_runs(parcel, work, "parcel", near, by_tax)' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
           "mbC2t: the kept lots go by the page's own NEAR_M, and the county build uses them")
     # MW1: at z12 the small lots on or within 15 m of a publicly owned tax parcel stay (never at z10 or z11), and the ownership

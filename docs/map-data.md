@@ -82,6 +82,7 @@ Tippecanoe runs joined by `tile-join`: land layers `LAND_ZOOMS` z7–15 with `-r
 **Small lots that change what the page says about public land stay at z10 to z12 (`fill_near()`, `low_own()`, review of PR 226).** The page judges public land by the parcels under the tap, and DNR, county forest and MFL land also by those within 45 m (`NEAR_M`). Without a small private lot in its tile, a DNR card would read open where it said "treat it as private", and the iPhone app 1.1.5 has the page without the "Zoom in closer" answer. So these lots stay at any size:
 
 - in, over or within 60 m of an owned DNR unit, county forest or an MFL point (45 m, and 15 m for a z10 tile's rounding), or within 15 m of federal or state trust land (`LOW_NEAR`), whatever their class;
+- on or within 15 m of an open MFL parcel of the tax roll (`mfl-open`, `open_near()`; MW1). Such a parcel stays at any size, so with a house lot on it left out it answered the tap: "Likely open MFL land" on a private lot, at zoom 10 and 11 since mbC2t;
 - a road or water placeholder in a DNR easement or lease;
 - a lot with a warning of its own: federal class, a TRIBAL ID or one without a county code (the tribal card needs the parcel), exempt in Menominee, or closed MFL;
 - a lot reaching past every county outline: the page takes a parcel under the tap as proof that the spot is in Wisconsin.
