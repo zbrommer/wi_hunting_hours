@@ -297,6 +297,13 @@ const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ(
 function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(f=>landHere(f,lat,lng))?got.filter(f=>!landFar(f)):got}
 // Is the edge of the spot's own tile within r pixels of the spot (p, on the screen)? What lies past it is in another tile.
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
+// LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
+// spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
+// Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
+// Without a parcel it is never so: "no parcel" and "no public land" need the whole land source. What a neighbour tile adds
+// comes later without a new lookup (LANDC).
+const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
+  &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
@@ -461,9 +468,10 @@ const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // and a land tile can hang). The spot's own tile may not be in then: landWait and landHtml say "still loading", never an answer
 // from a missing tile or from the coarser one drawn in its place. need: not before the overlay source has loaded (the one
 // redraw of a "still loading" block is not used up while its tiles are on the way), or, a function, not before it says so.
+// soon (LY6e): a frame where it says yes will do as well (landAt's first run: landOwn, so a late neighbour tile isn't waited for).
 const LAND_FOL=4e3;
 const landIn=()=>{try{return !map.isMoving()&&ovLoaded()&&ownLoaded()}catch(e){return false}};
-const landIdle=(f,need)=>{let d=false;const tok=landTok,nf=typeof need==='function',g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(nf?!map.isMoving()&&need():landIn())g()},
+const landIdle=(f,need,soon)=>{let d=false;const tok=landTok,nf=typeof need==='function',g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(nf?!map.isMoving()&&need():landIn()||soon&&soon())g()},
   w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!(nf?need():ovLoaded()))w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
 // The owner labels' idle work once per view while photos or elevation still load (Map keeps idle alone): the same calls, so
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
@@ -501,10 +509,11 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
   const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
-    if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
+    // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
+    // most LOAD_WAIT; landHtml then judges what's there.
+    if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
-  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run)}}
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
