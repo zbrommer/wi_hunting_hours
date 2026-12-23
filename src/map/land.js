@@ -207,6 +207,8 @@ const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
 const val=x=>x!=null&&String(x).trim()!==''&&!/^n\/?a$/i.test(String(x).trim());
+// A federal unit's name, only when it says more than the title: not the title again, its initials or another abbreviation ("CNNF").
+const fedUnit=q=>{if(!val(q.unit))return '';const n=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),u=n(q.unit),t=n(q.name);return !/[aeiouy]/.test(u)||t.includes(u)||t.replace(/(\w)\w* ?/g,'$1')===u?'':tc(q.unit)};
 const acres=a=>val(a)&&+a>0?`${(+a).toLocaleString('en-US',{maximumFractionDigits:+a<10?1:0})} acres`:'';
 // stopCard: a card that reads as a warning (blaze rule, title and verdict): private land (UX-TP2).
 const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')}</div>`,stopCard=(title,lines)=>card(title,lines).replace('<div class="lc">','<div class="lc stop">');
@@ -429,7 +431,7 @@ function landHtml(lat,lng){
   if(bc.length)L.push(lim('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
+    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',fedUnit(q)?'Unit: '+esc(fedUnit(q)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(lim(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',

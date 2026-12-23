@@ -6992,11 +6992,14 @@ t('OL4: subdivision, no label lost to a neighbour and none across a line ('+SNAM
     &&q15==='ownpt'&&WL.length===1&&WL[0]==='Owner labels: lot shapes not read (TypeError)');
   map.querySourceFeatures=q0;console.warn=cw0;Z=14}
 // A text that fits at no layout at 10 px is dropped after one pass, and a label build's work is bounded: 3,000 strip
-// lots (12 x 37 m, none fits at z16) and their shapes, the whole build under 3 s here (about 0.1 s on a desktop).
-{const PF2=[],PP=[];for(let i=0;i<3000;i++){const x=SX+(i%60)*12/MX,y=PY+.05+Math.floor(i/60)*37/MY,p='073'+String(200000+i).padStart(9,'0');NAMES.get('073')[p]=SUBN[i%SUBN.length];
+// lots (12 x 37 m, none fits at z16) and their shapes. Counted in this script's own processor time, not by the clock (a busy
+// runner shares its processors: 3.5 s by the clock once, 0.5 s of work): under 3 s, and 4 times the lots of a
+// 750-lot build just before it take less than 9 times its time (work that grows with the square takes 16 times).
+{const cpu=()=>{const u=process.cpuUsage();return (u.user+u.system)/1e3},build=n=>{const PF2=[],PP=[];for(let i=0;i<n;i++){const x=SX+(i%60)*12/MX,y=PY+.05+Math.floor(i/60)*37/MY,p='073'+String(200000+i).padStart(9,'0');NAMES.get('073')[p]=SUBN[i%SUBN.length];
     PF2.push({properties:{p,d:6,b:1},geometry:{type:'Point',coordinates:[x+6/MX,y+18.5/MY]}});PP.push({geometry:{type:'Polygon',coordinates:[[[x,y],[x+12/MX,y],[x+12/MX,y+37/MY],[x,y+37/MY],[x,y]]]}})}
-  const bx=[SX-.01,PY+.04,SX+.02,PY+.08],t0=Date.now(),n16=ownLabels(PF2,nameOf,bx,16,null,lblShapes(PP,16,bx)).features.length,n17=ownLabels(PF2,nameOf,bx,17,null,lblShapes(PP,17,bx)).features.length,ms=Date.now()-t0;
-  t('OL4: 3,000 strip lots: none at z16, every one at z17, in bounded time ('+[n16,n17,ms]+' ms)',n16===0&&n17===3000&&ms<3000)}
+  const bx=[SX-.01,PY+.04,SX+.02,PY+.08],t0=cpu(),n16=ownLabels(PF2,nameOf,bx,16,null,lblShapes(PP,16,bx)).features.length,n17=ownLabels(PF2,nameOf,bx,17,null,lblShapes(PP,17,bx)).features.length;return [n16,n17,Math.round(cpu()-t0)]};
+  const [,,sm]=build(750),[n16,n17,ms]=build(3000);
+  t('OL4: 3,000 strip lots: none at z16, every one at z17, in bounded time ('+[n16,n17,ms,sm]+' ms)',n16===0&&n17===3000&&ms<3000&&ms<9*Math.max(sm,60))}
 // OL7 (owner: zoomed-in lots without a name; QA on live, Dec 11: on narrow lots lying at an angle the 3-letter last
 // resort, level, reached over the lot line and dropped neighbours' labels): text along the lot. Made-up lots: tlot is
 // len x wid metres, its long side deg degrees up from east, centred (cx, cy) metres from (PX, PY).
@@ -24649,7 +24652,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
             + ln("const lblWorld=") + cut("let LBL={type", "// World pixel cell").replace(",LBLG=0,LBLN=0,LBLR=null", "")
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
             + cut("const DOCK=matchMedia(", "// ---- FT1: My spots") + "const county=()=>findGo({k:'county',n:'Clark',t:'Clark County'});"
-            + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "$('retry')") + r"""
+            + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "// MP2: a start that takes long") + r"""
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
   map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
@@ -29125,6 +29128,8 @@ console.log(JSON.stringify(r));"""
     # MP1: the card's first lines and its picture (landLead) from the real cards, one case per state: the tick only on DNR land that reads as open.
     states = _pl4_pre(mp_src) + r"""
 const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=>D({...HQ,name:n}),FE=hit('fed',{name:'TEST REFUGE',agency:'USFWS'}),CL=e=>hit('closed',{name:'Marsh',entry:e}),CF=hit('cfl',{name:'TEST FOREST'});
+{const U=(name,unit)=>{HITS=[hit('fed',{name,agency:'USFS',unit})];const m=landHtml(LAT0,LNG0).match(/Unit: ([^<]*)/);return m?m[1]:''},CN='CHEQUAMEGON-NICOLET NATIONAL FOREST';
+t('a federal unit is named only when it says more than the title ('+[U(CN,'CNNF'),U(CN,'Chequamegon Nicolet'),U(CN,'MEDFORD UNIT')]+')',[[CN,'CNNF'],[CN,'cnnf '],[CN,'CHEQUAMEGON-NICOLET NATIONAL FOREST'],[CN,'Chequamegon Nicolet'],[CN,''],[CN,null],[CN,'N/A'],['OTTAWA NATIONAL FOREST','ONF'],[null,'NWR']].every(([n,u])=>U(n,u)==='')&&U(CN,'MEDFORD UNIT')==='Medford Unit'&&U('HORICON NWR','DIKE ROAD')==='Dike Road')}
 const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
