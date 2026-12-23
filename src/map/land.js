@@ -370,6 +370,8 @@ function ovRetile(){GEN++;if(map&&map.style){const s=map.getSource('ov');if(s&&s
 // IN3b: the land block failed (a bug or data it can't read): never an answer, and never the text it was still waiting with.
 const LANDBAD='<h3>Land here</h3><div class="lc"><p><b>The land here couldn’t be checked.</b></p><p class="sub">The map can’t tell what land this is or who owns it. Tap the spot again, or reload the map.</p></div>';
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
+// MP2: the map's own water under the tap (a lake, a river; not a pool). Only asked when no land layer and no parcel is there: open water has no tax parcel.
+const onWater=p=>!!map.getLayer('water')&&map.queryRenderedFeatures(p,{layers:['water']}).some(f=>!/^(swimming_pool|fountain)$/.test((f.properties||{}).kind));
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -457,7 +459,7 @@ function landHtml(lat,lng){
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||dis||cls==='mfl-closed'?'private':'unknown';
   // No public layer and no parcel here: never reads as public.
-  if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
+  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner's permission before you cross it."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
