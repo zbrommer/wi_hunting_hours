@@ -23662,7 +23662,7 @@ await reset();await here(la0,lo0);closeSpot();await tick();$('tbar').h=80;meaOpe
  await fix(la0,lo0);$('tbar').h=200;fitSheet();await idle();t('the bar grows with no tap: the same place under the cross-hair, the same number',near(map.c[1],c[1],1e-9)&&near(map.c[0],c[0],1e-9)&&padNow.bottom>=200&&big()===n);
  t('and its move asks for no owner labels',map.getBounds().getSouth()<s&&L().length===0);await fix(la0,lo0);await idle();t('nor does the next fix',L().length===0);
  const q=map.mid();await tapPx(q[0]+30,q[1]+30);await idle();t('the hunter’s next tap does',L().includes(k));
- $('tbar').h=80;fitSheet();await idle();NAPI.l.clear();NOW+=LBL_VIEW;clear();await idle();const h=L().length;bar({tb:'done'});await idle();t('and Done does: names that need asking again are asked',h===0&&L().length>0);meaOpen();await tick()}
+ for(const [w,f] of [['Done',()=>bar({tb:'done'})],['Escape',()=>esc0('Escape')]]){$('tbar').h=$('tbar').h===80?130:80;fitSheet();await idle();NAPI.l.clear();NOW+=LBL_VIEW;clear();await idle();const h=L().length;f();await idle();t('and '+w+' does: names that need asking again are asked',BAR===''&&h===0&&L().length>0);meaOpen();await tick()}$('tbar').h=80}
 // a finger still down (the map is moving), the bar grows, the finger lifts: kept then, and nothing moved before
 {fitSheet();await idle();const o={lng:lo0,lat:la0+75/YD/111195},e={originalEvent:{type:'touchmove'}};MEA.pts=[{lat:la0,lon:lo0,acc:40,was:true}];map.G={o:{center:o},e};map.c=[o.lng,o.lat];map.fire('move',e);const n=big(),J=MOVES.length,pb=padNow.bottom;$('tbar').h=130;fitSheet();fitSheet();
  t('a finger still down: the map isn’t moved under it',MOVES.length===J&&padNow.bottom===pb&&map.isMoving());map.end();await idle();

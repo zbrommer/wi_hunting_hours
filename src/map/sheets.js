@@ -135,7 +135,7 @@ document.addEventListener('keydown',e=>{
     if(!f.length)return;const i=f.indexOf(document.activeElement);
     if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&(i<0||i===f.length-1)){e.preventDefault();f[0].focus()}return}
   if(e.key!=='Escape'||e.defaultPrevented)return;
-  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('check').focus()}else if(BAR){e.preventDefault();barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
+  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('check').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // County picker: every county; the ones without land data yet are listed but can't be picked.
 function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.map(c=>c[0]).sort(),
