@@ -42,7 +42,7 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
 function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
   if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
-  liveDraw();folStep();aheadStep()}
+  if(g)cmpJudge(FIX);liveDraw();folStep();aheadStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
 function liveErr(e){if(e&&e.code===1){const m=markBy(GOID);liveOff(false);LVMSG=m?`Turn on location to see the way back. ${m.label} is still on the map.`:location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Location is off for this site.'}else LVERR=true;liveDraw()}
 // Every 2 seconds: ages, the hours line, a move that couldn't happen yet; after 20 seconds without a fix, one fresh start.
@@ -184,7 +184,7 @@ function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FI
   set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m).replace(/ (AM|PM)/g,'\u00a0$1'));set('gopilt',(f?d:'Finding you')+' · '+m.label);
   $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
   set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN?'Straight line. Watch for water, cliffs and private land.'
-    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null&&k===null?'Arrow assumes you’re facing the way you walk.':(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+(k!==null?'':'Walk a few steps and the arrow shows the way.'));
+    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null&&k===null?(CMBAD?GO_OFF:'Arrow assumes you’re facing the way you walk.'):(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:k!==null&&Date.now()<Math.max(GOT+GO_WARN,GOSAY)+GO_WARN?GO_MAG:'')+(k!==null?'':(CMBAD?'Your compass looks off. ':'')+'Walk a few steps and the arrow shows the way.'));
   $('goarr').toggleAttribute('hidden',c===null);set('godir',near?'✓':c===null?dir:'');if(c!==null)goAim(f,m,c,0);
   if(near&&!GONEAR)mkSay(d+'. '+m.label);GONEAR=near}
 // The line from the dot's edge to the spot's marker, clipped to the screen (a spot can be far outside it).

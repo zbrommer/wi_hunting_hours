@@ -23736,15 +23736,17 @@ const la0=GPS.lat-1014*M,lo0=GPS.lon,R=Math.PI/180,DE=2,near=(a,b,e=1.5)=>Math.a
 const iph=()=>{delete globalThis.ondeviceorientationabsolute;globalThis.DeviceOrientationEvent={requestPermission:async()=>{ASKED++;if(GIVE==='throw')throw new Error('x');return GIVE}};ASKED=0;GIVE='granted'};
 const andr=()=>{globalThis.ondeviceorientationabsolute=null;globalThis.DeviceOrientationEvent=function(){}};
 const ears=()=>(LI.deviceorientation||[]).length+(LI.deviceorientationabsolute||[]).length,ev=e=>{for(const k of ['deviceorientation','deviceorientationabsolute'])for(const f of (LI[k]||[]).slice())f({type:k,...e})};
-// The hunter faces mag (from magnetic north), the phone tilted (0 flat, 90 upright), the screen turned by ang (90: the phone's top edge to the left).
-const pose=(mag,tilt=30,ang=0)=>{const h=mag*R,p=tilt*R,a=ang*R,F=[Math.sin(h),Math.cos(h),0],r=[Math.cos(h),-Math.sin(h),0],u=[F[0]*Math.cos(p),F[1]*Math.cos(p),Math.sin(p)],X=u.map((v,i)=>Math.sin(a)*v+Math.cos(a)*r[i]),Y=u.map((v,i)=>Math.cos(a)*v-Math.sin(a)*r[i]),zz=Math.cos(p),g=zz>=0?1:-1;
+// The hunter faces mag (from magnetic north), the phone tilted (0 flat, 90 upright), the screen turned by ang (90: the phone's top edge to the left), and tipped to the right by roll.
+const pose=(mag,tilt=30,ang=0,roll=0)=>{const h=mag*R,p=tilt*R,a=ang*R,q=roll*R,F=[Math.sin(h),Math.cos(h),0],S=[Math.cos(h),-Math.sin(h),0],r=[S[0]*Math.cos(q),S[1]*Math.cos(q),-Math.sin(q)],u=[0,1,2].map(i=>F[i]*Math.cos(p)+Math.sin(p)*(S[i]*Math.sin(q)+(i===2?Math.cos(q):0))),X=u.map((v,i)=>Math.sin(a)*v+Math.cos(a)*r[i]),Y=u.map((v,i)=>Math.cos(a)*v-Math.sin(a)*r[i]),zz=r[0]*u[1]-r[1]*u[0],g=zz>=0?1:-1;
   const b=Math.asin(Math.max(-1,Math.min(1,Y[2])));return {absolute:true,alpha:(Math.atan2(-g*Y[0],g*Y[1])/R+360)%360,beta:g>0?b/R:180-b/R,gamma:Math.atan2(-g*X[2],g*zz)/R}};
-const ios=(mag,ang=0,acc=10,tilt=30)=>({...pose(mag,tilt,ang),absolute:false,alpha:123,webkitCompassHeading:((mag-ang)%360+360)%360,webkitCompassAccuracy:acc}),screenTo=a=>{screen.orientation.angle=a;globalThis.orientation=a>180?a-360:a};
+const ios=(mag,ang=0,acc=10,tilt=30,roll=0,p=pose(mag,tilt,ang,roll))=>({...p,absolute:false,alpha:123,webkitCompassHeading:(360-p.alpha)%360,webkitCompassAccuracy:acc}),screenTo=a=>{screen.orientation.angle=a;globalThis.orientation=a>180?a-360:a};
 const face=async(e,n=20)=>{for(let i=0;i<n;i++){NOW+=100;ev(e)}await tick()},arrow=()=>$('goarr').hasAttribute('hidden')?null:+/rotate\((.*)deg/.exec($('goarr').style.transform)[1],settle=async e=>{for(let i=0;i<4;i++){await face(e,6);map.end()}};
-const fresh=async()=>{if(AHEAD)aheadEnd();await reset();LS.clear();CMOK=false;cmpOff();HANDS.clear();screenTo(0);ASKED=0;clear()},goN=async()=>{await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);await tick()};
+const fresh=async()=>{if(AHEAD)aheadEnd();await reset();LS.clear();CMOK=false;cmpOff();HANDS.clear();screenTo(0);CMBAD=false;CMW=CMJ=0;ASKED=0;clear()},goN=async()=>{await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);await tick()};
 // ---- the numbers
 {const bad=[];for(const h of [0,37,90,181,270,359])for(const tilt of [0,20,45,70,88,100])for(const a of [0,90,180,270]){screenTo(a);const v=cmpRead(pose(h,tilt,a));if(v===null||!near(v,h,.01))bad.push([h,tilt,a,v])}t('Android: ahead, flat or upright, whichever way the screen is turned',!bad.length);
  const bi=[];for(const h of [0,37,90,181,270,359])for(const a of [0,90,180,270])for(const tl of [0,30,60,75]){screenTo(a);const v=cmpRead(ios(h,a,10,tl));if(v===null||!near(v,h,.01))bi.push([h,a])}t('iPhone: ahead, whichever way the screen is turned',!bi.length);screenTo(0)}
+{const bad=[];for(const h of [0,37,181,359])for(const a of [0,90,180,270])for(const q of [-30,-10,10,30]){screenTo(a);for(const tl of [0,20,45,70,90])if(!near(cmpRead(pose(h,tl,a,q)),h,.01))bad.push(['A',h,tl,a,q]);for(const tl of [0,20,45,60]){const v=cmpRead(ios(h,a,10,tl,q));if(v===null||!near(v,h,.01))bad.push(['i',h,tl,a,q])}}t('tipped to the side: ahead just the same, both kinds of phone: '+JSON.stringify(bad.slice(0,3)),!bad.length);
+ t('on its edge: no heading',[0,90].every(a=>{screenTo(a);return [-80,80].every(q=>cmpRead(pose(90,0,a,q))===null&&cmpRead(ios(90,a,10,0,q))===null)}));screenTo(0)}
 t('never a heading: a relative, empty or unsure reading',[{...pose(90),absolute:false},{...pose(90),absolute:undefined},{absolute:true,alpha:null,beta:null,gamma:null},{...ios(90),webkitCompassAccuracy:-1},{...ios(90),webkitCompassAccuracy:60},{...ios(90),webkitCompassAccuracy:undefined},{...ios(90),webkitCompassHeading:null},{...ios(0,0,-1),absolute:true}].every(e=>cmpRead(e)===null));
 t('iPhone held upright or past it: no heading',[85,90,100,120].every(x=>[0,90,270].every(a=>{screenTo(a);return cmpRead(ios(90,a,10,x))===null}))&&cmpRead({...ios(90),beta:null})===null);screenTo(0);
 t('true north: NOAA’s model (WMM2025, mid 2028), west of it everywhere',[[46.72,-92.10,-1.25],[43.80,-91.24,-1.69],[43.07,-89.40,-3.03],[43.04,-87.91,-4.14],[44.51,-88.01,-4.23],[45.38,-86.90,-5.18]].every(([a,b,d])=>Math.abs(declAt(a,b)-d)<.2));
@@ -23752,12 +23754,24 @@ t('true north: NOAA’s model (WMM2025, mid 2028), west of it everywhere',[[46.7
 for(const [k,on,rd] of [['iPhone',iph,m=>ios(m)],['Android',andr,m=>pose(m)]]){on();await fresh();t(k+': nothing listens or asks before a tap',ears()===0&&ASKED===0);await here(la0,lo0);t(k+': nor from the first tap on Here',ears()===0&&ASKED===0);
  await goN();t(k+': Go listens, and until a reading comes there is no arrow',ears()===1&&arrow()===null&&/^Walk a few steps/.test($('goi').textContent)&&(k!=='iPhone'||ASKED===1));clear();const e0=EVN,out=[];for(const h of [90,180,270,0]){await face(rd(h+DE));out.push(near(arrow(),-h,2.6))}
  t(k+': facing east the arrow points left, south back, west right, north ahead',out.every(Boolean)&&!/Arrow assumes|Walk a few/.test($('goi').textContent));t(k+': the arrow turns without touching the map, and asks for nothing',EVN===e0&&SENT.length===0&&CNT.length===0&&LS.size===0&&WRN.every(w=>!/ompass|heading/.test(w)))}
-await goN();await fix(la0,lo0,{s:1.4,h:0});await face(pose(90+DE));t('walking north with the phone facing east: the compass wins',near(arrow(),-90,2.6)&&near(+/\((.*)deg/.exec(ME.h.style.transform)[1],90,2.6));
+await goN();await fix(la0,lo0,{s:1.4,h:0});await face(pose(90+DE));t('walking north with the phone facing east, at first: the compass wins',near(arrow(),-90,2.6)&&near(+/\((.*)deg/.exec(ME.h.style.transform)[1],90,2.6));
 await pass(2100,700);t('a sensor that falls silent: the way he walks, and it says so',near(arrow(),0)&&/^Arrow assumes/.test($('goi').textContent));
 await goN();await face(pose(90+DE));await pass(2100,700);t('silent while standing: no arrow, letters',arrow()===null&&$('godir').textContent==='N'&&/Walk a few steps/.test($('goi').textContent)&&ME.h.hidden);
 await goN();await face({...pose(90),absolute:false});t('a relative sensor is never an arrow',arrow()===null&&ME.h.hidden);
 await goN();await face(pose(90+DE));NOW+=21e3;ev(pose(90+DE));liveDraw();t('an old fix: no arrow, compass or not',arrow()===null&&ME.h.hidden);
 await goN();{const s=[];for(let i=0;i<40;i++){NOW+=16;ev(pose(90+DE+(i%2?6:-6)));s.push(arrow())}t('a shaking sensor: smoothed, drawn 10 times a second at most',new Set(s).size<=8&&s.slice(20).every(a=>near(a,-90,6)))}
+// ---- a compass that is off (a magnet in the case): it says mag while he walks along h, one fix a second
+const walk=async(mag,h,n,o)=>{for(let i=0;i<n;i++){await face(pose(mag+DE),10);await fix(la0,lo0,{s:1.4,h,...o})}},stand=async(mag,n)=>{for(let i=0;i<n;i++){await face(pose(mag+DE),10);await fix(la0,lo0,{s:0,h:null})}},goi=()=>$('goi').textContent,ptr=()=>+/\((.*)deg/.exec(ME.h.style.transform)[1];
+await goN();await face(pose(90+DE));t('Go: a magnet in the case is told of, after the warning, and only for a while',goi()===GO_MAG);await stand(90,16);t('then the bar is short again',goi()===''&&near(arrow(),-90,2.6));
+await walk(90,0,7);t('off for 7 seconds of walking (a look around, steps back): still the compass',near(arrow(),-90,2.6)&&!CMBAD);await walk(0,0,4);await walk(90,0,6);await walk(0,0,3);await walk(180,0,6);t('nor by looking around again and again',!CMBAD);await walk(0,0,6);
+await walk(90,0,10);t('walking north, the compass stuck on east: the arrow and the dot follow the walk, and it says so',near(arrow(),0)&&near(ptr(),0)&&goi()==='Your compass looks off. The arrow follows the way you walk.');
+await face(pose(90+DE),30);t('a reading doesn’t turn it back',near(arrow(),0)&&near(ptr(),0));
+await stand(90,30);t('then standing still: no arrow comes back, letters',arrow()===null&&ME.h.hidden&&$('godir').textContent==='N'&&goi()==='Your compass looks off. Walk a few steps and the arrow shows the way.');
+await stand(0,30);t('nor when it happens to be right while he stands',arrow()===null&&ME.h.hidden);show0(true);show0(false);$('gostop').click();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await stand(90,3);t('nor hidden and shown, or with Go started again',ears()===1&&arrow()===null&&ME.h.hidden);
+await walk(0,0,15);t('agreeing for 15 seconds of walking: not yet',CMBAD&&near(arrow(),0));await walk(0,0,8);t('for over 20: the compass is back',near(arrow(),0,2.6)&&goi()==='');await stand(90,2);t('standing too',near(arrow(),-90,2.6)&&!ME.h.hidden);
+await goN();await walk(45,0,25);t('45 degrees off for 25 seconds: the compass still',!CMBAD&&near(arrow(),-45,2.6));await walk(45,0,10);t('45 degrees off for over 32: out',near(arrow(),0)&&goi()===GO_OFF);
+await goN();await walk(20,0,90);t('20 degrees off: a hand held a little aside, never out',!CMBAD&&near(arrow(),-20,2.6));
+await goN();for(let i=0;i<12;i++){await walk(90,0,1);NOW+=8e3;await stand(90,1)}t('a single step now and then doesn’t add up',!CMBAD);await walk(90,0,20,{acc:40});t('nor does a course GPS isn’t sure of',!CMBAD);
 REDUCE=true;{const s=new Set();for(let i=0;i<60;i++){NOW+=100;ev(pose(i));s.add(arrow())}t('Reduce Motion: in steps',s.size<=6)}REDUCE=false;
 await goN();show0(true);t('hidden: it stops',ears()===0);iph();show0(false);t('shown again: it goes on, asking nothing',ears()===1&&ASKED===0);$('gostop').click();t('Stop: it stops',ears()===0&&!GOID);
 iph();for(const g of ['denied','throw']){await fresh();GIVE=g;goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);t('refused ('+g+'): Go works as without a compass',ears()===0&&ASKED===1&&arrow()===null&&/Walk a few steps/.test($('goi').textContent)&&GOID===GPS.id);$('gostop').click()}
@@ -23779,6 +23793,7 @@ liveBox();$('livehrs').click();await tick();t('Tools opens the hours sheet too, 
 STY=true;clear();{const f0=namesInView;let n=0;namesInView=()=>{n++};for(let i=0;i<100;i++){NOW+=100;ev(pose(i*9));if(i%3===2){map.end();map.fire('render')}}namesInView=f0;t('labels are laid out every 2 s at most while turning',n>2&&n<=6&&MOVES.length>15)}STY=false;
 await up();await settle(pose(90+DE));map.zoom(1);t('a zoom button keeps it',AHEAD&&FOL);await pass(6e3);await fix(la0,lo0);t('no sensor: said',$('livenote').textContent===AH_NOTE&&near(map.b,90,4));await fix(la0,lo0);await pass(6e3);map.end();t('and after 10 seconds north up, not an old direction',map.b===0&&AHEAD);
 await fix(la0,lo0,{s:1.4,h:180});NOW+=2500;liveBeat();map.end();t('walking south without a sensor: south is up',near(map.b,180,1)&&$('livenote').textContent==='');
+await up();NAPI.l.clear();for(let i=0;i<14;i++){await walk(90,0,1);map.end();await idle()}t('ahead is up with the compass off: the way he walks is up, and it says so',AHEAD&&CMBAD&&near(map.b,0,4)&&$('livenote').textContent==='Your compass looks off. The map turns the way you walk.');for(let i=0;i<14;i++){await stand(90,1);map.end();await idle()}t('then standing still: not turned to it',near(map.b,0,.1)&&AHEAD);
 await up();REDUCE=true;clear();await face(pose(90+DE),30);t('Reduce Motion: jumps',near(map.b,90,15)&&MOVES.length>0&&MOVES.every(m=>m.k==='jump'));REDUCE=false;
 // ---- with Measure's hold on the names asked for (lblHold)
 {await up();$('tbar').h=200;map.set({zoom:16});await settle(pose(135+DE));await pass(LBL_VIEW);NAPI.l.clear();clear();meaOpen();await tick();t('Measure from ahead is up: the map goes back to north first',!AHEAD&&!FOL&&ears()===0&&map.isMoving()&&!NAPI.fz);map.end();
@@ -23801,17 +23816,19 @@ await up();await settle(pose(90+DE));for(const f of LI.pagehide)f();t('left: it 
 FT5_MUTS = [
     ("magnetic north the wrong way", "=>{const c=(v,a,b)=>Math.min(b,Math.max(a,v));return -2.69-.097*(c(lat,42.4,47.2)-44.5)-.773*(c(lng,-93,-86.7)+90)}", "=>2.69", "true north: NOAA’s model (WMM2025, mid 2028), west of it everywhere"),
     ("the correction taken off", "/Math.PI+(FIX?", "/Math.PI-(FIX?", "Android: facing east the arrow points left, south back, west right, north ahead"),
-    ("iPhone: the screen's turn taken off", "(h+(num(wo)?wo:so||0)+360)", "(h-(num(wo)?wo:so||0)+720)", "iPhone: ahead, whichever way the screen is turned"),
-    ("iPhone: the screen's turn left out", "(h+(num(wo)?wo:so||0)+360)", "(h+360)", "iPhone: ahead, whichever way the screen is turned"),
+    ("iPhone: the screen's turn taken off", "(ios?num(wo)?wo:so||0:", "(ios?num(wo)?-wo:-so||0:", "iPhone: ahead, whichever way the screen is turned"),
+    ("iPhone: the screen's turn left out", "(ios?num(wo)?wo:so||0:", "(ios?0:", "iPhone: ahead, whichever way the screen is turned"),
     ("Android: the screen's turn the other way", "s=Math.sin(t),c=", "s=-Math.sin(t),c=", "Android: ahead, flat or upright, whichever way the screen is turned"),
-    ("Android: mirrored", "(Math.atan2(x,y)/r+360)", "(Math.atan2(-x,y)/r+360)", "Android: ahead, flat or upright, whichever way the screen is turned"),
+    ("Android: mirrored", "(Math.atan2(-y,x)/r+360)", "(Math.atan2(y,x)/r+360)", "Android: ahead, flat or upright, whichever way the screen is turned"),
     ("the map turned the wrong way", "o={bearing:h||0,", "o={bearing:-h||0,", "facing east: east is up, the dot in the middle, its pointer up"),
     ("the pointer on a turned map", "rotate(${h-map.getBearing()}deg)", "rotate(${h}deg)", "facing east: east is up, the dot in the middle, its pointer up"),
-    ("a relative reading taken", "if(e.absolute!==true||", "if(", "a relative sensor is never an arrow"),
+    ("a relative reading taken", ":e.absolute!==true))return null", ":false))return null", "a relative sensor is never an arrow"),
     ("an unknown iPhone heading taken", "num(a)&&a>=0&&a<=CM_ACC", "num(a)&&a<=CM_ACC", "never a heading: a relative, empty or unsure reading"),
-    ("an upright iPhone taken", "&&up>CM_FLAT?", "?", "iPhone held upright or past it: no heading"),
+    ("an upright iPhone taken", "&&Math.cos(e.beta*r)*Math.cos(e.gamma*r)>CM_FLAT)", ")", "iPhone held upright or past it: no heading"),
     ("a silent sensor stays live", "CMT&&Date.now()-CMT<CM_OLD?", "CMT?", "silent while standing: no arrow, letters"),
     ("the arrow from an old fix", "k=near||old||!f?null:cmpNow()", "k=near||!f?null:cmpNow()", "an old fix: no arrow, compass or not"),
+    ("a compass that is off is never put out", "if(CMW>=(CMBAD?CM_BACK:CM_BAD))", "if(false)", "walking north, the compass stuck on east: the arrow and the dot follow the walk, and it says so"),
+    ("it comes back as he stops", "cmpNow=()=>CMBAD?null:", "cmpNow=()=>CMBAD&&course(FIX)!==null?null:", "then standing still: no arrow comes back, letters"),
     ("the last direction kept", "else if(now-AHT<AH_WAIT)return;", "else return;", "and after 10 seconds north up, not an old direction"),
     ("turning is an act", "  HERE=AHEAD=true;", "  lblGate(false);HERE=AHEAD=true;", "turning right round, twice: no owner name asked, nothing counted or stored"),
     ("a turn asks for its view", "if(e.fol)FOLE=false;else", "if(e.fol&&AHEAD)lblFreeze();if(e.fol)FOLE=false;else", "turning right round, twice: no owner name asked, nothing counted or stored"),
@@ -23823,7 +23840,7 @@ def check_ft5():
     check(cs in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|lblFreeze|lblGate|lblHold|localStorage|setItem|indexedDB|location\.|navigator\.", cs),
           "FT5: the compass makes no request, count, log line, stored value or act of its own")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(pv.count("as it does when you move the map yourself. While you use Go, or turn the map so ahead is up, your phone’s compass is read too, only to turn the arrow and the map. Its readings stay on your device and are never saved or sent. A turned map loads the map pieces around you the same way.</li>") == 1,
+    check(pv.count("as it does when you move the map yourself. While you use Go, or turn the map so ahead is up, your phone’s compass is read too, only to turn the arrow, the pointer on your dot and the map. Its readings stay on your device and are never saved or sent. A turned map loads the map pieces around you the same way.</li>") == 1,
           "FT5: privacy.html says the compass is read while Go or 'ahead is up' is on, and is never saved or sent (exact wording, at the end of Your location)")
     check(mp_src.count("requestPermission()") == 1 and mp_src.count("cmpAsk()") == 3 and "requestPermission" not in mp_src.replace(cs, ""),
           "FT5: leave for the sensor is asked in one place (cmpAsk), from the tap on Go and the second tap on Here only")
@@ -23838,7 +23855,7 @@ def check_ft5():
     for (k, _, _, w), (rc, so, se) in zip(FT5_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT5 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT5_MUTS) + 1 == 17, f"FT5: {len(res)} of 17 runs")
+    check(len(res) == len(FT5_MUTS) + 1 == 19, f"FT5: {len(res)} of 19 runs")
 
 
 timed(check_ft5)
