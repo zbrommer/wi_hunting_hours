@@ -1005,7 +1005,7 @@ def faq9_problems(page, want):
     rest = re.sub(r"\n+", "\n", re.sub(row_re, "", main, flags=re.S))
     frame = '<div><h1>Questions</h1><p>Your times, the countdown and the spot picker are on the <a href="./">hours page</a>.</p></div>\n' + "".join(f"<section><h2>{g}</h2>\n</section>\n" for g in ("Hours", "Zones", "Land map"))   # none is emptied by the flag
     if not rest.startswith(frame) or "<h3" in rest or "<details" in rest or rest[len(frame):].count("<p") != 1:
-        bad.append("outside the rows the page is its title with the way to the hours page (answers say "above" of its controls), the three group headings and one closing line")
+        bad.append("outside the rows the page is its title with the way to the hours page (answers say 'above' of its controls), the three group headings and one closing line")
     return bad
 
 
