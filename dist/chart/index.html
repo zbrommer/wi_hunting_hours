@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13201b">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="WI Hours">
+<link rel="icon" href="../icons/icon-192.png">
+<!-- The frame of every plain page (site_pages.py fills it in). No visit counter here, like privacy.html. -->
+<title>Wisconsin Shooting Hours Chart 2027: Every Day, Every Zone</title>
+<meta name="description" content="Every Wisconsin shooting time for 2027 in one chart: opening and closing by date, area and zone, from the DNR’s charts. Print the page for your zone.">
+<link rel="canonical" href="https://wishootinghours.com/chart/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WI Shooting Hours">
+<meta property="og:url" content="https://wishootinghours.com/chart/">
+<meta property="og:title" content="Wisconsin Shooting Hours Chart 2027: Every Day, Every Zone">
+<meta property="og:description" content="Every Wisconsin shooting time for 2027 in one chart: opening and closing by date, area and zone, from the DNR’s charts. Print the page for your zone.">
+<meta property="og:image" content="https://wishootinghours.com/icons/og.png">
+<meta property="og:image:alt" content="WI Shooting Hours logo: an orange sun rising over a dark horizon">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Wisconsin Shooting Hours Chart 2027: Every Day, Every Zone">
+<meta name="twitter:description" content="Every Wisconsin shooting time for 2027 in one chart: opening and closing by date, area and zone, from the DNR’s charts. Print the page for your zone.">
+<meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": "https://wishootinghours.com/"}, {"@type": "ListItem", "position": 2, "name": "2027 shooting hours chart", "item": "https://wishootinghours.com/chart/"}]}</script>
+<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
+// App check, decided here before anything third-party is requested. The iOS app (Capacitor) and the Android app (TWA of
+// this site) load no web fonts and no GoatCounter, so both can say "Data Not Collected"; they use system fonts (--sans/--cond).
+// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa in sessionStorage remembers that for reloads and
+// later pages (privacy.html and back) in the same app session only. The TWA shares Chrome's storage, so localStorage would make
+// later normal Chrome visits act as the app (QA B20); the old localStorage copy is removed.
+// Android + standalone (TWA or a Home Screen install) also counts as the app. Only these if(!wiApp) blocks may load fonts/counter.
+var wiApp=location.protocol==='capacitor:';
+try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
+try{localStorage.removeItem('wiTwa')}catch(e){}
+try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
+try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
+try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
+if(wiApp)document.documentElement.classList.add('inapp');
+// The website's lettering (HP3; MP1's files): Barlow, latin, from our own domain. The apps get no font rule and keep the phone's own.
+// swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
+if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]
+  .map(([f,w,u])=>`@font-face{font-family:"${f}";font-style:normal;font-weight:${w};font-display:swap;src:url(../map/vendor/fonts/${u}.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join('');document.head.append(s)}
+</script>
+<style>
+/* The style every page shares (docs/home-page.md, Plain pages).
+   HP3 "One style" (Dec 22): one dark panel, then plain rows with thin lines and no boxes; boxes only for windows. Six text sizes
+   (13, 15, 17, 22, 32 and the times), spacing in 8s, corners 10 on controls and 16 on windows. Orange marks legal light and
+   the one main button (Notify me; Use my location on a first visit, when Notify me is hidden), never a link, an outline or a warning. */
+:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#e6e2d6,#263a32);--north:light-dark(#dfe7df,#2b4238);--hero:#13201b;--on:#fff;--soft:#b7c4bc;--rail:#2f423a;--tint:#2b3732;--org:#ff5f00;--go:#ff5f00;--oi:#18211d;--focus:var(--ink);--gl:max(16px,env(safe-area-inset-left));--gr:max(16px,env(safe-area-inset-right))}
+/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
+:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--sel:#240602;--north:#240602;--hero:#000;--on:#e8553f;--soft:#d94c37;--rail:#180401;--tint:#240602;--org:#b4250f;--go:#d8402f;--oi:#000}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer}p,h1,h2,h3,ul,ol{margin:0}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+h1,h2,h3{font:700 22px/1.2 var(--cond)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.nt{font-size:15px;line-height:1.45;color:var(--mute)}
+/* Header: 56 px on a phone, 64 on a computer, the name on one line. It wraps rather than run off the screen with large text. */
+.hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
+.logo{display:flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
+.hd nav{display:flex}
+.hd nav a{display:flex;align-items:center;min-height:56px;padding:0 10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
+.hd nav a[aria-current]{color:var(--on);box-shadow:inset 0 -3px currentColor}
+.hd nav a:focus-visible{outline-offset:-3px}
+.ib{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none}
+#moonbtn[aria-pressed=true]{background:var(--tint)}
+@media(max-width:399.98px){.inapp .hd nav a{padding:0 6px}}
+@media(max-width:349.98px){.hd{padding-left:12px}.logo svg{display:none}}
+/* iOS app: the header clears the notch, and the clock keeps a cover of the header's color once the header has scrolled away */
+.app .hd{padding-top:env(safe-area-inset-top)}
+.app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
+/* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
+.r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
+.r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
+.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+.rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
+details{border-top:1px solid var(--line)}
+summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
+summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
+details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left:20px}details li{margin-bottom:12px}
+.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+@media(min-width:900px){
+:root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
+.hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
+}
+main,footer{max-width:760px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-top:32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
+h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}details>p{overflow-wrap:anywhere}
+@media(min-width:900px){main{padding-top:40px}}
+main p+p{margin-top:8px}
+.g{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.g button,#pr{flex:1 1 84px;min-height:48px;padding:6px 8px;border:0;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.2}
+.g small{display:block;font-size:13px;font-weight:400}.g button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+#now{font-weight:600}#pr{margin-top:16px;padding:6px 16px}
+.key{list-style:none;padding:0}.key li{margin-top:8px}
+.ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
+.half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
+/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time. */
+table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
+caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
+th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
+tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%}
+/* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
+thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
+.mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
+.po{display:none}
+/* Paper: the area and zone picked, two pages, black on white whatever the screen shows; each page says what it is */
+@media print{
+@page{margin:10mm}
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#000;--mute:#000;--line:#bbb}
+.hd,footer,.ms,#pick,.key,.zn,.src,.top,.app body::before{display:none!important}
+main{display:block;max-width:none;padding:0}
+.po{display:block;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
+.ar>h2{display:none}.half{display:block}.half::after{content:"";display:block;clear:both}
+.half+.half,.ar:not([hidden])~.ar{break-before:page;margin:0}
+.mo{float:left;width:31.5%;margin:0 0 2mm 2.7%;break-inside:avoid}.mo:nth-of-type(3n+1){margin-left:0;clear:left}
+.mo h3{font-size:10pt}caption{font-size:7pt;padding:0}.mo .nt{display:none}
+th,td,tbody th{font-size:7.5pt;line-height:1.1;padding:.2pt 0;border-bottom-width:.5pt}thead th{position:static;font-size:7.5pt}
+}
+</style></head><body>
+<header class="hd"><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg>WI Shooting Hours</a>
+  <nav aria-label="Site"><a href="../">Hours</a><a id="navmap" href="../map/">Land map</a></nav>
+  <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></header>
+<main>
+<div class="top"><h1>Wisconsin shooting hours chart, <span class="yr">2027</span></h1><p class="lead">Every <span class="yr">2027</span> shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Pick your zone and the minutes are added for you.</p><noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: B 4, C 8, D 12, E 16, F 20.</p></noscript></div>
+<div id="pick" hidden><div class="g" role="group" aria-label="Area"><button type="button" data-area="N" aria-pressed="true">Northern area</button><button type="button" data-area="S" aria-pressed="false">Southern area</button></div><div class="g" role="group" aria-label="Zone"><button type="button" data-zone="A" aria-pressed="true">A <small>+0 min</small></button><button type="button" data-zone="B" aria-pressed="false">B <small>+4 min</small></button><button type="button" data-zone="C" aria-pressed="false">C <small>+8 min</small></button><button type="button" data-zone="D" aria-pressed="false">D <small>+12 min</small></button><button type="button" data-zone="E" aria-pressed="false">E <small>+16 min</small></button><button type="button" data-zone="F" aria-pressed="false">F <small>+20 min</small></button></div><div class="g" role="group" aria-label="Year"><button type="button" data-year="2027" aria-pressed="true">2027</button><button type="button" data-year="2026" aria-pressed="false">2026</button></div><p id="now" role="status"></p><button type="button" id="pr">Print</button></div>
+<details class="zn"><summary><h2>Which area and zone am I in?</h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to both times</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 minutes</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 minutes</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 minutes</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 minutes</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 minutes</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 minutes</td></tr></tbody></table><p><a href="../">Find your zone by town</a> on the hours page.</p></details>
+<section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li><li><b>Deer closes:</b> 20 minutes after sunset. Also bear, small game and fall turkey.</li><li><b>Waterfowl closes:</b> at sunset. Ducks, geese and spring turkey.</li></ul></section>
+<section class="ar" id="areaN"><h2>Northern area, <span class="yr">2027</span></h2>
+<nav class="ms" aria-label="Months, Northern area"><a href="#n1">Jan</a><a href="#n2">Feb</a><a href="#n3">Mar</a><a href="#n4">Apr</a><a href="#n5">May</a><a href="#n6">Jun</a><a href="#n7">Jul</a><a href="#n8">Aug</a><a href="#n9">Sept</a><a href="#n10">Oct</a><a href="#n11">Nov</a><a href="#n12">Dec</a></nav>
+<div class="half"><p class="po"><b>Wisconsin shooting hours <span class="yr">2027</span>, Northern area, Zone <span class="z">A</span></b><br><span class="ad">The same as</span> the Wisconsin DNR’s <span class="yr">2027</span> charts, which are for Zone A. Deer closes: also bear, small game and fall turkey. Waterfowl closes: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. Not a DNR page. wishootinghours.com/chart/</p>
+<div class="mo"><table><caption><h3 id="n1" tabindex="-1">January <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jan<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Fri 1<td>7:01 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Sat 2<td>7:01 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Sun 3<td>7:01 AM<td>4:39 PM<td>4:19 PM
+<tr><th scope=row>Mon 4<td>7:01 AM<td>4:40 PM<td>4:20 PM
+<tr><th scope=row>Tue 5<td>7:01 AM<td>4:41 PM<td>4:21 PM
+<tr><th scope=row>Wed 6<td>7:00 AM<td>4:42 PM<td>4:22 PM
+<tr><th scope=row>Thu 7<td>7:00 AM<td>4:43 PM<td>4:23 PM
+<tr><th scope=row>Fri 8<td>7:00 AM<td>4:44 PM<td>4:24 PM
+<tr><th scope=row>Sat 9<td>7:00 AM<td>4:45 PM<td>4:25 PM
+<tr><th scope=row>Sun 10<td>6:59 AM<td>4:46 PM<td>4:26 PM
+<tr><th scope=row>Mon 11<td>6:59 AM<td>4:47 PM<td>4:27 PM
+<tr><th scope=row>Tue 12<td>6:59 AM<td>4:49 PM<td>4:29 PM
+<tr><th scope=row>Wed 13<td>6:58 AM<td>4:50 PM<td>4:30 PM
+<tr><th scope=row>Thu 14<td>6:58 AM<td>4:51 PM<td>4:31 PM
+<tr><th scope=row>Fri 15<td>6:57 AM<td>4:52 PM<td>4:32 PM
+<tr><th scope=row>Sat 16<td>6:56 AM<td>4:54 PM<td>4:34 PM
+<tr><th scope=row>Sun 17<td>6:56 AM<td>4:55 PM<td>4:35 PM
+<tr><th scope=row>Mon 18<td>6:55 AM<td>4:56 PM<td>4:36 PM
+<tr><th scope=row>Tue 19<td>6:54 AM<td>4:58 PM<td>4:38 PM
+<tr><th scope=row>Wed 20<td>6:54 AM<td>4:59 PM<td>4:39 PM
+<tr><th scope=row>Thu 21<td>6:53 AM<td>5:00 PM<td>4:40 PM
+<tr><th scope=row>Fri 22<td>6:52 AM<td>5:02 PM<td>4:42 PM
+<tr><th scope=row>Sat 23<td>6:51 AM<td>5:03 PM<td>4:43 PM
+<tr><th scope=row>Sun 24<td>6:50 AM<td>5:05 PM<td>4:45 PM
+<tr><th scope=row>Mon 25<td>6:49 AM<td>5:06 PM<td>4:46 PM
+<tr><th scope=row>Tue 26<td>6:48 AM<td>5:07 PM<td>4:47 PM
+<tr><th scope=row>Wed 27<td>6:47 AM<td>5:09 PM<td>4:49 PM
+<tr><th scope=row>Thu 28<td>6:46 AM<td>5:10 PM<td>4:50 PM
+<tr><th scope=row>Fri 29<td>6:45 AM<td>5:12 PM<td>4:52 PM
+<tr><th scope=row>Sat 30<td>6:44 AM<td>5:13 PM<td>4:53 PM
+<tr><th scope=row>Sun 31<td>6:43 AM<td>5:15 PM<td>4:55 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n2" tabindex="-1">February <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Feb<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>6:42 AM<td>5:16 PM<td>4:56 PM
+<tr><th scope=row>Tue 2<td>6:40 AM<td>5:18 PM<td>4:58 PM
+<tr><th scope=row>Wed 3<td>6:39 AM<td>5:19 PM<td>4:59 PM
+<tr><th scope=row>Thu 4<td>6:38 AM<td>5:21 PM<td>5:01 PM
+<tr><th scope=row>Fri 5<td>6:37 AM<td>5:22 PM<td>5:02 PM
+<tr><th scope=row>Sat 6<td>6:35 AM<td>5:24 PM<td>5:04 PM
+<tr><th scope=row>Sun 7<td>6:34 AM<td>5:25 PM<td>5:05 PM
+<tr><th scope=row>Mon 8<td>6:33 AM<td>5:26 PM<td>5:06 PM
+<tr><th scope=row>Tue 9<td>6:31 AM<td>5:28 PM<td>5:08 PM
+<tr><th scope=row>Wed 10<td>6:30 AM<td>5:29 PM<td>5:09 PM
+<tr><th scope=row>Thu 11<td>6:28 AM<td>5:31 PM<td>5:11 PM
+<tr><th scope=row>Fri 12<td>6:27 AM<td>5:32 PM<td>5:12 PM
+<tr><th scope=row>Sat 13<td>6:25 AM<td>5:34 PM<td>5:14 PM
+<tr><th scope=row>Sun 14<td>6:24 AM<td>5:35 PM<td>5:15 PM
+<tr><th scope=row>Mon 15<td>6:22 AM<td>5:37 PM<td>5:17 PM
+<tr><th scope=row>Tue 16<td>6:21 AM<td>5:38 PM<td>5:18 PM
+<tr><th scope=row>Wed 17<td>6:19 AM<td>5:40 PM<td>5:20 PM
+<tr><th scope=row>Thu 18<td>6:18 AM<td>5:41 PM<td>5:21 PM
+<tr><th scope=row>Fri 19<td>6:16 AM<td>5:43 PM<td>5:23 PM
+<tr><th scope=row>Sat 20<td>6:14 AM<td>5:44 PM<td>5:24 PM
+<tr><th scope=row>Sun 21<td>6:13 AM<td>5:45 PM<td>5:25 PM
+<tr><th scope=row>Mon 22<td>6:11 AM<td>5:47 PM<td>5:27 PM
+<tr><th scope=row>Tue 23<td>6:09 AM<td>5:48 PM<td>5:28 PM
+<tr><th scope=row>Wed 24<td>6:08 AM<td>5:50 PM<td>5:30 PM
+<tr><th scope=row>Thu 25<td>6:06 AM<td>5:51 PM<td>5:31 PM
+<tr><th scope=row>Fri 26<td>6:04 AM<td>5:53 PM<td>5:33 PM
+<tr><th scope=row>Sat 27<td>6:02 AM<td>5:54 PM<td>5:34 PM
+<tr><th scope=row>Sun 28<td>6:01 AM<td>5:55 PM<td>5:35 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n3" tabindex="-1">March <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Mar<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>5:59 AM<td>5:57 PM<td>5:37 PM
+<tr><th scope=row>Tue 2<td>5:57 AM<td>5:58 PM<td>5:38 PM
+<tr><th scope=row>Wed 3<td>5:55 AM<td>6:00 PM<td>5:40 PM
+<tr><th scope=row>Thu 4<td>5:53 AM<td>6:01 PM<td>5:41 PM
+<tr><th scope=row>Fri 5<td>5:52 AM<td>6:02 PM<td>5:42 PM
+<tr><th scope=row>Sat 6<td>5:50 AM<td>6:04 PM<td>5:44 PM
+<tr><th scope=row>Sun 7<td>5:48 AM<td>6:05 PM<td>5:45 PM
+<tr><th scope=row>Mon 8<td>5:46 AM<td>6:06 PM<td>5:46 PM
+<tr><th scope=row>Tue 9<td>5:44 AM<td>6:08 PM<td>5:48 PM
+<tr><th scope=row>Wed 10<td>5:42 AM<td>6:09 PM<td>5:49 PM
+<tr><th scope=row>Thu 11<td>5:41 AM<td>6:10 PM<td>5:50 PM
+<tr><th scope=row>Fri 12<td>5:39 AM<td>6:12 PM<td>5:52 PM
+<tr><th scope=row>Sat 13<td>5:37 AM<td>6:13 PM<td>5:53 PM
+<tr><th scope=row>Sun 14<td>6:35 AM<td>7:15 PM<td>6:55 PM
+<tr><th scope=row>Mon 15<td>6:33 AM<td>7:16 PM<td>6:56 PM
+<tr><th scope=row>Tue 16<td>6:31 AM<td>7:17 PM<td>6:57 PM
+<tr><th scope=row>Wed 17<td>6:29 AM<td>7:19 PM<td>6:59 PM
+<tr><th scope=row>Thu 18<td>6:27 AM<td>7:20 PM<td>7:00 PM
+<tr><th scope=row>Fri 19<td>6:25 AM<td>7:21 PM<td>7:01 PM
+<tr><th scope=row>Sat 20<td>6:23 AM<td>7:22 PM<td>7:02 PM
+<tr><th scope=row>Sun 21<td>6:22 AM<td>7:24 PM<td>7:04 PM
+<tr><th scope=row>Mon 22<td>6:20 AM<td>7:25 PM<td>7:05 PM
+<tr><th scope=row>Tue 23<td>6:18 AM<td>7:26 PM<td>7:06 PM
+<tr><th scope=row>Wed 24<td>6:16 AM<td>7:28 PM<td>7:08 PM
+<tr><th scope=row>Thu 25<td>6:14 AM<td>7:29 PM<td>7:09 PM
+<tr><th scope=row>Fri 26<td>6:12 AM<td>7:30 PM<td>7:10 PM
+<tr><th scope=row>Sat 27<td>6:10 AM<td>7:32 PM<td>7:12 PM
+<tr><th scope=row>Sun 28<td>6:08 AM<td>7:33 PM<td>7:13 PM
+<tr><th scope=row>Mon 29<td>6:06 AM<td>7:34 PM<td>7:14 PM
+<tr><th scope=row>Tue 30<td>6:04 AM<td>7:36 PM<td>7:16 PM
+<tr><th scope=row>Wed 31<td>6:02 AM<td>7:37 PM<td>7:17 PM
+</tbody></table><p class="nt">Clocks go ahead an hour on Sunday, March <span class="dst">14</span>. The times here already have it.</p></div>
+<div class="mo"><table><caption><h3 id="n4" tabindex="-1">April <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Apr<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Thu 1<td>6:01 AM<td>7:38 PM<td>7:18 PM
+<tr><th scope=row>Fri 2<td>5:59 AM<td>7:40 PM<td>7:20 PM
+<tr><th scope=row>Sat 3<td>5:57 AM<td>7:41 PM<td>7:21 PM
+<tr><th scope=row>Sun 4<td>5:55 AM<td>7:42 PM<td>7:22 PM
+<tr><th scope=row>Mon 5<td>5:53 AM<td>7:43 PM<td>7:23 PM
+<tr><th scope=row>Tue 6<td>5:51 AM<td>7:45 PM<td>7:25 PM
+<tr><th scope=row>Wed 7<td>5:49 AM<td>7:46 PM<td>7:26 PM
+<tr><th scope=row>Thu 8<td>5:47 AM<td>7:47 PM<td>7:27 PM
+<tr><th scope=row>Fri 9<td>5:46 AM<td>7:49 PM<td>7:29 PM
+<tr><th scope=row>Sat 10<td>5:44 AM<td>7:50 PM<td>7:30 PM
+<tr><th scope=row>Sun 11<td>5:42 AM<td>7:51 PM<td>7:31 PM
+<tr><th scope=row>Mon 12<td>5:40 AM<td>7:53 PM<td>7:33 PM
+<tr><th scope=row>Tue 13<td>5:38 AM<td>7:54 PM<td>7:34 PM
+<tr><th scope=row>Wed 14<td>5:36 AM<td>7:55 PM<td>7:35 PM
+<tr><th scope=row>Thu 15<td>5:35 AM<td>7:57 PM<td>7:37 PM
+<tr><th scope=row>Fri 16<td>5:33 AM<td>7:58 PM<td>7:38 PM
+<tr><th scope=row>Sat 17<td>5:31 AM<td>7:59 PM<td>7:39 PM
+<tr><th scope=row>Sun 18<td>5:29 AM<td>8:00 PM<td>7:40 PM
+<tr><th scope=row>Mon 19<td>5:28 AM<td>8:02 PM<td>7:42 PM
+<tr><th scope=row>Tue 20<td>5:26 AM<td>8:03 PM<td>7:43 PM
+<tr><th scope=row>Wed 21<td>5:24 AM<td>8:04 PM<td>7:44 PM
+<tr><th scope=row>Thu 22<td>5:23 AM<td>8:06 PM<td>7:46 PM
+<tr><th scope=row>Fri 23<td>5:21 AM<td>8:07 PM<td>7:47 PM
+<tr><th scope=row>Sat 24<td>5:19 AM<td>8:08 PM<td>7:48 PM
+<tr><th scope=row>Sun 25<td>5:18 AM<td>8:10 PM<td>7:50 PM
+<tr><th scope=row>Mon 26<td>5:16 AM<td>8:11 PM<td>7:51 PM
+<tr><th scope=row>Tue 27<td>5:14 AM<td>8:12 PM<td>7:52 PM
+<tr><th scope=row>Wed 28<td>5:13 AM<td>8:13 PM<td>7:53 PM
+<tr><th scope=row>Thu 29<td>5:11 AM<td>8:15 PM<td>7:55 PM
+<tr><th scope=row>Fri 30<td>5:10 AM<td>8:16 PM<td>7:56 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n5" tabindex="-1">May <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">May<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Sat 1<td>5:08 AM<td>8:17 PM<td>7:57 PM
+<tr><th scope=row>Sun 2<td>5:07 AM<td>8:18 PM<td>7:58 PM
+<tr><th scope=row>Mon 3<td>5:05 AM<td>8:20 PM<td>8:00 PM
+<tr><th scope=row>Tue 4<td>5:04 AM<td>8:21 PM<td>8:01 PM
+<tr><th scope=row>Wed 5<td>5:02 AM<td>8:22 PM<td>8:02 PM
+<tr><th scope=row>Thu 6<td>5:01 AM<td>8:24 PM<td>8:04 PM
+<tr><th scope=row>Fri 7<td>4:59 AM<td>8:25 PM<td>8:05 PM
+<tr><th scope=row>Sat 8<td>4:58 AM<td>8:26 PM<td>8:06 PM
+<tr><th scope=row>Sun 9<td>4:57 AM<td>8:27 PM<td>8:07 PM
+<tr><th scope=row>Mon 10<td>4:55 AM<td>8:28 PM<td>8:08 PM
+<tr><th scope=row>Tue 11<td>4:54 AM<td>8:30 PM<td>8:10 PM
+<tr><th scope=row>Wed 12<td>4:53 AM<td>8:31 PM<td>8:11 PM
+<tr><th scope=row>Thu 13<td>4:52 AM<td>8:32 PM<td>8:12 PM
+<tr><th scope=row>Fri 14<td>4:50 AM<td>8:33 PM<td>8:13 PM
+<tr><th scope=row>Sat 15<td>4:49 AM<td>8:34 PM<td>8:14 PM
+<tr><th scope=row>Sun 16<td>4:48 AM<td>8:36 PM<td>8:16 PM
+<tr><th scope=row>Mon 17<td>4:47 AM<td>8:37 PM<td>8:17 PM
+<tr><th scope=row>Tue 18<td>4:46 AM<td>8:38 PM<td>8:18 PM
+<tr><th scope=row>Wed 19<td>4:45 AM<td>8:39 PM<td>8:19 PM
+<tr><th scope=row>Thu 20<td>4:44 AM<td>8:40 PM<td>8:20 PM
+<tr><th scope=row>Fri 21<td>4:43 AM<td>8:41 PM<td>8:21 PM
+<tr><th scope=row>Sat 22<td>4:42 AM<td>8:42 PM<td>8:22 PM
+<tr><th scope=row>Sun 23<td>4:41 AM<td>8:43 PM<td>8:23 PM
+<tr><th scope=row>Mon 24<td>4:40 AM<td>8:45 PM<td>8:25 PM
+<tr><th scope=row>Tue 25<td>4:39 AM<td>8:46 PM<td>8:26 PM
+<tr><th scope=row>Wed 26<td>4:38 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Thu 27<td>4:38 AM<td>8:48 PM<td>8:28 PM
+<tr><th scope=row>Fri 28<td>4:37 AM<td>8:49 PM<td>8:29 PM
+<tr><th scope=row>Sat 29<td>4:36 AM<td>8:49 PM<td>8:29 PM
+<tr><th scope=row>Sun 30<td>4:35 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Mon 31<td>4:35 AM<td>8:51 PM<td>8:31 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n6" tabindex="-1">June <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jun<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Tue 1<td>4:34 AM<td>8:52 PM<td>8:32 PM
+<tr><th scope=row>Wed 2<td>4:34 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Thu 3<td>4:33 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Fri 4<td>4:33 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Sat 5<td>4:32 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Sun 6<td>4:32 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Mon 7<td>4:32 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Tue 8<td>4:31 AM<td>8:58 PM<td>8:38 PM
+<tr><th scope=row>Wed 9<td>4:31 AM<td>8:58 PM<td>8:38 PM
+<tr><th scope=row>Thu 10<td>4:31 AM<td>8:59 PM<td>8:39 PM
+<tr><th scope=row>Fri 11<td>4:30 AM<td>8:59 PM<td>8:39 PM
+<tr><th scope=row>Sat 12<td>4:30 AM<td>9:00 PM<td>8:40 PM
+<tr><th scope=row>Sun 13<td>4:30 AM<td>9:00 PM<td>8:40 PM
+<tr><th scope=row>Mon 14<td>4:30 AM<td>9:01 PM<td>8:41 PM
+<tr><th scope=row>Tue 15<td>4:30 AM<td>9:01 PM<td>8:41 PM
+<tr><th scope=row>Wed 16<td>4:30 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Thu 17<td>4:30 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Fri 18<td>4:30 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Sat 19<td>4:30 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Sun 20<td>4:30 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Mon 21<td>4:31 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Tue 22<td>4:31 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Wed 23<td>4:31 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Thu 24<td>4:31 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Fri 25<td>4:32 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Sat 26<td>4:32 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Sun 27<td>4:33 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Mon 28<td>4:33 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Tue 29<td>4:34 AM<td>9:04 PM<td>8:44 PM
+<tr><th scope=row>Wed 30<td>4:34 AM<td>9:03 PM<td>8:43 PM
+</tbody></table></div>
+</div>
+<div class="half"><p class="po"><b>Wisconsin shooting hours <span class="yr">2027</span>, Northern area, Zone <span class="z">A</span></b><br><span class="ad">The same as</span> the Wisconsin DNR’s <span class="yr">2027</span> charts, which are for Zone A. Deer closes: also bear, small game and fall turkey. Waterfowl closes: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. Not a DNR page. wishootinghours.com/chart/</p>
+<div class="mo"><table><caption><h3 id="n7" tabindex="-1">July <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jul<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Thu 1<td>4:35 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Fri 2<td>4:35 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Sat 3<td>4:36 AM<td>9:03 PM<td>8:43 PM
+<tr><th scope=row>Sun 4<td>4:36 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Mon 5<td>4:37 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Tue 6<td>4:38 AM<td>9:02 PM<td>8:42 PM
+<tr><th scope=row>Wed 7<td>4:38 AM<td>9:01 PM<td>8:41 PM
+<tr><th scope=row>Thu 8<td>4:39 AM<td>9:01 PM<td>8:41 PM
+<tr><th scope=row>Fri 9<td>4:40 AM<td>9:00 PM<td>8:40 PM
+<tr><th scope=row>Sat 10<td>4:41 AM<td>9:00 PM<td>8:40 PM
+<tr><th scope=row>Sun 11<td>4:42 AM<td>8:59 PM<td>8:39 PM
+<tr><th scope=row>Mon 12<td>4:43 AM<td>8:59 PM<td>8:39 PM
+<tr><th scope=row>Tue 13<td>4:43 AM<td>8:58 PM<td>8:38 PM
+<tr><th scope=row>Wed 14<td>4:44 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Thu 15<td>4:45 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Fri 16<td>4:46 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Sat 17<td>4:47 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Sun 18<td>4:48 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Mon 19<td>4:49 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Tue 20<td>4:50 AM<td>8:52 PM<td>8:32 PM
+<tr><th scope=row>Wed 21<td>4:51 AM<td>8:51 PM<td>8:31 PM
+<tr><th scope=row>Thu 22<td>4:52 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Fri 23<td>4:53 AM<td>8:49 PM<td>8:29 PM
+<tr><th scope=row>Sat 24<td>4:54 AM<td>8:48 PM<td>8:28 PM
+<tr><th scope=row>Sun 25<td>4:55 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Mon 26<td>4:57 AM<td>8:46 PM<td>8:26 PM
+<tr><th scope=row>Tue 27<td>4:58 AM<td>8:45 PM<td>8:25 PM
+<tr><th scope=row>Wed 28<td>4:59 AM<td>8:44 PM<td>8:24 PM
+<tr><th scope=row>Thu 29<td>5:00 AM<td>8:43 PM<td>8:23 PM
+<tr><th scope=row>Fri 30<td>5:01 AM<td>8:41 PM<td>8:21 PM
+<tr><th scope=row>Sat 31<td>5:02 AM<td>8:40 PM<td>8:20 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n8" tabindex="-1">August <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Aug<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Sun 1<td>5:03 AM<td>8:39 PM<td>8:19 PM
+<tr><th scope=row>Mon 2<td>5:05 AM<td>8:37 PM<td>8:17 PM
+<tr><th scope=row>Tue 3<td>5:06 AM<td>8:36 PM<td>8:16 PM
+<tr><th scope=row>Wed 4<td>5:07 AM<td>8:35 PM<td>8:15 PM
+<tr><th scope=row>Thu 5<td>5:08 AM<td>8:33 PM<td>8:13 PM
+<tr><th scope=row>Fri 6<td>5:09 AM<td>8:32 PM<td>8:12 PM
+<tr><th scope=row>Sat 7<td>5:11 AM<td>8:30 PM<td>8:10 PM
+<tr><th scope=row>Sun 8<td>5:12 AM<td>8:29 PM<td>8:09 PM
+<tr><th scope=row>Mon 9<td>5:13 AM<td>8:28 PM<td>8:08 PM
+<tr><th scope=row>Tue 10<td>5:14 AM<td>8:26 PM<td>8:06 PM
+<tr><th scope=row>Wed 11<td>5:15 AM<td>8:24 PM<td>8:04 PM
+<tr><th scope=row>Thu 12<td>5:17 AM<td>8:23 PM<td>8:03 PM
+<tr><th scope=row>Fri 13<td>5:18 AM<td>8:21 PM<td>8:01 PM
+<tr><th scope=row>Sat 14<td>5:19 AM<td>8:20 PM<td>8:00 PM
+<tr><th scope=row>Sun 15<td>5:20 AM<td>8:18 PM<td>7:58 PM
+<tr><th scope=row>Mon 16<td>5:21 AM<td>8:17 PM<td>7:57 PM
+<tr><th scope=row>Tue 17<td>5:23 AM<td>8:15 PM<td>7:55 PM
+<tr><th scope=row>Wed 18<td>5:24 AM<td>8:13 PM<td>7:53 PM
+<tr><th scope=row>Thu 19<td>5:25 AM<td>8:12 PM<td>7:52 PM
+<tr><th scope=row>Fri 20<td>5:26 AM<td>8:10 PM<td>7:50 PM
+<tr><th scope=row>Sat 21<td>5:28 AM<td>8:08 PM<td>7:48 PM
+<tr><th scope=row>Sun 22<td>5:29 AM<td>8:06 PM<td>7:46 PM
+<tr><th scope=row>Mon 23<td>5:30 AM<td>8:05 PM<td>7:45 PM
+<tr><th scope=row>Tue 24<td>5:31 AM<td>8:03 PM<td>7:43 PM
+<tr><th scope=row>Wed 25<td>5:33 AM<td>8:01 PM<td>7:41 PM
+<tr><th scope=row>Thu 26<td>5:34 AM<td>7:59 PM<td>7:39 PM
+<tr><th scope=row>Fri 27<td>5:35 AM<td>7:57 PM<td>7:37 PM
+<tr><th scope=row>Sat 28<td>5:36 AM<td>7:56 PM<td>7:36 PM
+<tr><th scope=row>Sun 29<td>5:37 AM<td>7:54 PM<td>7:34 PM
+<tr><th scope=row>Mon 30<td>5:39 AM<td>7:52 PM<td>7:32 PM
+<tr><th scope=row>Tue 31<td>5:40 AM<td>7:50 PM<td>7:30 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n9" tabindex="-1">September <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span><p class="nt">In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here.</p></caption><thead><tr><th scope="col">Sept<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Wed 1<td>5:41 AM<td>7:48 PM<td>7:28 PM
+<tr><th scope=row>Thu 2<td>5:42 AM<td>7:46 PM<td>7:26 PM
+<tr><th scope=row>Fri 3<td>5:44 AM<td>7:45 PM<td>7:25 PM
+<tr><th scope=row>Sat 4<td>5:45 AM<td>7:43 PM<td>7:23 PM
+<tr><th scope=row>Sun 5<td>5:46 AM<td>7:41 PM<td>7:21 PM
+<tr><th scope=row>Mon 6<td>5:47 AM<td>7:39 PM<td>7:19 PM
+<tr><th scope=row>Tue 7<td>5:48 AM<td>7:37 PM<td>7:17 PM
+<tr><th scope=row>Wed 8<td>5:50 AM<td>7:35 PM<td>7:15 PM
+<tr><th scope=row>Thu 9<td>5:51 AM<td>7:33 PM<td>7:13 PM
+<tr><th scope=row>Fri 10<td>5:52 AM<td>7:31 PM<td>7:11 PM
+<tr><th scope=row>Sat 11<td>5:53 AM<td>7:29 PM<td>7:09 PM
+<tr><th scope=row>Sun 12<td>5:55 AM<td>7:27 PM<td>7:07 PM
+<tr><th scope=row>Mon 13<td>5:56 AM<td>7:25 PM<td>7:05 PM
+<tr><th scope=row>Tue 14<td>5:57 AM<td>7:23 PM<td>7:03 PM
+<tr><th scope=row>Wed 15<td>5:58 AM<td>7:22 PM<td>7:02 PM
+<tr><th scope=row>Thu 16<td>6:00 AM<td>7:20 PM<td>7:00 PM
+<tr><th scope=row>Fri 17<td>6:01 AM<td>7:18 PM<td>6:58 PM
+<tr><th scope=row>Sat 18<td>6:02 AM<td>7:16 PM<td>6:56 PM
+<tr><th scope=row>Sun 19<td>6:03 AM<td>7:14 PM<td>6:54 PM
+<tr><th scope=row>Mon 20<td>6:04 AM<td>7:12 PM<td>6:52 PM
+<tr><th scope=row>Tue 21<td>6:06 AM<td>7:10 PM<td>6:50 PM
+<tr><th scope=row>Wed 22<td>6:07 AM<td>7:08 PM<td>6:48 PM
+<tr><th scope=row>Thu 23<td>6:08 AM<td>7:06 PM<td>6:46 PM
+<tr><th scope=row>Fri 24<td>6:09 AM<td>7:04 PM<td>6:44 PM
+<tr><th scope=row>Sat 25<td>6:11 AM<td>7:02 PM<td>6:42 PM
+<tr><th scope=row>Sun 26<td>6:12 AM<td>7:00 PM<td>6:40 PM
+<tr><th scope=row>Mon 27<td>6:13 AM<td>6:58 PM<td>6:38 PM
+<tr><th scope=row>Tue 28<td>6:14 AM<td>6:56 PM<td>6:36 PM
+<tr><th scope=row>Wed 29<td>6:16 AM<td>6:54 PM<td>6:34 PM
+<tr><th scope=row>Thu 30<td>6:17 AM<td>6:52 PM<td>6:32 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n10" tabindex="-1">October <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Oct<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Fri 1<td>6:18 AM<td>6:51 PM<td>6:31 PM
+<tr><th scope=row>Sat 2<td>6:20 AM<td>6:49 PM<td>6:29 PM
+<tr><th scope=row>Sun 3<td>6:21 AM<td>6:47 PM<td>6:27 PM
+<tr><th scope=row>Mon 4<td>6:22 AM<td>6:45 PM<td>6:25 PM
+<tr><th scope=row>Tue 5<td>6:23 AM<td>6:43 PM<td>6:23 PM
+<tr><th scope=row>Wed 6<td>6:25 AM<td>6:41 PM<td>6:21 PM
+<tr><th scope=row>Thu 7<td>6:26 AM<td>6:39 PM<td>6:19 PM
+<tr><th scope=row>Fri 8<td>6:27 AM<td>6:37 PM<td>6:17 PM
+<tr><th scope=row>Sat 9<td>6:29 AM<td>6:35 PM<td>6:15 PM
+<tr><th scope=row>Sun 10<td>6:30 AM<td>6:34 PM<td>6:14 PM
+<tr><th scope=row>Mon 11<td>6:31 AM<td>6:32 PM<td>6:12 PM
+<tr><th scope=row>Tue 12<td>6:32 AM<td>6:30 PM<td>6:10 PM
+<tr><th scope=row>Wed 13<td>6:34 AM<td>6:28 PM<td>6:08 PM
+<tr><th scope=row>Thu 14<td>6:35 AM<td>6:26 PM<td>6:06 PM
+<tr><th scope=row>Fri 15<td>6:36 AM<td>6:25 PM<td>6:05 PM
+<tr><th scope=row>Sat 16<td>6:38 AM<td>6:23 PM<td>6:03 PM
+<tr><th scope=row>Sun 17<td>6:39 AM<td>6:21 PM<td>6:01 PM
+<tr><th scope=row>Mon 18<td>6:40 AM<td>6:19 PM<td>5:59 PM
+<tr><th scope=row>Tue 19<td>6:42 AM<td>6:18 PM<td>5:58 PM
+<tr><th scope=row>Wed 20<td>6:43 AM<td>6:16 PM<td>5:56 PM
+<tr><th scope=row>Thu 21<td>6:45 AM<td>6:14 PM<td>5:54 PM
+<tr><th scope=row>Fri 22<td>6:46 AM<td>6:13 PM<td>5:53 PM
+<tr><th scope=row>Sat 23<td>6:47 AM<td>6:11 PM<td>5:51 PM
+<tr><th scope=row>Sun 24<td>6:49 AM<td>6:09 PM<td>5:49 PM
+<tr><th scope=row>Mon 25<td>6:50 AM<td>6:08 PM<td>5:48 PM
+<tr><th scope=row>Tue 26<td>6:51 AM<td>6:06 PM<td>5:46 PM
+<tr><th scope=row>Wed 27<td>6:53 AM<td>6:05 PM<td>5:45 PM
+<tr><th scope=row>Thu 28<td>6:54 AM<td>6:03 PM<td>5:43 PM
+<tr><th scope=row>Fri 29<td>6:56 AM<td>6:01 PM<td>5:41 PM
+<tr><th scope=row>Sat 30<td>6:57 AM<td>6:00 PM<td>5:40 PM
+<tr><th scope=row>Sun 31<td>6:58 AM<td>5:58 PM<td>5:38 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="n11" tabindex="-1">November <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Nov<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>7:00 AM<td>5:57 PM<td>5:37 PM
+<tr><th scope=row>Tue 2<td>7:01 AM<td>5:56 PM<td>5:36 PM
+<tr><th scope=row>Wed 3<td>7:03 AM<td>5:54 PM<td>5:34 PM
+<tr><th scope=row>Thu 4<td>7:04 AM<td>5:53 PM<td>5:33 PM
+<tr><th scope=row>Fri 5<td>7:05 AM<td>5:51 PM<td>5:31 PM
+<tr><th scope=row>Sat 6<td>7:07 AM<td>5:50 PM<td>5:30 PM
+<tr><th scope=row>Sun 7<td>6:08 AM<td>4:49 PM<td>4:29 PM
+<tr><th scope=row>Mon 8<td>6:10 AM<td>4:47 PM<td>4:27 PM
+<tr><th scope=row>Tue 9<td>6:11 AM<td>4:46 PM<td>4:26 PM
+<tr><th scope=row>Wed 10<td>6:13 AM<td>4:45 PM<td>4:25 PM
+<tr><th scope=row>Thu 11<td>6:14 AM<td>4:44 PM<td>4:24 PM
+<tr><th scope=row>Fri 12<td>6:15 AM<td>4:43 PM<td>4:23 PM
+<tr><th scope=row>Sat 13<td>6:17 AM<td>4:42 PM<td>4:22 PM
+<tr><th scope=row>Sun 14<td>6:18 AM<td>4:40 PM<td>4:20 PM
+<tr><th scope=row>Mon 15<td>6:20 AM<td>4:39 PM<td>4:19 PM
+<tr><th scope=row>Tue 16<td>6:21 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Wed 17<td>6:22 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Thu 18<td>6:24 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Fri 19<td>6:25 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Sat 20<td>6:26 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Sun 21<td>6:28 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Mon 22<td>6:29 AM<td>4:33 PM<td>4:13 PM
+<tr><th scope=row>Tue 23<td>6:30 AM<td>4:32 PM<td>4:12 PM
+<tr><th scope=row>Wed 24<td>6:32 AM<td>4:32 PM<td>4:12 PM
+<tr><th scope=row>Thu 25<td>6:33 AM<td>4:31 PM<td>4:11 PM
+<tr><th scope=row>Fri 26<td>6:34 AM<td>4:30 PM<td>4:10 PM
+<tr><th scope=row>Sat 27<td>6:35 AM<td>4:30 PM<td>4:10 PM
+<tr><th scope=row>Sun 28<td>6:37 AM<td>4:29 PM<td>4:09 PM
+<tr><th scope=row>Mon 29<td>6:38 AM<td>4:29 PM<td>4:09 PM
+<tr><th scope=row>Tue 30<td>6:39 AM<td>4:28 PM<td>4:08 PM
+</tbody></table><p class="nt">Clocks go back an hour on Sunday, November <span class="dst">7</span>. The times here already have it.</p></div>
+<div class="mo"><table><caption><h3 id="n12" tabindex="-1">December <span class="yr">2027</span></h3>Northern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Dec<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Wed 1<td>6:40 AM<td>4:28 PM<td>4:08 PM
+<tr><th scope=row>Thu 2<td>6:41 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Fri 3<td>6:43 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Sat 4<td>6:44 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Sun 5<td>6:45 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Mon 6<td>6:46 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Tue 7<td>6:47 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Wed 8<td>6:48 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Thu 9<td>6:49 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Fri 10<td>6:50 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Sat 11<td>6:51 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Sun 12<td>6:51 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Mon 13<td>6:52 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Tue 14<td>6:53 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Wed 15<td>6:54 AM<td>4:26 PM<td>4:06 PM
+<tr><th scope=row>Thu 16<td>6:55 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Fri 17<td>6:55 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Sat 18<td>6:56 AM<td>4:27 PM<td>4:07 PM
+<tr><th scope=row>Sun 19<td>6:57 AM<td>4:28 PM<td>4:08 PM
+<tr><th scope=row>Mon 20<td>6:57 AM<td>4:28 PM<td>4:08 PM
+<tr><th scope=row>Tue 21<td>6:58 AM<td>4:29 PM<td>4:09 PM
+<tr><th scope=row>Wed 22<td>6:58 AM<td>4:29 PM<td>4:09 PM
+<tr><th scope=row>Thu 23<td>6:59 AM<td>4:30 PM<td>4:10 PM
+<tr><th scope=row>Fri 24<td>6:59 AM<td>4:30 PM<td>4:10 PM
+<tr><th scope=row>Sat 25<td>6:59 AM<td>4:31 PM<td>4:11 PM
+<tr><th scope=row>Sun 26<td>7:00 AM<td>4:32 PM<td>4:12 PM
+<tr><th scope=row>Mon 27<td>7:00 AM<td>4:32 PM<td>4:12 PM
+<tr><th scope=row>Tue 28<td>7:00 AM<td>4:33 PM<td>4:13 PM
+<tr><th scope=row>Wed 29<td>7:01 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Thu 30<td>7:01 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Fri 31<td>7:01 AM<td>4:36 PM<td>4:16 PM
+</tbody></table></div>
+</div>
+</section>
+<section class="ar" id="areaS"><h2>Southern area, <span class="yr">2027</span></h2>
+<nav class="ms" aria-label="Months, Southern area"><a href="#s1">Jan</a><a href="#s2">Feb</a><a href="#s3">Mar</a><a href="#s4">Apr</a><a href="#s5">May</a><a href="#s6">Jun</a><a href="#s7">Jul</a><a href="#s8">Aug</a><a href="#s9">Sept</a><a href="#s10">Oct</a><a href="#s11">Nov</a><a href="#s12">Dec</a></nav>
+<div class="half"><p class="po"><b>Wisconsin shooting hours <span class="yr">2027</span>, Southern area, Zone <span class="z">A</span></b><br><span class="ad">The same as</span> the Wisconsin DNR’s <span class="yr">2027</span> charts, which are for Zone A. Deer closes: also bear, small game and fall turkey. Waterfowl closes: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. Not a DNR page. wishootinghours.com/chart/</p>
+<div class="mo"><table><caption><h3 id="s1" tabindex="-1">January <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jan<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Fri 1<td>6:55 AM<td>4:44 PM<td>4:24 PM
+<tr><th scope=row>Sat 2<td>6:55 AM<td>4:45 PM<td>4:25 PM
+<tr><th scope=row>Sun 3<td>6:55 AM<td>4:46 PM<td>4:26 PM
+<tr><th scope=row>Mon 4<td>6:55 AM<td>4:47 PM<td>4:27 PM
+<tr><th scope=row>Tue 5<td>6:55 AM<td>4:48 PM<td>4:28 PM
+<tr><th scope=row>Wed 6<td>6:55 AM<td>4:49 PM<td>4:29 PM
+<tr><th scope=row>Thu 7<td>6:54 AM<td>4:50 PM<td>4:30 PM
+<tr><th scope=row>Fri 8<td>6:54 AM<td>4:51 PM<td>4:31 PM
+<tr><th scope=row>Sat 9<td>6:54 AM<td>4:52 PM<td>4:32 PM
+<tr><th scope=row>Sun 10<td>6:54 AM<td>4:54 PM<td>4:34 PM
+<tr><th scope=row>Mon 11<td>6:53 AM<td>4:55 PM<td>4:35 PM
+<tr><th scope=row>Tue 12<td>6:53 AM<td>4:56 PM<td>4:36 PM
+<tr><th scope=row>Wed 13<td>6:53 AM<td>4:57 PM<td>4:37 PM
+<tr><th scope=row>Thu 14<td>6:52 AM<td>4:58 PM<td>4:38 PM
+<tr><th scope=row>Fri 15<td>6:52 AM<td>4:59 PM<td>4:39 PM
+<tr><th scope=row>Sat 16<td>6:51 AM<td>5:01 PM<td>4:41 PM
+<tr><th scope=row>Sun 17<td>6:51 AM<td>5:02 PM<td>4:42 PM
+<tr><th scope=row>Mon 18<td>6:50 AM<td>5:03 PM<td>4:43 PM
+<tr><th scope=row>Tue 19<td>6:49 AM<td>5:04 PM<td>4:44 PM
+<tr><th scope=row>Wed 20<td>6:49 AM<td>5:06 PM<td>4:46 PM
+<tr><th scope=row>Thu 21<td>6:48 AM<td>5:07 PM<td>4:47 PM
+<tr><th scope=row>Fri 22<td>6:47 AM<td>5:08 PM<td>4:48 PM
+<tr><th scope=row>Sat 23<td>6:46 AM<td>5:10 PM<td>4:50 PM
+<tr><th scope=row>Sun 24<td>6:45 AM<td>5:11 PM<td>4:51 PM
+<tr><th scope=row>Mon 25<td>6:45 AM<td>5:12 PM<td>4:52 PM
+<tr><th scope=row>Tue 26<td>6:44 AM<td>5:14 PM<td>4:54 PM
+<tr><th scope=row>Wed 27<td>6:43 AM<td>5:15 PM<td>4:55 PM
+<tr><th scope=row>Thu 28<td>6:42 AM<td>5:16 PM<td>4:56 PM
+<tr><th scope=row>Fri 29<td>6:41 AM<td>5:18 PM<td>4:58 PM
+<tr><th scope=row>Sat 30<td>6:40 AM<td>5:19 PM<td>4:59 PM
+<tr><th scope=row>Sun 31<td>6:39 AM<td>5:20 PM<td>5:00 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s2" tabindex="-1">February <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Feb<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>6:38 AM<td>5:22 PM<td>5:02 PM
+<tr><th scope=row>Tue 2<td>6:37 AM<td>5:23 PM<td>5:03 PM
+<tr><th scope=row>Wed 3<td>6:35 AM<td>5:24 PM<td>5:04 PM
+<tr><th scope=row>Thu 4<td>6:34 AM<td>5:26 PM<td>5:06 PM
+<tr><th scope=row>Fri 5<td>6:33 AM<td>5:27 PM<td>5:07 PM
+<tr><th scope=row>Sat 6<td>6:32 AM<td>5:29 PM<td>5:09 PM
+<tr><th scope=row>Sun 7<td>6:31 AM<td>5:30 PM<td>5:10 PM
+<tr><th scope=row>Mon 8<td>6:29 AM<td>5:31 PM<td>5:11 PM
+<tr><th scope=row>Tue 9<td>6:28 AM<td>5:33 PM<td>5:13 PM
+<tr><th scope=row>Wed 10<td>6:27 AM<td>5:34 PM<td>5:14 PM
+<tr><th scope=row>Thu 11<td>6:25 AM<td>5:35 PM<td>5:15 PM
+<tr><th scope=row>Fri 12<td>6:24 AM<td>5:37 PM<td>5:17 PM
+<tr><th scope=row>Sat 13<td>6:23 AM<td>5:38 PM<td>5:18 PM
+<tr><th scope=row>Sun 14<td>6:21 AM<td>5:40 PM<td>5:20 PM
+<tr><th scope=row>Mon 15<td>6:20 AM<td>5:41 PM<td>5:21 PM
+<tr><th scope=row>Tue 16<td>6:18 AM<td>5:42 PM<td>5:22 PM
+<tr><th scope=row>Wed 17<td>6:17 AM<td>5:44 PM<td>5:24 PM
+<tr><th scope=row>Thu 18<td>6:15 AM<td>5:45 PM<td>5:25 PM
+<tr><th scope=row>Fri 19<td>6:14 AM<td>5:46 PM<td>5:26 PM
+<tr><th scope=row>Sat 20<td>6:12 AM<td>5:48 PM<td>5:28 PM
+<tr><th scope=row>Sun 21<td>6:11 AM<td>5:49 PM<td>5:29 PM
+<tr><th scope=row>Mon 22<td>6:09 AM<td>5:50 PM<td>5:30 PM
+<tr><th scope=row>Tue 23<td>6:08 AM<td>5:52 PM<td>5:32 PM
+<tr><th scope=row>Wed 24<td>6:06 AM<td>5:53 PM<td>5:33 PM
+<tr><th scope=row>Thu 25<td>6:04 AM<td>5:54 PM<td>5:34 PM
+<tr><th scope=row>Fri 26<td>6:03 AM<td>5:55 PM<td>5:35 PM
+<tr><th scope=row>Sat 27<td>6:01 AM<td>5:57 PM<td>5:37 PM
+<tr><th scope=row>Sun 28<td>5:59 AM<td>5:58 PM<td>5:38 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s3" tabindex="-1">March <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Mar<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>5:58 AM<td>5:59 PM<td>5:39 PM
+<tr><th scope=row>Tue 2<td>5:56 AM<td>6:01 PM<td>5:41 PM
+<tr><th scope=row>Wed 3<td>5:54 AM<td>6:02 PM<td>5:42 PM
+<tr><th scope=row>Thu 4<td>5:53 AM<td>6:03 PM<td>5:43 PM
+<tr><th scope=row>Fri 5<td>5:51 AM<td>6:05 PM<td>5:45 PM
+<tr><th scope=row>Sat 6<td>5:49 AM<td>6:06 PM<td>5:46 PM
+<tr><th scope=row>Sun 7<td>5:47 AM<td>6:07 PM<td>5:47 PM
+<tr><th scope=row>Mon 8<td>5:46 AM<td>6:08 PM<td>5:48 PM
+<tr><th scope=row>Tue 9<td>5:44 AM<td>6:10 PM<td>5:50 PM
+<tr><th scope=row>Wed 10<td>5:42 AM<td>6:11 PM<td>5:51 PM
+<tr><th scope=row>Thu 11<td>5:40 AM<td>6:12 PM<td>5:52 PM
+<tr><th scope=row>Fri 12<td>5:39 AM<td>6:13 PM<td>5:53 PM
+<tr><th scope=row>Sat 13<td>5:37 AM<td>6:15 PM<td>5:55 PM
+<tr><th scope=row>Sun 14<td>6:35 AM<td>7:16 PM<td>6:56 PM
+<tr><th scope=row>Mon 15<td>6:33 AM<td>7:17 PM<td>6:57 PM
+<tr><th scope=row>Tue 16<td>6:32 AM<td>7:18 PM<td>6:58 PM
+<tr><th scope=row>Wed 17<td>6:30 AM<td>7:19 PM<td>6:59 PM
+<tr><th scope=row>Thu 18<td>6:28 AM<td>7:21 PM<td>7:01 PM
+<tr><th scope=row>Fri 19<td>6:26 AM<td>7:22 PM<td>7:02 PM
+<tr><th scope=row>Sat 20<td>6:24 AM<td>7:23 PM<td>7:03 PM
+<tr><th scope=row>Sun 21<td>6:23 AM<td>7:24 PM<td>7:04 PM
+<tr><th scope=row>Mon 22<td>6:21 AM<td>7:26 PM<td>7:06 PM
+<tr><th scope=row>Tue 23<td>6:19 AM<td>7:27 PM<td>7:07 PM
+<tr><th scope=row>Wed 24<td>6:17 AM<td>7:28 PM<td>7:08 PM
+<tr><th scope=row>Thu 25<td>6:15 AM<td>7:29 PM<td>7:09 PM
+<tr><th scope=row>Fri 26<td>6:14 AM<td>7:30 PM<td>7:10 PM
+<tr><th scope=row>Sat 27<td>6:12 AM<td>7:32 PM<td>7:12 PM
+<tr><th scope=row>Sun 28<td>6:10 AM<td>7:33 PM<td>7:13 PM
+<tr><th scope=row>Mon 29<td>6:08 AM<td>7:34 PM<td>7:14 PM
+<tr><th scope=row>Tue 30<td>6:06 AM<td>7:35 PM<td>7:15 PM
+<tr><th scope=row>Wed 31<td>6:05 AM<td>7:36 PM<td>7:16 PM
+</tbody></table><p class="nt">Clocks go ahead an hour on Sunday, March <span class="dst">14</span>. The times here already have it.</p></div>
+<div class="mo"><table><caption><h3 id="s4" tabindex="-1">April <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Apr<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Thu 1<td>6:03 AM<td>7:38 PM<td>7:18 PM
+<tr><th scope=row>Fri 2<td>6:01 AM<td>7:39 PM<td>7:19 PM
+<tr><th scope=row>Sat 3<td>5:59 AM<td>7:40 PM<td>7:20 PM
+<tr><th scope=row>Sun 4<td>5:57 AM<td>7:41 PM<td>7:21 PM
+<tr><th scope=row>Mon 5<td>5:56 AM<td>7:42 PM<td>7:22 PM
+<tr><th scope=row>Tue 6<td>5:54 AM<td>7:44 PM<td>7:24 PM
+<tr><th scope=row>Wed 7<td>5:52 AM<td>7:45 PM<td>7:25 PM
+<tr><th scope=row>Thu 8<td>5:50 AM<td>7:46 PM<td>7:26 PM
+<tr><th scope=row>Fri 9<td>5:49 AM<td>7:47 PM<td>7:27 PM
+<tr><th scope=row>Sat 10<td>5:47 AM<td>7:48 PM<td>7:28 PM
+<tr><th scope=row>Sun 11<td>5:45 AM<td>7:50 PM<td>7:30 PM
+<tr><th scope=row>Mon 12<td>5:43 AM<td>7:51 PM<td>7:31 PM
+<tr><th scope=row>Tue 13<td>5:42 AM<td>7:52 PM<td>7:32 PM
+<tr><th scope=row>Wed 14<td>5:40 AM<td>7:53 PM<td>7:33 PM
+<tr><th scope=row>Thu 15<td>5:38 AM<td>7:54 PM<td>7:34 PM
+<tr><th scope=row>Fri 16<td>5:37 AM<td>7:56 PM<td>7:36 PM
+<tr><th scope=row>Sat 17<td>5:35 AM<td>7:57 PM<td>7:37 PM
+<tr><th scope=row>Sun 18<td>5:33 AM<td>7:58 PM<td>7:38 PM
+<tr><th scope=row>Mon 19<td>5:32 AM<td>7:59 PM<td>7:39 PM
+<tr><th scope=row>Tue 20<td>5:30 AM<td>8:00 PM<td>7:40 PM
+<tr><th scope=row>Wed 21<td>5:29 AM<td>8:02 PM<td>7:42 PM
+<tr><th scope=row>Thu 22<td>5:27 AM<td>8:03 PM<td>7:43 PM
+<tr><th scope=row>Fri 23<td>5:25 AM<td>8:04 PM<td>7:44 PM
+<tr><th scope=row>Sat 24<td>5:24 AM<td>8:05 PM<td>7:45 PM
+<tr><th scope=row>Sun 25<td>5:22 AM<td>8:06 PM<td>7:46 PM
+<tr><th scope=row>Mon 26<td>5:21 AM<td>8:08 PM<td>7:48 PM
+<tr><th scope=row>Tue 27<td>5:19 AM<td>8:09 PM<td>7:49 PM
+<tr><th scope=row>Wed 28<td>5:18 AM<td>8:10 PM<td>7:50 PM
+<tr><th scope=row>Thu 29<td>5:16 AM<td>8:11 PM<td>7:51 PM
+<tr><th scope=row>Fri 30<td>5:15 AM<td>8:12 PM<td>7:52 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s5" tabindex="-1">May <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">May<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Sat 1<td>5:13 AM<td>8:13 PM<td>7:53 PM
+<tr><th scope=row>Sun 2<td>5:12 AM<td>8:15 PM<td>7:55 PM
+<tr><th scope=row>Mon 3<td>5:11 AM<td>8:16 PM<td>7:56 PM
+<tr><th scope=row>Tue 4<td>5:09 AM<td>8:17 PM<td>7:57 PM
+<tr><th scope=row>Wed 5<td>5:08 AM<td>8:18 PM<td>7:58 PM
+<tr><th scope=row>Thu 6<td>5:07 AM<td>8:19 PM<td>7:59 PM
+<tr><th scope=row>Fri 7<td>5:05 AM<td>8:20 PM<td>8:00 PM
+<tr><th scope=row>Sat 8<td>5:04 AM<td>8:22 PM<td>8:02 PM
+<tr><th scope=row>Sun 9<td>5:03 AM<td>8:23 PM<td>8:03 PM
+<tr><th scope=row>Mon 10<td>5:02 AM<td>8:24 PM<td>8:04 PM
+<tr><th scope=row>Tue 11<td>5:00 AM<td>8:25 PM<td>8:05 PM
+<tr><th scope=row>Wed 12<td>4:59 AM<td>8:26 PM<td>8:06 PM
+<tr><th scope=row>Thu 13<td>4:58 AM<td>8:27 PM<td>8:07 PM
+<tr><th scope=row>Fri 14<td>4:57 AM<td>8:28 PM<td>8:08 PM
+<tr><th scope=row>Sat 15<td>4:56 AM<td>8:29 PM<td>8:09 PM
+<tr><th scope=row>Sun 16<td>4:55 AM<td>8:30 PM<td>8:10 PM
+<tr><th scope=row>Mon 17<td>4:54 AM<td>8:32 PM<td>8:12 PM
+<tr><th scope=row>Tue 18<td>4:53 AM<td>8:33 PM<td>8:13 PM
+<tr><th scope=row>Wed 19<td>4:52 AM<td>8:34 PM<td>8:14 PM
+<tr><th scope=row>Thu 20<td>4:51 AM<td>8:35 PM<td>8:15 PM
+<tr><th scope=row>Fri 21<td>4:50 AM<td>8:36 PM<td>8:16 PM
+<tr><th scope=row>Sat 22<td>4:49 AM<td>8:37 PM<td>8:17 PM
+<tr><th scope=row>Sun 23<td>4:48 AM<td>8:38 PM<td>8:18 PM
+<tr><th scope=row>Mon 24<td>4:47 AM<td>8:39 PM<td>8:19 PM
+<tr><th scope=row>Tue 25<td>4:47 AM<td>8:40 PM<td>8:20 PM
+<tr><th scope=row>Wed 26<td>4:46 AM<td>8:41 PM<td>8:21 PM
+<tr><th scope=row>Thu 27<td>4:45 AM<td>8:42 PM<td>8:22 PM
+<tr><th scope=row>Fri 28<td>4:44 AM<td>8:42 PM<td>8:22 PM
+<tr><th scope=row>Sat 29<td>4:44 AM<td>8:43 PM<td>8:23 PM
+<tr><th scope=row>Sun 30<td>4:43 AM<td>8:44 PM<td>8:24 PM
+<tr><th scope=row>Mon 31<td>4:43 AM<td>8:45 PM<td>8:25 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s6" tabindex="-1">June <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jun<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Tue 1<td>4:42 AM<td>8:46 PM<td>8:26 PM
+<tr><th scope=row>Wed 2<td>4:42 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Thu 3<td>4:41 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Fri 4<td>4:41 AM<td>8:48 PM<td>8:28 PM
+<tr><th scope=row>Sat 5<td>4:40 AM<td>8:49 PM<td>8:29 PM
+<tr><th scope=row>Sun 6<td>4:40 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Mon 7<td>4:40 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Tue 8<td>4:39 AM<td>8:51 PM<td>8:31 PM
+<tr><th scope=row>Wed 9<td>4:39 AM<td>8:51 PM<td>8:31 PM
+<tr><th scope=row>Thu 10<td>4:39 AM<td>8:52 PM<td>8:32 PM
+<tr><th scope=row>Fri 11<td>4:39 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Sat 12<td>4:39 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Sun 13<td>4:39 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Mon 14<td>4:39 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Tue 15<td>4:39 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Wed 16<td>4:39 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Thu 17<td>4:39 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Fri 18<td>4:39 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Sat 19<td>4:39 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Sun 20<td>4:39 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Mon 21<td>4:39 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Tue 22<td>4:39 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Wed 23<td>4:40 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Thu 24<td>4:40 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Fri 25<td>4:40 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Sat 26<td>4:41 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Sun 27<td>4:41 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Mon 28<td>4:41 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Tue 29<td>4:42 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Wed 30<td>4:42 AM<td>8:57 PM<td>8:37 PM
+</tbody></table></div>
+</div>
+<div class="half"><p class="po"><b>Wisconsin shooting hours <span class="yr">2027</span>, Southern area, Zone <span class="z">A</span></b><br><span class="ad">The same as</span> the Wisconsin DNR’s <span class="yr">2027</span> charts, which are for Zone A. Deer closes: also bear, small game and fall turkey. Waterfowl closes: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. Not a DNR page. wishootinghours.com/chart/</p>
+<div class="mo"><table><caption><h3 id="s7" tabindex="-1">July <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Jul<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Thu 1<td>4:43 AM<td>8:57 PM<td>8:37 PM
+<tr><th scope=row>Fri 2<td>4:43 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Sat 3<td>4:44 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Sun 4<td>4:45 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Mon 5<td>4:45 AM<td>8:56 PM<td>8:36 PM
+<tr><th scope=row>Tue 6<td>4:46 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Wed 7<td>4:47 AM<td>8:55 PM<td>8:35 PM
+<tr><th scope=row>Thu 8<td>4:47 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Fri 9<td>4:48 AM<td>8:54 PM<td>8:34 PM
+<tr><th scope=row>Sat 10<td>4:49 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Sun 11<td>4:50 AM<td>8:53 PM<td>8:33 PM
+<tr><th scope=row>Mon 12<td>4:50 AM<td>8:52 PM<td>8:32 PM
+<tr><th scope=row>Tue 13<td>4:51 AM<td>8:52 PM<td>8:32 PM
+<tr><th scope=row>Wed 14<td>4:52 AM<td>8:51 PM<td>8:31 PM
+<tr><th scope=row>Thu 15<td>4:53 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Fri 16<td>4:54 AM<td>8:50 PM<td>8:30 PM
+<tr><th scope=row>Sat 17<td>4:55 AM<td>8:49 PM<td>8:29 PM
+<tr><th scope=row>Sun 18<td>4:56 AM<td>8:48 PM<td>8:28 PM
+<tr><th scope=row>Mon 19<td>4:57 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Tue 20<td>4:57 AM<td>8:47 PM<td>8:27 PM
+<tr><th scope=row>Wed 21<td>4:58 AM<td>8:46 PM<td>8:26 PM
+<tr><th scope=row>Thu 22<td>4:59 AM<td>8:45 PM<td>8:25 PM
+<tr><th scope=row>Fri 23<td>5:00 AM<td>8:44 PM<td>8:24 PM
+<tr><th scope=row>Sat 24<td>5:01 AM<td>8:43 PM<td>8:23 PM
+<tr><th scope=row>Sun 25<td>5:02 AM<td>8:42 PM<td>8:22 PM
+<tr><th scope=row>Mon 26<td>5:03 AM<td>8:41 PM<td>8:21 PM
+<tr><th scope=row>Tue 27<td>5:04 AM<td>8:40 PM<td>8:20 PM
+<tr><th scope=row>Wed 28<td>5:05 AM<td>8:39 PM<td>8:19 PM
+<tr><th scope=row>Thu 29<td>5:07 AM<td>8:38 PM<td>8:18 PM
+<tr><th scope=row>Fri 30<td>5:08 AM<td>8:36 PM<td>8:16 PM
+<tr><th scope=row>Sat 31<td>5:09 AM<td>8:35 PM<td>8:15 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s8" tabindex="-1">August <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Aug<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Sun 1<td>5:10 AM<td>8:34 PM<td>8:14 PM
+<tr><th scope=row>Mon 2<td>5:11 AM<td>8:33 PM<td>8:13 PM
+<tr><th scope=row>Tue 3<td>5:12 AM<td>8:32 PM<td>8:12 PM
+<tr><th scope=row>Wed 4<td>5:13 AM<td>8:30 PM<td>8:10 PM
+<tr><th scope=row>Thu 5<td>5:14 AM<td>8:29 PM<td>8:09 PM
+<tr><th scope=row>Fri 6<td>5:15 AM<td>8:28 PM<td>8:08 PM
+<tr><th scope=row>Sat 7<td>5:16 AM<td>8:26 PM<td>8:06 PM
+<tr><th scope=row>Sun 8<td>5:17 AM<td>8:25 PM<td>8:05 PM
+<tr><th scope=row>Mon 9<td>5:19 AM<td>8:24 PM<td>8:04 PM
+<tr><th scope=row>Tue 10<td>5:20 AM<td>8:22 PM<td>8:02 PM
+<tr><th scope=row>Wed 11<td>5:21 AM<td>8:21 PM<td>8:01 PM
+<tr><th scope=row>Thu 12<td>5:22 AM<td>8:19 PM<td>7:59 PM
+<tr><th scope=row>Fri 13<td>5:23 AM<td>8:18 PM<td>7:58 PM
+<tr><th scope=row>Sat 14<td>5:24 AM<td>8:16 PM<td>7:56 PM
+<tr><th scope=row>Sun 15<td>5:25 AM<td>8:15 PM<td>7:55 PM
+<tr><th scope=row>Mon 16<td>5:26 AM<td>8:13 PM<td>7:53 PM
+<tr><th scope=row>Tue 17<td>5:27 AM<td>8:12 PM<td>7:52 PM
+<tr><th scope=row>Wed 18<td>5:29 AM<td>8:10 PM<td>7:50 PM
+<tr><th scope=row>Thu 19<td>5:30 AM<td>8:09 PM<td>7:49 PM
+<tr><th scope=row>Fri 20<td>5:31 AM<td>8:07 PM<td>7:47 PM
+<tr><th scope=row>Sat 21<td>5:32 AM<td>8:05 PM<td>7:45 PM
+<tr><th scope=row>Sun 22<td>5:33 AM<td>8:04 PM<td>7:44 PM
+<tr><th scope=row>Mon 23<td>5:34 AM<td>8:02 PM<td>7:42 PM
+<tr><th scope=row>Tue 24<td>5:35 AM<td>8:00 PM<td>7:40 PM
+<tr><th scope=row>Wed 25<td>5:36 AM<td>7:59 PM<td>7:39 PM
+<tr><th scope=row>Thu 26<td>5:38 AM<td>7:57 PM<td>7:37 PM
+<tr><th scope=row>Fri 27<td>5:39 AM<td>7:55 PM<td>7:35 PM
+<tr><th scope=row>Sat 28<td>5:40 AM<td>7:54 PM<td>7:34 PM
+<tr><th scope=row>Sun 29<td>5:41 AM<td>7:52 PM<td>7:32 PM
+<tr><th scope=row>Mon 30<td>5:42 AM<td>7:50 PM<td>7:30 PM
+<tr><th scope=row>Tue 31<td>5:43 AM<td>7:48 PM<td>7:28 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s9" tabindex="-1">September <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span><p class="nt">In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here.</p></caption><thead><tr><th scope="col">Sept<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Wed 1<td>5:44 AM<td>7:47 PM<td>7:27 PM
+<tr><th scope=row>Thu 2<td>5:45 AM<td>7:45 PM<td>7:25 PM
+<tr><th scope=row>Fri 3<td>5:47 AM<td>7:43 PM<td>7:23 PM
+<tr><th scope=row>Sat 4<td>5:48 AM<td>7:41 PM<td>7:21 PM
+<tr><th scope=row>Sun 5<td>5:49 AM<td>7:40 PM<td>7:20 PM
+<tr><th scope=row>Mon 6<td>5:50 AM<td>7:38 PM<td>7:18 PM
+<tr><th scope=row>Tue 7<td>5:51 AM<td>7:36 PM<td>7:16 PM
+<tr><th scope=row>Wed 8<td>5:52 AM<td>7:34 PM<td>7:14 PM
+<tr><th scope=row>Thu 9<td>5:53 AM<td>7:32 PM<td>7:12 PM
+<tr><th scope=row>Fri 10<td>5:54 AM<td>7:31 PM<td>7:11 PM
+<tr><th scope=row>Sat 11<td>5:56 AM<td>7:29 PM<td>7:09 PM
+<tr><th scope=row>Sun 12<td>5:57 AM<td>7:27 PM<td>7:07 PM
+<tr><th scope=row>Mon 13<td>5:58 AM<td>7:25 PM<td>7:05 PM
+<tr><th scope=row>Tue 14<td>5:59 AM<td>7:23 PM<td>7:03 PM
+<tr><th scope=row>Wed 15<td>6:00 AM<td>7:21 PM<td>7:01 PM
+<tr><th scope=row>Thu 16<td>6:01 AM<td>7:20 PM<td>7:00 PM
+<tr><th scope=row>Fri 17<td>6:02 AM<td>7:18 PM<td>6:58 PM
+<tr><th scope=row>Sat 18<td>6:03 AM<td>7:16 PM<td>6:56 PM
+<tr><th scope=row>Sun 19<td>6:05 AM<td>7:14 PM<td>6:54 PM
+<tr><th scope=row>Mon 20<td>6:06 AM<td>7:12 PM<td>6:52 PM
+<tr><th scope=row>Tue 21<td>6:07 AM<td>7:10 PM<td>6:50 PM
+<tr><th scope=row>Wed 22<td>6:08 AM<td>7:09 PM<td>6:49 PM
+<tr><th scope=row>Thu 23<td>6:09 AM<td>7:07 PM<td>6:47 PM
+<tr><th scope=row>Fri 24<td>6:10 AM<td>7:05 PM<td>6:45 PM
+<tr><th scope=row>Sat 25<td>6:11 AM<td>7:03 PM<td>6:43 PM
+<tr><th scope=row>Sun 26<td>6:13 AM<td>7:01 PM<td>6:41 PM
+<tr><th scope=row>Mon 27<td>6:14 AM<td>6:59 PM<td>6:39 PM
+<tr><th scope=row>Tue 28<td>6:15 AM<td>6:58 PM<td>6:38 PM
+<tr><th scope=row>Wed 29<td>6:16 AM<td>6:56 PM<td>6:36 PM
+<tr><th scope=row>Thu 30<td>6:17 AM<td>6:54 PM<td>6:34 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s10" tabindex="-1">October <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Oct<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Fri 1<td>6:18 AM<td>6:52 PM<td>6:32 PM
+<tr><th scope=row>Sat 2<td>6:20 AM<td>6:50 PM<td>6:30 PM
+<tr><th scope=row>Sun 3<td>6:21 AM<td>6:48 PM<td>6:28 PM
+<tr><th scope=row>Mon 4<td>6:22 AM<td>6:47 PM<td>6:27 PM
+<tr><th scope=row>Tue 5<td>6:23 AM<td>6:45 PM<td>6:25 PM
+<tr><th scope=row>Wed 6<td>6:24 AM<td>6:43 PM<td>6:23 PM
+<tr><th scope=row>Thu 7<td>6:25 AM<td>6:41 PM<td>6:21 PM
+<tr><th scope=row>Fri 8<td>6:27 AM<td>6:40 PM<td>6:20 PM
+<tr><th scope=row>Sat 9<td>6:28 AM<td>6:38 PM<td>6:18 PM
+<tr><th scope=row>Sun 10<td>6:29 AM<td>6:36 PM<td>6:16 PM
+<tr><th scope=row>Mon 11<td>6:30 AM<td>6:34 PM<td>6:14 PM
+<tr><th scope=row>Tue 12<td>6:31 AM<td>6:33 PM<td>6:13 PM
+<tr><th scope=row>Wed 13<td>6:33 AM<td>6:31 PM<td>6:11 PM
+<tr><th scope=row>Thu 14<td>6:34 AM<td>6:29 PM<td>6:09 PM
+<tr><th scope=row>Fri 15<td>6:35 AM<td>6:28 PM<td>6:08 PM
+<tr><th scope=row>Sat 16<td>6:36 AM<td>6:26 PM<td>6:06 PM
+<tr><th scope=row>Sun 17<td>6:38 AM<td>6:24 PM<td>6:04 PM
+<tr><th scope=row>Mon 18<td>6:39 AM<td>6:23 PM<td>6:03 PM
+<tr><th scope=row>Tue 19<td>6:40 AM<td>6:21 PM<td>6:01 PM
+<tr><th scope=row>Wed 20<td>6:41 AM<td>6:19 PM<td>5:59 PM
+<tr><th scope=row>Thu 21<td>6:43 AM<td>6:18 PM<td>5:58 PM
+<tr><th scope=row>Fri 22<td>6:44 AM<td>6:16 PM<td>5:56 PM
+<tr><th scope=row>Sat 23<td>6:45 AM<td>6:15 PM<td>5:55 PM
+<tr><th scope=row>Sun 24<td>6:46 AM<td>6:13 PM<td>5:53 PM
+<tr><th scope=row>Mon 25<td>6:48 AM<td>6:12 PM<td>5:52 PM
+<tr><th scope=row>Tue 26<td>6:49 AM<td>6:10 PM<td>5:50 PM
+<tr><th scope=row>Wed 27<td>6:50 AM<td>6:09 PM<td>5:49 PM
+<tr><th scope=row>Thu 28<td>6:51 AM<td>6:07 PM<td>5:47 PM
+<tr><th scope=row>Fri 29<td>6:53 AM<td>6:06 PM<td>5:46 PM
+<tr><th scope=row>Sat 30<td>6:54 AM<td>6:05 PM<td>5:45 PM
+<tr><th scope=row>Sun 31<td>6:55 AM<td>6:03 PM<td>5:43 PM
+</tbody></table></div>
+<div class="mo"><table><caption><h3 id="s11" tabindex="-1">November <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Nov<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Mon 1<td>6:57 AM<td>6:02 PM<td>5:42 PM
+<tr><th scope=row>Tue 2<td>6:58 AM<td>6:00 PM<td>5:40 PM
+<tr><th scope=row>Wed 3<td>6:59 AM<td>5:59 PM<td>5:39 PM
+<tr><th scope=row>Thu 4<td>7:01 AM<td>5:58 PM<td>5:38 PM
+<tr><th scope=row>Fri 5<td>7:02 AM<td>5:57 PM<td>5:37 PM
+<tr><th scope=row>Sat 6<td>7:03 AM<td>5:55 PM<td>5:35 PM
+<tr><th scope=row>Sun 7<td>6:05 AM<td>4:54 PM<td>4:34 PM
+<tr><th scope=row>Mon 8<td>6:06 AM<td>4:53 PM<td>4:33 PM
+<tr><th scope=row>Tue 9<td>6:07 AM<td>4:52 PM<td>4:32 PM
+<tr><th scope=row>Wed 10<td>6:09 AM<td>4:51 PM<td>4:31 PM
+<tr><th scope=row>Thu 11<td>6:10 AM<td>4:50 PM<td>4:30 PM
+<tr><th scope=row>Fri 12<td>6:11 AM<td>4:49 PM<td>4:29 PM
+<tr><th scope=row>Sat 13<td>6:12 AM<td>4:47 PM<td>4:27 PM
+<tr><th scope=row>Sun 14<td>6:14 AM<td>4:46 PM<td>4:26 PM
+<tr><th scope=row>Mon 15<td>6:15 AM<td>4:46 PM<td>4:26 PM
+<tr><th scope=row>Tue 16<td>6:16 AM<td>4:45 PM<td>4:25 PM
+<tr><th scope=row>Wed 17<td>6:18 AM<td>4:44 PM<td>4:24 PM
+<tr><th scope=row>Thu 18<td>6:19 AM<td>4:43 PM<td>4:23 PM
+<tr><th scope=row>Fri 19<td>6:20 AM<td>4:42 PM<td>4:22 PM
+<tr><th scope=row>Sat 20<td>6:21 AM<td>4:41 PM<td>4:21 PM
+<tr><th scope=row>Sun 21<td>6:23 AM<td>4:40 PM<td>4:20 PM
+<tr><th scope=row>Mon 22<td>6:24 AM<td>4:40 PM<td>4:20 PM
+<tr><th scope=row>Tue 23<td>6:25 AM<td>4:39 PM<td>4:19 PM
+<tr><th scope=row>Wed 24<td>6:26 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Thu 25<td>6:28 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Fri 26<td>6:29 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Sat 27<td>6:30 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Sun 28<td>6:31 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Mon 29<td>6:32 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Tue 30<td>6:33 AM<td>4:35 PM<td>4:15 PM
+</tbody></table><p class="nt">Clocks go back an hour on Sunday, November <span class="dst">7</span>. The times here already have it.</p></div>
+<div class="mo"><table><caption><h3 id="s12" tabindex="-1">December <span class="yr">2027</span></h3>Southern area, Zone <span class="z">A</span></caption><thead><tr><th scope="col">Dec<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>
+<tbody><tr><th scope=row>Wed 1<td>6:35 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Thu 2<td>6:36 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Fri 3<td>6:37 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Sat 4<td>6:38 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Sun 5<td>6:39 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Mon 6<td>6:40 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Tue 7<td>6:41 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Wed 8<td>6:42 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Thu 9<td>6:43 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Fri 10<td>6:44 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Sat 11<td>6:44 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Sun 12<td>6:45 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Mon 13<td>6:46 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Tue 14<td>6:47 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Wed 15<td>6:48 AM<td>4:34 PM<td>4:14 PM
+<tr><th scope=row>Thu 16<td>6:48 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Fri 17<td>6:49 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Sat 18<td>6:50 AM<td>4:35 PM<td>4:15 PM
+<tr><th scope=row>Sun 19<td>6:50 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Mon 20<td>6:51 AM<td>4:36 PM<td>4:16 PM
+<tr><th scope=row>Tue 21<td>6:51 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Wed 22<td>6:52 AM<td>4:37 PM<td>4:17 PM
+<tr><th scope=row>Thu 23<td>6:52 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Fri 24<td>6:53 AM<td>4:38 PM<td>4:18 PM
+<tr><th scope=row>Sat 25<td>6:53 AM<td>4:39 PM<td>4:19 PM
+<tr><th scope=row>Sun 26<td>6:53 AM<td>4:39 PM<td>4:19 PM
+<tr><th scope=row>Mon 27<td>6:54 AM<td>4:40 PM<td>4:20 PM
+<tr><th scope=row>Tue 28<td>6:54 AM<td>4:41 PM<td>4:21 PM
+<tr><th scope=row>Wed 29<td>6:54 AM<td>4:42 PM<td>4:22 PM
+<tr><th scope=row>Thu 30<td>6:54 AM<td>4:42 PM<td>4:22 PM
+<tr><th scope=row>Fri 31<td>6:55 AM<td>4:43 PM<td>4:23 PM
+</tbody></table></div>
+</div>
+</section>
+<p class="src">Source: the Wisconsin DNR’s 2026 and 2027 charts for <a href="https://dnr.wisconsin.gov/node/119961" target="_blank" rel="noopener">deer, bear, small game and fall turkey</a> and for <a href="https://dnr.wisconsin.gov/node/119966" target="_blank" rel="noopener">waterfowl and spring turkey</a>. This isn’t a DNR page.</p>
+</main>
+<footer>
+<a class="r" href="../"><span>Today’s shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../questions/"><span>Questions about shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../map/"><span>Hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../privacy.html"><span>Privacy</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<p class="lgl">Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html" target="_blank" rel="noopener">DNR <span>regulations<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></span></a>. Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+</footer>
+<script>
+{
+const root=document.documentElement,b=document.getElementById('moonbtn'),m=document.querySelector('meta[name=theme-color]'),day=m.content;
+const show=on=>{root.classList.toggle('night',on);b.setAttribute('aria-pressed',on);m.content=on?'#000000':day};
+show(root.classList.contains('night'));
+b.addEventListener('click',()=>{const on=!root.classList.contains('night');show(on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}});
+// iPhone app: clear the notch, and name the file of a page in a folder (Capacitor serves the home page for a path without a file name).
+if(window.Capacitor?.isNativePlatform?.()){root.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
+if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?:\.\.?\/)*[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}
+}
+</script>
+<script>
+{
+// Y[year][area] = per day the opening time, then the deer closing time: minutes after midnight in Zone A, two base-36 digits each.
+// The build stops unless waterfowl opens with deer and closes exactly WF minutes earlier every day. Nothing is stored or sent.
+const Y={"2026":{"N":"bprpbprqbprrbprsbprtboruborvborwborxbnrybns0bms1bms2bls3bls5bks6bks7bjs9bisabhsbbhsdbgsebfsgbeshbdsibcskbbslbasnb9sob8sqb7srb5stb4sub3svb2sxb0syazt0ayt1awt3avt4att6ast7art9aptaaotcamtdaktfajtgahthagtjaetkactmabtna9tpa7tqa5tra4tta2tua0tw9ytx9xty9vu09tu19ru39pu49nu5bavvb8vwb6vxb4vzb2w0b0w1ayw3axw4avw5atw7arw8apw9anwbalwcajwdahwfafwgadwhacwjaawka8wla6wna4woa2wpa0wr9yws9wwt9uwu9tww9rwx9pwy9nx09lx19jx29hx49gx59ex69cx79ax998xa97xb95xd93xe92xf90xh8yxi8wxj8vxl8txm8sxn8qxo8oxq8nxr8lxs8kxt8ixv8hxw8fxx8exz8cy08by18ay288y487y586y684y783y882ya81yb80yc7zyd7yye7xyf7vyg7vyi7uyj7tyk7syl7rym7qyn7pyo7pyp7oyq7nyr7nyr7mys7myt7lyu7lyv7kyw7kyw7jyx7jyy7jyy7jyz7iyz7iz07iz17iz17iz17iz27iz27iz37iz37iz37jz37jz37jz47kz47kz47kz47lz47lz47mz47mz37nz37nz37oz37pz27pz27qz27rz17rz17sz07tz07uyz7vyy7wyy7xyx7xyw7yyw7zyv80yu81yt82ys83yr84yq86yp87yo88yn89ym8ayl8byj8cyi8dyh8fyg8gye8hyd8iyc8jya8ky98my88ny68oy58py38qy28sy08txz8uxx8vxv8xxu8yxs8zxq90xp91xn93xl94xk95xi96xg98xe99xd9axb9bx99dx79ex59fx49gx29hx09jwy9kww9lwu9mws9owq9pwo9qwn9rwl9swj9uwh9vwf9wwd9xwb9zw9a0w7a1w5a2w3a4w1a5vza6vxa7vva9vuaavsabvqacvoaevmafvkagviahvgajveakvcalvaamv8aov6apv5aqv3asv1atuzauuxavuvaxuuayusazuqb1uob2umb3ulb5ujb6uhb8ugb9uebaucbcubbdu9beu7bgu6bhu4bju3bku1blu0bntya0s9a2s7a3s6a4s4a6s3a7s2a9s0aarzabryadrxaerwagruahrtairsakrralrqanrpaoroaprnarrmasrmatrlavrkawrjaxrjayrib0rib1rhb2rgb3rgb4rgb6rfb7rfb8rfb9rebarebbrebcrebdreberebfrebgrebhrebhrebirfbjrfbjrfbkrfblrgblrgbmrhbmrhbnribnriborjborkborkborlbprmbprnbpro","S":"bjrxbjrybjrybjrzbjs0bis1bis2bis4bis5bis6bhs7bhs8bgs9bgsabfscbfsdbesebesfbdshbcsibcsjbbslbasmb9snb8spb8sqb7srb6stb5sub4svb3sxb1syb0szazt1ayt2axt3awt5aut6att8ast9aqtaaptcaotdamtealtgajthaitjagtkaftladtnactoaatpa9tra7tsa6tta4tua2twa1tx9zty9xu09wu19uu29su49ru59pu69nu7b9vxb8vyb6vzb4w0b2w2b0w3azw4axw5avw7atw8asw9aqwaaowbamwdakweajwfahwgafwhadwjabwka9wla8wma6wna4wpa2wqa1wr9zws9xwt9vwv9tww9swx9qwy9owz9mx19lx29jx39hx49gx59ex79cx89bx999xa97xb96xd94xe93xf91xg8zxh8yxj8wxk8vxl8txm8sxn8qxp8pxq8oxr8mxs8lxt8kxu8ixw8hxx8gxy8exz8dy08cy18by28ay389y588y686y785y884y984ya83yb82yc81yd80ye7zyf7yyg7yyh7xyi7wyj7wyj7vyk7vyl7uym7tyn7tyo7tyo7syp7syq7syq7ryr7rys7rys7ryt7ryt7ryu7qyu7qyv7ryv7ryv7ryw7ryw7ryw7ryw7ryx7syx7syx7syx7tyx7tyx7uyx7uyx7vyx7vyw7wyw7wyw7xyw7xyv7yyv7zyv7zyu80yu81yt82yt83ys83ys84yr85yq86yq87yp88yo89yn8aym8bym8cyl8dyk8eyj8fyi8gyh8hyg8iye8jyd8kyc8lyb8mya8ny98oy78py68qy58ry38ty28uy18vxz8wxy8xxw8yxv8zxt90xs92xq93xp94xn95xm96xk97xj98xh99xf9bxe9cxc9dxa9ex99fx79gx59hx49ix29kx09lwy9mww9nwv9owt9pwr9qwp9rwo9swm9uwk9vwi9wwg9xwe9ywd9zwba0w9a2w7a3w5a4w3a5w2a6w0a7vya8vwa9vuabvsacvradvpaevnafvlagvjahvhajvgakvealvcamvaanv8apv7aqv5arv3asv1atv0auuyawuwaxuvayutazurb1uqb2uob3umb4ulb6ujb7uib8ugb9uebbudbcubbduabfu8bgu7bhu6biu4bku39xsd9ysca0sba1saa2s8a4s7a5s6a6s5a8s4a9s2aas1abs0adrzaeryafrxahrwairvajrvakruamrtanrsaorsaprrarrqasrqatrpaurpavroaxroayrnazrnb0rnb1rmb2rmb3rmb4rmb5rmb6rmb7rmb8rmb9rmb9rmbarmbbrmbcrmbcrnbdrnbernberobfrobfrpbgrpbgrqbhrqbhrrbirsbirsbirtbirubirvbjrw"},"2027":{"N":"bprpbprqbprrbprsbprtboruborvborwborxbnrybnrzbns1bms2bms3bls4bks6bks7bjs8bisabisbbhscbgsebfsfbeshbdsibcsjbbslbasmb9sob8spb7srb6ssb4sub3svb2sxb1syazt0ayt1axt2avt4aut5ast7art8aptaaotbamtdalteajtgaithagtjaetkadtlabtna9toa8tqa6tra4tta2tua1tv9ztx9xty9vu09tu19su29qu49ou59mu69ku89iu99hua9fuc9dudazw3axw4avw5atw7arw8apw9anwaamwcakwdaiweagwgaewhacwiaawka8wla6wma4woa2wpa1wq9zws9xwt9vwu9twv9rwx9pwy9nwz9mx19kx29ix39gx59ex69cx79bx999xa97xb95xc94xe92xf90xg8zxi8xxj8vxk8uxm8sxn8qxo8pxp8nxr8mxs8kxt8jxu8hxw8gxx8exy8dy08by18ay289y387y486y685y784y882y981ya80yc7zyd7yye7xyf7wyg7vyh7uyi7tyj7syl7rym7qyn7qyo7pyp7oyp7nyq7nyr7mys7myt7lyu7lyv7kyv7kyw7kyx7jyy7jyy7jyz7iyz7iz07iz07iz17iz17iz27iz27iz27iz37iz37jz37jz37jz47jz47kz47kz47lz47lz47mz47mz37nz37nz37oz37oz27pz27qz27qz17rz17sz07tz07uyz7vyz7vyy7wyx7xyx7yyw7zyv80yu81yt82ys83yr84yq85yp86yo87yn89ym8ayl8byk8cyj8dyh8eyg8fyf8hyd8iyc8jyb8ky98ly88ny68oy58py48qy28ry08txz8uxx8vxw8wxu8xxt8zxr90xp91xo92xm94xk95xi96xh97xf99xd9axb9bx99cx89dx69fx49gx29hx09iwy9kwx9lwv9mwt9nwr9owp9qwn9rwl9swj9twh9vwf9wwd9xwb9ywaa0w8a1w6a2w4a3w2a4w0a6vya7vwa8vua9vsabvqacvoadvmaevkagviahvgaivfakvdalvbamv9anv7apv5aqv3arv1atuzauuyavuwawuuayusazuqb0upb2unb3ulb4ujb6uib7ugb9uebaudbbubbdu9beu8bfu6bhu5biu3bku1blu0bmtybotxbptwbrtubsttbttrbvtqa8s1aarzabryadrxaerwafrvahruairsakrralrqamrpaoroaproaqrnasrmatrlaurkawrkaxrjayriazrib1rhb2rhb3rgb4rgb5rfb7rfb8rfb9rebarebbrebcrebdreberebfrebfrebgrebhrebirebjrfbjrfbkrfblrgblrgbmrhbmrhbnribnribnrjborkborkborlbprmbprnbpro","S":"bjrwbjrxbjrybjrzbjs0bjs1bis2bis3bis4bis6bhs7bhs8bhs9bgsabgsbbfsdbfsebesfbdsgbdsibcsjbbskbasmb9snb9sob8sqb7srb6ssb5sub4svb3swb2syb1szazt0ayt2axt3awt5avt6att7ast9artaaptbaotdantealtgakthaitiahtkaftlaetmactoabtpa9tqa8tsa6tta4tua3tva1tx9zty9ytz9wu19uu29tu39ru59pu69nu79mu89kua9iub9guc9fud9dufazw4axw5aww6auw7asw9aqwaaowbanwcalweajwfahwgafwhaewiacwkaawla8wma6wna5woa3wqa1wr9zws9xwt9wwu9uww9swx9qwy9pwz9nx09lx29jx39ix49gx59ex69dx89bx999xa98xb96xc95xe93xf91xg90xh8yxi8xxk8vxl8uxm8sxn8rxo8pxp8oxr8nxs8lxt8kxu8jxv8hxw8gxy8fxz8ey08cy18by28ay389y488y587y686y885y984ya83yb82yc81yd80ye7zyf7zyg7yyh7xyi7wyi7wyj7vyk7vyl7uym7uyn7tyn7tyo7syp7syq7syq7ryr7ryr7rys7ryt7ryt7ryu7ryu7ryv7ryv7ryv7ryw7ryw7ryw7ryw7ryx7syx7syx7syx7tyx7tyx7tyx7uyx7uyx7vyx7vyw7wyw7xyw7xyw7yyv7zyv7zyu80yu81yt82yt82ys83ys84yr85yq86yq87yp88yo89yn89yn8aym8byl8cyk8dyj8eyi8fyh8gyg8hyf8jye8kyc8lyb8mya8ny98oy88py68qy58ry48sy28ty18vy08wxy8xxx8yxv8zxu90xs91xr92xp93xo95xm96xl97xj98xh99xg9axe9bxc9cxb9ex99fx79gx69hx49ix29jx09kwz9lwx9nwv9owt9pws9qwq9rwo9swm9twk9uwj9wwh9xwf9ywd9zwba0w9a1w8a2w6a3w4a5w2a6w0a7vya8vxa9vvaavtabvradvpaevnafvmagvkahviaivgakvealvcamvbanv9aov7apv5arv4asv2atv0auuyavuxaxuvayutazusb0uqb2uob3unb4ulb5ujb7uib8ugb9ufbaudbcucbduabeu9bfu7bhu6biu5bju3blu2bmu0bntzbptybqtxbrtva5s6a6s5a7s4a9s3aas2abs1acrzaeryafryagrxairwajrvakrualrtanrsaorsaprraqrqasrqatrpaurpavroawroaxrnazrnb0rnb1rmb2rmb3rmb4rmb5rmb6rmb7rmb8rmb8rmb9rmbarmbbrmbcrmbcrnbdrnbernberobfrobfrpbgrpbgrqbhrqbhrrbhrrbirsbirtbirubirubjrv"}},ADD={"A":0,"B":4,"C":8,"D":12,"E":16,"F":20},WF=20,NEW=Object.keys(Y).sort().pop(),$=i=>document.getElementById(i),all=(q,e=document)=>e.querySelectorAll(q);
+const NAME={N:'Northern',S:'Southern'},WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],title=document.title;
+const time=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
+let area='N',zone='A',year=NEW,from='';
+const days=(y,m)=>new Date(Date.UTC(+y,m,0)).getUTCDate();
+function month(m){let i=0;for(let k=1;k<m;k++)i+=days(year,k);
+  return Array.from({length:days(year,m)},(_,d)=>{const s=Y[year][area].substr((i+d)*4,4);return[parseInt(s.slice(0,2),36),parseInt(s.slice(2),36)]})}
+const rows=(m,add)=>month(m).map(([o,c],d)=>`<tr><th scope=row>${WD[new Date(Date.UTC(+year,m-1,d+1)).getUTCDay()]} ${d+1}<td>${time(o+add)}<td>${time(c+add)}<td>${time(c-WF+add)}`).join('\n');
+const link=m=>`#${NAME[area].slice(0,5).toLowerCase()}-${zone.toLowerCase()}-${year}${m?'-'+m:''}`;
+function render(){
+  const add=ADD[zone],box=$('area'+area);
+  $('areaN').hidden=area!=='N';$('areaS').hidden=area!=='S';
+  for(let m=1;m<=12;m++){
+    const t=$(area.toLowerCase()+m).closest('.mo'),D=m>1?[...month(m-1).slice(-1),...month(m)]:[],c=D.findIndex(([o],d)=>d&&Math.abs(o-D[d-1][0])>30);  // Nov 1, 2026: a month's first day
+    t.querySelector('tbody').innerHTML=rows(m,add);if(c>0)t.querySelector('.dst').textContent=c}
+  for(const e of all('.yr'))e.textContent=year;
+  for(const e of all('.z',box))e.textContent=zone;
+  for(const e of all('.ad',box))e.textContent=add?`${add} minutes added to`:'The same as';
+  all('.ms a',box).forEach((a,i)=>a.setAttribute('href',link(i+1)));
+  for(const [k,v] of [['area',area],['zone',zone],['year',year]])for(const b of all(`[data-${k}]`))b.setAttribute('aria-pressed',b.dataset[k]===v);
+  $('now').textContent=`${NAME[area]} area, Zone ${zone}, ${year}: ${add?`${add} minutes added to the DNR’s Zone A times.`:'the DNR’s own times.'}${from}`;
+  $('pr').textContent=`Print ${NAME[area]} area, Zone ${zone}`;
+  document.title=title.replace(NEW,year)}
+// The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11 (or #s11, the built page's own month links)
+function read(){
+  const h=location.hash.toLowerCase(),p=/^#(north|south)-([a-f])(?:-(20\d\d))?(?:-(1[0-2]|[1-9]))?$/.exec(h),q=/^#([ns])(1[0-2]|[1-9])$/.exec(h);
+  if(p){area=p[1][0].toUpperCase();zone=p[2].toUpperCase();year=Y[p[3]]?p[3]:NEW;from=''}else if(q){area=q[1].toUpperCase();from=''}
+  render();const m=p?p[4]:q&&q[2];if(m)go(m)}
+function go(m){const h=$(area.toLowerCase()+m);h.scrollIntoView();h.focus({preventScroll:true})}
+const keep=m=>{try{history.replaceState(null,'',link(m))}catch(e){}};
+// The area and zone saved on the hours page (this phone only) are picked at the start
+try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;from=' From your saved spot.'}}catch(e){}
+if(!from)from=' Pick your area and zone.';
+for(const b of all('#pick .g button'))b.addEventListener('click',()=>{const d=b.dataset;if(d.area)area=d.area;if(d.zone)zone=d.zone;if(d.year)year=d.year;from='';render();keep()});
+for(const a of all('.ms a'))a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();const m=+a.getAttribute('href').split('-').pop();keep(m);go(m)});
+addEventListener('hashchange',read);
+// The iPhone app can't print
+if(location.protocol==='capacitor:'||!window.print)$('pr').hidden=true;$('pr').addEventListener('click',()=>print());
+$('pick').hidden=false;read();
+}
+</script>
+</body></html>

@@ -30,11 +30,12 @@ def fill_seo(t: str, s: dict) -> str:
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
+    t = t.replace("__CHART_LINK__", esc(s["chart"]["link"]))
     t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(site_pages.faq_ld(faq)))
     # FAQ9: one closed <details> row per question (the text stays in the HTML for search and the FAQPage JSON-LD).
     t = t.replace("__SEO_FAQ_N__", str(len(faq)))
     return t.replace("__SEO_FAQ__", "\n".join(
-        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{esc(f['a'])}</p></details>" for f in faq))
+        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{site_pages.answer(f['a'], s['faq_links'])}</p></details>" for f in faq))
 
 
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
