@@ -3807,7 +3807,7 @@ check("for(const q of by('closed'))" in mp_src and mp_src.index("for(const q of 
       and "const u=dnrHref(q.url)||dnrHref(q.auth)" in mp_src and "N:'No public entry.'" in mp_src and "L:'Limited entry." in mp_src
       and "Y:'Restricted area:" in mp_src,
       "map page: closed-area card above the DNR card, DNR text escaped, links only to DNR / statute hosts, N/L/Y labels")
-check("No land data at this spot" not in mp_src and "if(!L.length)L.push(card('No public land here'" in mp_src,
+check("No land data at this spot" not in mp_src and "if(!L.length)L.push(onWater(p)?card('Water'," in mp_src and ":card('No public land here'" in mp_src,
       "map page: a spot with no public layer and no parcel reads 'No public land here', never as public")
 # No grid (owner, Dec 2): no line layer on an overlay polygon source-layer except parcel lines, DMU lines (off by default) and
 # the tapped-feature highlight; every overlay fill has no outline (fill-antialias off); county lines from wi-counties.json.
@@ -24368,7 +24368,7 @@ globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{construct
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,WATW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
 const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.boom)throw new Error('boom');if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
@@ -25439,7 +25439,7 @@ for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to pub
   ['DNR land in a closed area',C('Closed or restricted area: Marsh','Refuge.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
   ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
-  ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
+  ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
   const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
 console.log(JSON.stringify(r));"""
@@ -28335,13 +28335,13 @@ def _pl4_pre(src):
             "const PACKS=new Map();let RANGE=true,GEN=0,CN='Eau Claire',EDGE=()=>Infinity;\n"
             "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=()=>CN,coverKm=()=>0,borderKm=(la,ln,pick)=>EDGE(pick),"
             "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>null,HL={};\n"
-            "const LAT0=44.7953,LNG0=-91.5234,KX=111320*Math.cos(LAT0*Math.PI/180),KY=110574;let HITS=[],Z=16.5,SRC=true,W=800,H=600,LS=new Set(),BIG=null;\n"
+            "const LAT0=44.7953,LNG0=-91.5234,KX=111320*Math.cos(LAT0*Math.PI/180),KY=110574;let HITS=[],Z=16.5,SRC=true,W=800,H=600,LS=new Set(),BIG=null,WATER=true;\n"
             "const mpp=()=>40075016.686*Math.cos(LAT0*Math.PI/180)/(512*2**Z),ll=(x,y)=>[LNG0+x/KX,LAT0-y/KY];\n"
             # A parcel: no at = a 60 m square around the tap; at [x, y] = a 40 m square, nearest corner at (x, y) m (east, south).
             "const sq=f=>{const a=f.at;if(!a)return [ll(-30,-30),ll(30,-30),ll(30,30),ll(-30,30),ll(-30,-30)];const sx=a[0]<0?-1:1,sy=a[1]<0?-1:1,"
             "x2=a[0]+40*sx,y2=a[1]+40*sy;return [ll(a[0],a[1]),ll(x2,a[1]),ll(x2,y2),ll(a[0],y2),ll(a[0],a[1])]};\n"
             "const onScr=f=>{const a=f.at||[0,0],x=400+a[0]/mpp(),y=300+a[1]/mpp();return x>=0&&x<=W&&y>=0&&y<=H&&[x,y]};\n"
-            "const map={triggerRepaint(){},getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
+            "const map={triggerRepaint(){},getZoom:()=>Z,getLayer:k=>k==='water'&&WATER,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
             " getContainer:()=>({clientWidth:W,clientHeight:H}),isSourceLoaded:k=>{if(SRC==='throw')throw new Error('no source');return k==='ov'?SRC:true},on:(e,f)=>{if(e==='sourcedata')LS.add(f)},off:(e,f)=>{if(e==='sourcedata')LS.delete(f)},\n"
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({_z:f._z,properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
@@ -28439,6 +28439,15 @@ for(const pid of ['035PUBLIC LAND','035NWR','035 PUBLIC ACCESS','035COUNTY','035
 for(const pid of ['035RAILROAD','035RR ROW','035 SOO LINE RR']){const [l,o]=tap([D(),PA(null,pid)]);
   t(pid+': hedged, owner Railroad (private)',PRIV(l)&&o.includes('Railroad (private)')&&!o.includes('right-of-way')&&!o.includes('class="rm"'))}
 for(const pid of ['035ROW PVT','035PRIVATE ROAD']){const [l]=tap([D(),PA(null,pid)]);t(pid+': hedged',PRIV(l))}
+{// MP2: a tap on a lake or river with no parcel: water is said, never "Treat it as private"; what isn't known is said as not known.
+ const wt=(k,...o)=>[{layer:{id:'water'},properties:{kind:k}},...o],go=hs=>{HITS=hs;return strip(landHtml(LAT0,LNG0))},W1='The map shows water here, but not who can use it.',NP='No public land here';
+ for(const k of ['lake','river','other',undefined]){const h=go(wt(k));t('water ('+k+'), no parcel: Water, check access and the rules, the shore needs permission',h.includes(W1)&&/Water/.test(h)&&/Check access and the rules for this water before you hunt/.test(h)&&/The shore can be private: ask the owner first\./.test(h)&&!h.includes(NP)&&!/Treat it as private/.test(h)&&!OPEN.test(h)&&LANDK==='unknown')}
+ for(const k of ['swimming_pool','fountain']){const h=go(wt(k));t(k+': not a water to hunt',h.includes(NP)&&!h.includes(W1))}
+ {const h=go([]);t('dry land: as before',h.includes(NP)&&h.includes('Treat it as private')&&!h.includes(W1))}
+ {const h=go(wt('lake',PA(null,'035000000009')));t('water in a private parcel: private',h.includes('Private land')&&!h.includes(W1))}
+ {const h=go(wt('lake',D()));t('water in DNR land: the DNR card',h.includes('DNR land')&&!h.includes(W1))}
+ {const w=wt('lake');w[0]._z=12;const h=go(w);t('only a coarser tile says water: its shore is simplified, so not yet',h.includes(NP)&&WATW)}WATW=false;
+ WATER=false;{const h=go(wt('lake'));t('a style without the water layer: as before',h.includes(NP)&&!WATW)}WATER=true}
 {HITS=[PA(null,'035RAILROAD')];const h=strip(landHtml(LAT0,LNG0));t('rail alone: Railroad card, no right-of-way',h.includes('Railroad (private)')&&!/right-of-way/i.test(h)&&!/open/i.test(h.split('Owner')[0]))}
 // The card and the owner block never contradict: an open line never sits above an owner block reading Private.
 for(const pid of ['035000000001','035UNKNOWN','035NEEDS PID','035GAP','035ISLAND','035MARSH','035 LEVEE','035STATE','035PUBLIC LAND','035RAILROAD','035ROW PVT','035DEEDED ROW','035WATER','999'])
@@ -28493,6 +28502,12 @@ for(const tt of [2,'2',5,7,'9'])for(const c of [null,'county']){const q=Object.a
   EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();landTok++;SRC=true;[...LS].forEach(f=>f());
   t('a newer tap drops the waiting draw',!EL.innerHTML.includes(HEDGE)&&!EL.innerHTML.includes('DNR land'));LS.clear();
   napiTap=async()=>{};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();t('source loaded: drawn at once',EL.innerHTML.includes(HEDGE)&&!LS.size);
+   // MP2: a tap on a lake before the base map's tile is in: the card is written again when it comes, once.
+   {const o={on:map.on,off:map.off,il:map.isSourceLoaded,mv:map.isMoving},RF=new Set(),h0=HITS;let B=false;globalThis.document={activeElement:null};map.on=(e,f)=>{if(e==='render')RF.add(f);else o.on(e,f)};map.off=(e,f)=>{RF.delete(f);o.off(e,f)};map.isSourceLoaded=k=>k==='base'?B:o.il(k);map.isMoving=()=>false;
+    HITS=[];EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();const h1=EL.innerHTML;HITS=[{layer:{id:'water'},properties:{kind:'lake'}}];[...RF].forEach(f=>f());const h2=EL.innerHTML;B=true;[...RF].forEach(f=>f());
+    t('a lake whose tile comes after the tap: said once it is in',h1.includes('No public land here')&&h2===h1&&EL.innerHTML.includes('The map shows water here')&&!RF.size);
+    HITS=[];B=false;EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();const c0=COUNTS.length;B=true;[...RF].forEach(f=>f());t('dry land: the same card, nothing counted twice',EL.innerHTML===h1&&COUNTS.length===c0&&!RF.size);
+    Object.assign(map,{on:o.on,off:o.off,isSourceLoaded:o.il,isMoving:o.mv});HITS=h0}
   NAPI.on=false;
   console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
 

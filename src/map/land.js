@@ -370,6 +370,13 @@ function ovRetile(){GEN++;if(map&&map.style){const s=map.getSource('ov');if(s&&s
 // IN3b: the land block failed (a bug or data it can't read): never an answer, and never the text it was still waiting with.
 const LANDBAD='<h3>Land here</h3><div class="lc"><p><b>The land here couldn’t be checked.</b></p><p class="sub">The map can’t tell what land this is or who owns it. Tap the spot again, or reload the map.</p></div>';
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
+// MP2: the map's own water under the tap (a lake, a river; not a pool). Only asked when no land layer and no parcel is there: open water has no tax parcel.
+// Only from a tile as fine as the land's (landFar): a coarser one's shore is simplified, so dry land could read as water. WATW: the base map's own tile isn't in
+// yet: the card says what holds without it, and landAt draws it once more when that tile comes.
+let WATW=false;
+const waterAt=p=>map.getLayer('water')?map.queryRenderedFeatures(p,{layers:['water']}):[],
+  baseLate=q=>{try{return q.some(landFar)||!map.isSourceLoaded('base')}catch(e){return false}},
+  onWater=p=>{const q=waterAt(p),w=q.some(f=>!landFar(f)&&!/^(swimming_pool|fountain)$/.test((f.properties||{}).kind));if(!w&&map.getLayer('water')&&baseLate(q))WATW=true;return w};
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -460,7 +467,7 @@ function landHtml(lat,lng){
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||dis||cls==='mfl-closed'?'private':'unknown';
   // No public layer and no parcel here: never reads as public.
-  if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
+  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
@@ -538,16 +545,17 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // still says "Looking up the owner…"), never for the phone's own place or a saved spot. left: a tap sends two lookups at most,
   // whichever run they come from; a parcel that needs none (public, or known already) doesn't count.
   // The wait (settle) comes once, before the first of the two is judged.
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2;
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2,wet=false;
   const unasked=()=>{if(!NAPI.on||!left||mine||quiet||tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid=pidAt(lat,lng);if(!pid||pid===PID0)return false;
     const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&String((f.properties||{}).pid)===pid&&landHere(f,lat,lng))};
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
-  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=false;OWNW=null}
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=false;OWNW=null}
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
+    if(WATW&&!wet){wet=true;landIdle(()=>late(),()=>!baseLate(waterAt(map.project([lng,lat]))))}
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
@@ -572,7 +580,7 @@ const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',st
 function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
-  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
   d.className=box?open?'open':stop||ask?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
     if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
