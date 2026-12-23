@@ -711,7 +711,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);calDraw(now);
+  openers(now);oldNote();calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -780,9 +780,6 @@ function openers(now){
     list=near.filter((r,i)=>i<room||r.open===now.iso),
     row=(name,notes,at)=>`<li class="r"><span>${esc(name)}${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`;
   const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
-  // The worker's copy of this page (sw.js putHome writes the day into it), over 30 days old: these dates may be out of date. The hours are not.
-  const kept=+$('card').dataset.kept||0,old=kept>0&&Date.now()-kept>30*864e5,kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
-  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this phone ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');
   $('opener').hidden=!list.length&&!on.length&&!zn;put('onh',on.length?'In season':list.length?'Opens next':'Seasons');$('oph').hidden=!on.length||!list.length;
   put('onlist',top.map(r=>{const x=r.longer,till=r.close===now.iso?'ends today':`to ${yr(r.close)}`;
     return row(r.season,[r.where&&esc(r.where),x&&`${esc(x.where.replace(/ only$/,''))}: to ${yr(x.close)}`,r.buck],till)}).join(''),1);
@@ -792,6 +789,10 @@ function openers(now){
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
 }
+// The worker's copy of this page (sw.js putHome writes the day into it), over 30 days old: these dates may be out of date. The hours are not.
+function oldNote(){
+  const kept=+$('card').dataset.kept||0,old=kept>0&&Date.now()-kept>30*864e5,kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
+  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this phone ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');}
 // IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
 // DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides: the state's border, the same zone on both]; the goose set does for ducks too. Points
 // are steps of 0.0001 degree. A spot's zone is the side it is on of the nearest line. All of it on the phone: nothing is sent or stored.
