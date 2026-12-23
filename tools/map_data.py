@@ -4499,7 +4499,7 @@ HAND_CLOSED = {"053": [{
 }], "019": [{
     "name": "Rock Dam County Park",
     "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
-    "page": "https://www.clarkcountywi.gov/forestry-parks", "checked": "2026-12-23",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
     "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_094fcf57beed40c9b1a38d2d10f41153.pdf",
     "map_date": "2019-01-01",
     "ring": [
@@ -4514,7 +4514,7 @@ HAND_CLOSED = {"053": [{
 }, {
     "name": "Sherwood County Park",
     "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
-    "page": "https://www.clarkcountywi.gov/forestry-parks", "checked": "2026-12-23",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
     "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_3f344e15b18246b0b62e3097d841e5bf.pdf",
     "map_date": "2019-01-01",
     "ring": [
@@ -4524,7 +4524,7 @@ HAND_CLOSED = {"053": [{
 }, {
     "name": "Snyder County Park",
     "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
-    "page": "https://www.clarkcountywi.gov/forestry-parks", "checked": "2026-12-23",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
     "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_05b51331217f4e16ade7863f42136c63.pdf",
     "map_date": "2019-01-01",
     "ring": [
@@ -4539,7 +4539,7 @@ HAND_CLOSED = {"053": [{
     ],
 }, {
     "name": "Winx Flowage", "rest": "No hunting of migratory birds (Clark County Code 28-81)",
-    "page": "https://www.clarkcountywi.gov/forestry-parks", "checked": "2026-12-23",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
     "source": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf",
     "map_date": "2026-12-23",
     "ring": [
@@ -4549,7 +4549,7 @@ HAND_CLOSED = {"053": [{
 }], "099": [{
     "name": "Big Falls County Park", "rest": "No hunting or trapping (Price County Code 398-27)",
     "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
-    "source": "http://www.co.price.wi.us/DocumentCenter/View/104", "map_date": "2024-09-17",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/104", "map_date": "2024-09-17",
     "ring": [
             (-90.63405, 45.40352), (-90.63399, 45.40317), (-90.63365, 45.40282), (-90.63260, 45.40210),
             (-90.63227, 45.40195), (-90.63188, 45.40147), (-90.63192, 45.40099), (-90.63285, 45.40052),
