@@ -190,7 +190,7 @@ function style(){
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
     // WL1: how early a water is named (the base map's own min_zoom: 7 the Great Lakes, 10 Lake Winnebago, 16 a pond), and the running waters whose names wait for zoom 12:
     // the base map tags them as rivers from zoom 9 like the Wisconsin River, so only the name tells them apart.
-    wmz=['coalesce',['get','min_zoom'],16],creek=['any',...[' Creek',' Brook',' Run',' Slough',' Coulee',' Ditch',' Branch'].map(w=>['in',w,['to-string',name]])],
+    wmz=['coalesce',['get','min_zoom'],16],creek=['all',['!',['in',' River',['to-string',name]]],['any',...[' Creek',' Brook',' Run',' Slough',' Coulee',' Ditch',' Branch'].map(w=>['in',w,['to-string',name]])]],
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6},
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});

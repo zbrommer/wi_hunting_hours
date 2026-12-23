@@ -14,7 +14,13 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 // (~100 m borders, countyAt) or a parcel is under it.
 const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
-const nearState=(lat,lng)=>!!map&&map.getZoom()<12&&borderKm(lat,lng,()=>true)<=EDGE_KM;
+// Just past the outlines (within EDGE_KM of a county's border) "outside" is said only when the land tiles could have shown a lot there: below z12 they may leave it out,
+// and later the spot's tile must have been read (OFF1's states). null = plainly outside; else what the card says instead. EDGEQ: the one check again by itself.
+let EDGEQ=false;
+function edgeSay(lat,lng){if(!map||borderKm(lat,lng,()=>true)>EDGE_KM)return null;
+  if(map.getZoom()<12)return '<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
+  if(!MAN||PLAIN)return null;const ed=edgeNoData(lat,lng,'');if(ed)return noDataHtml(ed[0],ed[1],true);
+  return !ovLoaded()||MAN.counties.some(c=>hasData(c)&&landState(c,lat,lng)==='wait'&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)?noDataHtml('','wait'):null}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
@@ -89,9 +95,8 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
-  // Close to the border and below z12 the tiles may leave out the lot that would say it is in Wisconsin (parcelUnder): zoom in, not "outside".
-  if(!inState(lat,lng)){const at=nearState(lat,lng),t=at?'At the state line':'Outside Wisconsin';box.innerHTML=(at?'<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>':'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
-    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});return}
+  if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
+    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&map.getZoom()>=12&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotView(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
