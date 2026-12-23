@@ -4273,7 +4273,11 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['Early waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted',"No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). Other hunting isn't closed by this area."],
   ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
-  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']];
+  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.'],
+  // LA3a: land trust places (data/closed-trust.json).
+  ['No hunting, the owner says','','no','No hunting here, the owner says.'],
+  ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
+  ['No hunting or trapping, the owner says; deer control by its permission','','no','No hunting or trapping here, the owner says. Deer are hunted only with its permission.']];
 t('ruled count',Object.keys(CZ_RULE).length===RULED.length);
 for(const [rest,closed,k,w] of RULED){const q={name:'X',entry:closed?'Y':undefined,rest,closed,auth:'https://docs.legis.wisconsin.gov/x'},c=closedCard(q);
   t('ruled '+rest+' '+c,closedState(q)===k&&c.includes(esc(w))&&c.includes('<b>Closed or restricted area: X</b>')===!!k&&c.includes('lc stop')===!!k&&c.includes('class="no"')===!!k&&!/Closed: |Restrictions: /.test(c)&&c.includes('href="https://docs.legis.wisconsin.gov/x"'));
@@ -10588,6 +10592,8 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
+    grantors = "const GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
+        (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")) + ";"
     for page in ("index.html", "questions/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
@@ -10595,6 +10601,7 @@ def check_site_deploy():
         t = re.sub(r"href=\\?\"https://[^\"]*\"", "", t)  # links built in script strings
         t = t.replace("const APPSTORE='https://apps.apple.com/", "")  # a link target (navigation isn't limited by the CSP)
         t = t.replace(' xmlns="http://www.topografix.com/GPX/1/1"', "")  # FT7: the backup file's XML namespace, a name that is never fetched
+        t = t.replace(grantors, "") if page == "map/index.html" else t   # LA3a: that one list, link targets only (check_la3a)
         used = set(re.findall(r"https?://([\w.-]+)", t)) - {"www.w3.org"}
         check(used <= hosts, f"CSP: dist/{page} loads from hosts the CSP doesn't allow: {sorted(used - hosts)}")
     # 404 page: served for every missing path, so absolute links; brand; no outside requests; not in the sitemap.
@@ -29608,12 +29615,18 @@ def check_la3a():
     # 5. The card, by the page's own landHtml and names code.
     check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
           "LA3a: build.py puts the land trusts in the page")
+    check(mp_src.count("GRANTORS") == 2 and "?GRANTORS.find(o=>" in mp_src and len(re.findall(r"\bgrantOwner\(", mp_src)) == 3
+          and mp_src.count('<a href="${esc(u)}" target="_blank" rel="noopener">The owner\'s hunting rules</a>') == 1
+          and re.search(r"\nconst GRANT_ON=(true|false);", mp_src)
+          and '    if not GRANT_LAND:\n        layers.pop("grant", None)\n    if "grant" in layers and layers["grant"].stat().st_size:' in
+          (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+          "LA3a: the land trusts' addresses are only ever a link's target (why the CSP check leaves that list out), and the card and the layer each have their switch")
     if not node:
         return
     names = [n for o in ow for x in o["names"] for n in (x, "The " + x.title() + ", Inc.", x + "ANCY INC")] + [
         "Ice Age Park & Trail Foundation, Inc", "NATURE CONSERVANCY, THE", "SMITH NATURE CONSERVANCY", "CONSERVANCY", "", "WAUKESHA COUNTY LAND CONSERVANCY",
         "BUTTE DES MORTS CONSERVATION CLUB", "CONSERVATION FUND", "MADISON AUDUBON SOCIETY", "DOOR COUNTY", "LAND TRUST", "THE", "__proto__"]
-    js = _pl4_pre(mp_src) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
+    js = re.sub(r"\nconst GRANT_ON=(true|false);", "\nlet GRANT_ON=true;", _pl4_pre(mp_src)) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
 let ASKED=0;globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};
 const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner's hunting rules<\/a>/,
   WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.";
@@ -29641,6 +29654,7 @@ for(const x of [D(),hit('cfl',{name:'F'}),hit('fed',{name:'R',agency:'USFWS'}),h
 for(const [k,c] of Object.entries(CZ_RULE).filter(([k])=>/the owner says/.test(k))){fresh();say(['THE NATURE CONSERVANCY']);const q={name:'Bratt Woods',rest:k.split('|')[0]},l=card0([hit('closed',q),PA('exempt'),GR])[0];
   t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T)&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!l.includes('Restrictions:'))}
 t('three closed texts',Object.keys(CZ_RULE).filter(k=>/the owner says/.test(k)).length===3);
+fresh();GRANT_ON=false;t('switched off: private land as before',card0()[0]===card0([PA('exempt')])[0]&&card0()[0].includes('Private land'));GRANT_ON=true;
 t('the card asks for nothing',ASKED===0&&!COUNTS.length);
 console.log(JSON.stringify([r,FOUND]));"""
     rc, so, se = node_many(node, [js])[0]

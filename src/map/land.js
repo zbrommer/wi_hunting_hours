@@ -410,8 +410,10 @@ const waterAt=p=>map.getLayer('water')?map.queryRenderedFeatures(p,{layers:['wat
 // was read in the last 13 months. No name (removed, blank, redacted, not looked up, lookup failed, names off) and any other name: the same card, no link.
 function grantOwner(pid){const n=nameOf(pid),s=String(n&&n[0]||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').split(' ').filter(w=>w&&w!=='THE'&&w!=='AND').join(' ');
   return s?GRANTORS.find(o=>o[0].some(x=>s.startsWith(x)))||null:null}
+// The switch: false and that land reads "Private land" again, with no map build (docs/land-map.md, State grant land).
+const GRANT_ON=true;
 // under = every parcel under the tap: all must be tax-exempt tax parcels, and for the link all of one owner. cz: in a closed area no link either.
-const grantHere=(q,under)=>q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
+const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
 function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
   return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
     u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}

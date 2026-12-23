@@ -121,6 +121,7 @@ DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_
 FRESH = {"vpa": (15, 90), "closed": (60, 200), "fws": (1, 8), "grant": (300, 600)}
 JOIN = {"fws": "closed"}   # read as its own file, drawn as part of this layer
 OPTIONAL = {*JOIN, "grant"}   # a county without a copy builds without it (dnr_layers warns): its land then reads as before
+GRANT_LAND = True   # LA3a, the switch: False leaves the grant layer out of every county's tiles (docs/land-map.md, State grant land)
 FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting",
                "grant": "state grant land"}
 # Zoom ranges of the overlay tiles. Land layers from z7 (the map's minZoom is 7.5, so land shows at every zoom, QA M1/M12);
@@ -6797,6 +6798,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 print(w)
             if multi:   # the assemble job prints the run's totals (print_lines)
                 lines.append({"k": f"trim-{name}", **tst})
+    if not GRANT_LAND:
+        layers.pop("grant", None)
     if "grant" in layers and layers["grant"].stat().st_size:   # LA3a: tax-exempt parcels only, or not at all
         try:
             if trim_selftest(work) is not True:

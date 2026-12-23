@@ -332,6 +332,8 @@ It is a `stopCard`, counted as `private` like the card it replaces (`priv` stays
 
 **The link** shows only when the page already has the parcel's owner name from the names API and it is one of the twelve land trusts in `data/grant-owners.json` (`GRANTORS`, `grantOwner`: the first owner name starts with one of the trust's spellings), for every parcel under the tap, up to 13 months after we read the trust's page (`until`). The card never asks for a name. A parcel that is removed, blank, redacted or a decoy, whose lookup failed or wasn't made, or whose names are off shows the very same card without the link, and so does any owner not on the list. The build and the tiles know nothing about either. Rule and reasons: `docs/names-api.md` (Client: the state grant card).
 
+**Switches:** `GRANT_ON` in `src/map/land.js`: `false` and a site deploy turn the card off on the website at once, whatever the tiles hold. The iOS app carries its own copy of the page, so for app versions that have this card use `GRANT_LAND` in `tools/map_data.py`: `False` and a map build leave the layer out of every county's tiles. With either, that land reads "Private land" again. The closed places below don't follow it: take a place out of `data/closed-trust.json` and run a map build.
+
 **Closed places** (`data/closed-trust.json`): 35 places a land trust closes read "Closed or restricted area: <place>" first, with "No hunting here, the owner says." (Terrell's Island: "The owner allows hunting only from a boat or the water."; Faville Grove: "Deer are hunted only with its permission."). There and in any other closed area the grant card below has no link. Test: `check_la3a`.
 
 ## Tap panel: DNR land card
