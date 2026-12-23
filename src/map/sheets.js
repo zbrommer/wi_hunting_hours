@@ -36,14 +36,16 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // in the card and its buttons stay at its bottom, so both always show. That height never ends in the middle of a line: where one of the card's rows would be cut, the card is up to
 // 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size). On a phone on its side
 // the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
-function peekRows(p){return p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')}
+// The land's first line is never one of them: the card doesn't end over that one (golow).
+function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
+// The lines of the land's answer, as they stand on the screen.
+function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
 // Where the first line of the land's answer ends, in px from the top of the screen.
-function lineOne(){const l=$('lead'),a=l&&[...l.querySelectorAll('.lc p')].find(x=>!x.classList.contains('vh'))||l;if(!a)return 0;const g=document.createRange();g.selectNodeContents(a);
-  const q=[...g.getClientRects()].filter(x=>x.width>2&&x.height>2);return q.length?Math.min(...q.map(x=>x.bottom)):0}
-let PEEKX=0,TOP0=false;
+function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
+let PEEKX=0,PEEKH=0,TOP0=false;
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',v+(wide?'':'px')),p=$('panel'),g=p.querySelector('.go1'),
     edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
-  if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
+  PEEKH=h;if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
   // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,H-tb-8-h));set(h+PEEKX)}if(i)return}
@@ -51,6 +53,12 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
   const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);
   if(PEEKX)set(h+PEEKX)}
+// The "Spot saved" box stands over the buttons, unless it would then cover the land's first line at the card's first height, or push the buttons out of
+// sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
+// (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
+function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
+  const a=document.activeElement,y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(g.scrollHeight>g.clientHeight+1||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6){g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})}else if(!anew)return;
+  fitSheet()}
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
