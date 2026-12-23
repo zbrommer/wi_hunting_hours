@@ -893,7 +893,8 @@ function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
     `<p class="sub">Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}.</p><p class="sub">${REMOVAL_SHORT}</p>`+
     `<details class="rmhow"><summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>`):'')}
 // A spot in a county without land data (n = its name; '' in the ~100 m shore gaps of the county outlines). Never "No public land".
-const outsideHtml=n=>`<h3>Land here</h3><div class="lc"><p><b>${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps.</b></p><p class="sub">${PAL}</p></div>`;
+const outsideTxt=n=>`${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps.`;
+const outsideHtml=n=>`<h3>Land here</h3><div class="lc"><p><b>${outsideTxt(n)}</b></p><p class="sub">${PAL}</p></div>`;
 // Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.
 function removalHref(pid,county){return 'mailto:'+REMOVAL_EMAIL+'?subject='+encodeURIComponent(`Name removal request: parcel ${pid}`)+
   '&body='+encodeURIComponent(`Please remove the owner name shown for parcel ${pid} in ${county} County on wishootinghours.com.`)}
