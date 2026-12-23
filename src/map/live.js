@@ -112,7 +112,7 @@ function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.p
 // A map made while following (Try again) opens at its own view: the first step jumps to the dot, zoom 13 or closer (GOJ).
 function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;if(FOL)GOJ=true;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
-  map.on('move',()=>{meSize();mePoint();goLine();meaDraw()});map.on('moveend',()=>{northUp();lblSpin()});map.on('idle',folSay)}
+  map.on('move',()=>{meSize();mePoint();goLine();meaDraw();windTurn()});windTurn();map.on('moveend',()=>{northUp();lblSpin()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
 // nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
