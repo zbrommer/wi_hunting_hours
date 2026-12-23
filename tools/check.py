@@ -29358,6 +29358,115 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
 
 timed(check_mw2)
 
+
+SPD2_MUTANTS = {
+    "the map waits for the check, as before": ("  RANGE=!!MAN.fresh;", "  RANGE=!!MAN.fresh&&await probeRange();"),
+    "the check reads a file the view doesn't need": ("  return [v&&v[2]<(l?l.max+1:0)?lo:f,lo,", "  return [on[0].overlays,lo,"),
+    "a saved county's file is asked for": ("c&&!PACKS.has(c.overlays)?c.overlays:''", "c?c.overlays:''"),
+    "a lost signal counts as no parts": ("if(await askPlain()&&!over())", "if(!over())"),
+    "one bad file counts as no parts": ("if(await askPiece(pieceFile(v,f))||over())return;return noPieces()", "return noPieces()"),
+    "the check is made once": ("for(let i=0;!over();i++){", "for(let i=0;!over()&&i<1;i++){"),
+    "the fallback never comes": ("return;return noPieces()", "return"),
+    "tiles that came don't end the check": ("if(!PACKS.has(f))PIECED=true", ""),
+    "statewide tiles that came don't end the check": ("clearTimeout(to));PIECED=true;", "clearTimeout(to));"),
+    "a hanging read is never given up": ("return within(p,PIECE.ms)", "return within(p,6e6)"),
+    "the check runs without a signal": ("if(onLine()&&!document.hidden){", "if(!document.hidden){"),
+    "the check runs in the background": ("if(onLine()&&!document.hidden){", "if(onLine()){"),
+    "an older check goes on": ("over=()=>PIECED||g!==PIECEG", "over=()=>PIECED"),
+    "a failed read is kept": ("p.catch(e=>reopen(f,pm,e));return within(p,", "p.catch(()=>{});return within(p,"),
+    "the tiles aren't asked for again": ("LOST.clear();lostDraw();retile();", "LOST.clear();lostDraw();"),
+    "saved counties are not enough": ("  if(names.length){const t=", "  if(false){const t="),
+    "a slow phone's county is downloaded again": ("  if(SLOWALL||SLOWC.size){say(slowMsg(on", "  if(false){say(slowMsg(on"),
+    "the first county instead of the one in view": ("on.find(c=>c.name===n)||on[0],true", "on[0],true"),
+    "a second download beside a Save": ("while(SAVING)await", "while(false)await"),
+    "a failed download offers no way on": ("$('retry').hidden=ok}}", "}}"),
+    "Try again makes a second map": ("if(NOPIECE&&map&&!PLAIN)return wholeCounty();", ""),
+    "Topo stays pressed on Map": ("if(st){if(!styleOn()){", "if(st){if(false){"),
+}
+
+
+def _spd2_js(src):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import layers_s3
+    arch = base64.b64encode(layers_s3.pmtiles_one(bytes([26, 0]), 1, {"name": "t"})).decode()
+    lib = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8")
+    pcs = src[src.index("const PIECE={"):src.index("// ---- the end of the check ----")] if "const PIECE={" in src else "const PIECE={};let NOPIECE=false,PIECEG=0,PIECED=false;\n"
+    st = src[src.index("async function start(){"):]
+    seg = st[st.index("  RANGE="):st.index("  catch(err){say('This device can")]
+    return ("0;\n" + lib + "\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + r"""
+globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));const sleep=ms=>new Promise(f=>setTimeout(f,ms));
+const PZ=12,DATA='https://x.test/map/data/',EL={},$=k=>EL[k]||(EL[k]={textContent:'',hidden:true}),say=t=>{$('mstat').textContent=t},MST=$('mstat');console.warn=console.error=()=>{};
+let map=null,PLAIN=false,SAVING=false,DEMSAID='',DEMSB='',DEMNK='',DEMLATE=false,DEMGEN=0,APEND=0,ONL=true,PLAINS=0,MAPS=0,VGPS=false,HASHV=null,TOPO='map',STY=0,VIEW=null,SAVES=[],SAVEOK=true,SAVET=0,C0=null;const document={hidden:false},onLine=()=>ONL;
+const location={protocol:'https:',hash:'',pathname:'/map/',search:''},LSV=new Map();globalThis.localStorage={getItem:k=>k==='wiMapView'&&VIEW?JSON.stringify(VIEW):LSV.has(k)?LSV.get(k):null,setItem:(k,v)=>LSV.set(k,String(v))};
+const CSEEN=new Set(),MAPZ={},landRedraw=()=>{},drawSave=()=>{},drawStyles=()=>{},topoMark=()=>{},demNote=(t,k)=>{say(t);DEMSAID=t;DEMNK=k},pickNote=()=>'',DEM_FAIL={norange:'Topo didn’t load.'},styleOn=()=>TOPO==='topo'&&RANGE,demRestyle=()=>{STY++},style=()=>({}),plainMap=()=>{PLAINS++},demFetch=()=>{throw 0};
+const LOST=new Map(),lostDraw=()=>{},lostTile=(p,ac)=>wiTile(p,ac);
+// The site: every request in order. MODE for parts: ok, whole (200, the whole file), refuse (rejected, as the iPhone app would see it), hang; GAP: nothing at all gets through; BAD: files with a 403.
+let REQ=[],MODE='ok',GAP=false,HOLD=0;const BAD=new Set(),n=f=>REQ.filter(x=>x===f).length;
+globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await sleep(HOLD);
+  if(GAP)throw new TypeError('Failed to fetch');if(!m)return new Response('{}',{status:200});if(BAD.has(f))return new Response('',{status:403});
+  if(MODE==='refuse')throw new TypeError('Load failed');if(MODE==='hang'&&!OKF.has(f))return new Promise(()=>{});
+  if(MODE==='whole')return new Response(ARCH,{status:200,headers:{'content-length':'9000000'}});return new Response(ARCH.slice(+m[1],+m[2]+1),{status:206})};const OKF=new Set();
+""" + src[src.index("let MAN=null,DB=null"):src.index("function retile(")] + "\n" + r"""
+const J={fips:'053',name:'Jackson',base:'bJ',overlays:'oJ',bbox:[-91.2,44.04,-90.27,44.62]},D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},K={fips:'079',name:'Milwaukee',base:'bK',overlays:'oK',bbox:[-88.1,42.8,-87.8,43.2]};
+const countyAt=(la,lo)=>([J,D,K].find(c=>lo>c.bbox[0]&&lo<c.bbox[2]&&la>c.bbox[1]&&la<c.bbox[3])||{}).name||'';
+let TILES=[];const ask=()=>{const c=map.getCenter(),z=Math.floor(map.z),N=2**z,x=Math.floor((c.lng+180)/360*N),s=Math.sin(c.lat*Math.PI/180),y=Math.floor((.5-Math.log((1+s)/(1-s))/(4*Math.PI))*N);for(const k of ['base','ov'])TILES.push(map.f({url:`wi://${k}/${z}/${x}/${y}?g=${GEN}`},new AbortController()).then(r=>[k,GEN,r.data.length],()=>[k,GEN,'err']))};
+let PROTO=null;const maplibregl={addProtocol:(k,f)=>{PROTO=f},Map:class{constructor(o){MAPS++;this.f=PROTO;this.c=o.center||[-90.7,44.3];this.z=o.zoom||11.05;map=this;ask()}getCenter(){return {lng:this.c[0],lat:this.c[1]}}getZoom(){return this.z}getSource(){return null}}};
+const retile=()=>{GEN++;ask()};
+async function saveCounty(c,auto){SAVES.push(c.name+auto);say('Downloading the '+c.name+' County map: 0%');if(SAVET)await sleep(SAVET);if(SAVEOK){PACKS.set(c.base,pack());PACKS.set(c.overlays,pack());say(c.name+' saved.');retile()}else say('Couldn’t download the '+c.name+' County map.');return SAVEOK}
+const pack=()=>new pmtiles.PMTiles(new pmtiles.FileSource({name:'p',slice:(a,b)=>({arrayBuffer:async()=>ARCH.slice(a,b).buffer})}));
+""" + pcs + "\nasync function opening(have,late,part){const w=-93,s=42,e=-86,n=47;let map;\n" + seg.replace("const location", "") + "  catch(e){throw e}}\n"
+            "async function start(){" + re.search(r"async function start\(\)\{(.*?)plainEnd\(\);", src).group(1) + "await opening(MAN.counties,[],[])}\n" + r"""
+const O={},T=(k,v)=>{O[k]=!!v},history={replaceState(){}};
+const reset=(v,o={})=>{++PIECEG;PIECED=false;NOPIECE=false;MAN={fresh:true,low:{base:'lowB',overlays:'lowO',max:9},files:Object.fromEntries(['bJ','oJ','bD','oD','bK','oK','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[J,D,K],...o};RANGE=false;GEN=0;PACKS.clear();REMOTE.clear();SLOWC.clear();SLOWALL=false;LOWBAD=0;REQ=[];MODE='ok';GAP=false;HOLD=0;BAD.clear();OKF.clear();ONL=true;document.hidden=false;
+  VIEW=v;map=null;MAPS=0;PLAINS=0;SAVES=[];SAVEOK=true;SAVET=0;SAVING=false;TOPO='map';STY=0;DEMSAID=DEMSB=DEMNK='';OFFLEAD='';OFFCN=null;TILES=[];for(const k in EL)Object.assign(EL[k],{textContent:'',hidden:true});PIECE.ms=60;PIECE.gap=[25]};
+const MKE=[-87.95,43.05,12.4],DANE=[-89.4,43.07,12.4],go=()=>start(),idle=ms=>sleep(ms||140);
+(async()=>{
+  reset(MKE);HOLD=40;{const p=go();await sleep(15);T('the first tiles are asked for while the check is still unanswered',MAPS===1&&n('bK')===1);T('the check reads the start of a file the view needs, once',n('oK')===1&&n('oJ')===0);await p;await idle(200);T('parts work: streaming, nothing downloaded, nothing said',RANGE===true&&!SAVES.length&&MST.textContent===''&&!NOPIECE&&n('manifest.json')===0);T('parts work: no read beyond the tiles’ own (a start and a tile per file)',REQ.length===4)}
+  reset([-89,44.5,8]);await go();await idle();T('zoomed out: the statewide file',n('oJ')===0&&n('lowO')===2&&RANGE===true);
+  reset(null);await go();await idle();T('no view kept: the first county, where the map opens',n('oJ')===2&&n('oK')===0&&REQ.length===4);
+  for(const [m,w,pr] of [['whole','a server that sends whole files','https:'],['refuse','reads refused in the iPhone app','capacitor:'],['hang','reads that never answer','https:']]){reset(DANE);location.protocol=pr;MODE=m;await go();T(w+': the map is made at once',MAPS===1);await idle(320);location.protocol='https:';
+    T(w+': caught, the county in view downloaded whole, once',RANGE===false&&NOPIECE&&SAVES.join()==='Danetrue'&&MST.textContent==='Dane saved.'&&$('retry').hidden===true&&MAPS===1);const l=await Promise.all(TILES.slice(-2));T(w+': its tiles are drawn from the download',l.every(x=>x[2]>0))}
+  reset(DANE);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();await idle(200);T('no parts, a county saved: it is used and said, the one in view named, nothing downloaded',!SAVES.length&&RANGE===false&&/Dane County isn’t downloaded/.test(MST.textContent)&&OFFLEAD===MST.textContent&&GEN>0);
+  reset([-90.7,44.3,12.4]);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();T('a saved county in view: its land file isn’t asked for',n('oJ')===0&&n('lowO')===1);await idle(200);T('... and its saved line is there',/^Showing your saved Jackson/.test(MST.textContent)&&!SAVES.length);
+  reset(DANE);GAP=true;await go();await idle(200);T('a lost signal is not a server without parts: streaming goes on, nothing downloaded',RANGE===true&&!NOPIECE&&!SAVES.length&&n('manifest.json')>=1);{const c=n('manifest.json');GAP=false;await idle(120);const d=REQ.length;await idle(120);T('the signal back: a part comes, and the check ends',RANGE===true&&PIECED&&REQ.length===d&&n('manifest.json')<=c+1)}
+  reset(DANE);GAP=true;await go();await idle(120);GAP=false;MODE='refuse';await idle(250);T('the signal back, but no parts: caught then',NOPIECE&&SAVES.join()==='Danetrue');
+  reset(DANE);BAD.add('oD');await go();await idle(200);T('one bad file: every other county still streams',RANGE===true&&!SAVES.length&&!NOPIECE);{BAD.clear();TILES=[];ask();T('one bad file: read again later, not kept as failed',(await Promise.all(TILES))[1][2]>0)}
+  reset(DANE);MODE='hang';OKF.add('bD');await go();await idle(260);T('a slow line, but a tile came: not a server without parts',RANGE===true&&!SAVES.length);
+  reset([-89,44.5,8]);MODE='hang';OKF.add('lowB');await go();await idle(260);T('... nor when it came from the statewide file',RANGE===true&&!SAVES.length);
+  reset(DANE,{fresh:false});await go();await idle();T('opened offline, nothing saved: nothing asked, said, Try again and the plain map',!REQ.length&&/^You’re offline/.test(MST.textContent)&&PLAINS===1&&MAPS===0&&$('retry').hidden===false);
+  reset([-90.7,44.3,12.4],{fresh:false});PACKS.set('bJ',pack());PACKS.set('oJ',pack());await go();await idle();T('opened offline with a saved county: nothing asked, its line',!REQ.length&&RANGE===false&&/^Offline: showing your saved Jackson/.test(MST.textContent)&&MAPS===1);
+  reset(DANE);ONL=false;await go();{const c=n('manifest.json');await idle(120);T('no signal: the check waits',c===0&&n('manifest.json')===0)}
+  reset(DANE);document.hidden=true;MODE='whole';await go();await idle(120);T('in the background: the check waits',n('manifest.json')===0&&!SAVES.length);document.hidden=false;await idle(200);T('... and is made when the page is back',SAVES.length===1);
+  for(const all of [false,true]){reset(DANE);if(all)SLOWALL=true;else SLOWC.add('025');MODE='whole';await go();await idle(200);T('a phone too slow to hand over what is saved'+(all?' or to list it':'')+': said, not downloaded',!SAVES.length&&NOPIECE&&/couldn’t be opened/.test(MST.textContent))}
+  reset(DANE);MODE='whole';SAVEOK=false;await go();await idle(200);T('the download fails: said, with Try again',/^Couldn’t download/.test(MST.textContent)&&$('retry').hidden===false&&!SAVING);SAVEOK=true;await start();T('Try again: the download again, on the same map',SAVES.length===2&&MAPS===1&&$('retry').hidden===true&&MST.textContent==='Dane saved.');
+  reset(DANE);MODE='whole';SAVING=true;await go();await idle(250);T('a Save is running: no second download beside it',NOPIECE&&!SAVES.length);SAVING=false;PACKS.set('bD',pack());PACKS.set('oD',pack());await idle(400);T('... and what it saved is used',!SAVES.length&&/^Showing your saved Dane/.test(MST.textContent));
+  reset(DANE);MODE='whole';HOLD=30;await go();++PIECEG;await idle(250);T('a check from an earlier opening changes nothing',RANGE===true&&!SAVES.length);
+  reset(DANE);MODE='whole';TOPO='topo';await go();SAVET=30;await idle(250);T('Topo was on: back to Map, its note kept for after the download',STY===1&&DEMSAID==='Topo didn’t load.'&&DEMLATE===true);
+  console.log(JSON.stringify(O));process.exit(0)})();""")
+
+
+def check_spd2():
+    """SPD2: the map is made without waiting for the range check; the check still catches a connection that gives no parts of files. The real start() lines from RANGE to the map,
+    pieces.js, the real wiTile and the vendored pmtiles run in Node against a fake site."""
+    st = mp_src[mp_src.index("async function start(){"):]
+    seg = st[st.index("  RANGE=!!MAN.fresh;"):st.index("new maplibregl.Map(")]
+    check("await" not in seg and seg.index("pieceCheck(view)") > seg.index("if(!RANGE&&!PACKS.size)"), "SPD2: start() waits for something between the saved counties and the map")
+    pcs = mp_src[mp_src.index("const PIECE={"):mp_src.index("// ---- the end of the check ----")]
+    check(not re.search(r"countEv|goatcounter|localStorage|show\(|landAt\(", pcs), "SPD2: the check counts, stores and shows no spot")
+    if not node:
+        check(False, "SPD2: Node is needed")
+        return
+    check(all(mp_src.count(a) == 1 for a, _ in SPD2_MUTANTS.values()), f"SPD2: a mutant's text is gone: {[k for k, (a, _) in SPD2_MUTANTS.items() if mp_src.count(a) != 1]}")
+    red = []
+    for rc, so, se in node_many(node, [_spd2_js(mp_src)] + [_spd2_js(mp_src.replace(a, b)) for a, b in SPD2_MUTANTS.values()]):
+        got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
+        red.append([k for k, v in got.items() if not v] if len(got) >= 40 or rc else [f"{len(got)} cases, fewer than 40"])
+    check(not red[0], f"SPD2: {red[0]}")
+    check(all(r and r[0] != "ran" for r in red[1:]), f"SPD2: a broken copy passes or doesn't run: {[(k, r[:2]) for k, r in zip(SPD2_MUTANTS, red[1:]) if not r or r[0] == 'ran']}")
+
+
+timed(check_spd2)
+
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""
 // 1. DNR + state / county forest: unchanged. County / federal: the DNR card without its open line.

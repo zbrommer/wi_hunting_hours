@@ -183,8 +183,9 @@ function streamed(url,part){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s|
     return part==='land'&&FIRST&&BASEN&&n>16384?baseUp.then(go):go()};return pm}
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),partOf(f)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
+// PIECED: a part of a file came from our server on this open (wiTile, pieceCheck in pieces.js).
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
-let PROBEWHY='';
+let PROBEWHY='',PIECED=false;
 async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
   catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
@@ -197,8 +198,8 @@ function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm
 // OFF1c: the map opened with a fresh manifest but without range reads (RANGE false: the probe failed in a signal gap, or
 // the host has none), so only downloaded counties show. When the browser says the connection is back, the probe runs
 // again (reprobe, one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
-// (a reload streams every county). RANGE itself is only set by start(): the Save paths, the status lines and Topo's
-// source were all built for the answer it got. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
+// (a reload streams every county). RANGE is set by start() (a fresh manifest: the map opens as if parts of files work, SPD2) and turned off by
+// noPieces (pieces.js) when they don't, never turned on later: the Save paths, the status lines and Topo's source were all built without it. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
 // On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
 // The first request after a reconnect often fails, and no second online event comes: the probe also runs after a map
 // move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
@@ -293,13 +294,13 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
-    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
+    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));PIECED=true;
     return {data:r&&r.data?new Uint8Array(r.data):new Uint8Array(0)}}
     catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;LOWBAD=Date.now()}
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}
+    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if(!PACKS.has(f))PIECED=true}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
