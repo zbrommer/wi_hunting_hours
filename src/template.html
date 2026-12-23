@@ -99,6 +99,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .find{position:relative}
 .qrow{display:flex;gap:8px}.qrow #q{flex:1}.qrow .btn{white-space:nowrap}
 #q{width:100%;font:17px/1.5 var(--sans);min-height:52px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink)}
+#q::placeholder{line-height:1.5;overflow:visible}
 .sugg{display:grid;gap:4px;margin-top:6px}.sugg:empty{display:none}
 .sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:none;display:flex;justify-content:space-between;gap:10px}
 .sugg button span{color:var(--mute);font-size:15px;white-space:nowrap}
@@ -176,7 +177,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 /* Returning visitors locate with Here, in the row above; its small line says "Use my location" */
 .spotbox:not(.first) #loc,#loc svg{display:none}.first #loc svg{display:block;flex:none}
 .exlbl{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--sel);font-size:15px;font-weight:600}
-.example .times b,#rows.example td,.example .opl,.example #onlist small{color:var(--mute)}h2+.exlbl{margin:10px 0 4px}.example .bar{opacity:.45}#rows.example tr.sel td{background:none;font-weight:400}
+.example .times b,#rows.example td,.example .opl,.example #onlist small{color:var(--mute)}.exs{margin-top:4px;font-size:15px;font-weight:600;color:var(--mute)}#onbox:not([hidden])+div .exs{display:none}.example .bar{opacity:.45}#rows.example tr.sel td{background:none;font-weight:400}
 /* Times card */
 .day{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .nv{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:var(--sel);display:grid;place-items:center;padding:0}
@@ -214,7 +215,7 @@ th{font-weight:500;font-size:13px;color:var(--mute);text-align:right;padding:4px
 td{padding:0 8px;height:44px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}td small{font-size:13px;color:var(--mute)}td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
 /* fitRows() adds these only while the table is wider than its card */
-.w1 th,.w1 td{padding:0 4px}.w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w2 td{white-space:normal}.w3 td:first-child{overflow-wrap:anywhere}.w3 td span{white-space:normal}
+.w1 th,.w1 td{padding:0 4px}.w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w2 td{white-space:normal}.w3 td{font-size:calc(var(--fit)*17px)}.w3 th,.w3 td small{font-size:calc(var(--fit)*13px)}
 td button{border:0;background:none;padding:0;width:100%;min-height:44px;text-align:left;line-height:1.3;font-weight:inherit}
 #rows tr{cursor:pointer}@media(hover:hover){#rows tr:hover td{background:var(--sel)}}
 tr.sel td{background:var(--sel);font-weight:600}tr.sel td:first-child{border-radius:8px 0 0 8px}tr.sel td:last-child{border-radius:0 8px 8px 0}
@@ -251,12 +252,12 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
    Notify me, and a 4px rail across the legal window. The words carry the phase; only the last 30 minutes change color. */
 .topbar{position:sticky;top:0;z-index:10;background:var(--night);color:#fff}
 .tb-in{padding-top:8px;padding-bottom:8px;gap:8px 14px;min-height:64px}
-.tb-text{flex:1 1 170px;display:flex;flex-direction:column}
+.tb-text{flex:1 1 170px;min-width:min-content;display:flex;flex-direction:column}
 .tb-row{display:flex;align-items:center;gap:14px}
-.tb-l{flex:1;display:flex;flex-direction:column}
+.tb-l{flex:1 0 auto;display:flex;flex-direction:column}
 .tb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 /* Every piece stays one line in any font (the apps use wider system fonts): tbFit() picks the short label / caption when
-   the full one doesn't fit, then fitMain() shrinks the countdown or drops the target time. Keeps the bar (~68px) under the 100px scroll padding. */
+   the full one doesn't fit, shrinks the countdown or drops the target time. Keeps the bar (~68px) under the 100px scroll padding. */
 #tblbl{font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap;overflow:hidden}
 #tbr.off{display:none}
 #tbmain{display:block;font:700 calc(var(--fit,1)*32px)/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -265,7 +266,7 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
 #tbtime u{margin:0 0 0 2px;font-size:.6em}
 #tbcap{display:block;font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap}
 .topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
-.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:calc(var(--fit,1)*22px);line-height:1.25}
+.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:22px;line-height:1.25;white-space:normal}.topbar.ask .tb-l{flex:1}
 .tbgo{display:none;flex:none;width:44px;height:44px;place-items:center;font:700 22px/1 var(--sans);color:var(--flare)}
 .topbar.ask .tbgo{display:grid}
 .tbrail{position:relative;height:4px;background:rgba(255,255,255,.14)}
@@ -283,13 +284,13 @@ html{scroll-padding-top:100px}
 .app .hd{padding-top:env(safe-area-inset-top)}.app .topbar{top:env(safe-area-inset-top)}
 .app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--head)}
 html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
-/* Large text on a small phone (fitMain): the strip scrolls away, and its notes show at the bottom of the screen instead */
+/* Large text on a small phone (tbFit): the strip scrolls away, and its notes show at the bottom of the screen instead */
 .topbar[data-tall]{position:relative;top:0}.topbar[data-tall] #tbnote{position:fixed;z-index:20;top:auto;bottom:0}
 @media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .25s,width .25s}#tbfill{transition:width .25s}.spotbox.open .controls,.setcard{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
 /* Computer: two columns, so the times, the zone map and the 14-day table share the screen; the strip no longer needs to stick */
 @media(min-width:900px){
 .hd>div{min-height:64px}.logo{font-size:22px}.logo i{display:inline}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
-.topbar,.app .topbar{position:static}.tb-l{flex:none}.tb-r{margin-left:32px;align-items:flex-start;text-align:left}.ntf{padding:0 20px}
+.topbar,.app .topbar{position:static}.tb-l,.topbar.ask .tb-l{flex:none}.tb-r{margin-left:32px;align-items:flex-start;text-align:left}.ntf{padding:0 20px}
 html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-area-inset-top))}
 #tbnote{position:fixed;z-index:20;top:auto;bottom:24px;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(640px,calc(100vw - 32px));padding:12px 18px;border:0;border-radius:10px}
 .spot h1{flex:0 1 auto;font-size:22px}.first .spot h1{font-size:32px}.lg{display:inline}
@@ -416,14 +417,13 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
   <p class="nt teal" id="teal" hidden></p>
 </section>
 <section class="card" id="opener" aria-label="Seasons" hidden>
-  <p class="exlbl" hidden></p>
-  <div class="two"><div id="onbox" hidden><h2>Seasons open now</h2><ul class="opl" id="onlist"></ul></div><div><h2 id="oph"></h2><ul class="opl" id="oplist"></ul></div></div>
+  <div class="two"><div id="onbox" hidden><h2>Seasons open now</h2><p class="exs" hidden></p><ul class="opl" id="onlist"></ul></div><div><h2 id="oph"></h2><p class="exs" hidden></p><ul class="opl" id="oplist"></ul></div></div>
   <p class="opsrc nt" id="opsrc"></p>
 </section>
 <div class="side">
 <section class="card zcard" id="zcard" aria-labelledby="zname"><div class="minimap zmap" id="zmap" role="img"></div><div><h2 id="zname"></h2><p class="nt" id="ztxt"></p></div></section>
 <section class="card" aria-labelledby="t14"><h2 id="t14">Shooting hours: next 14 days</h2>
-<p class="exlbl" hidden></p>
+<p class="exs" hidden></p>
 <table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table></section>
 </div>
 <div class="adds">
@@ -437,7 +437,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 <div class="ft">
 <div>
 <p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__ Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
-<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a&nbsp;problem:&nbsp;<a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </div>
 <!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
      FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
@@ -536,15 +536,15 @@ function renderZones(){
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
 function showFirst(){
   $('spotbox').classList.toggle('first',first);for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);
-  // The example is named in every card that shows it: times, seasons (the example's area) and the 14-day table.
-  for(const e of document.querySelectorAll('.exlbl')){e.hidden=!first;if(first)e.textContent=`Example: ${exName()}. Set your spot above to see your hours.`}
+  // The example is named in every card that shows it: in full on the times, in a short line under the heading of the seasons and the 14-day table.
+  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:exName()+'. Set your spot above to see your hours.'}`}
   $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=$('zcard').hidden=first;stripShow();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
 // Someone who types a town, taps the map or picks a spot has moved on from a location request: a fix that comes later changes nothing.
-function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();locate.stop=null;hereNote('')}
+function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}
 function picked(){moveOn();saveSpot();if(first){first=false;showFirst()}}
-function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o)moveOn();stripShow()}
+function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o)moveOn();else locate.wait?.();stripShow()}
 // W2, HP1: the Here / land map row sits right under the spot line while Change is open, for returning visitors.
 function stripShow(){$('spotacts').hidden=first||$('settings').hidden}
 // "Alerts & screen" row, inside Change: opens only its own part; open/closed is kept for this session only (returning visitors see it closed).
@@ -678,24 +678,20 @@ function liveSync(force){
 }
 // Sizes are set in the CSS times --fit, which only ever makes them smaller: a share of the size, not a px size, so it also holds
 // when the phone's text setting enlarges every px (HP1, 200% text).
-const over=e=>e.clientWidth&&e.scrollWidth>e.clientWidth;
-// Top bar countdown: always whole. Shrink it (to 70% at most: 22px, 15px for the first-visit line) until it fits on one line; if that
-// isn't enough, the target time beside it goes (the times card has it). Refit when the text length, the width or the fonts change;
-// digits are tabular, so a ticking countdown keeps its width. A bar over a quarter of the screen high (large text) doesn't stick.
-function fitMain(force){const e=$('tbmain'),R=$('tbr'),tb=$('topbar'),key=()=>[e.textContent.length,e.parentNode.clientWidth,R.offsetWidth,first].join('|');
-  if(!force&&key()===fitMain.k)return;
-  const shrink=()=>{e.style.removeProperty('--fit');if(over(e))e.style.setProperty('--fit',Math.max(.7,e.clientWidth/e.scrollWidth*.97).toFixed(3))};
-  R.classList.remove('off');shrink();if(over(e)){R.classList.add('off');shrink()}
-  tb.toggleAttribute('data-tall',tb.offsetHeight>innerHeight/4);fitMain.k=key()}
-// Label and caption (QA B19/B21 intent): the full wording, else the short one when it doesn't fit (the right column never
-// shrinks, so a long caption is swapped when the countdown or label would be squeezed). Only touches the DOM when the texts
-// or the width change.
+// Only touches the DOM when a text changes.
 const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
-function tbFit(lbl,cap,force){const L=$('tblbl'),T=$('tblt'),C=$('tbcap'),M=$('tbmain'),k=lbl.join('|')+'|'+cap.join('|')+'|'+$('topbar').clientWidth;
-  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];M.style.removeProperty('--fit');$('tbr').classList.remove('off');
-  tbSet(T,lbl[0]);tbSet(C,cap[0]);
-  if(cap[1]!==cap[0]&&(over(M)||over(L)))tbSet(C,cap[1]);
-  fitMain(true);if(over(L))tbSet(T,lbl[1])}
+// Strip: the countdown and its label are always whole. The CSS gives them the first claim on the width (.tb-l never shrinks) and drops
+// the button to its own line when nothing else helps. Tried before that, in order: the short caption, the short label, a smaller
+// countdown (to 70%), no target time (the times card has it). Runs again when a text, the width or the fonts change; digits are
+// tabular, so a ticking countdown keeps its width. A bar over a quarter of the screen high (large text) doesn't stick.
+function tbFit(lbl,cap,force){const tb=$('topbar'),M=$('tbmain'),R=$('tbr'),B=$('alertsw'),row=R.parentNode,
+    k=[...lbl,...cap,tb.clientWidth,B.offsetWidth,M.textContent.length].join('|');
+  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];
+  const set=([l,c,fit,time])=>{tbSet($('tblt'),lbl[l]);tbSet($('tbcap'),cap[c]);M.style.setProperty('--fit',fit);R.classList.toggle('off',!time)},
+    whole=()=>row.scrollWidth<=row.clientWidth,beside=()=>whole()&&B.offsetTop<=row.offsetTop+row.offsetHeight,
+    steps=[[0,0,1,1],[0,1,1,1],[1,1,1,1],[1,1,.85,1],[1,1,.7,1],[0,1,1,0],[1,1,1,0]];
+  if(!steps.some(s=>{set(s);return beside()}))steps.some(s=>{set(s);return whole()});
+  tb.toggleAttribute('data-tall',tb.offsetHeight>innerHeight/4)}
 // Times card (QA t5): the big Opens/Closes pair shrinks together when either is wider than its column (a wider stand-in or system
 // font at 320px), so they never overlap; when that would take more than a quarter off (large text), Closes goes under Opens instead.
 function fitTimes(force){const bs=[$('open'),$('close')],box=bs[0].parentNode.parentNode,k=bs.map(b=>b.textContent).join('|')+'|'+box.clientWidth;
@@ -704,10 +700,10 @@ function fitTimes(force){const bs=[$('open'),$('close')],box=bs[0].parentNode.pa
   if(r()<.75)box.classList.add('stack');
   const f=r();if(f<1)box.style.setProperty('--fit',(f*.97).toFixed(3))}
 // 14-day table (HP1): never wider than its card. When it is (320px with large text), first the dates take two lines, then the times
-// too, then anything may break.
+// too, then the text shrinks to fit. A date breaks only after its weekday.
 function fitRows(force){const T=$('rows').parentNode,H=$('t14'),k=H.offsetWidth+'|'+$('rows')._v;if(!force&&k===fitRows.k)return;fitRows.k=k;
-  for(const c of ['','w1','w1 w2','w1 w2 w3']){T.className=c;if(T.offsetWidth<=H.offsetWidth)break}}
-addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain(true);fitTimes();fitRows()});
+  for(const c of ['','w1','w1 w2','w1 w2 w3']){T.className=c;T.style.setProperty('--fit',1);if(T.offsetWidth<=H.offsetWidth)break;if(c==='w1 w2 w3')T.style.setProperty('--fit',(H.offsetWidth/T.offsetWidth*.95).toFixed(3))}}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes();fitRows()});
 // The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
 // refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
 const refit=()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitRows(true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
@@ -744,7 +740,7 @@ function tick(){
   const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
   $('tbr').hidden=tgt==null;tbSet($('tbtime'),tgt==null?'':fmt(tgt).replace(/<i>(\w+)<\/i>/,U('$1')),true);
-  tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();
+  tbSet($('tbmain'),hero,true);tbFit(lbl,cap);
   // Screen readers get one plain sentence (the visible pieces are aria-hidden); it changes only when the minute does.
   tbSet($('tbsr'),sr);
   // Rail: fills across the legal window, with a tick at close - 30 (last light); empty while waiting.
@@ -810,7 +806,7 @@ function render(){
   let rows='',prev=get(addDays(from,-1));
   for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/\w+ \d+$/,'<span>$&</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
   openers(now);
 }
@@ -1195,9 +1191,9 @@ function locate(src){
     if(acc>=1609)hereNote(`<span class="w">Set to <b>${rn(region)}, Zone ${zone}</b>, but your ${matchMedia('(pointer:coarse)').matches?'phone':'device'} only placed you within about ${miTxt(acc/1000)}. If that’s off, use Change.</span>`)};
   if(fix&&Date.now()-fix.t<60000){got(fix);return}
   const busy=on=>{b.disabled=on;if(here){b.setAttribute('aria-busy',on);$('herel').textContent=on?'Finding…':'Here'}};
-  moveOn();busy(true);const tok=locate.tok,stale=()=>tok!==locate.tok,FINDING='Finding your location…',stop=()=>{busy(false);clearTimeout(locate.slow);if(f.textContent===FINDING)f.textContent=''};
+  moveOn();busy(true);const tok=locate.tok,stale=()=>tok!==locate.tok,FINDING='Finding your location…',stop=()=>{locate.stop=locate.wait=null;busy(false);clearTimeout(locate.slow);if(f.textContent===FINDING)f.textContent=''};
   locate.stop=stop;
-  if(here){clearTimeout(locate.slow);locate.slow=setTimeout(()=>{if(!stale())hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`)},5000)}
+  if(here){clearTimeout(locate.slow);locate.wait=()=>hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`);locate.slow=setTimeout(()=>locate.wait?.(),5000)}  // or as soon as Change closes (setOpen)
   else{$('sugg').innerHTML='';f.textContent=FINDING}
   navigator.geolocation.getCurrentPosition(pos=>{fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(stale())return;stop();if(here)hereNote('');got(fix)},
   err=>{if(stale())return;stop();

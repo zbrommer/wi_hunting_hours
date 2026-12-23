@@ -933,13 +933,13 @@ man = json.loads((ROOT / "src" / "manifest.webmanifest").read_text(encoding="utf
 check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Hours", "manifest: name 'WI Shooting Hours', short_name 'WI Hours' (icon label)")
 
 # Top bar (Option A; QA B19/B21 intent): label, countdown, time and caption never wrap (the apps' system fonts are wider), the
-# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (fitMain, 70% at most, then the target time goes), so the ~68px bar
+# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (70% at most, then the target time goes), so the ~68px bar
 # stays under the 100px scroll padding (in the iOS app plus the safe-area inset).
 for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".ntf"):
     check(re.search(re.escape(sel) + r"\{[^}]*white-space:nowrap", html), f"top bar {sel} must be white-space:nowrap (QA B19)")
-check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(.7,e.clientWidth/e.scrollWidth*.97)" in html
-      and "if(over(L))tbSet(T,lbl[1])" in html and "tbSet(C,cap[1])" in html,
-      "top bar: short label/caption fallback (tbFit) and countdown shrink (fitMain, 70% at most) missing")
+check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);" in html and "steps=[[0,0,1,1],[0,1,1,1],[1,1,1,1],[1,1,.85,1],[1,1,.7,1],[0,1,1,0],[1,1,1,0]];" in html
+      and ".tb-text{flex:1 1 170px;min-width:min-content;" in html and ".tb-l{flex:1 0 auto;" in html,
+      "top bar: the countdown's first claim on the width (.tb-l never shrinks) or tbFit()'s steps before the button drops to its own line missing")
 for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Legal · ends in"), ("Last light · ends in", "Last light"),
                     ("Geese legal · teal in", "Geese · teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
     check(f"['{full}','{short}']" in html, f"top bar copy pair [{full!r}, {short!r}] missing (UX spec)")
@@ -966,7 +966,7 @@ check(re.search(r"#tbnote\{[^}]*pointer-events:none", html), "#tbnote must be po
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
       and "box.style.setProperty('--fit'," in html, "times card: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
 check(re.search(r"put\('open',[^\n]*\n[^\n]*\n[^\n]*\n\s*fitTimes\(\);", html),"render() must call fitTimes() after setting #open/#close (QA t5)")
-check("fitMain(true);fitTimes();fitRows()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
+check("tbFit(...tbFit.a,true);fitTimes();fitRows()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
       "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
 check(re.search(r"\.times b\{[^}]*white-space:nowrap", html), ".times b must stay white-space:nowrap (QA t5)")
 # t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
@@ -10822,7 +10822,7 @@ def check_h8_support():
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
     check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
-          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a&nbsp;problem:&nbsp;'
+          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
           and ".flinks a{padding:10px 0 19px}" in tp,
           "home footer: Privacy + support mailto in one paragraph, 44 px tap targets by padding (H8, HP1)")
@@ -22425,7 +22425,7 @@ def check_w1w2():
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
-          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();" in tp and "function picked(){moveOn();" in tp and "if(o)moveOn();" in tp
+          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "if(o)moveOn();else locate.wait?.();" in tp
           and "$('q').addEventListener('input',()=>{moveOn();suggest()});" in tp and "  moveOn();drawMap();countTap()}" in tp
           and "if(stale())return;stop();if(here)hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
@@ -22490,9 +22490,10 @@ def check_hp1_page():
     check(body.count("<h1") == 1 and '<h1><span class="h1t">__SEO_H1__' in body and '<span id="spotsum"></span></h1>' in body,
           "HP1: one h1, the search title then the spot line (a first visit, and a crawler, sees the title)")
     cards = [re.search(r'<section class="card"[^>]*(?:id="%s"|aria-labelledby="%s")[^>]*>.*?</section>' % (i, i), body, re.S) for i in ("card", "opener", "t14")]
-    check(all(c and c.group(0).count('<p class="exlbl" hidden></p>') == 1 for c in cards) and body.count('class="exlbl"') == 3
+    check(all(cards) and [cards[0].group(0).count('<p class="exlbl" hidden></p>')] + [c.group(0).count('</h2><p class="exs" hidden></p>') + c.group(0).count('</h2>\n<p class="exs" hidden></p>') for c in cards[1:]] == [1, 2, 1]
+          and "#onbox:not([hidden])+div .exs{display:none}" in css
           and "for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);" in tp
-          and "for(const e of document.querySelectorAll('.exlbl')){e.hidden=!first;if(first)e.textContent=`Example: ${exName()}." in tp,
+          and "for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${" in tp,
           "HP1: on a first visit the times, the seasons and the 14-day table each say 'Example: ...' (they show a spot that isn't the hunter's)")
     root, night = (re.search(p, css).group(1) for p in (r"\n:root\{([^}]*)\}", r":root\.night\{([^}]*)\}"))
     hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
@@ -22542,33 +22543,42 @@ console.log(JSON.stringify(r)+' 14 cases');"""
 
 
 def hp1_large_text(tp, node):
-    """HP1 (qa, Dec 22): the page's own fitMain / fitTimes / fitRows on a small layout model (text widths as the qa pictures show
-    them, a text setting that enlarges every size), at 390 and 320 px, 100 / 130 / 200% text. The countdown is always whole, Opens and
-    Closes never overlap, the table is never wider than its card. Real wrapping is QA's to look at. Two mutants."""
-    a = tp.find("\nconst over=e=>")
-    fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("fitMain", "fitTimes", "fitRows")]
-    check(a > 0 and all(fns), "HP1: over / fitMain / fitTimes / fitRows not found")
-    if not (a > 0 and all(fns)):
+    """HP1 (qa, Dec 22): the page's own tbFit / fitTimes / fitRows on a small layout model (text widths measured on the qa pictures, a
+    text setting that enlarges every size, the strip's CSS rules: .tb-l never narrower than its text, the button on its own line when
+    the row needs the room), phones 320-430 px wide, 100-200% text. The countdown and its label are always whole, Opens and Closes
+    never overlap, the table is never wider than its card. Real wrapping is QA's to look at. With mutants; one is the strip of e24a706,
+    whose countdown box went to 0 px and was taken for one that fits."""
+    fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("tbFit", "fitTimes", "fitRows")]
+    check(all(fns), "HP1: tbFit / fitTimes / fitRows not found")
+    if not all(fns):
         return
-    js = tp[a:tp.index("\n", a + 1)] + "".join(m.group(0) for m in fns) + r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,first=false,innerHeight=700;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},cl=()=>{const s=new Set();return {s,add:c=>s.add(c),remove:c=>s.delete(c)}};
-const fit=e=>e.style.v['--fit']??1,tb={offsetHeight:68,tall:0,toggleAttribute(k,v){this.tall=v}},R={classList:cl(),get offsetWidth(){return this.classList.s.has('off')?0:55*X}};
-const row=()=>{const free=W-32-14-(64*X+28);return free<170?W-32:free},M={textContent:'2h 31m',style:st(),parentNode:{get clientWidth(){return row()-(R.offsetWidth?R.offsetWidth+14:0)}},get clientWidth(){return this.parentNode.clientWidth},get scrollWidth(){return Math.max(this.clientWidth,Math.ceil(82*X*fit(this)))}};
+    js = "const tbSet=(e,v)=>{e.textContent=v};" + "".join(m.group(0) for m in fns) + r"""
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,CLAIM=true,innerHeight=700;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},cl=()=>{const s=new Set();return {s,add:c=>s.add(c),remove:c=>s.delete(c),toggle:(c,on)=>on?s.add(c):s.delete(c)}};
+const fit=e=>e.style.v['--fit']??1,tb={offsetHeight:68,tall:0,get clientWidth(){return W},toggleAttribute(k,v){this.tall=v}},WL={'Legal now · ends in':105,'Legal · ends in':88},WC={'end of shooting':88,close:53};
+const L={textContent:''},C0={textContent:''},M={textContent:'2h 31m',style:st()},off=()=>R.classList.s.has('off'),left=()=>X*Math.max(WL[L.textContent],82*fit(M)),time=()=>off()?0:14+X*WC[C0.textContent],BW=()=>64*X+28;
+// tb-text: basis 170, never under its content (when the CSS claims it); the button wraps when both don't fit in the line.
+const wraps=()=>Math.max(170,CLAIM?left()+time():0)+14+BW()>W-32,textW=()=>wraps()?W-32:W-32-14-BW(),leftBox=()=>CLAIM?Math.max(left(),textW()-time()):Math.max(0,textW()-time());
+const row={offsetTop:8,get offsetHeight(){return 48*X},get clientWidth(){return textW()},get scrollWidth(){return Math.max(textW(),leftBox()+time())}},R={classList:cl(),parentNode:row},B={get offsetWidth(){return BW()},get offsetTop(){return wraps()?16+48*X:10}};
 const box={classList:cl(),style:st(),get clientWidth(){return W-68}},big=s=>({textContent:s,parentNode:{parentNode:box,get clientWidth(){return box.classList.s.has('stack')?W-68:(W-80)/2}},getBoundingClientRect:()=>({width:Math.min(66,W*.17)/66*125*X*fit(box)})}),O=big('7:15AM'),C=big('4:46PM');
-// Date, opens, closes: whole, then two lines, then per word, with 16 or 8 px of padding a column.
-const T={className:'',get offsetWidth(){const c=this.className,p=/w1/.test(c)?24:48,d=/w3/.test(c)?27:/w1/.test(c)?45:78,h=/w2/.test(c)?37:59;return Math.max(W-68,p+X*(d+2*h))}},B={parentNode:T,_v:'x'};
-const $=i=>({tbmain:M,tbr:R,topbar:tb,open:O,close:C,rows:B,t14:{get offsetWidth(){return W-68}}})[i];
-for(W of [390,320])for(X of [1,1.3,2]){const n=W+' at '+X*100+'%';fitMain(true);fitTimes(true);fitRows(true);
-  t('countdown whole '+n,!over(M));t('times apart '+n,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('table in its card '+n,T.offsetWidth<=W-68);
-  if(X===1)t('nothing changes at normal text '+n,!R.classList.s.size&&!box.classList.s.size&&T.className===''&&fit(M)===1&&fit(box)===1)}
-W=390;X=2;fitMain(true);fitTimes(true);t('200%: the target time goes, Closes goes under Opens',R.classList.s.has('off')&&box.classList.s.has('stack')&&!tb.tall);
-tb.offsetHeight=200;fitMain(true);t('a tall strip does not stick',tb.tall===true);tb.offsetHeight=68;X=1;fitMain(true);fitTimes(true);t('back to normal',!tb.tall&&!R.classList.s.size&&!box.classList.s.size&&fit(M)===1);
-console.log(JSON.stringify(r)+' 24 cases');"""
-    muts = [("the target time never goes", "if(over(e)){R.classList.add('off');shrink()}", "", "countdown whole"), ("the times never stack", "if(r()<.75)", "if(false)", "Closes goes under Opens")]
+// Date, opens, closes: whole; dates on two lines; times too ("Closes" is then the widest); then smaller text.
+const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1;return Math.max(W-68,(/w1/.test(c)?24:48)+X*f*((/w1/.test(c)?47:80)+(/w2/.test(c)?36+39:2*61)))}},B2={parentNode:T,_v:'x'};
+const $=i=>({tblt:L,tbcap:C0,tbmain:M,tbr:R,topbar:tb,alertsw:B,open:O,close:C,rows:B2,t14:{get offsetWidth(){return W-68}}})[i];
+const go=()=>{tbFit(['Legal now · ends in','Legal · ends in'],['end of shooting','close'],true);fitTimes(true);fitRows(true)};let n=0;
+for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2]){const w=W+' at '+X*100+'%';go();n++;
+  t('countdown and label whole '+w,leftBox()>=left()&&row.scrollWidth<=row.clientWidth);t('time goes before the button '+w,!wraps()||BW()+14+Math.max(170,88*X)>W-32);
+  t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('table in its card '+w,T.offsetWidth<=W-68);
+  if(X===1)t('normal text: all of it '+w,!off()&&!wraps()&&fit(M)===1&&!box.classList.s.size&&T.className===''&&fit(box)===1)}
+W=390;X=2;go();t('390 at 200%: no clock time, button beside, Closes under Opens',off()&&!wraps()&&box.classList.s.has('stack')&&!tb.tall);W=375;go();t('375 at 200%: the button drops, the clock time is back',wraps()&&!off());
+tb.offsetHeight=200;go();t('a tall strip does not stick',tb.tall===true);tb.offsetHeight=68;X=1;go();t('back to normal',!tb.tall&&!off()&&!box.classList.s.size&&fit(M)===1);
+console.log(JSON.stringify(r)+' '+n+' sizes');"""
+    muts = [("the countdown has no claim on the width (e24a706)", "CLAIM=true", "CLAIM=false", "countdown and label whole 390 at 200%"),
+            ("a 0 px row counts as whole", "row.scrollWidth<=row.clientWidth,beside", "true,beside", "countdown and label whole"),
+            ("the clock time never goes", ",[0,1,1,0],[1,1,1,0]]", "]", "time goes before the button"),
+            ("the times never stack", "if(r()<.75)", "if(false)", "Closes under Opens")]
     res = node_many(node, [js] + [js.replace(o, n) for _, o, n, _ in muts])
-    check(res[0][0] == 0 and res[0][1].strip() == "[] 24 cases", f"HP1 large text: {res[0][1][:500]} {res[0][2][:300]}")
+    check(res[0][0] == 0 and res[0][1].strip() == "[] 42 sizes", f"HP1 large text: {res[0][1][:700]} {res[0][2][:300]}")
     for (name, o, _, w), m in zip(muts, res[1:]):
-        check(o in js and w in m[1], f"HP1 large text: the mutant '{name}' wasn't reported: {m[1][:200]}")
+        check(o in js and w in m[1], f"HP1 large text: the mutant '{name}' wasn't reported: {m[1][:200]} {m[2][:200]}")
 
 
 timed(check_hp1_page)
