@@ -13,7 +13,7 @@ import site_pages
 from site_pages import esc, ld
 
 ROOT = Path(__file__).parent
-STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
+STATIC = ["sw.js", "manifest.webmanifest", "404.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
           "icons/og.png", "robots.txt", "sitemap.xml"]
 SITE = "https://wishootinghours.com/"
 

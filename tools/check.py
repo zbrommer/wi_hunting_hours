@@ -1022,7 +1022,7 @@ def check_hp3_questions():
     check('<span class="webonly">No cookies; visits and taps counted only as totals</span><span class="apponly">No analytics in the app</span>' in tp,
           "the Privacy row says what is counted: website and app each their own line")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check('<a href="https://www.goatcounter.com/">GoatCounter</a>' in pv and "It does not use cookies" in pv and "no cookies" in pv,
+    check('<a href="https://www.goatcounter.com/">GoatCounter</a>' in pv and "It does not use cookies" in pv and "<li>No accounts, ads or cookies.</li>" in pv,
           "privacy.html still names GoatCounter and says no cookies (the Privacy row's line points there)")
 
 
@@ -1623,8 +1623,8 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs[:3] + sorted(locs[3:]) == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
-      + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"],
+check(locs[:2] + sorted(locs[2:]) == ["https://wishootinghours.com/", "https://wishootinghours.com/map/"] + sorted(["https://wishootinghours.com/privacy.html"]
+      + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"]),
       f"sitemap.xml URLs (every page of the build, once): {locs}")
 
 def check_pages():
@@ -1633,7 +1633,7 @@ def check_pages():
     mode stored; every link to a file of this build; question data word for word the closed rows it shows. The style's text colors
     read at 4.5:1 by day, dark and night."""
     import site_pages as sp
-    H = {p.path: (ROOT / "dist" / p.path / "index.html").read_text(encoding="utf-8")
+    H = {p.path: (ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))).read_text(encoding="utf-8")
          for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
                       "estimated": [int(y) for y in EST], "places": build.build_places()}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
@@ -1659,8 +1659,9 @@ def check_pages():
         check(10 <= len(title) <= 60 and 50 <= len(desc) <= 155, f"{w}: title {len(title)} (10-60) or description {len(desc)} (50-155) characters")
         check(f'<link rel="canonical" href="{url}">' in t and f'<meta property="og:url" content="{url}">' in t and t.count("<h1>") == 1
               and not re.search(r"__[A-Z]", t), f"{w}: its own address in canonical and og:url, one h1, no unfilled placeholder")
-        moved = (ROOT / "dist" / (path.rstrip("/") + ".html")).read_text(encoding="utf-8")
-        check(f'content="0;url={path}"' in moved and f'<link rel="canonical" href="{url}">' in moved, f"{w}: its address without the last slash leads here")
+        if path.endswith("/"):
+            moved = (ROOT / "dist" / (path.rstrip("/") + ".html")).read_text(encoding="utf-8")
+            check(f'content="0;url={path}"' in moved and f'<link rel="canonical" href="{url}">' in moved, f"{w}: its address without the last slash leads here")
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
@@ -1674,7 +1675,7 @@ def check_pages():
         check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
         for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
             if h and not re.match(r"https://|mailto:", h):
-                f = (ROOT / "dist" / path / h).resolve()
+                f = (ROOT / "dist" / path.rpartition("/")[0] / h).resolve()
                 check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
         gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
         check(not gone, f"{w}: links inside the page go to nothing: {gone}")
@@ -1705,6 +1706,61 @@ def check_pages():
 
 
 timed(check_pages)
+
+
+PRIVACY_JS = r"""
+const {page}=require(process.argv[1]),fs=require('fs'),pages=JSON.parse(fs.readFileSync(0,'utf8'));
+const say=pages.map(html=>{const bad=[],t=(n,ok)=>{if(!ok)bad.push(n)};
+  for(const [who,o] of [['website',{}],['iPhone app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]])try{
+    const g=page(html,o),parts=g.root.querySelectorAll('main details'),open=()=>parts.filter(d=>d.hasAttribute('open')||d.open===true).length,ev=n=>{for(const f of g.doc.L['w'+n]||[])f()};
+    // page_dom keeps d.open apart from the attribute the HTML came with: join them, as a browser does.
+    for(const d of parts)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open'),set:v=>d.toggleAttribute('open',!!v)});
+    t(who+': a part is folded in the HTML, before any script',parts.length>=5&&open()===parts.length);
+    for(const c of g.code)g.run(c);
+    t(who+': the script leaves a part open',open()===0);
+    parts[2].open=true;ev('beforeprint');t(who+': paper lacks a part',open()===parts.length);
+    ev('afterprint');t(who+': after printing the parts are not as the reader had them',open()===1&&parts[2].open);
+    const css=g.doc.head.querySelectorAll('style').map(s=>s.textContent).join('');
+    t(who+': its lettering',css.includes('@font-face')===(who==='website'));t(who+': something was counted',!g.counts.length);
+    t(who+': a link in the header',parts.length&&g.map.get('navmap').getAttribute('href')===(who==='website'?'map/':'map/index.html'));
+  }catch(e){bad.push(who+': '+e.message)}
+  return bad});
+process.stdout.write(JSON.stringify(say));
+"""
+PRIVACY_TOP = ("No accounts, ads or cookies.", "Your location and saved spots stay on your device, unless you choose to share a spot or a backup.",
+               "The website counts visits and taps as totals. The iPhone and Android apps send no analytics.",
+               "Owner names are looked up as you use the map. Our server gets the parcel you tap and the map area on screen or saved, and keeps no record of which were looked up.")
+
+
+def check_privacy_page():
+    """/privacy.html in the One style: src/privacy.html's words whole in the built page, the four lines the chief approved at the top, every
+    long part open in the HTML (no script, no lost words), folded by script, open again on paper, no web lettering in the iPhone app."""
+    src_, t = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8"), (ROOT / "dist" / "privacy.html").read_text(encoding="utf-8")
+    words = lambda x: " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", x)).split())
+    main = re.search(r"<main>(.*?)</main>", t, re.S).group(1)
+    check(words(main) == words(src_) and len(words(src_).split()) > 1500, "privacy.html: the built page doesn't hold src/privacy.html word for word")
+    top = re.search(r'<ul class="rows sum">(.*?)</ul>', main, re.S)
+    check(bool(top) and tuple(words(x) for x in re.findall(r"<li>(.*?)</li>", top.group(1), re.S)) == PRIVACY_TOP and main.index(top.group(0)) < main.index("<details"),
+          "privacy.html: the four lines at the top, word for word (each was held against the code: change them only with it)")
+    check("<details>" not in main and "[hidden]" not in main and " hidden" not in re.sub(r">[^<]*<", "><", main) and "details::details-content{content-visibility:visible" in t,
+          "privacy.html: a part is closed or hidden in the HTML, or paper would lose one")
+    node = shutil.which("node")
+    if not node:
+        return check(not os.environ.get("CI"), "privacy.html: Node is needed in CI")
+    fold = "for(const d of parts)d.open=false;"
+    muts = {"nothing folds": (fold, ""), "paper keeps the folds": ("for(const d of parts)d.open=true", ""), "a part closed in the HTML": ("<details open>", "<details>"),
+            "the app asks for lettering": ("if(!wiApp){const s", "{const s")}
+    check(all(o in t for o, _ in muts.values()), "check_privacy_page: a broken copy changes nothing")
+    r = subprocess.run([node, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if r.returncode:
+        return check(False, f"privacy.html: Node stopped: {r.stderr[-600:]}")
+    good, *broken = json.loads(r.stdout)
+    check(not good, f"privacy.html: {good}")
+    check(all(broken), f"privacy.html: broken copies nobody noticed: {[k for k, b in zip(muts, broken) if not b]}")
+
+
+timed(check_privacy_page)
 
 
 CHART_JS = r"""
@@ -23768,11 +23824,11 @@ def check_w1w2():
     check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
           "W1/W2: privacy.html says Here / Use my location are never sent or saved and how the # link to the land map works (privacy review 2026-12-06, exact wording)")
     # PR 139: the apps link the land map on purpose, so the privacy page says the app's map loads from our domain.
-    check('The iPhone app has the pages built in; its land map loads map files (Topo’s elevation files included) and owner-name lookups from wishootinghours.com, our own domain, as the website does (see “The land map”), and counts nothing.' in _pvw
+    check('The iPhone app has the pages built in; its land map loads map files (Topo’s elevation files included) and owner-name lookups from wishootinghours.com, our own domain, as the website does (see “The land map”), and sends no counts of visits or taps.' in _pvw
           and 'The land map (on the website and in the iPhone app, county by county' in _pvw and 'The land map (on the website, county' not in _pvw
           and 'serves the site and the iPhone app’s land map (Amazon CloudFront)' in _pvw,
-          "W1: privacy.html must say the iPhone app's land map loads map files (Topo's elevation files included, PRV11) and owner-name lookups from wishootinghours.com and counts "
-          "nothing, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
+          "W1: privacy.html must say the iPhone app's land map loads map files (Topo's elevation files included, PRV11) and owner-name lookups from wishootinghours.com and sends no "
+          "counts, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
     _li = "\n".join(re.findall(r"(?m)^const (?:linkIn|ownKind)=.*$", mp_src))
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
