@@ -3818,8 +3818,8 @@ def check_strip():
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
     for name, (o, w) in {"one request": ("early?w.text:ask()", "ask()"), "not an old answer": ("&&Math.abs(Date.now()-w.at)<3e4", ""), "after a failure the page asks": ("&&!w.bad", ""),
-                         "a failure while the page waits: no second wait": ("early?w.text:", "early?w.text.catch(ask):"), "a body cut short is a failure": ("return r.text()});", "return r}).then(r=>r.text());e.bad=false;Object.defineProperty(e,'bad',{value:false});"),
-                         "read once": ("wiEarly=null;\n", "\n"), "asked no-store": ("{cache:'no-store',signal:c.signal}", "{signal:c.signal}"), "not from the app": ("location.protocol!=='capacitor:'&&", ""),
+                         "a failure while the page waits: no second wait": ("early?w.text:", "early?w.text.catch(ask):"), "a body cut short is a failure": ("e.text.catch(()=>{e.bad=true})", "e.text.catch(x=>{e.bad=x.message!=='cut'})"),
+                         "read once": ("<3e4;wiEarly=null;", "<3e4;"), "asked no-store": ("{cache:'no-store',signal:c.signal}", "{signal:c.signal}"), "not from the app": ("location.protocol!=='capacitor:'&&", ""),
                          "a signal that hangs: the kept copy": ("await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man)", "await (early?w.text:ask())"), "what is late is ended": ("if(w)w.off(e);", "")}.items():
         inh = early.count(o) == 1
         r = run(early.replace(o, w), own) if inh else run(early, own.replace(o, w))
@@ -28167,7 +28167,7 @@ const ftx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.g
 // A browser-like IndexedDB for the real tx: a put's error goes to the request first (t.onerror with the request as target,
 // t.error still null), then the transaction aborts.
 const later=f=>setTimeout(f,0);
-const NEVER=new Promise(()=>{});let START=async()=>{},PLAIN=false;const start=()=>START();
+const NEVER=new Promise(()=>{});let wiEarly=null,START=async()=>{},PLAIN=false;const start=()=>START();
 let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async f=>{DROPS.push(f)},satDrop=demDrop;
 const FDB={transaction(st,mode){const t={};t.objectStore=()=>({get:k=>{const q={result:GETMOD&&GETMOD(k)||STORE.get(k)};later(()=>t.oncomplete());return q},
   put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);if(HANG&&HANG(v.file)){t.abort=()=>{GONE++;later(()=>t.onabort())};return q}later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
@@ -31164,7 +31164,10 @@ OFF1C_MUTANTS = {
     "MP2: the handed answer leaves no marks": ("for(const [f,ok] of h.note)ovMark(", "for(const [f,ok] of [])ovMark("),
     "MP2: asked beside a request that hangs": ("if(!f)return true;if(Date.now()", "return true;if(Date.now()"),
     "MP2: a tap leaves the hung request": ("if(now)f.ac.abort(new Error('hung'));else LOSTS=true;", "if(!now)LOSTS=true;"),
-    "MP2: the open card isn't told": ("if(q.k==='ov')landHeal(q)", ""),
+    "MP2: the open card isn't told": ("if(o&&r&&q.k==='ov'&&lostBetter(o,r))landHeal(q)", ""),
+    "MP2: the open card is told only of a whole tile": ("if(o&&r&&q.k==='ov'", "if(o&&r&&!r.part&&q.k==='ov'"),
+    "MP2: a tap waits for a stalled test": ("if(now){LOSTW=true;LOSTX()}return}", "return}"),
+    "MP2: a tile that came back is asked for again": ("&&LOST.has(lostId(q))&&!LOSTF.has(lostId(q)))", ")"),
     "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!got.length)throw gave;\n", ""),
     "MP2: a county whose lines failed isn't noticed": ("const part=!!gave&&k!=='base';", "const part=false;"),
@@ -31350,10 +31353,12 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('oD');FR.length=0;await one('ov');await sleep(25);T('MP2 a land file that fails: tested by itself, the tile that is there stays',FR.length===0&&!B().hidden);FAIL.clear();HEAL.length=0;await L.lostTry(true);await sleep(10);T('... a tap asks at once, and the open card hears of it',B().hidden&&FR.join()==='ov:0/0/0'&&HEAL.join()==='0/0');
    // Two counties in one tile, one read and one not; then both fail: what was read stays, on the map and in the marks. Then both answer: read once, not once as a test and once for the map.
    rs();const all2=()=>['oD','oW'].map(f=>REQ[f]||0).join();await one('ov');const fresh=all2();rs();FAIL.add('oW');FR.length=0;await one('ov');T('MP2 one county of two: drawn, marked',ok('025')&&bad('139'));FAIL.add('oD');await sleep(150);T('MP2 then both fail: the good one stays ('+FR+')',FR.length===0&&ok('025')&&!bad('025')&&bad('139')&&!B().hidden);
-   FAIL.clear();FAIL.add('oD');await L.lostTry(true);T('... the other one alone answers: no swap',FR.length===0&&ok('025')&&bad('139'));REMOTE.clear();for(const k in REQ)delete REQ[k];FAIL.clear();await L.lostTry(true);await sleep(10);T('... both answer: drawn from the tested answer ('+all2()+' / '+fresh+')',FR.join()==='ov:0/0/0'&&ok('025')&&ok('139')&&B().hidden&&all2()===fresh);
+   FAIL.clear();FAIL.add('oD');await L.lostTry(true);T('... the other one alone answers: no swap',FR.length===0&&ok('025')&&bad('139'));
+   REMOTE.clear();for(const k in REQ)delete REQ[k];FAIL.clear();await L.lostTry(true);await sleep(10);T('... both answer: drawn from the tested answer ('+all2()+' / '+fresh+')',FR.join()==='ov:0/0/0'&&ok('025')&&ok('139')&&B().hidden&&all2()===fresh);
+   rs();FAIL.add('oD');FAIL.add('oW');await one('ov');FAIL.clear();FAIL.add('oW');FR.length=HEAL.length=0;await L.lostTry(true);await sleep(10);T('MP2 one of two missing counties comes back: drawn, the open card hears of it, the rest is still asked for',FR.join()==='ov:0/0/0'&&ok('025')&&bad('139')&&HEAL.length===1&&!B().hidden);
    // The card: answered again when its own tile came back, without a look-up (quiet), and only when it had said that its land didn't load.
-   {const run=(t,btn=true,g2=1)=>{const A=[],M={once:(k,f)=>{M.f=f}},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,()=>[3,4],(...a)=>A.push(a.join()),()=>{},{},g2);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
-    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer or another spot',run({x:3,y:5,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='')}
+   {const run=(t,btn=true,g2=1,re=false)=>{const A=[],M={},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','landIdle','relandRe','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,()=>[3,4],(...a)=>A.push(a.join()),()=>{},{},g2,(f,need)=>{if(need)M.f=f},()=>re);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
+    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:5,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='')}
    rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
@@ -31378,7 +31383,10 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
     st();BADT.add('ov/0/0/0');BADT.add('ov/0/1/0');await ask('ov/0/0/0');await ask('ov/0/1/0');BADT.clear();RD.length=0;WAITT=150;await sleep(120);T('MP2 a tile still on its way isn’t asked for again ('+RD.length+')',RD.length===2);await sleep(80);T('... and the words go once it is here',B2().hidden);
     // One tile's request hangs for good: never a second one beside it; the words come, and a tap ends it and asks again.
     st();L2.HUNG.ms=60;BADT.add('base/0/0/0');BADT.add('base/0/1/0');await ask('base/0/0/0');await ask('base/0/1/0');BADT.clear();HANG.add('base/0/1/0');await sleep(250);const nh=RD.filter(x=>x==='base/0/1/0').length;await sleep(100);
-    T('MP2 a request that hangs is not asked beside itself ('+MOST+','+INF+')',MOST===1&&INF===1&&RD.filter(x=>x==='base/0/1/0').length===nh&&!B2().hidden);HANG.clear();await L2.lostTry(true);await sleep(40);T('... a tap ends it and asks again',INF===0&&B2().hidden);L2.HUNG.ms=6e4;st()}
+    T('MP2 a request that hangs is not asked beside itself ('+MOST+','+INF+')',MOST===1&&INF===1&&RD.filter(x=>x==='base/0/1/0').length===nh&&!B2().hidden);HANG.clear();await L2.lostTry(true);await sleep(40);T('... a tap ends it and asks again',INF===0&&B2().hidden);
+    // A test read that stalls (the signal went): the signal's return, or a tap, starts over at once. And a tile the map has read by itself meanwhile is left alone.
+    st();BADT.add('base/0/0/0');await ask('base/0/0/0');HANG.add('base/0/0/0');BADT.clear();await sleep(30);const i1=INF;HANG.clear();await L2.lostTry(true);await sleep(30);T('MP2 a tap while a test read stalls starts over ('+i1+','+INF+')',i1===1&&INF===0&&B2().hidden&&FR.length===1);
+    st();BADT.add('base/0/0/0');await ask('base/0/0/0');BADT.clear();WAITT=60;const p2=L2.lostTry();WAITT=0;await ask('base/0/0/0');await p2;await sleep(10);T('MP2 a tile that came back during its test is not asked for again',FR.length===0&&B2().hidden);L2.HUNG.ms=6e4;st()}
    rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='')}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
   reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);
