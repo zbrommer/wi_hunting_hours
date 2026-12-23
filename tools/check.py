@@ -3285,7 +3285,7 @@ check([k for k, _ in _keys] == ["dnr", "cfl", "fed", "mfl", "vpa", "closed", "pa
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why,acc\)\{.*?\n\}", mp_src, re.S)
 _spv = re.search(r"\nfunction spotView\(rg,zn\)\{.*?\n  return v\}", mp_src, re.S)
-check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "spotView(rg,zn)", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "spotHours(rg,zn)", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src
       and bool(_spv) and _spv.group(0).count("hoursFor(k,") == 2,
       "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
 _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
@@ -3589,7 +3589,7 @@ _fakes = [("BLANK1", map_data.owner("", "")), ("REDACT1", map_data.owner("NOT AV
           ("DECOY1", ["BRAVO OWNER"]), ("SHOWN1", ["DELTA OWNER"])]
 _nm, _ = map_data.plan(_fakes, "JACKSON", {"version": 1, "parcels": [{"id": "SUPP1", "county": "JACKSON"}, {"id": "DECOY1", "county": "JACKSON"}]}, True)
 check(set(_nm) == {"SHOWN1"}, "map_data.plan: blank, redacted, removed and decoy parcels are all simply absent from the names file")
-check("card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`," in mp_src
+check("lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`," in mp_src
       and "const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';" in mp_src
       and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
       "map page: MFL is labelled 'Likely open MFL land (DNR <year> list)' + 'On foot only: ...', never plain 'Open'")
@@ -11708,8 +11708,8 @@ def check_tl1():
     _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
     check("trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0)" in _lh and "if(trl)L.unshift(tribalCard(ta.n));" in _lh
           and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r'&&!ta.h)" in _lh
-          and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(!L.length&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))" in _lh
-          and _lh.index("if(trl)L.unshift") < _lh.index("if(!L.length&&parcel){const tr=")
+          and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))" in _lh
+          and _lh.index("if(trl)L.unshift") < _lh.index("if(L.length===nc&&parcel){const tr=")
           and "pub(q.c,q.f,x,y)" in mp_src and "function pubLabel(c,f,x,y){" in mp_src,
           "TL1: the tap panel puts the tribal land card first (no federal layer hit), the tribal owner line, the "
           "reservation note, and public labels check the boundaries")
@@ -23759,7 +23759,7 @@ def check_lm1():
           "LM1: the as-of disclaimer (#asof, in the menu sheet, one tap from the map) keeps its dates and says signs and postings "
           "on the ground override the map and private land needs the owner's permission")
     _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
-    _sw = re.search(r"\nfunction show\(lat,lng,why,acc\)\{spotGen\+\+;SPOTLV=null;\n.*?\n\}\n", mp_src, re.S)
+    _sw = re.search(r"\nfunction show\(lat,lng,why,acc\)\{spotGen\+\+;SPOTLV=null;.*?\n\}\n", mp_src, re.S)
     _ph = re.search(r"\n\$\('panel'\)\.addEventListener\('click',e=>\{.*?\}\}\);\n(?=function zoomHint)", mp_src, re.S)
     _lc = _loc_js(mp_src)
     _onm = re.search(r"map\.on\('resize',mapResized\);map\.on\('movestart',e=>\{[^{}]*\}\);", mp_src)
@@ -24230,7 +24230,7 @@ const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
-const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
+const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
                 + cut(src, "function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
                 + cut(src, "function landAt(", "// OFF1c: after Try again") + cut(src, "function markOpen(", "// A camera move of ours") + ln("function markShow(") + r"""
@@ -24304,7 +24304,7 @@ def _ft2_js(src, tests, wind=False, q=""):
     ln = lambda x: cut(x, "\n") + "\n"
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     hooks = cut("  map.on('moveend',e=>{if(!folMove(e))SECN=4;", "map.on('moveend',offNote)") + "\n" + ln("  map.on('moveend',offNote)").replace("offNote();", "")
-    wx = "const windBox='',windAt=()=>{},windTick=()=>{},windPlace=()=>{},windDn=()=>12;" if not wind else ""
+    wx = "const windBox='',windAt=()=>{if(map&&map.wbad)throw new Error('boom')},windTick=()=>{},windPlace=()=>{},windDn=()=>12;" if not wind else ""
     wj = "" if not wind else ("location.href='https://wishootinghours.com/map/?styles=1#44.30210,-90.84930,15,truck';const hoursFor=()=>[300,1200],addDays=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),sname=()=>'Sat';\n"
                               + cut("// ---- WX1: wind at the spot ----", "\nwindSweep();") + "\nwindSweep();\n")
     return (r"""
@@ -24369,12 +24369,12 @@ globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.boom)throw new Error('boom');if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
-            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
+            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
             + ln("const lblWorld=") + cut("let LBL={type", "// World pixel cell").replace(",LBLG=0,LBLN=0,LBLR=null", "")
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
@@ -24676,7 +24676,7 @@ FT2_MUTS = [
     ("26 every fix rewrites the sheet", "MKF=l;markAcc(l.acc,true)}", "MKF=l;markAcc(l.acc)}", "Mark in poor GPS: its Try again button is left alone, a small change isn’t read out"),
     ("9 there from afar", "(yd<=GO_NEAR||yd<=sum)", "(yd<=GO_NEAR+9||yd<=sum)", "31 yd: not there yet"),
     ("9 there with any GPS", "near?(sum>GO_SUM?`Within", "near?(0?`Within", "GPS too poor to say"),
-    ("9 the hours of another zone", "spotView(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon))", "spotView('S','D')", "its hours: the spot’s own area and zone, the chosen hunt"),
+    ("9 the hours of another zone", "spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon))", "spotHours('S','D')", "its hours: the spot’s own area and zone, the chosen hunt"),
     ("9 hours outside Wisconsin", "function goHours(m){if(!inState(m.lat,m.lon))return '';", "function goHours(m){", "none outside Wisconsin"),
     ("28 goes on to a removed spot", "if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);", "if(0){", "removed in another tab: stops and says so"),
     ("10 follows under the cross-hair", "||BAR==='cross'||BAR==='move'||map.isMoving()", "||map.isMoving()", "the cross-hair: the map never moves by itself, the way back goes on"),
@@ -25396,6 +25396,14 @@ t('a failed Undo keeps the spot, says so, and leaves the other card open',MARKS.
 await fresh();await tapPx(195,300);F={open:"UnknownError"};MKDB=null;$('panel').fire('click',{target:{closest:q=>q==='#savespot'?EL.savespot:null}});await other();
 t('a failed save says so and leaves the other card open',MARKS.length===1&&MARKS[0].kept===false&&DISK.size===0&&/isn’t saved/.test(said())&&mine()&&MKSEL==='');
 F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}});for(let i=0;i<9;i++)await tick();t('Try again saves it, the other card still open',DISK.size===1&&!MARKS[0].kept&&mine());
+// IN3b: a card that can't be made never leaves the last spot's answer under the new pin; a part that fails leaves the rest.
+{const E=console.error,P=PLACES.slice();console.error=()=>{};await fresh();await tapPx(195,300);t('the first spot has its land',$('land').innerHTML==='<p>LAND</p>');
+ PLACES.length=0;await tapPx(250,320);const h=$('panel').innerHTML+$('sph').innerHTML;t('a spot that can’t be shown: nothing of the last one, said plainly',!/Eleva|legal|id="land"|class="hours"/.test(h)&&/Couldn’t show this spot\./.test(h)&&/Tap it again, or reload the map\. For shooting hours, check the DNR's charts\./.test(h)&&SPOTLV===null&&!!pin);
+ await tapPx(195,300);t('... again, with no hours on the card: no word about them',/Couldn’t show this spot/.test($('panel').innerHTML)&&!/hours|DNR/.test($('panel').innerHTML));
+ PLACES.push(...P);await tapPx(195,300);t('the next tap works again',$('land').innerHTML==='<p>LAND</p>');
+ map.boom=true;await tapPx(250,320);t('land that can’t be worked out: said, the hours stay',/couldn’t be checked/.test($('land').innerHTML)&&!/LAND|Looking up|Reading/.test($('land').innerHTML)&&/class="hours"/.test($('panel').innerHTML));map.boom=false;
+ map.wbad=true;await tapPx(195,300);t('no wind: the land and the hours are there',$('land').innerHTML==='<p>LAND</p>'&&/class="hours"/.test($('panel').innerHTML));map.wbad=false;
+ OUT=badView();await tapPx(250,320);t('no hours: the land is there',$('land').innerHTML==='<p>LAND</p>');OUT=null;console.error=E}
 // The search box's town and typed coordinates, through the real moveend hook: no county is counted, not for the flight, one cut short, or a nudge after it.
 PLACES.push(['Loyal','Clark',44.7,90.5]);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
 await fresh();town();map.end();await tick();const c0=CNT.length,z0=map.getZoom(),a0=map.getCenter().lat;nudge();t('a town picked counts nothing',c0===0&&CNT.length===0&&z0===12&&a0===44.7);
@@ -25421,18 +25429,18 @@ MP1_LEAD = r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svLate=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
-  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},children:P,querySelector:()=>({textContent:P[0].textContent,parentNode:P[0]})}})}
+  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>({textContent:P[0].textContent,parentNode:P[0]})}})}
   querySelector(q){if(q==='.land'){const m=/^<div class="land">(.*)<\/div>/.exec(this._h);return m?{innerHTML:m[1]}:null}return this[q]=this[q]||{textContent:'was'}}}
 const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
 /*CODE*/
 const C=(b,s,stop)=>`<div class="lc${stop?' stop':''}"><p><b>${b}</b></p><p class="sub">${s}</p></div>`,go=h=>{EL.lead=new N();EL.sph=new N();EL.land.innerHTML=h;landLead();return [EL.lead.className,EL.sph.querySelector('h2').textContent]};
 for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to public hunting.'),'open','Oak WMA'],['DNR land with a warning',C('DNR land: Oak WMA','No hunting here.',1),'stop','Oak WMA'],['a state park, open in parts',C('DNR land: Oak Park','Open. State park: hunting only in open areas and set seasons.'),'info','Oak Park'],
-  ['county forest, open',C('County forest','Open to hunting under county forest rules; some areas can be closed.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
+  ['county forest, open',C('County forest','Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
   ['DNR land in a closed area',C('Closed or restricted area: Marsh','Refuge.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
-  ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules; some areas can be closed.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
+  ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
-  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules; some areas can be closed.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
+  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
 console.log(JSON.stringify(r));"""
 
@@ -25911,6 +25919,14 @@ t('tick: missing nodes, no throw',!thrown&&EL.hchip.textContent==='Closed now');
 render(`${YMAX}-06-01T12:00:00-05:00`);{const f0=FS;tick(`${YMAX}-06-01T12:01:00-05:00`);t('tick: refits the peek',FS===f0+1)}
 render(`${YMAX}-06-01T12:00:00-05:00`);delete EL.hlive;WR=0;tick(`${YMAX}-06-01T19:00:00-05:00`);
 t('tick: no hours block, nothing written',WR===0);
+// IN3b: a tick that fails takes every time and "legal" word away (chip, rows, the spoken sentence, the other hunt's close), and the next good one writes them all again.
+{let BN=0;const S=m=>`${YMAX}-06-01T12:${m}:00-05:00`,DY=D[YMAX],bad=on=>Object.defineProperty(D,YMAX,{configurable:true,enumerable:true,...(on?{get(){if(BN++)throw new Error('boom');return DY}}:{value:DY,writable:true})}),said=()=>['hchip','hline','hday','hsr','halt','hrs0','hrs1','hend'].filter(i=>!(i==='hchip'||i==='hline')||!EL.hlive.hidden).map(i=>EL[i]&&!EL[i].hidden?EL[i].textContent:'').join('|')+EL.hrows.innerHTML+EL.hmore.innerHTML,CLAIM=/legal|\d:\d\d|left|closes?\b/i,E=console.error;console.error=()=>{};
+  const v=render(S('00'));mkEl('halt',{text:altLine(v)});EL.hrows.innerHTML=rowsHtml(v);EL.hmore.innerHTML=moreRows(v);t('before: the card says legal and the times',CLAIM.test(said()));
+  bad(true);at(S('01'));try{liveTick()}catch(e){liveFail(e)}
+  t('a failed tick: no time and no "legal" left, the DNR’s charts named',!CLAIM.test(said())&&/DNR/.test(EL.hrows.innerHTML)&&/DNR/.test(EL.hsr.textContent)&&EL.hlive.hidden);
+  t('a failed tick leaves the hunt picked as it was',kind==='big');bad(false);kind='big';console.error=E;at(S('02'));liveTick();
+  t('the next good tick: all there again',!EL.hlive.hidden&&EL.hchip.textContent==='Legal now'&&EL.hrows.innerHTML===rowsHtml(spotView('S','D'))&&/Legal now/.test(EL.hsr.textContent)&&EL.hmore.innerHTML.includes(' to '));
+  bad(true);BN=1;console.error=()=>{};let b=null;try{b=spotHours('S','D')}catch(e){}bad(false);kind='big';console.error=E;t('a card opened while the hours fail: no hours, not an old card’s',!!b&&!CLAIM.test(rowsHtml(b)+b.sr+b.chip+altLine(b)+moreRows(b).replace(/<p class="wide">.*/,''))&&/DNR/.test(rowsHtml(b)))}
 // chiOff fails soft: Intl throwing, or no offset part, reads 0 and warns.
 {const IDT=Intl.DateTimeFormat,W=console.warn;let warned=0;console.warn=()=>{warned++};
   Intl.DateTimeFormat=function(){throw new Error('no tz')};const a0=chiOff(new REAL());
@@ -25950,6 +25966,7 @@ GEO[4][1]({code:2});t('update failed: spot kept, reason and Try again',P.innerHT
 P._h.forEach(f=>f({target:{closest:s=>s==='#gpsretry'?{}:null}}));GEO[5][0]({coords:{latitude:45,longitude:-91,accuracy:8}});
 t('try again: a new fix shows the spot',SHOWN&&SHOWN[0]===45&&SHOWN[2]==='your location'&&SHOWN[3]===8&&OPT[5].maximumAge===0);
 console.log(JSON.stringify({fail:r,n}));""")
+    FAILED = "a failed tick: no time and no \"legal\" left, the DNR’s charts named"
     muts = {
         "no roll to tomorrow": ("if(th.length){", "if(0){", ["at the later close: tomorrow", "after the later close", "after the later close, waterfowl first",
                                                           "near midnight: still tomorrow", "other close: both closed, tomorrow", "other close: teal tomorrow",
@@ -25964,9 +25981,10 @@ console.log(JSON.stringify({fail:r,n}));""")
         "no teal": ("if(L===0&&geese[0]){", "if(0){", ["teal: geese legal, teal in 20 min"]),
         "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first", "other close: teal, before the open and while only geese are legal"]),
         "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
-        "tick never re-rolls": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(0){", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today"]),
+        "tick never re-rolls": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=false;", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today", FAILED]),
         "tick never refits the peek": ("try{fitSheet()}catch", "try{0}catch", ["tick: refits the peek"]),
-        "tick rewrites rows every minute": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(1){", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
+        "a failed tick hides only the live line": ("if(SPOTLV&&h){", "if(0){", [FAILED]),
+        "tick rewrites rows every minute": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=true;", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
     }
     if not y26:
         muts = {}
@@ -25997,7 +26015,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     for (k, (_, _, want)), (rc, so, se) in zip(allm, res[3:]):
         o = _out(so)
         check(rc == 0 and o["fail"] == want, f"IN3 mutant '{k}' should turn exactly {want} red: {o['fail']} {se[:200]}")
-    check(len(res) == 3 + len(allm) == (3 + 12 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
+    check(len(res) == 3 + len(allm) == (3 + 13 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
 
 timed(check_in3)
 
@@ -26162,7 +26180,7 @@ console.log(JSON.stringify(out));process.exit(0)})();
 
 
 def check_in3_1():
-    pm = re.search(r"\nlet PEEKX=0,PEEKH=0,TOP0=false,SVW=false;\nfunction peekFit\(open,wide\)\{.*?\n  PEEKX=Math\.max\([^\n]*set\(h\+PEEKX\)\}\n(?://[^\n]*\n)+function svPlace\(anew\)\{.*?\n(?=for\(const e of \['pointerdown')", mp_src, re.S)
+    pm = re.search(r"\nlet PEEKX=0,PEEKH=0,TOP0=false,SVW=false;\n(?://[^\n]*\n)*function peekFit\(open,wide\)\{.*?\n  PEEKX=Math\.max\([^\n]*set\(h\+PEEKX\)\}\n(?://[^\n]*\n)+function svPlace\(anew\)\{.*?\n(?=for\(const e of \['pointerdown')", mp_src, re.S)
     check(bool(pm) and "peekFit(open,wide);" in mp_src and "max-height:var(--peekh)" in mp_src
           and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}\n  windTick()}" in mp_src,
           "IN3-1, MP1: the card's height on a phone comes from peekFit(); a tick's refit runs in its own try")
@@ -26176,7 +26194,7 @@ def check_in3_1():
 let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},SP={top:0};let BOX={hidden:true};const $=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC,getBoundingClientRect:()=>({top:SP.top})};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
-t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(300)==='--peekh 180px');
+t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(310)==='--peekh 180px');
 t('closed: the design height',go(844,false)==='--peekh 60vh');t('beside the map: the same',go(844,true,true)==='--peekh 60vh');
 checking=true;t('Check a spot: the cross-hair stays under the search box',go(667)==='--peekh 377px');checking=false;
 // Never ends in the middle of a line. The buttons' top is 70 px over the card's bottom, so at 506 px a row over 436 is cut.
@@ -26187,7 +26205,7 @@ ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)=
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
 // Large text: the buttons stand over the card only while the land's first line shows above them.
-ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
+ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');checking=true;L1=360;go(667);t('... in Check a spot too the first line comes before the cross-hair, by no more than it needs',V==='--peekh 440px'&&PEEKX===63);checking=false;L1=900;go(844);ST=9;const v1=go(400);ST=0;t('scrolled, then the keyboard opens: under the search box still',v1==='--peekh 272px');t('almost no screen left: '+go(290),V==='--peekh 162px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
 // A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
 {let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
 // The "Spot saved" box: in the bar while the land's first line still shows over it, else in the card; decided when it opens, never back while it is open.
@@ -26200,13 +26218,14 @@ t('the buttons are at the end of the card already: it stays with them',pl(true,3
 console.log(JSON.stringify(r));""")
     muts = {"large text, the first line under the buttons: they go to the end of the card": ("lineOne()>edge()-6", "false"),
             "room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
-            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""), "taller would cut the next row: it ends over the first": ("if(!row(edge()))", "if(1)"),
+            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""),
+            "scrolled, then the keyboard opens: under the search box still": ("Math.min(v,top)", "v"), "taller would cut the next row: it ends over the first": ("if(!row(edge()))", "if(1)"),
             "saved, the box would cover the first line: it goes into the card": ("+g.offsetHeight>h-6", ">h-6"), "saved while the card is scrolled: the same answer": ("y+p.scrollTop-", "y-"),
             "the bar can’t hold the box and the buttons: it goes into the card": ("g.scrollHeight>g.clientHeight+1", "false")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
-        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 5, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
+        check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 6, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
@@ -27420,8 +27439,8 @@ for(const z of [10,12,13,15]){let o=N([R('Straight River',z,x=>[x,x*.3])],z);t('
 for(const [n,f] of [['straight',x=>[x,x*.1]],['winding',wave(30,40)]]){const z=12;N([R('Wisconsin River',z,f,-150,150)],z);const P=RIVP.get('Wisconsin River').map(p=>px(z,p.at)),far=p=>Math.hypot(p[0]-P[0][0],p[1]-P[0][1])>=rivLen('Wisconsin River',z)/2+25;t('a '+n+' river with a spot on its middle: a place clear of it is tried: '+P.map(p=>p.map(Math.round)).join(' '),P.some(far)&&P.length<=RIVTRY)}
 // A creek's line that runs on through a lake: its name isn't put on the lake.
 {const z=13,k=R('Black Creek',z,x=>[x,x*.1]),wet=([x])=>x>-60,v={...sight(z),wet};fresh();let o=rivNames([k],z,v).features;t('a creek through a lake: named beside the lake',o.length===1&&(o[0].geometry.type==='Point'?[o[0].geometry.coordinates]:o[0].geometry.coordinates).every(c=>!wet(px(z,c))));
- fresh();o=rivNames([k],z,{...v,wet:([x,y])=>Math.abs(x)<100&&Math.abs(y)<100}).features;t('a lake in the middle: named where the creek is dry',o.length===1);fresh();t('a slough is water itself: still named',rivNames([R('Duck Slough',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1);
- fresh();t('all of it in the lake: no name',rivNames([k],z,{...v,wet:()=>true}).features.length===0);fresh();t('a river may be drawn as water itself: still named',rivNames([R('Black River',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1)}
+ fresh();o=rivNames([k],z,{...v,wet:([x,y])=>Math.abs(x)<100&&Math.abs(y)<100}).features;t('a lake in the middle: named where the creek is dry',o.length===1);for(const w of ['Mill Run','West Branch','Dead Ditch']){fresh();t(w+', all of it in the lake: no name',rivNames([R(w,z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===0)}fresh();t('a slough is water itself: still named',rivNames([R('Duck Slough',z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1);
+ fresh();t('all of it in the lake: no name',rivNames([k],z,{...v,wet:()=>true}).features.length===0);for(const w of ['Black River','Oconto River North Branch']){fresh();t(w+', drawn as water itself: still named',rivNames([R(w,z,x=>[x,x*.1])],z,{...v,wet:()=>true}).features.length===1)}}
 console.log(JSON.stringify(r));"""
 
 
@@ -27810,7 +27829,7 @@ def check_wx1():
     rest = mp_src.replace(w, "")
     code = "\n".join(re.sub(r"//.*$", "", ln) if ln.lstrip().startswith("//") else ln for ln in w.splitlines())
     check(len(rest) == len(mp_src) - len(w) and mp_src.count("windAt(") == 2 and mp_src.count("windTick()") == 2
-          and "windAt(lat,lng,rg,zn,kind);" in rest and "windLoad" not in rest and "wx/wi.bin" not in rest and "wiWind" not in rest,
+          and "windAt(lat,lng,rg,zn,kind)" in rest and "windLoad" not in rest and "wx/wi.bin" not in rest and "wiWind" not in rest,
           "WX1: the wind file is asked for by wind.js only, from show() and the minute tick of an open spot, never at page start")
     check(code.count("fetch(") == 1 and "fetch(WXURL,{credentials:'omit',cache:'no-store',signal:ac.signal})" in code
           and code.count("WXURL") == 2 and "new URL('wx/wi.bin',location.href).href" in code
@@ -28693,14 +28712,20 @@ console.log(JSON.stringify([r,[
  O('DNR land where the lists disagree',[D(),PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),O('county forest where the lists disagree',[CF,PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),
  O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
- O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.')]]));"""
+ O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
+ // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
+ ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
+  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
+  O(n+' area on open MFL',[z,PA('mfl-open')],'stop','Marsh',w,'Likely open MFL land',over),O(n+' area on private land with an open MFL point',[z,PA(null),MF('O',10,0)],'stop','Marsh',w,'Likely open MFL land',over),
+  O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
     rc, so, se = node_many(node, [states])[0]
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 13, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 25, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
-  t(n+': its words in the first lines, in order ('+w.slice(0,200)+')',at.every((x,i)=>x>=0&&(!i||x>at[i-1])));t(n+': every word of the cards',w===strip(h))}
+  t(n+': its words in the first lines, in order ('+w.slice(0,200)+')',at.every((x,i)=>x>=0&&(!i||x>at[i-1])));t(n+': every word of the cards',w===strip(h));
+  if(/^(closed|restricted) area/.test(n))t(n+': whose land it is, over the card too ('+EL.sph.querySelector('p').textContent+')',/^Closed or restricted area on private land near /.test(EL.sph.querySelector('p').textContent)===!/open MFL/.test(n))}
 console.log(JSON.stringify(r));"""
     rc, so, se = node_many(node, [lead])[0]
     check(rc == 0 and so == "[]", f"LA1 / MP1: the short verdict of each state: {so[:900]} {se[:300]}")

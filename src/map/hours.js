@@ -23,7 +23,7 @@ function edgeSay(lat,lng){if(!map||borderKm(lat,lng,()=>true)>EDGE_KM)return nul
   return !ovLoaded()||MAN.counties.some(c=>hasData(c)&&landState(c,lat,lng)==='wait'&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)?noDataHtml('','wait'):null}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
-function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
+function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
 // IN3: the hours block is live. spotView(rg,zn) is its whole state at chi(), in the top bar's words: a chip and a line
 // ("Not yet" · "Legal light in 14 min · 6:54 AM", "Legal now" / "Last light" · "Ends in …"; after the last close it is one
 // line with the heading: "Tomorrow, Wed, Dec 23 · closed now", MP1) and a status per hunt-type row. Waterfowl saved first: in the 20 minutes after its close the chip says
@@ -35,7 +35,7 @@ const KSH={big:'deer & small game',bird:'waterfowl & spring turkey'},upf=s=>s[0]
 // Early teal on a waterfowl row, confirmed TEAL dates only (shared.js; teal() 'yes', not the usual-dates guess): geese are
 // legal from the chart open, teal from open + 30 (sunrise), as on the home page; the row says "geese legal · teal in 20 min"
 // and, when it is the first row, so do the chip and the line.
-const tealFor=(k,iso)=>{const keep=kind;kind=k;const r=teal(iso);kind=keep;return r};
+const tealFor=(k,iso)=>{const keep=kind;kind=k;try{return teal(iso)}finally{kind=keep}};
 function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':'big'],td=ks.map(k=>hoursFor(k,now.iso,rg,zn)),
     have=td.filter(Boolean),endT=have.length?Math.max(...have.map(x=>x[1])):null,left=m=>hm(Math.max(1,Math.ceil(realLeft(m*60-s)/60))),
     geese=ks.map((k,i)=>!!(td[i]&&tealFor(k,now.iso)==='yes'&&s>=td[i][0]*60&&s<(td[i][0]+30)*60));
@@ -56,11 +56,15 @@ function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   return v}
+// IN3b: the hours can't be worked out (spotView threw): no time and no word about legal light, the DNR's charts instead. A stale "Legal now" is never left on the card.
+const HOURS_BAD="Couldn't work out the shooting hours right now. Check the DNR's charts.";
+const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
+function spotHours(rg,zn){try{return spotView(rg,zn)}catch(e){console.error('IN3 hours',e);return badView()}}
 // MP1, one style: the hunt picked on the hours page has the big times ("Deer & small game, tomorrow, Dec 23") over a band of the day's light, 4 AM to 10 PM; the other hunt's close is
 // one line under them (altLine), its whole hours a row in Land details (moreRows).
 const dayHead=v=>`${upf(KSH[v.ks[0]])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
 const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
-const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4);return t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span><span class="alt" id="halt" aria-live="off">${altLine(v)}</span>${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:NO_HOURS};
+const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4);return t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span><span class="alt" id="halt" aria-live="off">${altLine(v)}</span>${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
 // aria-live="off": it reads like any text, and only #hsr speaks when the minute changes it.
@@ -81,20 +85,26 @@ const foldSet=()=>{const b=$('landbtn'),m=$('landmore');if(b)b.setAttribute('ari
 // liveTick() (each minute, and when the page shows again) rewrites only the chip, the line, the row statuses and a closed
 // row's done class (aria-hidden), the hidden state sentence #hsr (no countdown, so the live region speaks only when the state
 // changes), and the heading, rows and "ended" line only when the shown day changes. Never the whole #panel (the land
-// section stays). A tick that throws hides the live line (never a stale "Legal now") and the timer still re-arms.
+// section stays). A tick that throws takes the times and every "legal" away (liveFail) and the timer still re-arms; lv.iso is set last, so the next good tick writes them all again.
 let SPOTLV=null;
 const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
-function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(lv.rg,lv.zn);
-  if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);const mr=$('hmore');if(mr)mr.innerHTML=moreRows(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
-  $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);lvSet('halt',altLine(v));
-  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});
+function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,spotView(lv.rg,lv.zn));
   // A longer chip or status can wrap: the map's clear part is measured again; a layout error never hides the hours.
   try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
-function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true}
+function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom;
+  if(day){lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);const mr=$('hmore');if(mr)mr.innerHTML=moreRows(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
+  $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);lvSet('halt',altLine(v));
+  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom}
+function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true;try{if(SPOTLV&&h){if(SPOTLV.iso!=='')SPOTLV.iso=null;hoursDraw(SPOTLV,badView())}}catch(x){console.error('IN3 liveFail',x);if($('panel'))$('panel').innerHTML=`<p>${HOURS_BAD}</p>`}}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
-function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
+// IN3b: a card that can't be made says so and has nothing of the last spot under the new pin; when only a part after the hours failed (DREW), the land says it couldn't be checked.
+let DREW=false;
+function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
+function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');if(DREW&&l){if(!l.innerHTML)l.innerHTML=LANDBAD;return}
+  landTok++;SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
+function showSpot(lat,lng,why,acc){
   // A distance in words, as on the hours page (its miTxt).
   const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
   const lon=-lng,box=$('panel'),same=samePlace(lastShow,[lat,lng]);lastShow=[lat,lng,why,acc];if(!same)FOLD=false;
@@ -105,7 +115,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&map.getZoom()>=12&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
-    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotView(rg,zn),
+    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
@@ -122,11 +132,11 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     `</div>${windBox}${mk?'<div id="mkbox"></div>':''}${cwdHit?cw:''}<button type="button" class="row" id="landbtn" aria-expanded="${FOLD}" aria-controls="landmore"><span>Land details<small id="landsub"></small></span>${mkSvg(ICN.down)}</button>`+
     `<div id="landmore"${FOLD?'':' hidden'}><div id="land"></div><div class="facts" id="hmore">${moreRows(v)}</div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p><p class="wide" id="hend"${v.ended?'':' hidden'}>${v.ended}</p></div>${cwdHit?'':cw}</div>`+
     `<p class="nsv"><span>Not a survey. Signs on the ground override this map.</span> <button type="button" class="qbtn" id="credgo">Map credits</button></p>`+
-    `<div class="go1">${mk?'':`<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">${mkSvg(ICN.spot)}<span>Save spot</span></button>`}<a class="btn" data-hrs href="${esc(use)}">${mkSvg(ICN.clock)}Use for hours</a></div>`;
+    `<div class="go1">${mk?'':`<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">${mkSvg(ICN.spot)}<span>Save spot</span></button>`}<a class="btn" data-hrs href="${esc(use)}">${mkSvg(ICN.clock)}Use for hours</a></div>`;DREW=true;
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);else svDraw();
-  windAt(lat,lng,rg,zn,kind); // WX1 (wind.js)
+  try{windAt(lat,lng,rg,zn,kind)}catch(e){console.error('WX1 windAt',e)} // WX1 (wind.js)
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
