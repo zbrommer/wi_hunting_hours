@@ -1,0 +1,371 @@
+{
+ "run": "2026-12-20T09:00:00Z",
+ "made": "2026-12-20T10:20:00Z",
+ "hours": [
+  1,
+  2,
+  3,
+  24,
+  47,
+  48,
+  51,
+  72
+ ],
+ "places": [
+  {
+   "place": "Madison",
+   "lat": 43.07,
+   "lon": -89.4,
+   "rows": [
+    {
+     "hour": 1,
+     "from": 225.557,
+     "mph": 3.822,
+     "gust": 10.111,
+     "temp": 31.711,
+     "rain": 0.0
+    },
+    {
+     "hour": 2,
+     "from": 211.122,
+     "mph": 4.022,
+     "gust": 10.311,
+     "temp": 31.711,
+     "rain": 0.0
+    },
+    {
+     "hour": 3,
+     "from": 207.545,
+     "mph": 4.467,
+     "gust": 11.111,
+     "temp": 32.178,
+     "rain": 10.0
+    },
+    {
+     "hour": 24,
+     "from": 289.114,
+     "mph": 2.022,
+     "gust": 6.311,
+     "temp": 28.622,
+     "rain": 0.0
+    },
+    {
+     "hour": 47,
+     "from": 150.0,
+     "mph": 13.844,
+     "gust": 24.756,
+     "temp": 42.356,
+     "rain": 0.0
+    },
+    {
+     "hour": 48,
+     "from": 160.0,
+     "mph": 14.378,
+     "gust": 24.756,
+     "temp": 43.356,
+     "rain": 0.0
+    },
+    {
+     "hour": 51,
+     "from": 170.0,
+     "mph": 14.467,
+     "gust": 26.089,
+     "temp": 46.467,
+     "rain": null
+    },
+    {
+     "hour": 72,
+     "from": 160.0,
+     "mph": 13.733,
+     "gust": 22.111,
+     "temp": 46.267,
+     "rain": null
+    }
+   ]
+  },
+  {
+   "place": "on a grid point",
+   "lat": 44.92,
+   "lon": -90.0,
+   "rows": [
+    {
+     "hour": 1,
+     "from": 230.0,
+     "mph": 6.0,
+     "gust": 14.0,
+     "temp": 29.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 2,
+     "from": 230.0,
+     "mph": 6.0,
+     "gust": 14.0,
+     "temp": 30.0,
+     "rain": 10.0
+    },
+    {
+     "hour": 3,
+     "from": 230.0,
+     "mph": 6.0,
+     "gust": 14.0,
+     "temp": 30.0,
+     "rain": 20.0
+    },
+    {
+     "hour": 24,
+     "from": 290.0,
+     "mph": 5.0,
+     "gust": 12.0,
+     "temp": 20.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 47,
+     "from": 120.0,
+     "mph": 15.0,
+     "gust": 24.0,
+     "temp": 35.0,
+     "rain": 40.0
+    },
+    {
+     "hour": 48,
+     "from": 120.0,
+     "mph": 14.0,
+     "gust": 23.0,
+     "temp": 35.0,
+     "rain": 20.0
+    },
+    {
+     "hour": 51,
+     "from": 130.0,
+     "mph": 10.0,
+     "gust": 18.0,
+     "temp": 38.0,
+     "rain": null
+    },
+    {
+     "hour": 72,
+     "from": 120.0,
+     "mph": 10.0,
+     "gust": 19.0,
+     "temp": 38.0,
+     "rain": null
+    }
+   ]
+  },
+  {
+   "place": "Bayfield",
+   "lat": 46.81,
+   "lon": -90.82,
+   "rows": [
+    {
+     "hour": 1,
+     "from": 255.602,
+     "mph": 8.76,
+     "gust": 20.56,
+     "temp": 31.76,
+     "rain": 0.0
+    },
+    {
+     "hour": 2,
+     "from": 255.602,
+     "mph": 8.32,
+     "gust": 20.56,
+     "temp": 31.76,
+     "rain": 0.0
+    },
+    {
+     "hour": 3,
+     "from": 265.602,
+     "mph": 8.32,
+     "gust": 20.12,
+     "temp": 31.76,
+     "rain": 0.0
+    },
+    {
+     "hour": 24,
+     "from": 265.602,
+     "mph": 6.32,
+     "gust": 16.0,
+     "temp": 27.2,
+     "rain": 0.0
+    },
+    {
+     "hour": 47,
+     "from": 120.0,
+     "mph": 9.32,
+     "gust": 21.56,
+     "temp": 35.32,
+     "rain": 0.0
+    },
+    {
+     "hour": 48,
+     "from": 120.0,
+     "mph": 8.32,
+     "gust": 19.56,
+     "temp": 35.76,
+     "rain": 10.0
+    },
+    {
+     "hour": 51,
+     "from": 114.398,
+     "mph": 4.32,
+     "gust": 13.0,
+     "temp": 36.76,
+     "rain": null
+    },
+    {
+     "hour": 72,
+     "from": 320.0,
+     "mph": 6.32,
+     "gust": 16.56,
+     "temp": 34.32,
+     "rain": null
+    }
+   ]
+  },
+  {
+   "place": "south edge",
+   "lat": 42.4,
+   "lon": -91.3,
+   "rows": [
+    {
+     "hour": 1,
+     "from": 200.0,
+     "mph": 3.4,
+     "gust": 6.4,
+     "temp": 29.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 2,
+     "from": 183.998,
+     "mph": 3.4,
+     "gust": 6.8,
+     "temp": 29.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 3,
+     "from": 180.0,
+     "mph": 4.4,
+     "gust": 8.4,
+     "temp": 29.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 24,
+     "from": 353.998,
+     "mph": 1.0,
+     "gust": 3.0,
+     "temp": 27.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 47,
+     "from": 170.0,
+     "mph": 15.0,
+     "gust": 23.4,
+     "temp": 47.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 48,
+     "from": 170.0,
+     "mph": 15.6,
+     "gust": 23.4,
+     "temp": 48.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 51,
+     "from": 180.0,
+     "mph": 15.0,
+     "gust": 23.0,
+     "temp": 50.0,
+     "rain": null
+    },
+    {
+     "hour": 72,
+     "from": 106.002,
+     "mph": 16.6,
+     "gust": 23.4,
+     "temp": 39.6,
+     "rain": null
+    }
+   ]
+  },
+  {
+   "place": "north-east corner",
+   "lat": 47.17,
+   "lon": -86.625,
+   "rows": [
+    {
+     "hour": 1,
+     "from": 280.0,
+     "mph": 28.0,
+     "gust": 37.0,
+     "temp": 39.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 2,
+     "from": 280.0,
+     "mph": 27.0,
+     "gust": 35.0,
+     "temp": 39.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 3,
+     "from": 270.0,
+     "mph": 25.0,
+     "gust": 33.0,
+     "temp": 39.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 24,
+     "from": 300.0,
+     "mph": 32.0,
+     "gust": 40.0,
+     "temp": 35.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 47,
+     "from": 130.0,
+     "mph": 25.0,
+     "gust": 33.0,
+     "temp": 36.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 48,
+     "from": 130.0,
+     "mph": 27.0,
+     "gust": 36.0,
+     "temp": 36.0,
+     "rain": 0.0
+    },
+    {
+     "hour": 51,
+     "from": 120.0,
+     "mph": 32.0,
+     "gust": 42.0,
+     "temp": 36.0,
+     "rain": null
+    },
+    {
+     "hour": 72,
+     "from": 160.0,
+     "mph": 20.0,
+     "gust": 30.0,
+     "temp": 42.0,
+     "rain": null
+    }
+   ]
+  }
+ ]
+}
