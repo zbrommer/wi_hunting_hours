@@ -3809,31 +3809,41 @@ def check_strip():
     check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of the built map page is not the source's: {res[:n]}")
     check(not any(x["bad"] for x in res[n:-3]), f"strip: a case reads differently: {[(k, x['bad']) for k, x in zip(cases, res[n:-3]) if x['bad']]}")
     check(all(x["bad"] for x in res[-3:]), f"strip: a broken copy wasn't reported: {res[-3:]}")
-    # The early request, with the page's own DATA and manifest().
-    early = re.search(r"try\{if\(location\.protocol!=='capacitor:'.*?\}catch\(e\)\{\}\n", mp, re.S).group(0)
-    own = re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0)
-    run = lambda e: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, own]), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    # The early request (head.html) together with the page's own DATA and manifest(), its limits cut to 40 and 80 ms.
+    early = re.search(r"var wiEarly=null;\ntry\{if\(location\.protocol!=='capacitor:'.*?\}catch\(e\)\{\}\n", mp, re.S).group(0)
+    own = (re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + "".join(re.search(rf"const {k}=[^\n]*\n", mp).group(0) for k in ("limit", "within"))
+           + "const OPEN={man:80,kept:40},WAIT={open:1e3},slowDb=()=>false,savedSet=()=>new Set(db0?['025']:[]),tx=async(d,mode,fn)=>fn({put:()=>({}),get:()=>({result:{blob:{text:async()=>'{\"v\":\"kept\"}'}}})}).result;let DBSLOW=false;\n"
+           + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0))
+    run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=60)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
-    for name, (o, w) in {"one request": ("return !lost&&Math.abs(Date.now()-at)<3e4?early:ask(u,o)", "return ask(u,o)"), "not an old answer": ("Math.abs(Date.now()-at)<3e4", "true"),
-                         "after a failure the page asks": ("!lost&&", ""), "a failure while the page waits: no second wait": ("?early:", "?early.catch(()=>ask(u,o)):"), "a body cut short is a failure": ("return r.text()}).then(t=>new Response(t))", "return r})"), "read once": ("window.fetch=ask;", ""), "asked no-store": ("{cache:'no-store'}", "{}"), "not from the app": ("location.protocol!=='capacitor:'&&", "")}.items():
-        r = run(early.replace(o, w))
-        check(early.count(o) == 1 and name in r.stdout, f"/map/: the early manifest request, a broken copy wasn't reported: {name}: {r.stdout.strip()[:200]} {r.stderr.strip()[-200:]}")
+    for name, (o, w) in {"one request": ("early?w.text:ask()", "ask()"), "not an old answer": ("&&Math.abs(Date.now()-w.at)<3e4", ""), "after a failure the page asks": ("&&!w.bad", ""),
+                         "a failure while the page waits: no second wait": ("early?w.text:", "early?w.text.catch(ask):"), "a body cut short is a failure": ("return r.text()});", "return r}).then(r=>r.text());e.bad=false;Object.defineProperty(e,'bad',{value:false});"),
+                         "read once": ("wiEarly=null;\n", "\n"), "asked no-store": ("{cache:'no-store',signal:c.signal}", "{signal:c.signal}"), "not from the app": ("location.protocol!=='capacitor:'&&", ""),
+                         "a signal that hangs: the kept copy": ("await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man)", "await (early?w.text:ask())"), "what is late is ended": ("if(w)w.off(e);", "")}.items():
+        inh = early.count(o) == 1
+        r = run(early.replace(o, w), own) if inh else run(early, own.replace(o, w))
+        check((inh or own.count(o) == 1) and name in r.stdout, f"/map/: the early manifest request, a broken copy wasn't reported: {name}: {r.stdout.strip()[:200]} {r.stderr.strip()[-200:]}")
+    check("wiEarly" not in mp_src[mp_src.index("async function recheckNames"):mp_src.index("async function recheckNames") + 2500] and mp_src.count("wiEarly") == 6 and "window.fetch=" not in mp_src,
+          "/map/: only manifest() takes the head's early answer (never the names re-check), and nothing stands in for fetch")
 
 
 EARLY_JS = r"""const [early,own]=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok)=>{if(!ok&&!bad.includes(n))bad.push(n)};
-const go=async(href,answers,wait=0,times=1,later=true)=>{const asks=[],l=new URL(href),RD=Date;let now=1e12;class D2 extends RD{static now(){return now}}
-  const w={fetch:async(u,o)=>{asks.push([u,o&&o.cache]);const a=answers[asks.length-1]??answers[answers.length-1];await null;if(a==='down')throw new TypeError('down');let used=false;return {ok:typeof a!=='number',status:a,text:async()=>{if(a==='cut')throw new TypeError('cut');if(used)throw new TypeError('body used');used=true;return JSON.stringify({v:a})}}}};
-  const loc={protocol:l.protocol,hostname:l.hostname,href:l.href};
-  const manifest=new Function('window','location','Date','URL','later',early+'return later(()=>window.fetch)')(w,loc,D2,URL,f=>new Function('fetch','location','URL',own+'return manifest')((u,o)=>f()(u,o),loc,URL));
-  now+=wait;if(later)await new Promise(f=>setTimeout(f,5));const got=[];for(let i=0;i<times;i++)got.push(await manifest(null).then(m=>m.v,()=>'failed'));return {asks,got}};
+const go=async(href,answers,{wait=0,times=1,later=true,db=null}={})=>{const asks=[],ended=[],l=new URL(href),RD=Date;let now=0;class D2 extends RD{static now(){return RD.now()+now}}
+  const f1=async(u,o)=>{const i=asks.push([u,o&&o.cache])-1,a=answers[i]??answers[answers.length-1],hang=()=>new Promise((_,no)=>{const s=o&&o.signal;if(s)s.addEventListener('abort',()=>{ended.push(i);no(s.reason)})});await null;if(a==='down')throw new TypeError('down');if(a==='hang')return hang();
+    return {ok:typeof a!=='number',status:a,text:async()=>{if(a==='cut')throw new TypeError('cut');if(a==='stall')return hang();return JSON.stringify({v:a})}}};
+  const loc={protocol:l.protocol,hostname:l.hostname,href:l.href},gate={};const P0=new Promise(f=>{gate.f=f});
+  const manifest=new Function('fetch','location','Date','URL','db0',early+own+'return manifest')(f1,loc,D2,URL,db);
+  now+=wait;if(later)await new Promise(f=>setTimeout(f,5));const got=[];for(let i=0;i<times;i++)got.push(await Promise.race([manifest(db).then(m=>m.v,()=>'failed'),new Promise(f=>setTimeout(()=>f('still waiting'),600))]));return {asks,got,ended}};
 (async()=>{const P='https://wishootinghours.com/map/',U=P+'data/manifest.json';
 let r=await go(P+'?a=1#44,-90,12',['A','B']);t('one request',r.asks.length===1&&r.got[0]==='A');t('asked no-store',r.asks[0][0]===U&&r.asks[0][1]==='no-store');
-r=await go(P,['A','B','C'],0,3);t('read once',JSON.stringify(r.got)==='["A","B","C"]'&&r.asks.every(a=>a[1]==='no-store'));
-r=await go(P,['A','B'],31e3);t('not an old answer',r.got[0]==='B'&&r.asks.length===2);r=await go(P,['A','B'],-9e5);t('not an old answer',r.got[0]==='B');
-for(const f of ['down',503,'cut']){r=await go(P,[f,'B']);t(f==='cut'?'a body cut short is a failure':'after a failure the page asks',r.got[0]==='B'&&r.asks.length===2);r=await go(P,[f,'B'],0,1,false);t('a failure while the page waits: no second wait',r.got[0]==='failed'&&r.asks.length===1)}r=await go(P,['A','B'],0,1,false);t('one request',r.asks.length===1&&r.got[0]==='A');r=await go(P,['down']);t('no signal: it still fails, to the kept copy',r.got[0]==='failed');
+r=await go(P,['A','B','C'],{times:3});t('read once',JSON.stringify(r.got)==='["A","B","C"]'&&r.asks.every(a=>a[1]==='no-store'));
+r=await go(P,['A','B'],{wait:31e3});t('not an old answer',r.got[0]==='B'&&r.asks.length===2);r=await go(P,['A','B'],{wait:-9e5});t('not an old answer',r.got[0]==='B');
+for(const f of ['down',503,'cut']){r=await go(P,[f,'B']);t(f==='cut'?'a body cut short is a failure':'after a failure the page asks',r.got[0]==='B'&&r.asks.length===2);r=await go(P,[f,'B'],{later:false});t('a failure while the page waits: no second wait',r.got[0]==='failed'&&r.asks.length===1)}r=await go(P,['A','B'],{later:false});t('one request',r.asks.length===1&&r.got[0]==='A');r=await go(P,['down']);t('no signal: it still fails, to the kept copy',r.got[0]==='failed');
+for(const how of ['hang','stall']){r=await go(P,[how],{db:'db'});t('a signal that hangs: the kept copy',r.got[0]==='kept'&&r.asks.length===1);t('what is late is ended',r.ended.join()==='0');r=await go(P,[how,'B'],{times:2});t('a signal that hangs: the kept copy',r.got.join()==='failed,B');
+  r=await go('http://localhost/map/',[how],{db:'db'});t('a signal that hangs: the kept copy',r.got[0]==='kept')}
 r=await go('capacitor://app/map/index.html',['A']);t('not from the app',r.asks.length===1&&r.asks[0][0]===U);r=await go('http://127.0.0.1:8000/map/',['A']);t('not from a local copy',r.asks.length===1&&r.asks[0][0]===U);
-console.log(JSON.stringify(bad))})()"""
+console.log(JSON.stringify(bad));process.exit(0)})()"""
 
 
 timed(check_strip)
@@ -30502,9 +30512,9 @@ OFF1_MUTANTS = {
     "a slow saved county reads as not saved": ("return slowC(c)?'slow':MAN.fresh?", "return MAN.fresh?"),
     "the status line calls a slow county missing": ("const lead=un?offMsg(n,names,MAN.fresh,slowC(c)):", "const lead=un?offMsg(n,names,MAN.fresh):"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
-    "a failed read is marked read": ("if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);", "if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);"),
+    "a failed read is marked read": ("if(k==='ov'){mark(c.fips,false);", "if(k==='ov'){mark(c.fips,true);"),
     "marked read before the read": ("let r,err=null;\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}",
-                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+                                    "let r,err=null;if(k==='ov')mark(c.fips,true);\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
     # Round 1 (silent-failure-hunter): marks belong to one tile generation and go with a removed land file.
     "marks outlive a retile": ("has=(m,f)=>OVG===GEN&&!!(", "has=(m,f)=>!!("),
     "a late read from an older generation counts": ("if(g<OVG)return;", ""),
@@ -30512,7 +30522,7 @@ OFF1_MUTANTS = {
     "marks outlive the removed land file": ("const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};", "const ovForget=c=>{};"),
     "no range fallback for a broken saved copy": ("if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);", "if(false){const rm=remote(f);"),
     "range fallback without range reads": ("if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);", "if(PACKS.has(f)){if(!slow)badSay(c);const rm=remote(f);"),
-    "a failed merge counts as read": ("catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}", "catch(e){throw e}}"),
+    "a failed merge counts as read": ("catch(e){if(k==='ov')for(const f of rd)mark(f,false);throw e}}", "catch(e){throw e}}"),
     "a land tile error is ignored": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(GEN,id.z,id.x,id.y)}", "}"),
     "a late tile error restarts the marks": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(", "if(id&&Number.isInteger(id.z))ovBadTile("),
     "another source's error marks land tiles": ("const id=e&&e.sourceId==='ov'&&e.tile", "const id=e&&e.tile"),
@@ -31147,6 +31157,15 @@ OFF1C_MUTANTS = {
     "MP2: said at once, before a try": ("if(LOSTN){LOSTS=true;lostDraw()}", "{LOSTS=true;lostDraw()}"),
     "MP2: asked without a signal": ("if(document.hidden||!onLine()){", "if(document.hidden){"),
     "MP2: it never stops": ("LOST_MAX=10,", "LOST_MAX=1e9,"),
+    "MP2: a new try takes away what was read": ("const lostBetter=(q,r)=>!q.bad||", "const lostBetter=(q,r)=>true||"),
+    "MP2: a tile drawn in part is asked for untested": ("then(()=>again([q]),fail)", "then(()=>{},fail)&&again([q])"),
+    "MP2: a test read changes the marks": ("if(p.note)p.note.push([f,ok]);else ovMark", "if(p.note)p.note.push([f,ok]);ovMark"),
+    "MP2: the tested answer is downloaded again": ("LOSTA.set(lostId(q),{g:q.g,r,note})", "0"),
+    "MP2: the handed answer leaves no marks": ("for(const [f,ok] of h.note)ovMark(", "for(const [f,ok] of [])ovMark("),
+    "MP2: asked beside a request that hangs": ("if(!f)return true;if(Date.now()", "return true;if(Date.now()"),
+    "MP2: a tap leaves the hung request": ("if(now)f.ac.abort(new Error('hung'));else LOSTS=true;", "if(!now)LOSTS=true;"),
+    "MP2: the open card isn't told": ("if(q.k==='ov')landHeal(q)", ""),
+    "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!got.length)throw gave;\n", ""),
     "MP2: a county whose lines failed isn't noticed": ("const part=!!gave&&k!=='base';", "const part=false;"),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
@@ -31178,8 +31197,8 @@ def _off1c_js(src):
     lost = src[src.index("const LOST=new Map()"):src.index("\n// ---- the end of what didn't load")]
     # The real code with its page around it: ONL, GEN and RANGE are read through functions, since they change.
     lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
-            + "\nreturn {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,SLOW,hooks:lostHooks}")
-    lim = "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
+            + "\nreturn {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,SLOW,hooks:lostHooks}")
+    lim = "const HEALSRC=" + json.dumps(re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0)) + ";\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
     return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
 let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null,REDRAWN=0,RTHROW=false,NTHROW=false,FERR='',ONL=true;const landRedraw=()=>{REDRAWN++;if(RTHROW)throw new RangeError('redraw')};const PZ=10,DATA='https://x.test/map/data/';
@@ -31322,21 +31341,27 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   ONL=true;FAIL.clear();await reprobe(true);T('online again after a long walk offline: the probe runs and answers',REQ.oD===1&&RANGEBACK===true);
   // 6. MP2: a file that can't be read is never an empty tile: MapLibre keeps the coarser picture. What is missing in sight is said and asked for again, those tiles alone.
   {const FR=[],EL={},btn=()=>({hidden:true,textContent:'',L:{},addEventListener(k,f){this.L[k]=f}}),$1=id=>id in EL?EL[id]:EL[id]=btn();let Z=0.4,HID=false,BASEIN=true;const WL={},DL={};
-   const env=new Function('wiTile','OVBAD','ONL','$','map0','GENOF','meets','tileBox','limit','within','document','addEventListener','MAPL','RANGEOF',LOSTSRC);
+   const env=new Function('wiTile','OVBAD','ONL','$','map0','GENOF','meets','tileBox','limit','within','document','addEventListener','MAPL','RANGEOF','ovMark','landHeal',LOSTSRC),HEAL=[];
    const doc={get hidden(){return HID},addEventListener:(k,f)=>{DL[k]=f}},M={style:{},getBounds:()=>({getWest:()=>-90,getSouth:()=>43,getEast:()=>-89,getNorth:()=>44}),getZoom:()=>Z,getSource:k=>({maxzoom:15}),isSourceLoaded:()=>BASEIN,on(k,f){WL['m'+k]=f},refreshTiles:(k,t)=>{FR.push(k+':'+t.map(q=>q.z+'/'+q.x+'/'+q.y).join());for(const q of t)L.lostTile({url:`wi://${k}/${q.z}/${q.x}/${q.y}?g=${GEN}`}).catch(()=>{})}};
-   const L=env(wiTile,OVBAD,()=>ONL,$1,M,()=>GEN,meets,tileBox,limit,within,doc,(k,f)=>{WL[k]=f},null,()=>RANGE);L.MS.splice(0,9,15,30,40);const rs=()=>{reset();L.hooks()};const B=()=>EL.lostbtn,one=k=>L.lostTile({url:`wi://${k}/0/0/0?g=${GEN}`}).catch(e=>e);
+   const L=env(wiTile,OVBAD,()=>ONL,$1,M,()=>GEN,meets,tileBox,limit,within,doc,(k,f)=>{WL[k]=f},null,()=>RANGE,ovMark,q=>HEAL.push(q.x+'/'+q.y));L.MS.splice(0,9,15,30,40);const rs=()=>{reset();L.hooks()};const B=()=>EL.lostbtn,one=k=>L.lostTile({url:`wi://${k}/0/0/0?g=${GEN}`}).catch(e=>e);
    rs();FAIL.add('bD');FAIL.add('bW');let e=await one('base');T('MP2 a base tile whose files fail: an error, not an empty tile',e instanceof Error&&B().hidden===true);
    await sleep(25);T('... tried again by itself first, and only then said',!B().hidden&&/^Part of the map didn’t load\. Tap to try again\.$/.test(B().textContent)&&FR.length===0);
    FAIL.clear();await sleep(60);T('... the signal is back: that tile alone is asked for, and the words go',FR.join()==='base:0/0/0'&&B().hidden);
-   rs();FAIL.add('oD');FR.length=0;await one('ov');await sleep(25);T('MP2 a land file that fails: the same, the tile that is there stays',FR[0]==='ov:0/0/0'&&!B().hidden);FAIL.clear();await L.lostTry(true);await sleep(10);T('... a tap asks at once',B().hidden&&FR.length>=2);
+   rs();FAIL.add('oD');FR.length=0;await one('ov');await sleep(25);T('MP2 a land file that fails: tested by itself, the tile that is there stays',FR.length===0&&!B().hidden);FAIL.clear();HEAL.length=0;await L.lostTry(true);await sleep(10);T('... a tap asks at once, and the open card hears of it',B().hidden&&FR.join()==='ov:0/0/0'&&HEAL.join()==='0/0');
+   // Two counties in one tile, one read and one not; then both fail: what was read stays, on the map and in the marks. Then both answer: read once, not once as a test and once for the map.
+   rs();const all2=()=>['oD','oW'].map(f=>REQ[f]||0).join();await one('ov');const fresh=all2();rs();FAIL.add('oW');FR.length=0;await one('ov');T('MP2 one county of two: drawn, marked',ok('025')&&bad('139'));FAIL.add('oD');await sleep(150);T('MP2 then both fail: the good one stays ('+FR+')',FR.length===0&&ok('025')&&!bad('025')&&bad('139')&&!B().hidden);
+   FAIL.clear();FAIL.add('oD');await L.lostTry(true);T('... the other one alone answers: no swap',FR.length===0&&ok('025')&&bad('139'));REMOTE.clear();for(const k in REQ)delete REQ[k];FAIL.clear();await L.lostTry(true);await sleep(10);T('... both answer: drawn from the tested answer ('+all2()+' / '+fresh+')',FR.join()==='ov:0/0/0'&&ok('025')&&ok('139')&&B().hidden&&all2()===fresh);
+   // The card: answered again when its own tile came back, without a look-up (quiet), and only when it had said that its land didn't load.
+   {const run=(t,btn=true,g2=1)=>{const A=[],M={once:(k,f)=>{M.f=f}},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,()=>[3,4],(...a)=>A.push(a.join()),()=>{},{},g2);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
+    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer or another spot',run({x:3,y:5,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='')}
    rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);GEN++;{const F0=[...FAIL];FAIL.clear();await L.lostTile({url:`wi://base/1/1/1?g=${GEN}`}).catch(()=>{});F0.forEach(f=>FAIL.add(f))}WL.mmoveend({});T('MP2 tiles of an older map (a Save, Try again) are forgotten',B().hidden);
-   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(400);const n3=REQ.bD;await sleep(60);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
+   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');let n3=-1;for(let i=0;i<40&&REQ.bD!==n3;i++){n3=REQ.bD;await sleep(250)}T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
    rs();{const ac=new AbortController();ac.abort();FAIL.add('bD');FAIL.add('bW');await L.lostTile({url:`wi://base/0/0/0?g=${GEN}`},ac).catch(()=>{});await sleep(25);T('MP2 a tile the map gave up on isn’t missing',B().hidden)}
    // A long wait left over from tiles that came back, or from the map before Try again, never holds up the first new try.
-   for(const how of ['healed','a new map']){rs();L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(40);FAIL.clear();if(how==='healed')await one('ov');else rs();FR.length=0;L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(60);T('MP2 an old wait doesn’t hold up a new gap: '+how,FR.length>0)}
+   for(const how of ['healed','a new map']){rs();L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(40);FAIL.clear();if(how==='healed')await one('ov');else rs();L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');const q0=REQ.oD;await sleep(60);T('MP2 an old wait doesn’t hold up a new gap: '+how,REQ.oD>q0)}
    L.MS.splice(0,9,15,30,40);
    // Property lines: one county's file fails, the other's lines are drawn, and the tile is asked for again.
    const own=()=>{MAN.counties=[{...D,own:'wD',api:1},{...W,own:'wW',api:1}];MAN.files.wD=MAN.files.wW={sha256:'9'.repeat(64)}};
@@ -31345,12 +31370,15 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    // Low zoom: the statewide land file failed and so did a county; a minute later the statewide file answers for the whole tile.
    rs();const LM=()=>{MAN.low=LOW};LM();if(lowOf(MAN)){FAIL.add('lowO');FAIL.add('oD');await one('ov');FAIL.clear();LOWBAD=0;await L.lostTry(true);await sleep(20);T('MP2 the statewide file answers later: nothing is missing any more',B().hidden)}else T('MP2 the low file is in the test',false);
    // With a fake reader: what is asked again, by which map, and how often.
-   {const E2={},$2=id=>id in E2?E2[id]:E2[id]=btn(),B2=()=>E2.lostbtn,BADT=new Set(),RD=[];let WAITT=0;const fake=async p=>{const id=p.url.slice(5).split('?')[0];RD.push(id);if(WAITT)await sleep(WAITT);if(BADT.has(id))throw new TypeError('net');return {data:new Uint8Array([1])}};
+   {const E2={},$2=id=>id in E2?E2[id]:E2[id]=btn(),B2=()=>E2.lostbtn,BADT=new Set(),RD=[];let WAITT=0,INF=0,MOST=0;const HANG=new Set(),fake=async(p,ac)=>{const id=p.url.slice(5).split('?')[0];RD.push(id);if(HANG.has(id)){MOST=Math.max(MOST,++INF);await new Promise((_,no)=>ac.signal.addEventListener('abort',()=>{INF--;no(ac.signal.reason)}))}if(WAITT)await sleep(WAITT);if(BADT.has(id))throw new TypeError('net');return {data:new Uint8Array([1])}};
     const G2={base:0,ov:0,own:0};let g0=0;const M2={...M,getSource:k=>({maxzoom:15}),refreshTiles:(k,t)=>{for(const q of t){const id=[k,q.z,q.x,q.y].join('/');FR.push(id);L2.lostTile({url:`wi://${id}?g=${G2[k]}`}).catch(()=>{})}}};
-    const L2=env(fake,new Map(),()=>true,$2,M2,()=>g0,()=>true,tileBox,limit,within,doc,(k,f)=>{},null,()=>true);L2.MS.splice(0,9,15,15,15);const ask=id=>L2.lostTile({url:`wi://${id}?g=${G2[id.split('/')[0]]}`}).catch(()=>{}),st=()=>{BADT.clear();RD.length=FR.length=0;WAITT=0;Z=0.4;for(const k in G2)G2[k]=g0;L2.hooks()};
+    const L2=env(fake,new Map(),()=>true,$2,M2,()=>g0,()=>true,tileBox,limit,within,doc,(k,f)=>{},null,()=>true,()=>{},()=>{});L2.MS.splice(0,9,15,15,15);const ask=id=>L2.lostTile({url:`wi://${id}?g=${G2[id.split('/')[0]]}`}).catch(()=>{}),st=()=>{BADT.clear();RD.length=FR.length=0;WAITT=0;Z=0.4;for(const k in G2)G2[k]=g0;L2.hooks()};
     st();g0++;G2.ov=g0;BADT.add('base/0/0/0');await ask('base/0/0/0');await sleep(30);T('MP2 the land tiles were read again (their own new number): a base tile that fails is still noticed',!B2().hidden);BADT.clear();await sleep(40);T('... and comes back by itself',B2().hidden);
     st();for(const x of [0,1,2,3,4,5])BADT.add('base/0/'+x+'/0');BADT.add('ov/0/0/0');for(const id of BADT)await ask(id);const all=[...BADT];BADT.clear();BADT.add('base/0/0/0');await sleep(120);T('MP2 one tile that keeps failing doesn’t hold the others back',all.slice(1).every(id=>FR.includes(id))&&!B2().hidden);BADT.clear();await L2.lostTry(true);await sleep(20);
-    st();BADT.add('ov/0/0/0');BADT.add('ov/0/1/0');await ask('ov/0/0/0');await ask('ov/0/1/0');BADT.clear();RD.length=0;WAITT=150;await sleep(120);T('MP2 a tile still on its way isn’t asked for again ('+RD.length+')',RD.length===2);await sleep(80);T('... and the words go once it is here',B2().hidden);st()}
+    st();BADT.add('ov/0/0/0');BADT.add('ov/0/1/0');await ask('ov/0/0/0');await ask('ov/0/1/0');BADT.clear();RD.length=0;WAITT=150;await sleep(120);T('MP2 a tile still on its way isn’t asked for again ('+RD.length+')',RD.length===2);await sleep(80);T('... and the words go once it is here',B2().hidden);
+    // One tile's request hangs for good: never a second one beside it; the words come, and a tap ends it and asks again.
+    st();L2.HUNG.ms=60;BADT.add('base/0/0/0');BADT.add('base/0/1/0');await ask('base/0/0/0');await ask('base/0/1/0');BADT.clear();HANG.add('base/0/1/0');await sleep(250);const nh=RD.filter(x=>x==='base/0/1/0').length;await sleep(100);
+    T('MP2 a request that hangs is not asked beside itself ('+MOST+','+INF+')',MOST===1&&INF===1&&RD.filter(x=>x==='base/0/1/0').length===nh&&!B2().hidden);HANG.clear();await L2.lostTry(true);await sleep(40);T('... a tap ends it and asks again',INF===0&&B2().hidden);L2.HUNG.ms=6e4;st()}
    rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='')}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
   reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);

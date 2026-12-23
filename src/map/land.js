@@ -649,6 +649,10 @@ function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.te
   const [la,ln]=lastShow,cn=countyAt(la,ln);if(map.getZoom()<PZ||map.queryRenderedFeatures(map.project([ln,la]),{layers:['hit-parcel']}).length)return false;
   if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
   const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
+// MP2: a land tile that had failed under the open card is here now (lost.js): a card that offers Try again is answered again by itself, once the tile is drawn. Nobody
+// tapped, so it looks up no owner and counts nothing (landAt's quiet).
+function landHeal(q){const on=()=>{const l=$('land');return !!lastShow&&!!l&&!!l.querySelector('[data-reland]')},g=spotGen;if(!map||!on()||tileXY(lastShow[1],lastShow[0],q.z).join()!==[q.x,q.y].join())return;
+  map.once('idle',()=>{if(g!==spotGen||!on())return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()})}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
