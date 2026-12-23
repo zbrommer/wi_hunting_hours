@@ -43,7 +43,7 @@ const extras = all => Promise.all(EXTRA.map(async p => {
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(p => c.add(p).catch(() => {})))).catch(() => {}));  // each by itself: an icon that fails doesn't cost the hours page its copy
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r)) : c.add(p)).catch(() => {})))).catch(() => {}));  // each by itself: an icon that fails doesn't cost the hours page its copy
   // Not waited for: a stalled answer must not keep this worker, and so the hours page, from working with no signal.
   extras(true);
 });
@@ -90,12 +90,14 @@ async function keepNow(r, mode) {
 }
 // The hours page, only when it is ours and whole: a sign-in page some network answers with never takes the copy's place.
 // The other pages are asked for after it, so on a weak signal they never slow it down.
-async function keepHome(r) {
-  const t = await r.text();
-  if (!t.includes('<div id="card"')) return;
-  await (await caches.open(CACHE)).put('./', new Response(t, { headers: r.headers }));
-  await extras();
+// The day is written into the copy (data-kept), so an old one can say so by its season dates; a page from the network never has it.
+async function putHome(r) {
+  const t = await r.text(), mark = '<div id="card"';
+  if (!t.includes(mark)) return false;
+  await (await caches.open(CACHE)).put('./', new Response(t.replace(mark, mark + ' data-kept="' + Date.now() + '"'), { headers: r.headers }));
+  return true;
 }
+const keepHome = async r => { if (await putHome(r)) await extras(); };
 let keeping = Promise.resolve();
 // The page's body is read before it joins the queue: a load that stalls must not keep a later one from being stored.
 const keepMap = async (r, mode) => {
