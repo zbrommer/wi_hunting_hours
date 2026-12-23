@@ -12,7 +12,7 @@ th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical
 tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%}
 /* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
 thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
-.mo .nt{margin-top:8px}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
+.mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
 .po{display:none}
 /* Paper: the area and zone picked, two pages, black on white whatever the screen shows; each page says what it is */
 @media print{

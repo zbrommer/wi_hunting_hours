@@ -168,10 +168,10 @@ def chart(ctx: dict) -> Page:
         rows = "\n".join(f"<tr><th scope=row>{dt.date(int(y), m + 1, d + 1):%a} {d + 1}<td>{clock(o)}<td>{clock(x)}<td>{clock(bird[d][1])}" for d, (o, x) in enumerate(big))
         before = D[y]["big"][a][m - 1][-1:] + big if m else big   # the clocks can change on a month's first day (Nov 1, 2026)
         jump = [d + (not m) for d in range(1, len(before)) if abs(before[d][0] - before[d - 1][0]) > 30]
-        note = ("In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here." if m == 8 else
-                f"Clocks {'go ahead' if m < 6 else 'go back'} an hour on Sunday, {MONTHS[m]} {span('dst', jump[0])}. The times here already have it." if jump else "")
+        teal = '<p class="nt">In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here.</p>' if m == 8 else ""   # above its rows
+        note = (f"Clocks {'go ahead' if m < 6 else 'go back'} an hour on Sunday, {MONTHS[m]} {span('dst', jump[0])}. The times here already have it." if jump else "")
         short = MONTHS[m][:4 if m == 8 else 3]
-        return (f'<div class="mo"><table><caption><h3 id="{a.lower()}{m + 1}" tabindex="-1">{MONTHS[m]} {Y}</h3>{name} area, Zone {Z}</caption>'
+        return (f'<div class="mo"><table><caption><h3 id="{a.lower()}{m + 1}" tabindex="-1">{MONTHS[m]} {Y}</h3>{name} area, Zone {Z}{teal}</caption>'
                 f'<thead><tr><th scope="col">{short}<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>\n'
                 f'<tbody>{rows}\n</tbody></table>' + (f'<p class="nt">{note}</p>' if note else "") + "</div>")
 

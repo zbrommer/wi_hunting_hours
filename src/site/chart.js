@@ -32,7 +32,7 @@ function read(){
 function go(m){const h=$(area.toLowerCase()+m);h.scrollIntoView();h.focus({preventScroll:true})}
 const keep=m=>{try{history.replaceState(null,'',link(m))}catch(e){}};
 // The area and zone saved on the hours page (this phone only) are picked at the start
-try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(z in ADD&&r in NAME){zone=z;area=r;from=' From your saved spot.'}}catch(e){}
+try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;from=' From your saved spot.'}}catch(e){}
 if(!from)from=' Pick your area and zone.';
 for(const b of all('#pick .g button'))b.addEventListener('click',()=>{const d=b.dataset;if(d.area)area=d.area;if(d.zone)zone=d.zone;if(d.year)year=d.year;from='';render();keep()});
 for(const a of all('.ms a'))a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();const m=+a.getAttribute('href').split('-').pop();keep(m);go(m)});
