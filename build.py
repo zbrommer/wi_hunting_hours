@@ -23,7 +23,7 @@ def seo_copy(year: int) -> dict:
     s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
     yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
     s = {k: yrs(v) if isinstance(v, str) else v for k, v in s.items()}
-    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"]), "group": f["group"]} for f in sorted(s["faq"], key=lambda f: FAQ_GROUPS.index(f["group"]))]
+    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"]), "group": f["group"], "home": f.get("home", False)} for f in sorted(s["faq"], key=lambda f: FAQ_GROUPS.index(f["group"]))]
     return s
 
 
@@ -31,9 +31,28 @@ esc = lambda x: html.escape(x, quote=True)
 ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
 
 
-def fill_seo(t: str, year: int) -> str:
-    """The home page's title, meta description, share tags, JSON-LD, h1 and intro, from src/seo.json (the one place to edit that copy)."""
-    s = seo_copy(year)
+def faq_rows(faq: list, arrow: str) -> str:
+    """One closed row per question."""
+    return "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{arrow}</summary><p>{esc(f["a"])}</p></details>' for f in faq)
+
+
+def faq_ld(faq: list) -> dict:
+    return {"@context": "https://schema.org", "@type": "FAQPage",
+            "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]}
+
+
+def fill_seo(t: str, s: dict) -> str:
+    """The home page's title, meta description, share tags, JSON-LD, h1 and intro, from src/seo.json (the one place to edit that copy;
+    s = seo_copy). A question with "home": true in that file is on this page and not on the Questions page, never on both (search wants an
+    answer in one place): its Questions row is then a closed block with those questions and a link to the rest. None has it (HP3)."""
+    mine, a, b = [f for f in s["faq"] if f["home"]], "<!-- questions -->\n", "<!-- /questions -->\n"
+    i, j = t.index(a), t.index(b)
+    link = t[i + len(a):j]
+    if mine:
+        arrow = site_arrow(t)
+        link = (f'  <details class="qs"><summary><h2>Questions</h2>{arrow}</summary>\n{faq_rows(mine, arrow)}\n'
+                + link.replace("<span>Questions</span>", "<span>More questions</span>") + "  </details>\n")
+    t = t[:i] + link + t[j + len(b):]
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
            "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": s["operating_system"],
            "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
@@ -42,7 +61,7 @@ def fill_seo(t: str, year: int) -> str:
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
-    return t.replace("__SEO_JSONLD__", ld(app))
+    return t.replace("__SEO_JSONLD__", "\n".join([ld(app)] + [ld(faq_ld(mine))] * bool(mine)))
 
 
 def site_page(home: str, path: str, title: str, desc: str, main: str, ldo: dict) -> str:
@@ -69,15 +88,13 @@ def site_arrow(home: str) -> str:
     return re.search(r'<h2 id="abouth">.*?</h2>(<svg.*?</svg>)', home).group(1)
 
 
-def build_questions(home: str, year: int) -> str:
-    """dist/questions.html (HP3): every FAQ entry, one closed row per question in three groups, and the FAQPage JSON-LD with the same text."""
-    s, arrow = seo_copy(year), site_arrow(home)
-    rows = lambda g: "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{arrow}</summary><p>{esc(f["a"])}</p></details>'
-                               for f in s["faq"] if f["group"] == g)
-    faq = {"@context": "https://schema.org", "@type": "FAQPage",
-           "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
-    main = "\n".join(["<h1>Questions</h1>"] + [f"<section><h2>{g}</h2>\n{rows(g)}\n</section>" for g in FAQ_GROUPS])
-    return site_page(home, "questions.html", s["questions_title"], s["questions_description"], main, faq)
+def build_questions(home: str, s: dict) -> str:
+    """dist/questions.html (HP3): every FAQ entry that isn't on the home page, one closed row per question in three groups, and the
+    FAQPage JSON-LD with the same text."""
+    rest, arrow = [f for f in s["faq"] if not f["home"]], site_arrow(home)
+    groups = [(g, [f for f in rest if f["group"] == g]) for g in FAQ_GROUPS]
+    main = "\n".join(["<h1>Questions</h1>"] + [f"<section><h2>{g}</h2>\n{faq_rows(fs, arrow)}\n</section>" for g, fs in groups if fs])
+    return site_page(home, "questions.html", s["questions_title"], s["questions_description"], main, faq_ld(rest))
 
 
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
@@ -341,7 +358,7 @@ def main():
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
     t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
-    t = fill_seo(t, last)
+    t = fill_seo(t, copy := seo_copy(last))
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
                                   f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
@@ -361,7 +378,7 @@ def main():
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
-    (ROOT / "dist" / "questions.html").write_text(build_questions(t, last), encoding="utf-8")
+    (ROOT / "dist" / "questions.html").write_text(build_questions(t, copy), encoding="utf-8")
     build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)

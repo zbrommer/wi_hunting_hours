@@ -971,12 +971,20 @@ app = ld.get("WebApplication", {})
 check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {}).get("price") == "0" and app.get("name"), "WebApplication JSON-LD missing or incomplete")
 # Don't name the Android app before the Play app is live (both store apps live first). Drop this check then.
 check("android" not in app.get("operatingSystem", "android").lower(), f"JSON-LD operatingSystem names Android before the Play app is live: {app.get('operatingSystem')!r}")
-# HP3: the questions have their own page (dist/questions.html). Its structured data is there too, not on the home page: Google wants it where the text is.
+# HP3: the questions have their own page (dist/questions.html); one with "home": true in src/seo.json is on the home page instead (none today).
+# Each page's structured data holds exactly the questions it shows: Google wants it where the text is, and an answer in one place.
 qpage = (ROOT / "dist" / "questions.html").read_text(encoding="utf-8")
-check("FAQPage" not in ld and '<a class="r" href="questions.html">' in html, "the FAQ and its structured data are on questions.html, which the home page links to")
-faq = next((o for o in map(json.loads, re.findall(r'<script type="application/ld\+json">(.*?)</script>', qpage, re.S)) if o.get("@type") == "FAQPage"), {}).get("mainEntity", [])
+
+
+def page_faq(page):
+    """The FAQPage questions in a page's structured data."""
+    lds = map(json.loads, re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S))
+    return next((o for o in lds if o.get("@type") == "FAQPage"), {}).get("mainEntity", [])
+
+
+faq = page_faq(html) + page_faq(qpage)
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
-text = re.sub(r"</h3><svg.*?</svg>", "</h3>", htmllib.unescape(qpage))
+text = re.sub(r"</h3><svg.*?</svg>", "</h3>", htmllib.unescape(html + qpage))
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
     check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
 about = re.search(r'<details class="about">.*?</details>', html, re.S)
@@ -995,7 +1003,7 @@ def faq9_problems(page, want):
     if rows != want:
         bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
     rest = re.sub(r"\n+", "\n", re.sub(row_re, "", main, flags=re.S))
-    frame = "<h1>Questions</h1>\n" + "".join(f"<section><h2>{g}</h2>\n</section>\n" for g in ("Hours", "Zones", "Land map"))
+    frame = "<h1>Questions</h1>\n" + "".join(f"<section><h2>{g}</h2>\n</section>\n" for g in ("Hours", "Zones", "Land map"))   # none is emptied by the flag
     if not rest.startswith(frame) or "<h3" in rest or "<details" in rest or rest[len(frame):].count("<p") != 1:
         bad.append("outside the rows the page is its title, the three group headings (Hours, Zones, Land map) and one closing line")
     return bad
@@ -1007,10 +1015,21 @@ def check_hp3_questions():
     and the sources of the times in the How it's worked out window."""
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     seo = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
-    want = [(q["name"], q["acceptedAnswer"]["text"]) for q in faq]
-    check(len(want) == len(seo["faq"]), f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json has {len(seo['faq'])}")
+    want = [(q["name"], q["acceptedAnswer"]["text"]) for q in page_faq(qpage)]
+    check(len(faq) == len(seo["faq"]) == len({q["name"] for q in faq}), f"FAQ9: the two pages have {len(faq)} questions, src/seo.json has {len(seo['faq'])}")
     for b in faq9_problems(qpage, want):
         check(False, f"HP3/FAQ9: {b}")
+    # Both states of the "home" flag, built from the source: none (all on the Questions page, a plain row here) and five (a closed
+    # block here, those five gone from the Questions page).
+    for k in (0, 5):
+        s = build.seo_copy(2027)
+        s["faq"] = [{**f, "home": i < k} for i, f in enumerate(s["faq"])]
+        a, b = build.fill_seo(tp, s), build.build_questions(html, s)
+        on = [[(htmllib.unescape(x), htmllib.unescape(y)) for x, y in re.findall(r'<details class="q"><summary><h3>(.*?)</h3><svg.*?</svg></summary><p>(.*?)</p></details>', pg)] for pg in (a, b)]
+        all_ = [(f["q"], f["a"]) for f in s["faq"]]
+        check(on == [all_[:k], all_[k:]] and [[(q["name"], q["acceptedAnswer"]["text"]) for q in page_faq(pg)] for pg in (a, b)] == on and "<!-- questions" not in a
+              and a.count('href="questions.html"') == 1 and a.count('<details class="qs"><summary><h2>Questions</h2>') == (k > 0) and a.count("<span>More questions</span>") == (k > 0),
+              f"HP3: with {k} questions marked for the home page, each question and its structured data are on one page only, and the home page links to the rest")
     if want and not faq9_problems(qpage, want):
         row0 = re.search(r'<details class="q">.*?</details>', qpage, re.S).group(0)
         ans = re.findall(r'</summary><p>(.*?)</p></details>', qpage, re.S)[:2]
@@ -1033,7 +1052,7 @@ def check_hp3_questions():
     app = html[html.index("<script>try{if(localStorage.getItem('wiNight')"):]
     app = app[:app.index("</script>")]
     rest = re.sub(r'<script type="application/ld\+json">.*?</script>', "", qpage.replace(app, ""), flags=re.S)
-    check(app in qpage and "goatcounter" not in qpage.replace(app, "").lower().replace("goatcounter", "", 0) and not re.search(r'(?:src|href)="https?://(?!wishootinghours\.com/)', rest)
+    check(app in qpage and "goatcounter" not in qpage.replace(app, "").lower() and not re.search(r'(?:src|href)="https?://(?!wishootinghours\.com/)', rest)
           and "localStorage.setItem('wiNight'" in rest and rest.count("localStorage.setItem(") == 1,
           "questions.html asks no other site for anything, counts nothing and keeps only night mode")
     check("CORE = ['./', 'questions.html'," in (ROOT / "src" / "sw.js").read_text(encoding="utf-8") and 'href="/questions.html"' in (ROOT / "src" / "404.html").read_text(encoding="utf-8"),
