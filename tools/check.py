@@ -25890,6 +25890,8 @@ def check_ft1b():
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
           and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
           "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
+    mark = re.search(r"if \(!t\.includes\('([^']+)'\)\) return;", code)
+    check(bool(mark) and (ROOT / "dist" / "index.html").read_text(encoding="utf-8").count(mark.group(1)) == 1, "FT1b: the words the worker knows the hours page by are not in the built page: phones would never store it again")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -25984,6 +25986,7 @@ for(const [k,v,u] of [['cut halfway','cut','/'],['stuck halfway','stuck','/'],['
   const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await Promise.race([a.text().catch(()=>'cut'),tick().then(()=>'stuck')])===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
 // The copy never hides a newer page for long: one that comes whole after the 4 s is kept, and the next visit shows it.
 {await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await Promise.race([a.text(),tick().then(()=>'')]):'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',was===HM&&await (await get('/')).text()===HM+' of the new year')}
+{await fresh();NET.set('/map/','stuck');const g=get('/map/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]);await settle();site('2');await get('/map/');await settle();t('a map page that stalls does not keep the next one from being stored',!!a&&(await Promise.race([a.text(),tick().then(()=>'')])).includes('<title>1')&&await whole('2'))}
 {await fresh('');NET.set('/','late');const q=()=>ASK.some(a=>a[0]==='/questions/');const g=get('/');await tick();await tick();const early=q();LATE();await g;await settle();t('the other pages wait until the hours page is whole',!early&&q())}
 await fresh('');NET.set('/','stuck');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nothing kept: the page as it comes',!!a&&a.headers.get('x-csp')==='1')}
 await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','<title>sign in</title>');{const a=await get('/');await settle();t('a page that is not the hours page is never kept',(await a.text()).includes('sign in')&&await text('/')===HM)}
@@ -26003,7 +26006,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a request the page gave up on does not stop the keeping": ("  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});", "  if (f) { await f; }"),
         "no signal: the page opens, with a query or a place too": ("new Response(html, { headers: r.headers })", "new Response(html)"),
         "a controlled visit: each file asked for once": ("        FLY.set(p, kept);\n", ""),
-        "the visit address is not stored": ("await c.put('map/', new Response(html, { headers: r.headers }));", "const keepUrl = new Response(html, { headers: r.headers }); Object.defineProperty(keepUrl, 'url', { value: r.url }); await c.put('map/', keepUrl);"),
+        "the visit address is not stored": ("key === 'map/' ? keepMap(c)", "key === 'map/' ? caches.open(CACHE).then(x => x.put(key, c))"),
         "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); await", "await"),
         "update, no room for the file: the old pair stays": ("await c.put(p, r); });", "await c.put(p, r).catch(() => {}); });"),
         "update, lost: the next visit has the new pair": ("if (!files.includes(p)) await c.delete(p);", ";"),
@@ -26019,19 +26022,20 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "the hours page or the chart stuck halfway: the kept copy": ("setTimeout(() => kept().then(show), 4000)", "0"),
         "the hours page or the chart a 404: the kept copy": ("key === './' ? !r.ok : ", ""),
         "nothing kept: the page as it comes": ("if (!k) return show(r);", "if (!k) return show(new Response(await r.blob(), { status: r.status }));"),
+        "a map page that stalls does not keep the next one from being stored": ("  if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);\n", ""),
         "a page that is not the hours page is never kept": ("if (!t.includes('<div id=\"card\"')) return;", ""),
         "a page that came late is the next visit’s": ("key === './' ? keepHome(c) : ", "key === './' ? 0 : "),
         "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
         "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => c.add(p).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
-        "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
+        "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode))).catch(() => {})"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"FT1b: sw.js keepMap tests failed: {res[0][1][:900]} {res[0][2][:400]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 33, f"FT1b: {len(res)} of 33 worker runs")
+    check(len(res) == 34, f"FT1b: {len(res)} of 34 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};

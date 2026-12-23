@@ -97,7 +97,11 @@ async function keepHome(r) {
   await extras();
 }
 let keeping = Promise.resolve();
-const keepMap = (r, mode) => keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});
+// The page's body is read before it joins the queue: a load that stalls must not keep a later one from being stored.
+const keepMap = async (r, mode) => {
+  if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);
+  if (r || mode) await (keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}));
+};
 const keepFonts = () => keeping = keeping.then(async () => { const c = await caches.open(CACHE); for (const p of FONTS) await have(c, p); }).catch(() => {});
 const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache'], ['keep-fonts', 'fonts']]);
 self.addEventListener('message', e => { const m = ASKED.get(e.data); if (m) e.waitUntil(m === 'fonts' ? keepFonts() : keepMap(null, m)); });
