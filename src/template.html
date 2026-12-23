@@ -178,7 +178,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 /* Computer: the times beside the spot and the countdown, the next days beside the seasons and the rows */
 @media(min-width:900px){
 .hero{padding-top:16px}.hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;gap:0 64px}
-.hi>*{grid-column:2}.hi>#card{grid-column:1;grid-row:1/span 4}.first .hi>h1{grid-column:1/-1;grid-row:1}.first .hi>#card{grid-row:2/span 3}.dy{margin-top:0}.first .ask{align-content:start}
+.hi>*{grid-column:2}.hi>#card{grid-column:1;grid-row:1/span 4}.first .hi>h1{grid-column:1/-1;grid-row:1}.first .hi>#card{grid-row:2/span 3}.dy{margin-top:0}#lnline:not([hidden])+.dy{margin-top:12px}.first .ask{align-content:start}
 .times b{font-size:calc(var(--fit,1)*112px)}.nx{grid-row:3/span 2;align-self:center;gap:16px;margin:16px 0 0}.first .ask{grid-row:2}.first #herenote{grid-row:3}.first .nx{grid-row:4}.nx>div{flex:1 0 100%}.nx b{font-size:72px;line-height:1}.nx .go{padding:0 32px}
 .bn{margin-top:32px}.bl{padding:0 24px 6px}.mini{display:none}html,html.app{scroll-padding-top:16px}
 .mn{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(5,auto) 1fr;gap:32px 64px;padding-top:32px;align-items:start}.mn>*{grid-column:2}.mn>.days{grid-column:1;grid-row:1/span 6}
@@ -196,6 +196,7 @@ __SITE_HEADER__<main>
   <p class="note" id="herenote" role="status"></p>
   <div id="card" role="group" aria-live="polite" aria-label="Hours">
     <p class="exlbl" hidden></p>
+    <p class="hn" id="lnline" hidden></p>
     <div class="dy">
       <button type="button" class="ib" id="prev" aria-label="Previous day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <div class="dpick"><span id="dayname"></span><small id="ended" hidden></small><input type="date" id="date" aria-label="Pick a date"></div>
@@ -427,7 +428,7 @@ for(const d of document.querySelectorAll('dialog')){let down=null;const out=e=>{
   d.addEventListener('close',()=>{if(d.contains($('tbnote')))document.body.append($('tbnote'))})}
 // The Your spot window. Opening it drops a location request that is still out; closing it keeps the spot as shown (never on a
 // first visit, where nothing has been picked) and lets a request made in it finish.
-function setOpen(o){if(o){moveOn();winOpen('settings')}else winClose('settings')}
+function setOpen(o){if(o){moveOn();townFound();winOpen('settings')}else winClose('settings')}
 $('settings').addEventListener('close',()=>{mapShow(false);$('settings').classList.remove('tall');if(!first)saveSpot();locate.wait?.()});
 function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}
 // The strip on a phone: today's countdown and Notify me once the dark panel has scrolled away. Not on a first visit, and not when
@@ -676,6 +677,7 @@ function render(){
   $('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
   otherHunt(o,iso);
   fitTimes();
+  {const l=townLines();$('lnline').hidden=!l;if(l)put('lnline',l)}
   put('openrule',tl?'at sunrise':'30 min before sunrise');
   put('closerule',KINDS[hunt].close);
   const tk=turkeyNote(iso,c);
@@ -1141,10 +1143,28 @@ const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
 function choose(name,county,lat,lon,exact,acc,tapKm){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
-  const km=lineKm(lat,lon);zone=zoneFor(lon);spotKm=Math.max(.3,tapKm||(acc||0)/1000);
+  zone=zoneFor(lon);spotKm=Math.max(.3,tapKm||(acc||0)/1000);
   // Only the town's name is kept. "Around" = rougher than a mile, which the town's own reach (zonesAt) doesn't make up for once the page is reopened.
   setPlace(name.replace(/^(Your location|Map spot), near /,spotKm>1.5?'Around ':'Near '));picked();
   spotExact=!!exact;spotPt=exact?[lat,lon]:placePt()||[lat,lon];probe=null;mapReset();
+  const near=foundAt(name,county,lat,lon,exact,acc,tapKm);
+  $('sugg').innerHTML='';qSay('');qCount(0);renderZones();render();
+  // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
+  // that has to be read, so the window stays open, with today's times in it.
+  if(!near)showAnswer();
+  return near
+}
+// A town's two warnings. By the times they are said for a town whose hours would be others at its real place (TC1), without "below".
+const zoneSay=(l,km)=>`${km>=0?`This map spot is about ${miTxt(km)} from a zone line`:'This is close to a zone line'} (${l}° W). If you're hunting on the other side of it, pick that zone below.`,
+  AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.",
+  pickedTown=()=>PLACES.find(p=>p[0]===place&&zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'));
+function townLines(){const p=pickedTown(),t=p&&townAt(p);
+  return t?[zoneFor(t[3])!==zone&&zoneSay(Math.floor(Math.max(p[3],t[3]))),NORTH.has(t[1])!==NORTH.has(p[1])&&AREA_SAY].filter(Boolean).join(' ').replace(/ below\./g,'.'):''}
+// Your spot opened with a saved town: the warnings it had when it was picked.
+function townFound(){const p=!$('found').innerHTML&&pickedTown();if(p&&!foundAt(...p.slice(0,4)))$('found').innerHTML=''}
+// The place, its area and zone and its line warnings, in the Your spot window. True = there is a warning.
+function foundAt(name,county,lat,lon,exact,acc,tapKm){
+  const km=lineKm(lat,lon);
   // A map spot warns within its tap tolerance of a zone line too (same as the cross-hair's warning), with the distance.
   // A town: also when it is really across the line from the middle of its ZIP area, where its hours are from (over = a zone line, TC1).
   const zd=Math.abs(lon-Math.round(lon)),t=exact?null:townAt(PLACES.find(p=>p[0]===name&&p[1]===county)),over=!!t&&zoneFor(t[3])!==zone,
@@ -1154,13 +1174,9 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5||NORTH.has(t[1])!==NORTH.has(county);
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
-    (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${line}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
-    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
-  $('sugg').innerHTML='';qSay('');qCount(0);renderZones();render();
-  // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
-  // that has to be read, so the window stays open, with today's times in it.
-  if(!edge&&!areaEdge)showAnswer();
-  else{$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class="ftimes"></span>');fTimes()}
+    (edge?`<span class="warn">${zoneSay(line,tapKm?zd*78.8:-1)}</span>`:'')+
+    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:AREA_SAY}</span>`:'');
+  if(edge||areaEdge){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class="ftimes"></span>');fTimes()}
   return edge||areaEdge
 }
 // The "Today: opens … · closes …" line follows the hunt type (render calls it; QA B25), changed text only.

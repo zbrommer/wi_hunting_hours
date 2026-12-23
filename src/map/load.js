@@ -152,11 +152,12 @@ const offMsg=(n,names,fresh,slow)=>slow?`${slowLead(n,SLOWALL)}, so its land isn
 // it). While the status starts with it, offNote swaps it and keeps the text after it (NEEDSAID, a Topo note). Any other
 // message (a Save or Remove line, the first open's download) is replaced by the not-saved line only when the map's center
 // has just moved into such a county (OFFCN: the last center county + zoom side), never during a Save (SAVING), and is never
-// replaced by the saved line. start() sets OFFLEAD from the status text.
+// replaced by the saved line. start() sets OFFLEAD from the status text. A county too slow to open is not said in front of start()'s own line about it (slowMsg).
 let OFFLEAD='',OFFCN=null;
 function offNote(){if(RANGE||!map||!MAN)return;const m=$('mstat').textContent,mine=!!OFFLEAD&&m.startsWith(OFFLEAD);if(!mine)OFFLEAD='';
   const ce=map.getCenter(),n=countyAt(ce.lat,ce.lng),near=map.getZoom()>=PZ,key=n+'|'+near,moved=key!==OFFCN;OFFCN=key;
-  const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n),names=MAN.counties.filter(x=>hasData(x)&&PACKS.has(x.overlays)).map(x=>x.name),un=!!c&&!PACKS.has(c.overlays);
+  const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n),names=MAN.counties.filter(x=>hasData(x)&&PACKS.has(x.overlays)).map(x=>x.name),
+    un=!!c&&!PACKS.has(c.overlays)&&!(mine&&slowC(c)&&m.includes(SLOWLOAD,OFFLEAD.length));
   if(mine){const lead=un?offMsg(n,names,MAN.fresh,slowC(c)):names.length?savedMsg(names,MAN.fresh):OFFLEAD;if(lead!==OFFLEAD){say(lead+m.slice(OFFLEAD.length));OFFLEAD=lead}}
   else if(un&&moved&&!SAVING){OFFLEAD=offMsg(n,names,MAN.fresh,slowC(c));say(OFFLEAD)}}
 const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date on this device. Update it from Save offline in Tools.`
@@ -164,6 +165,20 @@ const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date 
 // The same in the status line. n: their names (none: which ones are saved couldn't be read); part: the land did open, not all of the rest (the property lines).
 const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'county maps'} couldn’t all be opened on this device: property lines may be missing. ${SLOWLOAD}`
   :!n.length?`Any map saved on this device couldn’t be opened. ${SLOWLOAD}`:n.length===1?`${slowLead(n[0])}. ${SLOWLOAD}`:`${n.length} of your saved county maps couldn’t be opened on this device. ${SLOWLOAD}`;
+// A piece of a file from our server: the library's own read, that also notes when data last came in (MOVED: for a tile, by its caller's signal; MOVEH: for a file's header and
+// directories, which the library reads under a signal of its own). Anything but a plain piece of the same file (another ETag, a whole file, 416) is left to the library's read.
+const MOVED=new WeakMap(),clock=()=>performance.now();let MOVEH=0;
+async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig&&MOVED.has(sig))MOVED.set(sig,clock());else MOVEH=clock()},
+    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:new Headers({range:`bytes=${at}-${at+n-1}`})});on();
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+  if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
+  if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
+  const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
+  const all=new Uint8Array(len);for(const c of b){all.set(c,i);i+=c.length}
+  return {data:all.buffer,etag:e||undefined,cacheControl:r.headers.get('Cache-Control')||undefined,expires:r.headers.get('Expires')||undefined}}
+// p, given up only when nothing has come in for ms: a slow line that moves is waited for. A timer that comes late (the device slept) starts the wait over.
+const quiet=(p,sig,ms)=>new Promise((ok,no)=>{let t=clock(),h=0,due=Infinity;const go=()=>{if(clock()-due>5e3)t=clock();const left=Math.max(t,MOVEH,MOVED.get(sig)||0)+ms-clock();if(left<=0)no(new Error('quiet'));else{due=clock()+left+5;h=setTimeout(go,left+5)}};go();
+  p.then(v=>{clearTimeout(h);ok(v)},e=>{clearTimeout(h);no(e)})});
 // MW2: a file read piece by piece from our server. Each piece has an address of its own (&r=<start>-<length>; the server ignores it): Chrome lets only one
 // request at a time through to one address, so 12 pieces of one file took 7.2 s on a slow line and 1.8 s this way (qa, Dec 23). The library still sees one
 // file (getKey, and one ETag for all its pieces); once the file has changed under it (mustReload), every piece is read past the browser's cache.
@@ -181,11 +196,14 @@ function turn(k,sig){if(!FIRST)return ()=>{};
   if(g!==o.mid)TURN.set(sig,g?o.mid.p:Promise.all([o.mid.p,o.base.p]));
   return ()=>{if(g)g.n--;if(!o.mid.n){o.mid.go();if(!o.base.n)orderEnd()}}}
 function orderEnd(){FIRST=false;ORDER.mid.go();ORDER.base.go()}
-function streamed(url){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s||!s.getBytes||inShell())return pm;
-  s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n);
-    p.mustReload=s.mustReload;return p.getBytes(at,n,sig,tag).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
+// ours: a file of the map itself (remote), read by rangeRead, in the app too (there on the plain address); photos and heights by the library.
+function streamed(url,ours){const pm=new pmtiles.PMTiles(url),s=pm.source,app=inShell();if(!s||!s.getBytes||app&&!ours)return pm;
+  if(ours){const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}
+  if(app){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);return pm}
+  s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n),own=p.getBytes.bind(p);
+    p.mustReload=s.mustReload;return (ours?rangeRead(p,own,at,n,sig,tag):own(at,n,sig,tag)).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
     const w=n>16384&&sig&&TURN.get(sig);return w?w.then(go):go()};return pm}
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),true));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PIECED: a part of a file came from our server on this open (wiTile, pieceCheck in pieces.js).
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
@@ -443,30 +461,37 @@ function saveLine(c,only,tot,xs,tail){const x=xs.filter(q=>q[1]),ok=x.filter(q=>
   if(!bad.length)return `${only?`${up(nm(ok))} for ${c.name} County`:`${c.name} County map`} saved on this device (${MB(tot)})${tail}.`;
   return !only?`${c.name} County map saved on this device, but ${miss}`:ok.length?`${up(nm(ok))} for ${c.name} County saved on this device, but ${miss}`:`${up(nm(bad))} for ${c.name} County didn’t save: ${why}.`}
 // "Removed" is said only when the phone's own list of files has none of the county's left (the next open's sweep takes what it couldn't delete).
+// It says so at once, and its button is off until then (REMV). hung: a delete the phone never finishes is the last one tried: the others would wait as long, one after another.
+const REMV=new Set();
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);
   if(savedSet().has(c.fips)){say(`Couldn’t remove the ${c.name} County map from this device. Try again.`);return}
-  await secDropCounty(c);
+  REMV.add(c.fips);say(`Removing the ${c.name} County map…`);drawSave();const own=[c.base,c.overlays,c.own,c.names].filter(Boolean);let left=!DB,hung=false;
+  try{await secDropCounty(c);
   // OFF1c: nothing of it is left to update (NEEDUP), to warn about (OLDF) or to report again (BADSAID).
   NEEDUP.delete(c.fips);SLOWC.delete(c.fips);BADSAID.delete(c.fips);
-  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
-  await demDrop(c.fips);
-  await satDrop(c.fips);
-  let left=!DB;if(DB)try{const ks=await tx(DB,'readonly',st=>st.getAllKeys()),own=[c.base,c.overlays,c.own,c.names];left=ks.some(k=>own.includes(k)||new RegExp(`^layers.*/pack-${c.fips}-`).test(k))}catch(e){left=true}
+  for(const f of own){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f)}
+  for(const f of own)if(DB&&!hung)await tx(DB,'readwrite',st=>st.delete(f)).catch(e=>{hung=slowDb(e)});
+  hung=await demDrop(c.fips,hung);
+  hung=await satDrop(c.fips,hung);
+  if(hung)left=true;else if(DB)try{const ks=await tx(DB,'readonly',st=>st.getAllKeys());left=ks.some(k=>own.includes(k)||new RegExp(`^layers.*/pack-${c.fips}-`).test(k))}catch(e){left=true}
+  }finally{REMV.delete(c.fips)}
   say(left?`${c.name} County is off your saved list, but this device hasn’t deleted all its files yet. The map tries again the next time you open it.`:`${c.name} County map removed from this device.`);retile();drawSave()}
+// noRead: the phone was too slow to hand over what is saved of a county (any: one part of it): nothing about it is called missing, and its size isn't known.
+const noRead=(c,any)=>slowC(c)||!DB&&DBSLOW||any&&(DEMLOST.has(c.fips)||SATLOST.has(c.fips)||DEMWHY==='slow'||SATWHY==='slow');
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
 // rowTxt: a row in Tools, what it does and under it the size.
-function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${esc(n)}</small></span>`},c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,sm=c&&sv.has(c.fips)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
-  $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
+function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${esc(n)}</small></span>`},c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)&&!noRead(c)?demNeed(c):null,sm=c&&sv.has(c.fips)&&!noRead(c)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
+  $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||REMV.has(c.fips)||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
     const pt=!up&&(dm||sm),ph=pt?sm:satNeed(c);rowTxt(b,up?`Update ${c.name} County offline`:pt?`${(!dm||DEMP.has(c.fips))&&(!sm||SATP.has(c.fips))?'Update':'Save'} ${[dm&&'Topo',sm&&'aerial photos'].filter(Boolean).join(' and ')} for ${c.name} County offline`:RANGE?`Save ${c.name} County offline`:`Download ${c.name} County to see its land`,
       pt?MB((dm?dm.size:0)+(sm?sm.size:0)):MB(n)+(ph?', with its photos':''))}
-  const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
+  const list=MAN?MAN.counties.filter(x=>hasData(x)&&(sv.has(x.fips)||REMV.has(x.fips))):[];
   // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
   if(!sb.hidden)rowTxt(sb,'Save owner names here',`An area about ${secMi(SECN,ce.lat)} miles across`);
-  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County${REMV.has(x.fips)||noRead(x,true)?'':' · '+MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}"${REMV.has(x.fips)?' disabled>Removing…':'>Remove'}</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
       return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}),NAPI.gone&&NAPI.on&&!NAPI.off?['<p class="svrow"><span>This device was slow to open; save your owner name areas again.</span></p>']:[]);
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}

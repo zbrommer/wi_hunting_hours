@@ -67,7 +67,7 @@ const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
 const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4);return t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span><span class="alt" id="halt" aria-live="off">${altLine(v)}</span>${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
-// aria-live="off": it reads like any text, and only #hsr speaks when the minute changes it.
+// aria-live="off": it reads like any text, and only #hsr is spoken when the minute changes it.
 const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]);if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),
     who=tl?'teal and geese':b?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'deer and small game';
   return (v.st[1].startsWith('closed')?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
@@ -83,7 +83,7 @@ const ICN={spot:'M5 4h14v17l-7-5-7 5z',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-1
 const foldSet=()=>{const b=$('landbtn'),m=$('landmore');if(b)b.setAttribute('aria-expanded',FOLD);if(m)m.hidden=!FOLD};
 // The shown spot's area and zone and the day its rows are for (null while no spot shows: show() and clearSpot() reset it);
 // liveTick() (each minute, and when the page shows again) rewrites only the chip, the line, the row statuses and a closed
-// row's done class (aria-hidden), the hidden state sentence #hsr (no countdown, so the live region speaks only when the state
+// row's done class (aria-hidden), the hidden state sentence #hsr (no countdown, so #landsay speaks it only when the state
 // changes), and the heading, rows and "ended" line only when the shown day changes. Never the whole #panel (the land
 // section stays). A tick that throws takes the times and every "legal" away (liveFail) and the timer still re-arms; lv.iso is set last, so the next good tick writes them all again.
 let SPOTLV=null;

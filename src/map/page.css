@@ -1,7 +1,7 @@
 /* Land map (Map Step B; statewide card mbC1; MP1, the owner's design of Dec 22, docs/land-map.md "Page: layout"). The owner's "One style" (Dec 22): six text sizes (13 15 17 22 32, and 72 on the hours page), corners 10 (controls) and 16 (what floats), space in 8s,
    orange only for legal light, the one main button and the pin.
    The map draws with MapLibre from the county files on our own domain (range reads, or whole files saved in IndexedDB);
-   everything else is plain HTML so screen readers get the answer from the panel (#panel, aria-live), not the canvas. */
+   everything else is plain HTML so screen readers get the answer from the card (#panel, said once through #landsay), not the canvas. */
 :root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--blaze:#ff5f00;--ink2:#b7c4bc}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d94c37;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#b4250f}
 /* --edge: outlines (3:1), --sel: soft buttons and a picked row, --go / --ongo: the one main button, --ok / --no: open and closed land, always with words, --sh: what lifts a
@@ -106,7 +106,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .dlg{z-index:25;max-height:calc(100vh - var(--hdh) - 12px);max-height:min(82dvh,calc(100dvh - var(--hdh) - 12px))}
 @keyframes sheetup{from{transform:translateY(24px);opacity:.5}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
-.grab{flex:none;display:grid;place-items:center;width:100%;height:24px;padding:0;border:0;border-radius:16px 16px 0 0;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:25%;right:25%;top:0;height:44px}.grab:focus-visible{outline-offset:-3px}
+.grab{flex:none;display:grid;place-items:center;width:50%;height:44px;margin:0 auto -20px;padding:0 0 20px;border:0;border-radius:16px;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:-50%;right:-50%;top:0;height:24px}.grab:focus-visible{outline-offset:-3px}
 .shead{flex:none;display:flex;align-items:flex-start;gap:10px;padding:0 calc(var(--sr) + 16px) 10px calc(var(--sl) + 16px)}.dlg .shead{padding-top:20px}.shead>div{flex:1;min-width:0}.shead h2{overflow-wrap:anywhere}.shead h2:focus{outline:none}
 .x{flex:none;width:44px;height:44px;margin:-8px -8px -8px 0;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:var(--ink);cursor:pointer;position:relative;z-index:1}.x svg{width:22px;height:22px}
 .sph:empty{visibility:hidden}.sph p{margin:1px 0 0;font-size:15px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -179,7 +179,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .panel:has(>.go1){padding-bottom:0!important}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
-#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
+#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1 1 5.5em;min-width:0;margin:0;outline:none}.svt>span{display:flex;gap:0 14px}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
 /* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
    buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
@@ -222,7 +222,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .wt{width:100%;margin-top:6px;border-collapse:collapse;font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums}.wt caption{padding:4px 0;text-align:left;font-size:13px;color:var(--mute)}
 .wt th,.wt td{padding:8px 0;border-top:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}.wt td:nth-child(3){font-weight:600}.cap{display:inline-block}.cap::first-letter{text-transform:uppercase}.wt thead th{padding:4px 0 4px 4px;border:0;vertical-align:bottom;white-space:normal;font-size:13px;color:var(--mute)}.wt :is(th,td):nth-child(-n+2){text-align:left}.wt :is(th,td):nth-child(2){padding-left:10px}
 .wt .wa{width:16px;height:16px;margin-right:7px;vertical-align:-3px;color:var(--mute)}.cmp-on .wt .wa{transform:rotate(var(--turn,0deg))}
-.wtag{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border:0;border-radius:10px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;max-width:calc(100vw - 24px);cursor:pointer}
+.wtag{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px 4px 8px;border:0;border-radius:10px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;max-width:calc(100vw - 24px);cursor:pointer}
 .wtag::after{content:'';position:absolute;inset:-6px}.wtag svg{flex:none;width:18px;height:18px}.wtag small{display:block;font:400 13px/1.2 var(--sans);color:var(--mute)}
 /* A quiet text button. */
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
@@ -268,7 +268,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
 /* "No hunting here" / closed area / unknown access: a warning, not quiet grey text. */
 .panel .no{color:var(--no);font-weight:600}
-.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
+.panel .lc a{position:relative}.panel .lc a::after{content:'';position:absolute;inset:-13px 0}.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:15px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
 .panel summary span{margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
 /* Phones: the tap card covers the bottom bar; the lower buttons and the credits ride on it, and step aside at full height. The style button steps aside for a card. */
