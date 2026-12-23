@@ -619,10 +619,10 @@ for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"),
     check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
 # The whole row, not just its name: the page filters by mode and shows close dates (S1a).
-_SF = ("season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+_SF = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
 check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
       == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, zone, region, kind, mode, open, close, "
+      "the page's SEASONS differ from data/season-dates.json (build.py passes id, season, area, label, zone, region, kind, mode, open, close, "
       "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
@@ -1353,6 +1353,163 @@ def check_in5():
 
 
 timed(check_in5)
+
+
+def ics_problems(raw):
+    """(problems, events) of an iCalendar file (bytes) read by the letter of RFC 5545, by a reader that shares nothing with the page:
+    3.1 lines (CRLF only, 75 octets at most, no character cut by a fold), 3.3.11 text escapes, 3.6 one of each required property,
+    3.6.1 all-day events end on the day after. Events are {name: (parameters, value unescaped)}."""
+    bad, events, ev, cal = [], [], None, []
+    if not raw.endswith(b"\r\n") or re.search(rb"(?<!\r)\n|\r(?!\n)", raw):
+        bad.append("a line that doesn't end in CRLF")
+    for p in raw.split(b"\r\n")[:-1]:
+        if len(p) > 75:
+            bad.append(f"a line of {len(p)} octets")
+        try:
+            if re.search(r"[\x00-\x08\x0a-\x1f\x7f]", p.decode("utf-8")):
+                bad.append("a control character")
+        except UnicodeDecodeError:
+            bad.append("a character cut by a fold")
+    for line in re.sub(rb"\r\n[ \t]", b"", raw).decode("utf-8", "replace").split("\r\n")[:-1]:
+        m = re.fullmatch(r'([A-Z0-9-]+)((?:;[A-Z0-9-]+=[^;:,"]+)*):(.*)', line)
+        if not m:
+            bad.append(f"not a content line: {line[:60]!r}")
+            continue
+        k, par, v = m.groups()
+        if (k, v) == ("BEGIN", "VEVENT"):
+            ev = {}
+        elif (k, v) == ("END", "VEVENT"):
+            events.append(ev or {})
+            ev = None
+        elif ev is None:
+            cal.append((k, v))
+        else:
+            if k in ev:
+                bad.append(f"{k} twice in an event")
+            if k in ("SUMMARY", "DESCRIPTION"):
+                if re.sub(r"\\[\\;,nN]", "", v) != re.sub(r"\\[\\;,nN]|[\\;,]", "", v):
+                    bad.append(f"{k}: an unescaped character in {v[:60]!r}")
+                v = re.sub(r"\\(.)", lambda q: "\n" if q[1] in "nN" else q[1], v)
+            ev[k] = (par, v)
+    if [k for k, _ in cal] != ["BEGIN", "VERSION", "PRODID", "CALSCALE", "END"] or cal[1] != ("VERSION", "2.0") or cal[3][1] != "GREGORIAN" or not cal[0][1] == cal[4][1] == "VCALENDAR" or not events:
+        bad.append(f"the calendar's own lines: {cal}")
+    need = {"UID", "DTSTAMP", "DTSTART", "DTEND", "SEQUENCE", "SUMMARY", "DESCRIPTION"}
+    for e in events:
+        if need - set(e) or set(e) - need - {"TRANSP", "URL"}:
+            bad.append(f"an event's lines: {sorted(e)}")
+            continue
+        try:
+            a, b = (date(int(v[:4]), int(v[4:6]), int(v[6:])) for q, v in (e["DTSTART"], e["DTEND"]) if q == ";VALUE=DATE" and re.fullmatch(r"\d{8}", v))
+            if (b - a).days != 1:
+                bad.append(f"an all-day event of {(b - a).days} days")
+        except ValueError:
+            bad.append(f"not an all-day date: {e['DTSTART']} {e['DTEND']}")
+        if not re.fullmatch(r"\d{8}T\d{6}Z", e["DTSTAMP"][1]) or not re.fullmatch(r"\d{1,9}", e["SEQUENCE"][1]):
+            bad.append(f"DTSTAMP or SEQUENCE: {e['DTSTAMP']} {e['SEQUENCE']}")
+    if len({e.get("UID") for e in events}) != len(events):
+        bad.append("two events with one UID")
+    return bad, events
+
+
+# The page in Node; each run opens it, taps a calendar row and reads the file behind the link.
+IN7_JS = r"""const {page,Ev}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+(async()=>{const out=[];for(const r of runs){const files=[],H=r.rows?html.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(r.rows)};`):html;
+  const p=page(H,{now:Date.parse(r.now),ls:r.ls,...(r.app?{protocol:'capacitor:'}:{})});p.w.URL=class extends URL{static createObjectURL(b){if(r.fail)throw new Error('no');files.push(b);return 'blob:x/'+files.length}static revokeObjectURL(){}};
+  p.code.forEach(c=>p.run(c));const list=p.$('calist');
+  const o={hidden:p.$('cal').hidden,label:p.$('calall').textContent,more:p.$('calmore').hidden?null:[...list.querySelectorAll('a')].map(a=>a.getAttribute('data-cal')),files:[]};
+  if(!o.hidden)for(const id of r.tap||['*']){const s0=JSON.stringify([...p.store]),c0=p.counts.length,a=id==='*'?p.$('calall'):list.querySelector(`[data-cal="${id}"]`),e=new Ev('click'),n=files.length;let stopped=false;e.preventDefault=()=>{stopped=true};a.dispatchEvent(e);
+    const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
+  out.push(o)}
+console.log(JSON.stringify(out).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)})()"""
+
+
+def check_in7():
+    """IN7: "Add to calendar". The file the real page makes, read by ics_problems and compared with the season table, the page's hours
+    (checked against the DNR's PDFs above) and IN5's zones: only published openers still to come at the hunter's spot; the day, the
+    last day, the hours, the 9:00 AM starts; the same UID when a date moves and a higher SEQUENCE later; the same file in any time
+    zone; not on a first visit, not in the iPhone app, not when there is nothing to add."""
+    import base64
+    ids = [r.get("id") for r in SEASONS]
+    check(all(re.fullmatch(r"[a-z-]+-20\d\d(-\d)?", i or "") for i in ids) and len(set(ids)) == len(ids), "IN7: every row of season-dates.json needs an id of its own, like gun-deer-2027, that stays when its date moves")
+    # The reader itself: a good file passes, each broken one is told.
+    ok = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTAMP:20261223T120000Z\r\nDTSTART;VALUE=DATE:20271107\r\nDTEND;VALUE=DATE:20271108\r\nSEQUENCE:1\r\n"
+          "SUMMARY:A\\, b\r\nDESCRIPTION:c\\n\r\n d\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    check(not ics_problems(ok.encode())[0], f"IN7: the reader refuses a good file: {ics_problems(ok.encode())[0]}")
+    for a, b in (("\r\nUID", "\nUID"), ("A\\, b", "A, b"), ("A\\, b", "A" * 80), ("A\\, b", "\u2019" * 25), ("20271108", "20271107"), (";VALUE=DATE:20271107", ":20271107T060000"), ("UID:a@b\r\n", ""), ("SEQUENCE:1", "SEQUENCE:-1"), ("DESCRIPTION:c", "DESCRIPTION:c\\x")):
+        check(ics_problems(ok.replace(a, b, 1).encode())[0], f"IN7: the reader misses {a!r} -> {b!r}")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN7: Node is missing on the runner")
+    pl = lambda z, a, p, k: {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": "bird" if k == "turkey" else k, **({"wiMode": "turkey"} if k == "turkey" else {})}
+    EC, MAD, MKE, LAX, HAND = ("E", "N", "Eau Claire"), ("C", "S", "Madison"), ("A", "S", "Milwaukee"), ("E", "S", "La Crosse"), ("D", "S", "")
+    # (when, spot, hunt) -> the ids in the file, in order (read off the table and the DNR's zone maps).
+    TK = ["spring-turkey-youth-hunt-2027", *(f"spring-turkey-period-{c}-2027" for c in "abcdef")]
+    GS, GM, DS, DO, GS2 = "canada-goose-south-2026", "canada-goose-mississippi-2026", "duck-south-2026", "duck-open-water-2026", "canada-goose-south-2026-2"
+    want = [("2026-12-23T18:00Z", EC, "turkey", TK), ("2026-12-23T18:00Z", MAD, "big", ["holiday-antlerless-2026"]), ("2026-12-23T18:00Z", EC, "bird", []), ("2026-12-28T18:00Z", MAD, "big", []),
+            ("2026-09-01T17:00Z", MAD, "bird", [GS, DS, GS2]), ("2026-09-01T17:00Z", MKE, "bird", [GS, DS, DO, GS2]), ("2026-09-01T17:00Z", LAX, "bird", [GS, GM, DS, GS2]), ("2026-10-12T17:00Z", HAND, "bird", [GS, GM, DS, DO, GS2]),
+            ("2026-10-12T17:00Z", MAD, "big", ["cottontail-rabbit-south-2026", "pheasant-2026", "ruffed-grouse-b-2026", "gun-deer-metro-2026", "muzzleloader-deer-2026", "december-antlerless-2026", "holiday-antlerless-2026"]),
+            # An opening morning: 6:00 AM is before the hours start, 9:30 is not.
+            ("2026-12-24T12:00Z", MAD, "big", ["holiday-antlerless-2026"]), ("2026-12-24T15:30Z", MAD, "big", []),
+            # 11:30 PM in Wisconsin is the next day in UTC.
+            ("2026-10-17T04:30Z", MAD, "bird", [GS, DS, GS2])]
+    runs = [{"now": t, "ls": pl(*sp, k)} for t, sp, k, _ in want]
+    moved = [{**r, "open": "2027-04-22"} if r["id"] == "spring-turkey-period-a-2027" else r for r in page_seasons]
+    # Openers of this check's own: the day the clocks change, New Year's Eve, a teal day, an estimated year, every character that needs an escape.
+    odd = [{"id": f"odd-{i}", "season": s, "area": "x", "label": "", "kind": "bird", "open": o, "close": c, "status": "published"} for i, (s, o, c) in enumerate((
+        ("Clocks, change; here\\now", "2027-11-07", "2027-11-08"), ("Year’s end — a very long name with “curly” quotes that runs well past one line of the file", "2027-12-31", "2028-01-02"),
+        ("Early teal", "2027-09-03", "2027-09-09"), ("Next year", "2028-03-12", "2028-03-13")))]
+    now, turkey = "2026-12-23T18:00Z", pl(*EC, "turkey")
+    extra = {"one": {"now": now, "ls": turkey, "tap": ["spring-turkey-period-c-2027", "*"]}, "later": {"now": "2026-12-23T18:05Z", "ls": turkey, "rows": moved}, "first": {"now": now, "ls": {"wiKind": "bird", "wiMode": "turkey"}},
+             "app": {"now": now, "ls": turkey, "app": True}, "fail": {"now": now, "ls": turkey, "fail": True}, "odd": {"now": "2027-08-01T18:00Z", "ls": pl(*MAD, "bird"), "rows": odd},
+             "wausau": {"now": "2026-09-01T17:00Z", "ls": pl("C", "N", "Wausau", "big")}, "madison": {"now": "2026-09-01T17:00Z", "ls": pl(*MAD, "big")}}
+    def run(tz):
+        r = subprocess.run([node, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
+        return json.loads(r.stdout) if not r.returncode else r.stderr.strip()[-600:]
+    got, *zones = par_map(run, ["America/Chicago", "Pacific/Auckland", "Pacific/Honolulu"])
+    if isinstance(got, str):
+        return check(False, f"IN7: the page failed in Node: {got}")
+    check(zones == [got, got], "IN7: the file depends on the phone's own time zone")
+    row, ZN, n = {r["id"]: r for r in SEASONS}, dict(zip("ABCDEF", range(0, 24, 4))), 0
+    clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
+    read = lambda f: ics_problems(base64.b64decode(f["text"]))
+    for (t, (z, a, place), k, ids_), g in zip(want, got):
+        name = f"IN7: {t} {place or 'by hand'} {k}"
+        check(g["hidden"] == (not ids_), f"{name}: the row is {'hidden' if g['hidden'] else 'there'}")
+        if g["hidden"] or not ids_:
+            continue
+        f = g["files"][0]
+        bad, evs = read(f)
+        check(not bad, f"{name}: {bad[:4]}")
+        check([e["UID"][1] for e in evs] == [i + "@wishootinghours.com" for i in ids_], f"{name}: {[e['UID'][1] for e in evs]}")
+        check((f["type"], f["name"], f["href"][:5], f["quiet"]) == ("text/calendar;charset=utf-8", "wi-season-openers.ics", "blob:", True), f"{name}: the link {f['type']} {f['name']} {f['href']}, or something stored or counted")
+        check(g["more"] == (ids_ if len(ids_) > 1 else None), f"{name}: the rows for one season: {g['more']}")
+        for e, i in zip(evs, ids_):
+            r, d, notes = row[i], date.fromisoformat(row[i]["open"]), e["DESCRIPTION"][1].split("\n")
+            o, c = (m + ZN[z] for m in D[str(d.year)][r["kind"]][a][d.month - 1][d.day - 1])
+            where, last = f"{'Northern' if a == 'N' else 'Southern'} area, Zone {z}", date.fromisoformat(r["close"])
+            hours = f"Opening day starts at 9:00 AM, not at legal light. Shooting hours end at {clock(c)} ({where})." if r.get("opens_9am") else f"Shooting hours on opening day: {clock(o)} to {clock(c)} ({where})."
+            check(e["DTSTART"][1] == r["open"].replace("-", "") and hours in notes and f"Last day: {last:%a}, {last:%b} {last.day}, {last.year}." in notes and ("9:00 AM" in e["SUMMARY"][1]) == bool(r.get("opens_9am")) and (not place or place not in str(e).replace("metro unit: " + place, "")), f"{name}: {i}: {e['SUMMARY'][1]!r} {notes}")
+            n += 1
+    check(n > 25, f"IN7: only {n} events compared")
+    x = dict(zip(extra, got[len(want):]))
+    title = lambda f: [e["SUMMARY"][1] for e in read(f)[1]]
+    check(x["one"]["label"].startswith("Add to calendar") and title(x["one"]["files"][0]) == ["Spring turkey Period C opens"] and len(title(x["one"]["files"][1])) == 7, f"IN7: one season alone, then all: {x['one']['label']}")
+    check(x["first"]["hidden"] and x["app"]["hidden"], "IN7: not on a first visit's example, and not in the iPhone app (its web view can't open the file)")
+    f = x["fail"]["files"][0]
+    check(f["stopped"] and f["said"] == "The calendar file couldn’t be made. Try again.", f"IN7: a failure says so: {f}")
+    a, b = read(x["one"]["files"][1])[1], read(x["later"]["files"][0])[1]
+    check([e["UID"] for e in a] == [e["UID"] for e in b] and b[1]["DTSTART"][1] == "20270422" and all(int(q["SEQUENCE"][1]) > int(p["SEQUENCE"][1]) and q["DTSTAMP"][1] > p["DTSTAMP"][1] for p, q in zip(a, b)), "IN7: a moved date keeps its UID, and a later file's SEQUENCE and DTSTAMP are higher")
+    bad, o = read(x["odd"]["files"][0])
+    o = {e["UID"][1][4]: e for e in o}
+    check(not bad and [o[k]["DTSTART"][1] + o[k]["DTEND"][1] for k in "0123"] == ["2027110720271108", "2027123120280101", "2027090320270904", "2028031220280313"] and o["0"]["SUMMARY"][1] == "Clocks, change; here\\now opens"
+          and "Teal shooting starts at sunrise" in o["2"]["DESCRIPTION"][1] and "Teal" not in o["0"]["DESCRIPTION"][1] and "(estimated)" in o["3"]["DESCRIPTION"][1] and "(estimated)" not in o["0"]["DESCRIPTION"][1], f"IN7: odd openers: {bad} {o}")
+    # Another spot later: the longer season in a metro unit takes the statewide event's place in the calendar, not one beside it.
+    u = lambda k: {e["UID"][1] for e in read(x[k]["files"][0])[1] if e["SUMMARY"][1].startswith("Archery")}
+    check(u("wausau") == u("madison") == {"archery-deer-2026@wishootinghours.com"}, f"IN7: archery's UID in two units: {u('wausau')} {u('madison')}")
+    near = title(got[6]["files"][0])
+    check(near[:2] == ["Canada goose opens (DNR’s Southern Goose Zone only)", "Canada goose opens (Mississippi River Goose Zone only)"], f"IN7: near a zone line the title names the side: {near}")
+
+
+timed(check_in7)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"

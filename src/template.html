@@ -82,7 +82,7 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 /* Under the panel */
 .mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl)}
 .mn section>h2{margin-bottom:4px}
-.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
+.zn:empty{display:none}#calist{padding:0 0 8px}#calist li{margin:0}.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
 .sb{padding-top:16px;border-top:1px solid var(--line);font:600 15px/1.3 var(--sans);color:var(--mute)}.sb+.rows>.r:first-child{border-top:0;padding-top:4px}
 .example .r{color:var(--mute)}
 /* Next days: five rows on a phone until "Show 14 days", all of them on a computer */
@@ -223,6 +223,10 @@ __SITE_HEADER__<main>
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
   <p class="zn" id="znote" hidden></p>
   <a class="r" href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener"><span class="in">Not every season is listed. <u>See the DNR’s dates</u></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></a>
+  <!-- Add to calendar (IN7): real links, because an iPhone opens a file made on the page only from a link that is tapped. The file is made on the tap. -->
+  <div id="cal" hidden><a class="r" id="calall" data-cal="*" href="#cal"><span>Add to calendar<small id="calsub"></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg></a>
+  <details id="calmore" hidden><summary><span>Add one season only</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul class="rows" id="calist"></ul></details>
+  <p class="zn" id="calsay" role="status"></p></div>
 </section>
 <section class="days" id="days" aria-labelledby="t14"><h2 id="t14">Next days</h2><p class="exs" hidden></p>
   <table><thead><tr><th><span class="vh">Date</span></th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
@@ -695,7 +699,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);
+  openers(now);calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -834,6 +838,41 @@ function hereRows(iso){
 function zoneNote(rows){const s=spotFor();if(!s)return '';
   const k=new Set(rows.map(r=>r.near).filter(Boolean)),z=['duck','goose','grouse','rabbit'].filter(x=>k.has(x)),w=[z.length&&z.join(' and ')+' zone',k.has('deer')&&'deer unit'].filter(Boolean).join(' and ');
   return [w&&(s.town?`A ${w} line runs near ${s.town}, so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map.`:`Your spot is close to a ${w} line, so dates for either side may be listed. Each row says which.`),...hid].filter(Boolean).join(' ')}
+// IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
+// spot, not only the few listed above. Expected dates stay out: an entry in a calendar outlives this page, and nothing would tell the
+// hunter that the DNR's date came out different. Not in the iPhone app: its web view opens no file made on a page (Capacitor has no
+// download handling), so the row would do nothing there.
+const calRows=now=>first||NATIVE||location.protocol==='capacitor:'?[]:hereRows(now.iso).filter(r=>r.status==='published'&&r.open>=now.iso&&!begun(r,now));
+// A row's id in season-dates.json, so a season whose date moved keeps its calendar entry. A longer season in the hunter's deer unit has the
+// statewide one's: it stands for it (hereRows).
+const calId=r=>(r.was&&SEASONS.find(s=>!s.zone&&s.season===r.season&&s.open===r.open)||r).id;
+const calDay=iso=>`${sname(iso)}, ${iso.slice(0,4)}`;
+function calDraw(now){
+  const L=calRows(now),n=L.length;$('cal').hidden=!n;if(!n)return;
+  const day=iso=>calDay(iso).replace(/^\w+, /,''),a=L[0],z=L[n-1];
+  put('calsub',n===1?`${a.season}, ${day(a.open)}`:`${n} season openers, ${day(a.open)} to ${day(z.open)}`);
+  $('calmore').hidden=n===1;put('calist',L.map(r=>`<li><a class="r" data-cal="${esc(r.id)}" href="#cal"><span>${esc(r.season)}${r.label?`<small>${esc(r.label)}</small>`:''}</span><i>${day(r.open)}</i></a></li>`).join(''),1)}
+// The file. All-day events carry no time zone, so the clock change can't move them; the hours are words, in the page's own times. SEQUENCE
+// (minutes since 2026) grows with every file, so a calendar that knows the entry takes the newer one.
+function calFile(L){
+  const T=s=>String(s).replace(/[\\;,]/g,'\\$&').replace(/\n/g,'\\n'),D=iso=>iso.replace(/-/g,''),t=new Date(),st=t.toISOString().replace(/[-:]|\.\d+/g,''),enc=new TextEncoder(),
+    // 75 bytes a line at most, never cutting a letter; the next line starts with a space.
+    fold=l=>{let o='',n=0;for(const c of l){const b=enc.encode(c).length;if(n+b>75){o+='\r\n ';n=1}o+=c;n+=b}return o};
+  const ev=r=>{const h=get(r.open),at=`${region==='N'?'Northern':'Southern'} area, Zone ${zone}${EST.has(r.open.slice(0,4))?' (estimated)':''}`;
+    return ['BEGIN:VEVENT','UID:'+calId(r)+'@wishootinghours.com','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+D(r.open),'DTEND;VALUE=DATE:'+D(addDays(r.open,1)),'SEQUENCE:'+Math.max(0,Math.floor((t-Date.UTC(2026,0,1))/6e4)),
+      'SUMMARY:'+T(`${r.season} opens${r.opens_9am?' at 9:00 AM':''}${r.label&&!r.yours?` (${r.label})`:''}`),
+      'DESCRIPTION:'+T([r.label&&r.label+'.',`Last day: ${calDay(r.close)}.`,
+        h&&(r.opens_9am?`Opening day starts at 9:00 AM, not at legal light. Shooting hours end at ${plain(h[1])} (${at}).`:`Shooting hours on opening day: ${plain(h[0])} to ${plain(h[1])} (${at}).`),
+        h&&teal(r.open)&&`Teal shooting starts at sunrise, ${plain(h[0]+30)}.`,
+        'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html',`Made ${calDay(chi().iso)} with wishootinghours.com.`].filter(Boolean).join('\n')),
+      'URL:https://wishootinghours.com/','TRANSP:TRANSPARENT','END:VEVENT']};
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WI Shooting Hours//Season openers//EN','CALSCALE:GREGORIAN',...L.flatMap(ev),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
+let calUrl='';
+$('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const id=a.dataset.cal,L=calRows(chi()).filter(r=>id==='*'||r.id===id),say=$('calsay');say.textContent='';
+  if(!L.length){e.preventDefault();render();return}
+  try{const u=URL.createObjectURL(new Blob([calFile(L)],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
+  catch(x){e.preventDefault();say.textContent='The calendar file couldn’t be made. Try again.';return}
+  say.textContent='Calendar file made. If it didn’t open, look for wi-season-openers.ics in your downloads. Google Calendar takes it on a computer: Settings, then Import & export.'});
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 // What is typed for a town, without a ZIP and the state after it ("Eau Claire, WI 54701"). "wi" by itself is the start of Wild Rose or Winter,

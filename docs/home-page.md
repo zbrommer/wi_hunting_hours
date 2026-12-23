@@ -101,6 +101,17 @@ One dark panel, then plain rows between thin lines; boxes only for windows. Top 
 - An area and zone picked by hand, the first visit, and a place the page doesn't know (or that isn't in the saved zone) have no place: the lists are as they were, every zone row with its label.
 - It is worked out on the phone. Nothing new is stored, sent, counted or asked for. `check_in5`.
 
+## Page features: Add to calendar (IN7)
+
+Under the seasons (`#cal`; `calRows`, `calDraw`, `calFile` in the template): one tap makes `wi-season-openers.ics`, an all-day event for every published opener still to come for this hunt at the hunter's spot (`hereRows`, IN5), not only the three on screen. "Add one season only" lists them one by one (a spring turkey authorization is for one period). The file is made on the phone: no request, nothing stored, nothing counted, works with no signal.
+
+- Title "Pheasant opens at 9:00 AM"; the zone in brackets when the row isn't surely the hunter's own (near a line, no place set). Notes: the zone, the last day, the opening day's hours from the page's own times ("(estimated)" for an estimated year), and that the DNR can change the dates.
+- **Expected dates stay out.** A calendar entry outlives the page, and nothing would tell the hunter that the DNR's date came out different. So the row is hidden for a hunt whose next openers are all expected.
+- Each row of `season-dates.json` has an `id`; `<id>@wishootinghours.com` is the event's UID. Keep the id when a date moves or a row turns from expected to published, and never use one twice: that is what lets a calendar move its entry instead of adding a second. SEQUENCE is the minutes since 2026, so a later file is always the newer one. A longer deer season in the hunter's unit has the statewide row's id.
+- The rows are real links whose address is set in the click, because an iPhone opens a file made on the page only from a link that is tapped.
+- Not on a first visit's example. Not in the iPhone app: Capacitor 8.6.3 has no download handling and cancels a `blob:` link, so it needs native code (a system event sheet, `EKEventEditViewController`, takes one event at a time and asks no permission).
+- `check_in7` reads the file by RFC 5545 with a reader of its own.
+
 ## Page features: Notify me
 
 One button (`#alertsw`; "Notify me", or "Notify on" when on) opens the window `#alertwin`, and so does the strip's (`openAlerts()`, counted as `alerts-open`). The window's first row is the switch (`#alertrow`, `toggleAlert()`, saved in localStorage `wiAlert`); under it, while alerts are on, "Extra warning before" None / 5 / 10 / 15 / 30 min (`wiLead`; one more alert before legal light and before the end; the alerts at both still come); then what alerts can do (`#alertnote`: on the web and Android only while the page is open on screen; in the iPhone app also when it is closed); then Keep screen on (`wiWake`, hidden where unsupported), the Lock Screen countdown (iOS app only) and Night mode, which need no alerts.
