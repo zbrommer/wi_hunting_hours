@@ -805,9 +805,9 @@ function reach(s,near,x,y,ax,ay,dx,dy,d){
   if(d*111.2<=s.km)return true;
   if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.hypot(dx,dy)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014))return true}
   return false}
-// Whether the spot may be in a county that passes the test, or off the shore (in none).
-function inCo(s,name,test){const key=name+s.at+s.km;if(key in zmemo)return zmemo[key];
-  return zmemo[key]=s.at.some(([la,lo,co])=>{co=co||countyAt(la,lo);if(!co||test(co))return true;const x=-lo*.71,near=townsBy(s,la,lo);
+// Whether the spot may be in a county that passes the test; none = the answer for a spot in no county (off a shore, on an island or a river).
+function inCo(s,name,test,none=true){const key=name+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=s.at.some(([la,lo,co])=>{co=co||countyAt(la,lo);if(co?test(co):none)return true;const x=-lo*.71,near=townsBy(s,la,lo);
     return coShapes().C.some(([n,R])=>test(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
       return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
@@ -830,7 +830,7 @@ function hereRows(iso){
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(inCo(s,'lake',n=>LAKECO.has(n)))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
     // Cottontail has no closed season in Milwaukee County (the table's note): a line under the lists says so where the spot may be there, and surely there it takes the row's place.
-    if(k==='rabbit'&&inCo(s,'mke',n=>n==='Milwaukee')){all=1;if(!inCo(s,'other',n=>n!=='Milwaukee'))continue}
+    if(k==='rabbit'&&inCo(s,'mke',n=>n==='Milwaukee',false)){all=1;if(!inCo(s,'other',n=>n!=='Milwaukee'))continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
     if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]=left[k]||[]).push(!!hit.length)}
     if(!hit.length)continue;
