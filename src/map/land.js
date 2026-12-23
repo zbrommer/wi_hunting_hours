@@ -470,15 +470,19 @@ function landHtml(lat,lng){
   const nc=L.length,lim=(t,ls)=>cz?stopCard(t,[warnTxt(esc(CZ_LINE[cz])),...ls]):card(t,ls);
   // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether the source is loaded; the
   // MFL lines first, so a DNR card points to the MFL card only when it's shown.
-  const mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh,f=>mflM(f,lat,lng));
+  // MW1: parcels can lie on each other (a house lot on a big MFL parcel) and the drawing order says nothing: "likely open" only when every real one
+  // under the tap is open, by the tax roll or by its own DNR point. A road, water or gap shape isn't one; a lot with no county number is.
+  const real=by('parcel').filter(x=>!['gap','row','water'].includes(phKind(x.pid))||pidKind(x.pid)==='nocode'),ptsOf=x=>pts.filter(f=>mflHere(f,lat,lng,x));
+  const mh=[...new Set((real.length?real:[parcel]).flatMap(ptsOf))],mp=mflLines(mh,f=>mflM(f,lat,lng));
   const dn=by('dnr'),cf=by('cfl'),under=by('parcel'),pv=dn.length||cf.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
   // LA1: the DNR's list says open, the tax roll says closed (any parcel under the tap): the card says they disagree, never "likely open".
-  const dis=cls!=='mfl-open'&&mp.length>0&&under.some(x=>x.cls==='mfl-closed'),mo=cls==='mfl-open'||mp.length>0&&!dis;
+  const shut=under.some(x=>x.cls==='mfl-closed'),dis=mp.length>0&&shut,
+    mo=!shut&&(real.length?real.every(x=>x.cls==='mfl-open'||ptsOf(x).length>0):cls==='mfl-open'||mp.length>0);
   {const r=mr;if(landEdge(lat,lng,p,r)&&(!ovLoaded()||map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:[...HIT,'hit-mfl']}).some(landFar)))LANDC=true}
-  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))}
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(lim('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
-  for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
+  for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
     L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;

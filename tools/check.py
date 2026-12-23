@@ -4471,7 +4471,7 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
       and "COVER=new Set(have.map(x=>x.name))" in mp_src
       and "${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps." in mp_src,
       "map page: a tap outside the counties with land data says 'No land data for X County yet' before anything else (QA MB1, mbC1)")
-check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
+check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
 check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
@@ -28904,7 +28904,7 @@ PL4A_MUTANTS = {
     "undefined reads loaded": ("return map.isSourceLoaded('ov')===true", "return map.isSourceLoaded('ov')!==false"),
     "throw reads loaded": ("try{return map.isSourceLoaded('ov')===true}catch(e){return false}", "try{return map.isSourceLoaded('ov')===true}catch(e){return true}"),
     "load line says zoom in": ("Check posted signs, or tap the spot again in a moment.", "Zoom in, or tap the spot again in a moment."),
-    "not wired": ("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))", "L.push(dnrCard(q,cz))"),
+    "not wired": ("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))", "L.push(dnrCard(q,cz))"),
     "soft keeps the open line": ("[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t)", "[k==='open'?esc(t)"),
     "hedge keeps the open line": ("k==='no'?warnTxt(esc(t)):''", "warnTxt(esc(t))"),
     "hedge drops the no-hunting line": ("k==='no'?warnTxt(esc(t)):''", "''"),
@@ -29213,7 +29213,7 @@ for(const tt of [2,'2',5,7,'9'])for(const c of [null,'county']){const q=Object.a
 
 
 def check_pl4a():
-    check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))" in mp_src
+    check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in mp_src
           and mp_src.count("parcelEvidence(p,") == 2,
           "PL4a: landHtml judges every DNR card by dnrVerdict over the parcels at and near the tap (parcelEvidence)")
     if not node:
@@ -29243,8 +29243,8 @@ timed(check_pl4a)
 # has no 2 px floor (at z10.5 it was ~77 m, at z10 ~108 m), (b) PVT / PRIVATE beats the gap words, (c) a 'pub' placeholder's
 # own non-public class beats STATE / DNR words. Each mutant of a rule (PL4D_MUTANTS) must fail the cases.
 PL4D_MUTANTS = {
-    "cfl not wired": ("L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))", "L.push(cflCard(q,cz,false))"),
-    "cfl judged with DNR_AGREE": ("cls==='mfl-open'||mp.length>0,CFL_AGREE)", "cls==='mfl-open'||mp.length>0)"),
+    "cfl not wired": ("L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))", "L.push(cflCard(q,cz,false))"),
+    "cfl judged with DNR_AGREE": ("pv.ok,mo,CFL_AGREE)", "pv.ok,mo)"),
     "cfl county disagrees": ("CFL_AGREE=['cfl','county','state']", "CFL_AGREE=['cfl','state']"),
     "cfl state disagrees": ("CFL_AGREE=['cfl','county','state']", "CFL_AGREE=['cfl','county']"),
     "cfl federal agrees": ("CFL_AGREE=['cfl','county','state']", "CFL_AGREE=['cfl','county','state','fed']"),
@@ -29335,7 +29335,7 @@ console.log(JSON.stringify(r));"""
 
 
 def check_pl4d():
-    check("for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}" in mp_src
+    check("for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))}" in mp_src
           and "'Open to hunting under county forest rules" in mp_src and mp_src.count("Open to hunting under county forest rules") == 1,
           "PL4d: landHtml judges every county forest card by dnrVerdict with CFL_AGREE (cflCard is the only open line)")
     if not node:
@@ -29390,6 +29390,17 @@ W=H=4000;for(const z of ZS){Z=z;let l;
   // Closed on the tax roll, open on the DNR's list: say so, never "likely open".
   for(const hs of [[PA('mfl-closed'),MF(10,0)],[BIG4('mfl-closed'),MF(0,200)],[PA(null),PA('mfl-closed','035000000002'),MF(5,5)]]){l=tap(hs)[0];
     t('z'+z+': the lists disagree',l.includes(DISAG)&&l.includes('list shows it as open.')&&l.includes(ACT)&&l.includes('class="lc stop"')&&!LK.test(l)&&!/order listed/.test(l)&&!l.includes('Private land')&&LANDK==='private')}}
+// MW1 (PR 260's read): parcels lying on each other. Every real one must be open, so the drawing order never decides; a road, water or gap shape doesn't count.
+for(const z of ZS){Z=z;const O=PA('mfl-open','035000000002'),each=(n,hs,f)=>{for(const a of [hs,[...hs].reverse()]){const l=tap(a)[0];t('z'+z+' '+n+', order '+a.map(x=>(x.properties||{}).pid||'').join(' '),f(l))}};
+  each('a private lot on open MFL',[PA(null),O],l=>!LK.test(l)&&l.includes('Private land')&&LANDK==='private');
+  each('a private lot on open MFL, the DNR point in the MFL parcel only',[PA(null),{...O,half:400},MF(0,200)],l=>!LK.test(l)&&l.includes('Private land')&&LANDK==='private');
+  each('closed MFL on open MFL',[PA('mfl-closed'),O],l=>!LK.test(l)&&LANDK==='private');
+  each('a lot with no county number on open MFL',[PA(null,'999123456'),O],l=>!LK.test(l)&&LANDK!=='mfl-open');
+  each('a railroad on open MFL',[PA(null,'035RAILROAD'),O],l=>!LK.test(l)&&LANDK!=='mfl-open');
+  each('two open MFL parcels',[PA('mfl-open'),O],l=>LK.test(l)&&LANDK==='mfl-open');
+  for(const pid of ['035GAP','035WATER','035ROW'])each(pid+' on open MFL',[PA(null,pid),O],l=>LK.test(l)&&LANDK==='mfl-open');
+  each('DNR land, a private lot on open MFL',[D(),PA(null),O],l=>PRIV(l)&&!LK.test(l));
+  each('DNR land over open MFL',[D(),PA(null,'035WATER'),O],l=>LK.test(l)&&l.includes('Go by the MFL rules below'))}
 Z=16.5;
 for(const pid of ['133ABC0012345','063-12-3'])t('a real ID starting with a letter or a dash '+pid,LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
 // A parcel that can't be told apart (no ID, a road or a no-code placeholder) keeps to the 45 m; so does a point with no place.
