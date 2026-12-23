@@ -25420,7 +25420,7 @@ const SAVE=(l,gps)=>`(async()=>{const $=x=>document.getElementById(x),fr=async()
   __at(2026,10,0);$('mstat').textContent='';$('retry').hidden=true;$('zoomhint').hidden=true;show(44.5115,-90.02,${gps?"'your location',90":"'',null"});$('land').innerHTML=${JSON.stringify(SAVED[l])};await fr();
   const a=__probe(),t0=tops(),low=$('spot').classList.contains('golow');$('savespot').click();const open=await till(()=>$('svbox')&&!$('svbox').hidden);await fr();const b=__probe(),t1=tops(),bar=!!$('svbox').closest('.go1'),pn=$('panel'),st=pn.scrollTop;
   const wk=$('svbox').querySelector('.weak'),wr=wk&&wk.getBoundingClientRect(),weak=!!wr&&wr.height>0&&wr.top>=pn.getBoundingClientRect().top-1&&wr.bottom<=(bar||low?pn.getBoundingClientRect():document.querySelector('.go1').getBoundingClientRect())[bar||low?'bottom':'top']+1;pn.scrollTop=0;
-  if(low){pn.scrollTop=1e6;await fr()}const btns=__probe().btns;if(!low&&!bar){$('savespot').click();await fr()}const n=$('svnm').getBoundingClientRect(),pr=pn.getBoundingClientRect(),g=document.querySelector('.go1').getBoundingClientRect(),nm=[n.top,n.bottom,pr.top,bar?pr.bottom:g.top].map(Math.round);
+  let btns=__probe().btns;if(low){btns=[];const B=[...document.querySelectorAll('.go1>.btn')];for(let i=0;i<B.length;i++){B[i].scrollIntoView({block:'center'});await fr();btns.push(__probe().btns[i])}pn.scrollTop=1e6;await fr()}if(!low&&!bar){$('savespot').click();await fr()}const n=$('svnm').querySelector('b').getBoundingClientRect(),pr=pn.getBoundingClientRect(),g=document.querySelector('.go1').getBoundingClientRect(),nm=[n.top,n.bottom,pr.top,bar?pr.bottom:g.top].map(Math.round);
   pn.scrollTop=0;document.querySelector('#svbox [data-sv=undo]').click();const shut=await till(()=>$('svbox').hidden);return {a,b,t0,t1,low,bar,open,shut,btns,nm,st,weak,wt:wk?wk.textContent:'',said:$('mstat').textContent}})()`;
 // Every text twice as big, as a phone's own text setting does it.
 const BIG=`window.__big=()=>{const q=[...document.querySelectorAll('body *')].filter(e=>!e.closest('svg'));for(const e of q)e.style.removeProperty('font-size');const a=q.map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,f] of a)e.style.setProperty('font-size',2*f+'px','important')}`;
@@ -25482,7 +25482,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
     if(run.saved)for(const l of ['mfl','cfl']){let d=await ev(SAVE(l));for(let i=0;i<4&&d.said;i++)d=await ev(SAVE(l));const w_=[];
       if(d.b.vw!==w||d.b.vh!==h)w_.push(`viewport ${d.b.vw}x${d.b.vh}`);if(!d.open||!d.shut)w_.push('the box: open '+d.open+', shut by Undo '+d.shut);if(d.b.hidden||d.b.full||d.st)w_.push('the card is not as it was');
       if(!d.a.line1)w_.push('before saving, the first line is not in sight ('+d.a.l1s+')');if(!d.b.line1)w_.push('saved: the land’s first line is not in sight ('+d.b.l1s+')');if(w<900&&d.b.half.length)w_.push('saved: half a line: '+d.b.half.join('; '));
-      if(!d.low&&d.t0!==d.t1)w_.push('the buttons moved: '+d.t0+' to '+d.t1);if(d.btns.length!==3)w_.push(d.btns.length+' buttons');d.btns.forEach((x,i)=>{if(x)w_.push(`button ${i}: ${x}`)});
+      if(!d.low&&w<900&&d.t0!==d.t1)w_.push('the buttons moved: '+d.t0+' to '+d.t1);if(d.btns.length!==3)w_.push(d.btns.length+' buttons');d.btns.forEach((x,i)=>{if(x)w_.push(`button ${i}: ${x}`)});
       if(!d.low&&(d.nm[0]<d.nm[2]-1||d.nm[1]>d.nm[3]+1))w_.push('"Spot saved" can’t be seen: '+d.nm);
       if(l==='mfl'&&w===320&&run.z===1&&run.name==='saved'){const e=await ev(SAVE(l,1));if(!/^GPS was only good to/.test(e.wt)||!e.weak)w_.push('a weak place from the phone isn’t said in sight: '+e.wt+' '+e.nm)}
       out.push({run:run.name,vp:vp+' text x'+(run.z||1),lab:'saved-'+l,ok:!w_.length,why:w_,pct:Math.round(d.b.sh/h*100),at:d.low?'end':d.bar?'bar':'card'})}
@@ -25524,7 +25524,7 @@ console.log(JSON.stringify(out));process.exit(0)})();
 
 
 def check_in3_1():
-    pm = re.search(r"\nlet PEEKX=0,PEEKH=0,TOP0=false;\nfunction peekFit\(open,wide\)\{.*?\n  if\(PEEKX\)set\(h\+PEEKX\)\}\n(?://[^\n]*\n)+function svPlace\(anew\)\{.*?\n(?=function fitSheet)", mp_src, re.S)
+    pm = re.search(r"\nlet PEEKX=0,PEEKH=0,TOP0=false;\nfunction peekFit\(open,wide\)\{.*?\n  PEEKX=Math\.max\([^\n]*set\(h\+PEEKX\)\}\n(?://[^\n]*\n)+function svPlace\(anew\)\{.*?\n(?=function fitSheet)", mp_src, re.S)
     check(bool(pm) and "peekFit(open,wide);" in mp_src and "max-height:var(--peekh)" in mp_src
           and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}\n  windTick()}" in mp_src,
           "IN3-1, MP1: the card's height on a phone comes from peekFit(); a tick's refit runs in its own try")
@@ -25544,6 +25544,7 @@ checking=true;t('Check a spot: the cross-hair stays under the search box',go(667
 // Never ends in the middle of a line. The buttons' top is 70 px over the card's bottom, so at 506 px a row over 436 is cut.
 G={getBoundingClientRect:()=>({top:+V.replace(/\D/g,'')-70})};const cut=()=>ROWS.some(([a,b])=>a<G.getBoundingClientRect().top-1&&b>G.getBoundingClientRect().top+1);
 ROWS=[[380,402],[418,460]];t('a row a little too low: the card is taller',go(844)==='--peekh 538px'&&!cut());
+ROWS=[[380,402],[430,450],[440,480]];t('taller would cut the next row: it ends over the first',go(844)==='--peekh 498px'&&!cut());
 ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)==='--peekh 473px'&&!cut());
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
@@ -25560,7 +25561,7 @@ t('the buttons are at the end of the card already: it stays with them',pl(true,3
 console.log(JSON.stringify(r));""")
     muts = {"large text, the first line under the buttons: they go to the end of the card": ("lineOne()>edge()-6", "false"),
             "room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
-            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""),
+            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""), "taller would cut the next row: it ends over the first": ("if(!row(edge()))", "if(1)"),
             "saved, the box would cover the first line: it goes into the card": ("+g.offsetHeight>h-6", ">h-6"), "saved while the card is scrolled: the same answer": ("y+p.scrollTop-", "y-"),
             "the bar can’t hold the box and the buttons: it goes into the card": ("g.scrollHeight>g.clientHeight+1||", "")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])

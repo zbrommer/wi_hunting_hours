@@ -51,8 +51,9 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,H-tb-8-h));set(h+PEEKX)}if(i)return}
   const y=edge(),q=row(y);if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(!DOCK.matches&&d<=60)RS.setProperty('--cutw',d+'px');return}
-  const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);
-  if(PEEKX)set(h+PEEKX)}
+  // Taller by what that row needs, if no other row is cut then; else it ends over the row.
+  const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
 // The "Spot saved" box stands over the buttons, unless it would then cover the land's first line at the card's first height, or push the buttons out of
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
 // (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
