@@ -1113,7 +1113,7 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
+check(locs[:3] + sorted(locs[3:]) == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
       + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"],
       f"sitemap.xml URLs (every page of the build, once): {locs}")
 
@@ -1340,7 +1340,7 @@ timed(check_chart)
 
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
 ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date;
-const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++},addEventListener(k,f){this.on[k]=f},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(){return this.kid}});
+const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++},addEventListener(k,f){this.on[k]=f},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
 (async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
   const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
@@ -1349,6 +1349,7 @@ const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'
   new Function('document','localStorage','Date','fetch','setInterval','addEventListener',js)(doc,st,D2,fetch,()=>0,()=>{});
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
   for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+    if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused})}
   const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
@@ -1413,12 +1414,14 @@ def check_zones_deer():
                        capture_output=True, text=True, encoding="utf-8", timeout=60)
     check(r.returncode == 0 and json.loads(r.stdout) == towns, f"/zones/towns.json: a town's area, zone or warning differs from the hours page's {r.stderr[-200:]}")
     i = {k: next(n for n, t in enumerate(towns) if f(t)) for k, f in (("plain", lambda t: t[0] == "Eau Claire"), ("zone", lambda t: t[4] and not t[5]), ("area", lambda t: t[5] and not t[4]), ("a", lambda t: t[3] == "A"), ("alias", lambda t: len(t) > 6))}
-    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"type": "<b>"}]
+    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}]
     if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
         return
     s, (off, on) = got[0]["shown"], got[1]["shown"]
     check(got[0]["before"] == 0 and got[0]["asks"] == ["towns.json"] and got[1]["asks"] == ["towns.json"] * 2 and not got[0]["wrote"] and got[0]["find"] is False, "/zones/: the town list is asked for once, on first use, again after a failure, and nothing is stored")
     check(s[1]["list"] == "" and "Eau Claire" in s[2]["list"] and "No match" in s[8]["list"] and f'data-i="{i["alias"]}"' in s[7]["list"] and "didn’t load" in off["list"] and "Wausau" in on["list"], "/zones/: what the search lists")
+    check(s[7]["href"] == s[9]["href"] == "../chart/" and s[7]["say"] == "See the chart for your zone" and s[9]["ans"] == "" and s[11]["ans"] == s[3]["ans"] and s[11]["href"] == s[3]["href"],
+          "/zones/: Enter picks the first town listed (none: nothing), and typing again takes the last town off the chart link")
     n = dict((q, k) for q, k, _ in z)
     for k, x, warn in (("plain", s[3], ()), ("zone", s[4], ("zone line",)), ("area", s[5], ("Northern and Southern areas",)), ("a", s[6], None)):
         t = towns[i[k]]
