@@ -42,7 +42,8 @@ const satRec=(k,rec)=>{const m=NPACKK.exec(k);return !!m&&!!rec&&typeof rec.vers
 // From the index demSetup read (ix; fresh: just now, not the stored copy). Switched off ("off" lists naip, layers.yml
 // naip-off) or replaced ("revoked"): the saved packs go on a fresh read, said as Topo's are. No photos in a fresh index: not
 // offered, nothing removed. A saved county keeps an older set's pack until the new one is saved.
-async function satSetup(sv,ix,fresh,why){SAT=null;SATFRESH=false;SATP=new Map();SATR.clear();SATC.clear();SATWHY=why||'gone';
+const SATLOST=new Set();
+async function satSetup(sv,ix,fresh,why,listed=true){SAT=null;SATFRESH=false;SATP=new Map();SATR.clear();SATC.clear();SATWHY=why||'gone';
   try{const o=ix&&typeof ix==='object'&&ix.v===1?ix:{},list=x=>Array.isArray(x)?x:[],offd=list(o.off).includes('naip'),rev=new Set(list(o.revoked).filter(x=>typeof x==='string'&&NSET.test(x)));
     let sat=offd?null:satOf(o);if(sat&&rev.has(sat.set))sat=null;
     let keys=DB?(await tx(DB,'readonly',s=>s.getAllKeys())).filter(k=>NPACKK.test(k)):[];const del=async ks=>{const P=[];for(const k of ks)try{await tx(DB,'readwrite',s=>s.delete(k));P.push(NPACKK.exec(k)[1])}
@@ -52,21 +53,23 @@ async function satSetup(sv,ix,fresh,why){SAT=null;SATFRESH=false;SATP=new Map();
     if(rev.size){const old=keys.filter(k=>rev.has(k.split('/')[1]));if(fresh){const n=new Set(await del(old)).size;if(n)msg(`Aerial photos were replaced on this site: removed their old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`)}
       else keys=keys.filter(k=>!old.includes(k))}
     const open=new Map();
-    for(const f of sv){const p=sat.packs[f],mine=[];for(const k of keys)if(NPACKK.exec(k)[1]===f){const r=await tx(DB,'readonly',s=>s.get(k));if(satRec(k,r))mine.push([k,r])}
+    for(const f of sv){const p=sat.packs[f],mine=[];for(const k of keys)if(NPACKK.exec(k)[1]===f){const r=await tx(DB,'readonly',s=>s.get(k)).catch(e=>{if(!slowDb(e))throw e;SATLOST.add(f);return null});if(satRec(k,r))mine.push([k,r])}
+      if(SATLOST.has(f))continue;
       const cur=p&&mine.find(([k,r])=>k==='layers/'+p.file&&r.version===p.sha256&&r.blob.size===p.size),b=cur||mine.sort((a,b)=>(b[1].fetched||0)-(a[1].fetched||0))[0];
       if(b)open.set(f,{pm:demOpen(b[0].slice(7),b[1].blob),file:b[0].slice(7),size:b[1].blob.size})}
-    if(fresh){const keep=new Set([...open.values()].map(x=>'layers/'+x.file));await del(keys.filter(k=>!keep.has(k)))}
+    if(fresh&&listed){const keep=new Set([...open.values()].map(x=>'layers/'+x.file));await del(keys.filter(k=>!keep.has(k)&&!SATLOST.has(NPACKK.exec(k)[1])))}
     SAT=sat;SATFRESH=fresh;SATP=open;SATWHY=fresh?'':why}
-  catch(e){console.warn('Photos: the layers index could not be used:',e&&e.name,e&&e.message);SAT=null;SATFRESH=false;SATP=new Map();SATWHY='server'}}
+  catch(e){console.warn('Photos: the layers index could not be used:',e&&e.name,e&&e.message);SAT=null;SATFRESH=false;SATP=new Map();SATWHY=slowDb(e)?'slow':'server'}}
 // The notes (under the picker, and in the status line when the photos were picked but can't show), as Topo's.
 const PH_GONE={gone:'Aerial photos aren’t on the site right now; showing Map. Try again later.',old:'Aerial photos need a signal: this device last checked them over 30 days ago. Showing Map.',
   offline:'You’re offline and no aerial photos are saved on this device; showing Map.',server:'Aerial photos couldn’t be checked right now; showing Map. Try again later.',
+  slow:'This device was too slow to open what is saved for aerial photos; showing Map. Reload the page to try again.',
   norange:'This connection can’t stream aerial photos; showing Map. Save the county offline to use them here.'};
-const PH_WHY={offline:'you’re offline and they aren’t saved on this device',norange:'this connection can’t stream them; save the county offline to keep them',server:'the photos couldn’t be read right now; try again later'};
+const PH_WHY={offline:'you’re offline and they aren’t saved on this device',norange:'this connection can’t stream them; save the county offline to keep them',pack:'the photos saved on this device couldn’t be read; reload the page to try again',server:'the photos couldn’t be read right now; try again later'};
 const satLive=()=>SATWHY==='offline'&&!demOff()?'server':SATWHY;
 const satNote=()=>!satAvail()?PH_GONE[SAT&&SATFRESH?'norange':satLive()]||PH_GONE.server:SATFRESH?'':satLive()==='offline'?'You’re offline: aerial photos show only for counties saved on this device.'
   :'The list of aerial photos couldn’t be read right now: they show only for counties saved on this device.';
-const satFail=(k,was)=>`${STN[was]} didn’t load${k==='offline'?': you’re offline and this area’s photos aren’t saved on this device. Showing Map.':k==='norange'?' on this connection. Showing Map. Save the county offline to use its photos here.':', so you’re seeing Map. Try again later.'}`;
+const satFail=(k,was)=>`${STN[was]} didn’t load${k==='offline'?': you’re offline and this area’s photos aren’t saved on this device. Showing Map.':k==='pack'?': the copy saved on this device couldn’t be read. Showing Map. Reload the page to try again.':k==='norange'?' on this connection. Showing Map. Save the county offline to use its photos here.':', so you’re seeing Map. Try again later.'}`;
 const satCov=()=>(SAT.area==='all'?'Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
   +' Photos from August 19 to October 10, 2024.';
 // n: night (the recolored tile is another tile to MapLibre); r: asked again after the signal came back.
@@ -113,12 +116,12 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
 async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=new pmtiles.PMTiles(LYR+f));let r;
   try{await inTime(pm);r=await pm.getZxy(z,x,y,sig)}catch(e){if(!(e&&e.name==='AbortError')&&SATR.get(f)===pm)SATR.delete(f);if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
   if(r&&r.data)return r.data;throw demErr('absent')}
-async function satTile(z,x,y,sig){if(!SAT||!MAN)throw demErr('server');
+async function satTile(z,x,y,sig){if(!SAT||!MAN)throw demErr('server');let lost=z>=8&&lostAt(SATLOST,z,x,y);
   if(z>SAT.lo){const n=z-SAT.cz,f=SAT.chunks[SAT.cz+'/'+(x>>n)+'/'+(y>>n)];if(!f)throw demErr('absent');if(satStream())return satRead(f,z,x,y,sig);throw demErr(demOff()?'offline':'norange')}
   if(z>=8){const bb=tileBox(z,x,y);for(const [f,o] of SATP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
-    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;console.warn('Photos: saved pack read failed:',e&&e.name)}}}
-  if(satStream())return satRead(SAT.low,z,x,y,sig);
-  throw demErr(demOff()?'offline':RANGE&&SATWHY?'server':'norange')}
+    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;lost=true;console.warn('Photos: saved pack read failed:',e&&e.name)}}}
+  if(satStream())try{return await satRead(SAT.low,z,x,y,sig)}catch(e){throw lost&&e&&e.k==='offline'?demErr('pack'):e}
+  throw demErr(lost?'pack':demOff()?'offline':RANGE&&SATWHY?'server':'norange')}
 function satKeep(k,p){SATC.delete(k);SATC.set(k,p);p.then(()=>{p.ok=true},()=>{if(SATC.get(k)===p)SATC.delete(k)});while(SATC.size>SATC_N)SATC.delete(SATC.keys().next().value);return p}
 // The picture MapLibre draws. Night: the photo times PH_RED (its own light, red only, never brighter than PH_RED), clear
 // where the photo is clear. A throw here is a tile that isn't drawn.
@@ -151,7 +154,7 @@ function satAgain(){if(!satStream()||!map||!map.style)return;const t=SATFELL;SAT
   if(t&&TOPO==='map'){TOPO=t;SBARE=false;DEMGEN++;AGOOD=ABAD=APEND=0;AK='';topoMark(true)}else if(!SMISS||!photoOn())return;
   SMISS=false;SREL++;demMove();demNote('');drawStyles();demRestyle()}
 // Save, sizes and Remove, as Topo's packs.
-const satNeed=c=>STYLES&&SAT&&SATFRESH&&c&&SAT.packs[c.fips]&&(!SATP.has(c.fips)||SATP.get(c.fips).file!==SAT.packs[c.fips].file)?SAT.packs[c.fips]:null;
+const satNeed=c=>STYLES&&SAT&&SATFRESH&&c&&!SATLOST.has(c.fips)&&SAT.packs[c.fips]&&(!SATP.has(c.fips)||SATP.get(c.fips).file!==SAT.packs[c.fips].file)?SAT.packs[c.fips]:null;
 const satHave=c=>SATP.has(c.fips)?SATP.get(c.fips).size:0;
 async function satSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers/'+p.file;
   const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);

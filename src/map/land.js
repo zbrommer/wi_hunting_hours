@@ -286,6 +286,7 @@ function parcelEvidence(p,lat,lng,hit){const ok=ovLoaded();if(hit)return {near:[
 //   'offline' not saved on this device and no range reads, manifest from the device (the phone is offline)
 //   'unsaved' the same with a fresh manifest (a host without range reads: counties show only once downloaded)
 //   'failed'  its land file or data box isn't listed, or the read of the tile at the spot failed (OVBAD)
+//   'slow'    saved (or maybe: SLOWALL), but the phone didn't hand it over in time at this open, and no range reads
 //   'badsave' failed, and the file is this device's copy (saved, or downloaded for this open) with no range reads to fall back on
 //   'wait'    the tile at the spot hasn't been read (yet)
 //   'ok'      the tile at the spot (the map's current tile zoom, as MapLibre picks it: floor(zoom), at most TILEZ) was read,
@@ -294,7 +295,7 @@ function parcelEvidence(p,lat,lng,hit){const ok=ovLoaded();if(hit)return {near:[
 // here" and "No public land here" also need the overlay source loaded (ovLoaded: a tile that was read but isn't on the map
 // yet answers nothing). noDataHtml never gives a land or parcel statement; "Try again" (data-reland) asks for the tiles again after a failed read and re-checks the spot.
 function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
-  if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';
+  if(!PACKS.has(c.overlays)&&!RANGE)return slowC(c)?'slow':MAN.fresh?'unsaved':'offline';
   if(!MAN.files||!MAN.files[c.overlays])return 'failed';
   const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';
   const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z),k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));
@@ -328,7 +329,7 @@ function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHit
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
     st=landState(C.find(c=>c.fips===pf)||C.find(c=>c.name===cn),lat,lng);
   return far?(st==='ok'||st==='none'?'wait':st):st==='ok'||st==='none'?'':st}
-const NODATA_NOT=['offline','unsaved','failed','badsave'];
+const NODATA_NOT=['offline','unsaved','slow','failed','badsave'];
 // LANDW: the last land block said "still loading" (landAt draws it once more on the next idle). NOHEAL: see landAt.
 // LANDC (LY6d): what lies around the spot (MFL points, near parcels) is in a neighbour tile that isn't in yet: drawn again too.
 let LANDC=false,LANDW=false,NOHEAL=false,OWNW=null;
@@ -340,6 +341,7 @@ const onLine=()=>typeof navigator==='undefined'||navigator.onLine!==false;
 function noDataHtml(n,st,edge){const co=`${esc(n)} County`,at=edge?`This spot is at the ${co} line. `:'';if(st==='wait')LANDW=true;
   const [b,s,btn]=st==='offline'?[`${at}${co}’s land data isn’t saved on this device.`,'The map opened without a connection, so it can’t tell what land this is or who owns it. With a signal again, reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']
     :st==='unsaved'?[`${at}${co}’s land data isn’t downloaded on this device.`,'The map can’t tell what land this is or who owns it until it is. '+(RANGEBACK&&onLine()?'Reload the map to see it, or move':'Move')+' the map to this county, then download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']
+    :st==='slow'?[`${at}${slowLead(esc(n),SLOWALL)}.`,'The map can’t tell what land this is or who owns it. Reload the map to try again.',REMAP]
     :st==='badsave'?[`${at}The ${co} map on this device couldn’t be read here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, remove this county in Save offline in Tools and save it again once you have a signal.',AGAIN]
     :st==='failed'?[`${at}${co}’s land data didn’t load here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, check your signal or reload the map.',AGAIN]
     :['The land data for this spot is still loading.','The map can’t tell what land this is or who owns it yet. Try again in a moment.',AGAIN];
@@ -523,7 +525,7 @@ function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
-function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=PLAINLAND;return}
+function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
   // the spot is counted once (counted). Still loading with the source loaded means the tile is on the map without a
