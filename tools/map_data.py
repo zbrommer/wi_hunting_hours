@@ -97,7 +97,11 @@ LAYERS = [
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 4   # bump when LAYERS changes, so a cached copy isn't reused
+# DNR1: bumping this makes all 72 counties download every layer at once (the cache key has it), and on Dec 23 2026 eight of
+# them got no answer. So bump it only when the copy's own format changes. When one layer's row in LAYERS changes, raise
+# that layer's number in LAYER_REV instead (none = 0): only that layer is read again and the rest comes from the copy.
+DNR_CACHE_VERSION = 4
+LAYER_REV = {}
 DNR_MAX_AGE_DAYS = 30
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). A
@@ -3238,6 +3242,7 @@ def get(url, tries=None, timeout=120):
                 return r.read(), r.headers
         except Exception as e:
             if i == tries - 1 or not transient(e):
+                e.host = urllib.parse.urlsplit(url).hostname   # for where(): the host only, never the path or query
                 raise
             wait = min(cap, first * factor ** i)
             _sleep(wait * (1 + random.random() * 0.2))
@@ -3345,7 +3350,7 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
 
 def dnr_layers(cfg, cache):
     """The county's non-name public land layers: (as-of date, {layer: file}). The cached copy (dnr_base), with every FRESH
-    layer read again unless that copy was read in this run, and the JOIN layers added to theirs. The as-of date stays the
+    layer read again unless it was read in this run, and the JOIN layers added to theirs. The as-of date stays the
     cached copy's: the oldest thing drawn, so it never claims more than it should."""
     asof, files, new = dnr_base(cfg, cache)
     files, dst = dict(files), cache / "dnr-now" / cfg["fips"]   # not in the cached folder
@@ -3355,7 +3360,7 @@ def dnr_layers(cfg, cache):
     for name in FRESH:
         kept, word = files.pop(name, None), "read now"
         try:
-            lines = None if new and kept else fresh_lines(name, cfg["bbox"], kept)
+            lines = None if name in new and kept else fresh_lines(name, cfg["bbox"], kept)
         except Exception as e:   # noqa: BLE001
             lines, word = None, f"copy from {asof}"
             print(f"::warning::map data: couldn't read the {FRESH_NAMES[name]} fresh ({where(e)}); " + (
@@ -3372,33 +3377,48 @@ def dnr_layers(cfg, cache):
 
 
 def dnr_base(cfg, cache):
-    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, read in this run)."""
-    d = cache / "dnr" / cfg["fips"]
-    meta = d / "meta.json"
-    today = dt.date.today()
+    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, layers read in this
+    run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
+    copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
+    appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy."""
+    d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
+    meta, today = d / "meta.json", dt.date.today()
+    names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), today.isoformat(), {}, {}
     if meta.exists():
         m = json.loads(meta.read_text())
         if m.get("v") == DNR_CACHE_VERSION and (today - dt.date.fromisoformat(m["fetched"])).days <= DNR_MAX_AGE_DAYS:
-            print(f"DNR layers: cached copy from {m['fetched']}")
-            return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"]}, False
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    files, counts = {}, {}
-    for name in dict.fromkeys(x[0] for x in LAYERS):
+            asof, rev = m["fetched"], m.get("rev", {})
+            files = {n: d / f"{n}.geojson" for n in m["layers"] if n in names and rev.get(n, 0) == LAYER_REV.get(n, 0)}
+            print(f"DNR layers: cached copy from {asof}")
+            if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
+                return asof, files, set()
+    whole = not files
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True)
+    new = set()
+    for name in [n for n in names if n not in files]:
         try:
             lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in JOIN
                      else fresh_lines(name, cfg["bbox"], None, None, 120))   # needed, so all the tries
-        except Exception:
+        except Exception as e:
             if name in JOIN:   # LA2: it only adds closed areas; without it the county still builds (dnr_layers warns)
                 continue
+            e.layer = name
             raise
-        (d / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
+        (part / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
         if lines:
             counts[name] = len(lines)
-        files[name] = d / f"{name}.geojson"
-    meta.write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": today.isoformat(), "layers": sorted(files)}))
+        files[name] = part / f"{name}.geojson"
+        new.add(name)
+    if whole:
+        (part / "meta.json").write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": asof, "layers": sorted(files),
+                                                    "rev": {n: LAYER_REV[n] for n in files if n in LAYER_REV}}))
+        shutil.rmtree(d, ignore_errors=True)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        part.replace(d)
+        files = {n: d / f"{n}.geojson" for n in files}
     print("DNR layers fetched: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return today.isoformat(), files, True
+    return asof, files, new
 
 
 # ---------- CWD sampling and carcass-disposal stations (card IN2) ----------
@@ -5256,11 +5276,14 @@ def write_json(path, obj):
 
 
 def where(e):
-    """A printable description of an exception: a Fail's message (written to be safe), else only type and line."""
+    """A printable description of an exception: a Fail's message (written to be safe), else only type and line; then the
+    DNR layer (dnr_base) and the host (get) of a failed download (DNR1)."""
+    asked = [w for w in (getattr(e, "layer", None) and f"layer {e.layer}", getattr(e, "host", None)) if w]
+    asked = f" [{', '.join(asked)}]" if asked else ""
     if isinstance(e, Fail):
-        return str(e)
+        return str(e) + asked
     tb = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
-    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "")
+    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "") + asked
 
 
 FILE_KEYS = ("base", "overlays", "ids", "names", "own")
