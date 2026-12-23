@@ -93,7 +93,7 @@ a{color:var(--blazeInk)}
 .night .maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
 .night .zoomhint{background:#0a0000}
 .maphelp{margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px;line-height:1.3;pointer-events:none}
-.maphelp.used{padding:0;border:0}
+.maphelp.used{padding:0;border:0}.bar-open .maphelp{display:none}
 .btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
 .btn[aria-pressed=true],.btn.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
 .night .btn[aria-pressed=true],.night .btn.go{color:#000}
@@ -290,7 +290,7 @@ a{color:var(--blazeInk)}
 .hrs li.done .rs,.panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}
 .panel .hours .hend{margin:2px 0 6px;font-size:13px;line-height:1.35;color:var(--mute)}
 /* WX1: the wind line (one button that opens the hours, which sit under the action row), and the arrow on the map around the
-   pin. .old = a forecast 12 to 24 hours old; .old2 and the faded map arrow (.wf) = older. The arrow and circle have an edge in the other tone, so they read on any map. */
+   pin. .old = a forecast 12 to 24 hours old; .old2 and the map arrow in grey (.wf) = older: solid, so it reads on dark photos too. The arrow and circle have an edge in the other tone, so they read on any map. */
 .wl{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:8px 0 0;padding:6px 10px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:400 14px/1.35 var(--sans);text-align:left}
 button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}.wl.old{border-left:6px solid var(--blaze)}
 .wl .wx{flex:1}.wl b{display:block;font:700 18px/1.2 var(--cond)}.wl small{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--mute)}.wl.old small,.wl.old2 small{color:var(--ink)}
@@ -299,9 +299,10 @@ button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);
 .wt caption{padding:0 0 4px;text-align:left;font:700 17px/1.25 var(--cond)}.wt caption small{font:500 13px/1.3 var(--sans);color:var(--mute)}
 .wt th,.wt td{padding:7px 3px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.wt thead th{border:0;padding:2px 3px;font-size:13px;font-weight:600;color:var(--mute)}
 .wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
-.wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}.wmk .wf{opacity:.45}
+.wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}
 .wmk path{fill:#18211d;stroke:#fff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}.wmk circle{fill:none}.wmk .wo{stroke:#fff;stroke-width:8}.wmk .wi{stroke:#18211d;stroke-width:3.5}
-.night .wmk path{fill:#ff8466;stroke:#000}.night .wmk .wo{stroke:#000}.night .wmk .wi{stroke:#ff8466}
+.wmk .wf path{fill:#7a847e}.wmk .wf .wi{stroke:#7a847e}
+.night .wmk path{fill:#ff8466;stroke:#000}.night .wmk .wo{stroke:#000}.night .wmk .wi{stroke:#ff8466}.night .wmk .wf path{fill:#a8503d}.night .wmk .wf .wi{stroke:#a8503d}
 /* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
 .panel a.btn.go{min-height:52px;margin-top:12px;font:700 20px/1.1 var(--cond)}
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--blazeInk);font:600 16px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -1306,8 +1307,9 @@ const WXURL=location.protocol==='capacitor:'?'https://wishootinghours.com/map/wx
 const WXH=36e5,WX_STALE=3*WXH,WX_GAP=5*6e4,WX_WAIT=2e4,WX_LIGHT=5,WX_END='wiWindEnd';
 // WX: the forecast in use (wxDecode's answer + fetched). WXAT: the open spot, in memory only. WXGONE: the copy ran out and
 // was deleted. WXTRY: the last time the file was asked for. WXRAN: a copy ran out before this open; it
-// is said once a newer file can't be had, never while one is on its way. WXREAD: the kept copy was looked for, and storage answered. WXOPEN: the hours are open.
-let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXRAN=false,WXBUSY=null,WXOPEN=false,WXMK=null;
+// is said once a newer file can't be had, never while one is on its way. WXREAD: the kept copy was looked for, and storage answered.
+// WXNET: the file is being asked for. WXOFF: the last answer was the "off" file. WXOPEN: the hours are open.
+let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXRAN=false,WXNET=false,WXOFF=false,WXBUSY=null,WXOPEN=false,WXMK=null;
 
 // The file's bytes: {off:true}, or {run, end, at(lat, lng)}; throws on anything that isn't exactly the layout, so a damaged
 // file or a sign-in page is never shown and never replaces the copy.
@@ -1350,7 +1352,7 @@ async function windKeep(buf,d){try{
     localStorage.setItem(WX_END,d.end)}
   catch(e){console.warn('Wind copy not kept:',e&&e.name)}}
 async function windDrop(){wxEnd(0);try{await wxDo(db=>tx(db,'readwrite',s=>{s.delete('cur');s.delete('new')},'f'));localStorage.removeItem(WX_END)}catch(e){console.warn('Wind copy not deleted:',e&&e.name)}}
-function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now())){WXRAN=e!=='0';windDrop()}}catch(e){}}
+function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now())){if(e!=='0')WXRAN=true;windDrop()}}catch(e){}}
 
 // ---- getting it ----
 // Given up after 20 s without a byte, not 20 s in all: on one bar the file (about 150 KB) takes longer than that.
@@ -1366,7 +1368,7 @@ function windLoad(){return WXBUSY||(WXBUSY=(async()=>{
   if(!WXREAD)try{const k=await windKept();WXREAD=true;if(k&&(!WX||k.run>WX.run))WX=k}catch(e){console.warn('Wind copy not read:',e&&e.name)}
   await windOld();windPaint();
   const none=()=>{if(!WX&&WXRAN)WXGONE=true},now=Date.now(),old=WX?now-WX.fetched:Infinity;if((old>=0&&old<=WX_STALE)||Math.abs(now-WXTRY)<WX_GAP||navigator.onLine===false)return none();
-  WXTRY=now;let buf,d;try{buf=await windFetch();d=wxDecode(buf)}catch(e){console.warn('Wind not loaded:',e&&e.name);return none()}
+  WXTRY=now;WXNET=true;let buf,d;try{buf=await windFetch();d=wxDecode(buf);WXOFF=d.off}catch(e){console.warn('Wind not loaded:',e&&e.name);return none()}finally{WXNET=false}
   // Off: the copy goes and wind hides until a real file is back.
   if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}
   // An edge that still has the file before ours: keep ours, and don't ask again for 3 hours.
@@ -1389,12 +1391,15 @@ function wxAge(run,now){const h=Math.floor((now-run)/WXH),t=wxLocal(run),td=wxLo
 // The whole state for a spot at a moment, without the page: null = show nothing; msg = one line, no arrow; else line (the hour
 // the arrow is for), age and days (the hours from one hour before opening to one after closing, today and the next two days,
 // in the spot's zone and the chosen hunt; only hours the file has, and only ones still to come).
+// The file gives the chance of rain or snow for the hour that ENDS at each time; a row shows the hour that STARTS at its time,
+// so it takes the next hour's. Blank where the file has no value for exactly that hour (the last hourly row and later).
+const wxRain=l=>l.map((r,i)=>{const n=l[i+1];return{...r,rain:n&&n.time-r.time===WXH?n.rain:null}});
 const WX_NONE='No current forecast. Open the map with signal to get one.';
 function windView(w,at,now,gone){
   if(!w||now>w.end)return gone||w?{msg:WX_NONE}:null;
   if(w.run>now)return{msg:'This phone’s clock looks wrong, so the wind can’t be shown. Check the date and time.'};
   const all=w.at(at.lat,at.lng);if(!all)return null;
-  const td=wxLocal(now).iso,rows=all.filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
+  const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
   for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
     const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
@@ -1410,7 +1415,7 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=v=>'<h3>Wind for your hours</h3><p class="fine">Letters say where the wind comes from. Arrows show where your scent goes.</p>'+
   v.days.map(d=>`<table class="wt"><caption>${d.name} <small>legal ${plain(d.t[0])} to ${plain(d.t[1])}</small></caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`).join('')+
-  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour before each time.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
+  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour after each time. Other forecasts can read higher.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
 
 // ---- on the page ----
 // Hooks in show(): windLine() puts the empty line above the buttons where there is room, else under them (a short phone's
@@ -1422,9 +1427,12 @@ function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng)WX
 // Each minute with a spot open (liveTick): the hour, the age, the end of the copy, a newer file.
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windArrow(null)}
+// A sheet the hunter has scrolled: the button row stays where it is on screen when the line above it comes, grows or goes.
+function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('.go1'),y=g?g.getBoundingClientRect().top:0;
+  return()=>{fitSheet();const d=g?g.getBoundingClientRect().top-y:0;if(d)p.scrollTop+=d}}
 function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!more)return;
   try{const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);
-    if(!v){const was=!box.hidden;windHide();if(was)fitSheet();return}
+    const stay=windStay();if(!v){const was=!box.hidden;windHide();if(was)stay();return}
     let h,m='';if(v.msg)h=`<p class="wl old">${v.msg}</p>`;
     else{const [a,b]=wxWords(v);m=wxTable(v);
       h=`<button type="button" class="wl${['',' old',' old2'][v.age.old]}" id="windbtn" aria-expanded="false" aria-controls="windmore">${wxIcon(v.r)}<span class="wx"><b${b?' aria-hidden="true"':''}>${a}</b>${b?`<span class="vh">${b} </span>`:''}<small>${wxLight(v.r)?'':'Arrow shows where your scent goes. '}${v.age.text}</small></span><svg class="wc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`}
@@ -1433,20 +1441,26 @@ function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!mor
     if(diff){box.innerHTML=h;box.wxh=h;if(inBtn&&$('windbtn'))$('windbtn').focus()}
     if(more.wxh!==m){more.innerHTML=m;more.wxh=m}
     const bt=$('windbtn');if(bt)bt.setAttribute('aria-expanded',!!m&&WXOPEN);
-    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r,!v.msg&&v.age.old>1);if(diff||was)fitSheet()}
+    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r,!v.msg&&v.age.old>1);if(diff||was)stay()}
   catch(e){windHide(e)}}
 // Hours left open under a sheet that was made small again: the tap shows them, it doesn't close them.
 function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!(WXOPEN&&(WIDE.matches||$('spot').classList.contains('full')));windPaint();
   if(WXOPEN){if(!WIDE.matches)spotFull(true);$('windmore').scrollIntoView({block:'nearest'})}else fitSheet()}
 $('panel').addEventListener('click',windTap);
-// The arrow on the map, around the pin, turned with the map; faded for a forecast a day or more old. Taps go through it.
+// The arrow on the map, around the pin, turned with the map; grey (.wf) for a forecast a day or more old. Taps go through it.
 function windArrow(r,fade){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!r||!map)return;
   if(!WXMK){const el=document.createElement('div');el.className='wmk';el.setAttribute('aria-hidden','true');WXMK={map,el,mk:new maplibregl.Marker({element:el,rotationAlignment:'map'}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)}}
   const L=wxLight(r);WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]).setRotation(L?0:Math.round(wxTo(r)));const s=`<svg${fade?' class="wf"':''} viewBox="0 0 96 96">`;if(WXMK.s!==s+L){WXMK.s=s+L;
     WXMK.el.innerHTML=s+(L?'<circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>')}}
+// The room panPin leaves under the pin: 48 px while the open spot's arrow is on the map or on its way (a kept copy still
+// to be read, or the file being asked for or about to be), else 12.
+function windDn(){const now=Date.now();if(!WXAT||!$('wind'))return 12;if(WX&&now<=WX.end)return WXMK?48:12;
+  return!WXREAD&&+wxEnd()>now||WXNET||!WXOFF&&navigator.onLine!==false&&Math.abs(now-WXTRY)>=WX_GAP?48:12}
 // The spot closed, or something else is in the panel.
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windArrow(null)}}).observe($('panel'),{childList:true});
 addEventListener('online',()=>{WXTRY=0;if(WXAT)windLoad()});
+// Also when the page is looked at again: it can stay open for days. With a spot open, windOld sees to it.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()});
 windSweep();
 // ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
 // Owner names come only from the names API below (NA7bc: no names files any more), and only for a county whose manifest
@@ -3571,7 +3585,7 @@ async function satDrop(f){const on=photoOn();SATP.delete(f);SATC.clear();if(STYL
 // open, back to the button on close, Tab stays inside, Esc / × / backdrop close); one sheet at a time: a dialog hides
 // the tap sheet until it closes. Nothing here is stored or counted.
 const WIDE=matchMedia('(min-width:768px)'),RS=document.documentElement.style;
-let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false,headOf=null;
+let padNow=null,seen=null,pinDue=0,pinAim=0,dlg=null,dlgFrom=null,padWait=false,headOf=null;
 // FT1: the short bar #tbar at the bottom, in the tap sheet's place (never both). BAR: '' closed, 'said' (what just happened,
 // Undo), 'cross' (a new spot under the cross-hair), 'move'. barEnd / dlgEnd: run once when the bar / dialog closes. pinAt:
 // the selected saved spot's place (its 48 px marker stands above the point), else null and the tapped pin counts.
@@ -3653,16 +3667,19 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
 // 320 x 568 it could sit under Check a spot) or off screen is eased into the clear part: only within 3 s of the show (the
 // sheet grows when the land section arrives) and never during a move, so a map the hunter moved afterwards is left alone.
 // A saved spot's marker counts with its full height (up), also over the "marked" bar.
+// WX1c: dn = the room under the pin, more for the wind arrow (windDn). Only the first look at a spot moves the map for it
+// (pinAim), so wind that comes late never does. The same room is left above; where both don't fit the pin rests as without wind.
 const lowRects=()=>[...document.querySelectorAll('.col>*,.maplibregl-ctrl-top-right,.lcol>*')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
 function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pinAt||pin&&pin.getLngLat();
   if(!p||!pinDue||Date.now()-pinDue>3000||!map||map.isMoving()||!mapSized())return;
   const c=map.getContainer(),q=map.project(p),pd=padNow||{top:0,right:0,bottom:0,left:0},tb=$('toprow').getBoundingClientRect().bottom,up=pinAt?50:16,hw=pinAt?26:16,R=lowRects(),
-    end=c.clientHeight-pd.bottom,x0=pd.left+24,x1=c.clientWidth-pd.right-24,y0=tb+up,y1=end-24,
-    clear=(x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1&&!R.some(r=>x+hw>r.left&&x-hw<r.right&&y-up<r.bottom&&y+12>r.top);
-  if(clear(q.x,q.y))return;
+    end=c.clientHeight-pd.bottom,first=pinAim!==pinDue,dn=windDn(),x0=pd.left+24,x1=c.clientWidth-pd.right-24,y0=tb+up,y1=end-24,
+    clear=(x,y,d=12)=>x>=x0&&x<=x1&&y>=y0&&y<=y1&&y+d<=end&&!R.some(r=>x+hw>r.left&&x-hw<r.right&&y-up<r.bottom&&y+d>r.top);
+  pinAim=pinDue;if(clear(q.x,q.y,first?dn:12))return;
   // The middle of the clear band: under the top row (and a status line over the middle), above the lower row where it reaches the middle.
   const cx=(c.clientWidth+pd.left-pd.right)/2,mid=R.filter(r=>cx+hw>r.left&&cx-hw<r.right),t=Math.max(tb,...mid.filter(r=>r.top<end/2).map(r=>r.bottom)),b=Math.min(end,...mid.filter(r=>r.top>=end/2).map(r=>r.top)),
-    dy=Math.round(Math.max(t+up+4,Math.min(b-14,(t+b+up-12)/2))-end/2);
+    midY=(d,u)=>Math.round(Math.max(t+u+4,Math.min(b-d-2,(t+b+u-d)/2))-end/2);
+  let dy=midY(dn,Math.max(up,dn>12?dn:0));if(dn>12&&!clear(cx,end/2+dy,dn)){if(clear(q.x,q.y))return;dy=midY(12,up)}
   // No clear band in the middle (320 x 568 with a tall peek or Check a spot on): the nearest clear place, beside the buttons.
   let to=[0,dy];if(!clear(cx,end/2+dy)){let best=1e9;for(let y=Math.ceil(y0);y<=y1;y+=2)for(let x=Math.ceil(x0);x<=x1;x+=2){const d=Math.hypot(x-cx,y-end/2-dy);if(d<best&&clear(x,y)){best=d;to=[x-cx,y-end/2]}}}
   if(pinGps())VGPS=true;map.easeTo({center:p,offset:to},{lm1:true})}
