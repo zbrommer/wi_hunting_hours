@@ -97,6 +97,7 @@ def questions(ctx: dict) -> Page:
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+CHART_YEARS = 2   # /chart/ has the newest DNR chart and the one before it; 1 drops the older (the search plan: from March 2027)
 AREAS = (("N", "Northern"), ("S", "Southern"))
 
 
@@ -114,9 +115,8 @@ def clock(m: int) -> str:
 
 def chart(ctx: dict) -> Page:
     """/chart/: every time of the newest DNR chart in the built HTML (Zone A, both areas, a table a month); src/site/chart.js adds the
-    zone's minutes and switches area and year. The years are the newest chart's and the one before it, never an estimated one.
-    To drop the older year (the search plan: from March), take only the newest: ctx["charts"][-1:]."""
-    c, D, years = ctx["copy"]["chart"], ctx["data"], [str(y) for y in sorted(ctx["charts"])[-2:]]
+    zone's minutes and switches area and year. The years are the CHART_YEARS newest charts', never an estimated one."""
+    c, D, years = ctx["copy"]["chart"], ctx["data"], [str(y) for y in sorted(ctx["charts"])[-CHART_YEARS:]]
     y, zs, b36 = years[-1], zones(), lambda n: "0123456789abcdefghijklmnopqrstuvwxyz"[n // 36] + "0123456789abcdefghijklmnopqrstuvwxyz"[n % 36]
     pack = {}
     for yr in years:

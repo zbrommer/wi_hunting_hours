@@ -1357,14 +1357,14 @@ timed(check_pages)
 
 
 CHART_JS = r"""
-const fs=require('fs'),[src,runs]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+const fs=require('fs'),[src,runs,years]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
 for(const [hash,saved,clicks] of runs){
   const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
   let at='',writes=0;const get=i=>els[i]??=mk({id:i});
-  const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),['year','2026'],['year','2027']].map(([k,v])=>mk({dataset:{[k]:v}}));
+  const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
   for(const a of 'ns')for(let m=1;m<=12;m++){const body=mk(),dst=mk();els[a+m]=mk({id:a+m,body,dst,closest:()=>({querySelector:q=>q==='tbody'?body:dst})})}
   const ms={N:Array.from({length:12},()=>mk()),S:Array.from({length:12},()=>mk())},spans={'.yr':[mk()],'.z':[mk()],'.ad':[mk()]};
-  const document={title:'Chart 2027',getElementById:get,querySelectorAll:q=>q==='.ms a'?[...ms.N,...ms.S]:q==='#pick .g button'?B:spans[q]||B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q)};
+  const document={title:'Chart '+years.at(-1),getElementById:get,querySelectorAll:q=>q==='.ms a'?[...ms.N,...ms.S]:q==='#pick .g button'?B:spans[q]||B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q)};
   get('areaN').querySelectorAll=q=>q==='.ms a'?ms.N:spans[q];get('areaS').querySelectorAll=q=>q==='.ms a'?ms.S:spans[q];
   const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
   const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
@@ -1386,7 +1386,7 @@ def check_chart():
     import site_pages as sp
     from datetime import date
     t = (ROOT / "dist" / "chart" / "index.html").read_text(encoding="utf-8")
-    ys = [y for y in years if y not in EST][-2:]
+    ys = [y for y in years if y not in EST][-sp.CHART_YEARS:]
     P = {}
     for y in ys:
         build.MDAYS[1] = 29 if int(y) % 4 == 0 else 28
@@ -1428,7 +1428,7 @@ def check_chart():
     clicks = [c for y in ys for a in "NS" for c in (y, a, *"ABCDEF")]
     runs = [["", {}, clicks], ["", {"wiZone": "E", "wiRegion": "S"}, ["B"]], ["#south-c-2026-11", {"wiZone": "E", "wiRegion": "N"}, []], ["#s7", {}, []],
             ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []]]
-    r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys]), capture_output=True, text=True, encoding="utf-8", timeout=120)
     if r.returncode:
         return check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
     full, saved, link, month, junk, est = json.loads(r.stdout)
