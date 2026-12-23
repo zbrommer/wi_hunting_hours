@@ -684,11 +684,13 @@ const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.
 // the button to its own line when nothing else helps. Tried before that, in order: the short caption, the short label, a smaller
 // countdown (to 70%), no target time (the times card has it). Runs again when a text, the width or the fonts change; digits are
 // tabular, so a ticking countdown keeps its width. A bar over a quarter of the screen high (large text) doesn't stick.
-function tbFit(lbl,cap,force){const tb=$('topbar'),M=$('tbmain'),R=$('tbr'),B=$('alertsw'),row=R.parentNode,
+function tbFit(lbl,cap,force){const tb=$('topbar'),M=$('tbmain'),R=$('tbr'),B=$('alertsw'),row=R.parentNode,I=row.parentNode.parentNode,
     k=[...lbl,...cap,tb.clientWidth,B.offsetWidth,M.textContent.length].join('|');
   if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];
   const set=([l,c,fit,time])=>{tbSet($('tblt'),lbl[l]);tbSet($('tbcap'),cap[c]);M.style.setProperty('--fit',fit);R.classList.toggle('off',!time)},
-    whole=()=>row.scrollWidth<=row.clientWidth,beside=()=>whole()&&B.offsetTop<=row.offsetTop+row.offsetHeight,
+    // Against the strip's inner width (1 px for rounding), not the row's own: the row grows with its content.
+    pad=getComputedStyle(I),room=I.clientWidth-(parseFloat(pad.paddingLeft)||0)-(parseFloat(pad.paddingRight)||0)+1,
+    whole=()=>row.scrollWidth<=room,beside=()=>whole()&&B.offsetTop<=row.offsetTop+row.offsetHeight,
     steps=[[0,0,1,1],[0,1,1,1],[1,1,1,1],[1,1,.85,1],[1,1,.7,1],[0,1,1,0],[1,1,1,0]];
   if(!steps.some(s=>{set(s);return beside()}))steps.some(s=>{set(s);return whole()});
   tb.toggleAttribute('data-tall',tb.offsetHeight>innerHeight/4)}

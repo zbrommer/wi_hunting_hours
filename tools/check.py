@@ -22547,7 +22547,7 @@ def hp1_large_text(tp, node):
     text setting that enlarges every size, the strip's CSS rules: .tb-l never narrower than its text, the button on its own line when
     the row needs the room), phones 320-430 px wide, 100-200% text. The countdown and its label are always whole, Opens and Closes
     never overlap, the table is never wider than its card. Real wrapping is QA's to look at. With mutants; one is the strip of e24a706,
-    whose countdown box went to 0 px and was taken for one that fits."""
+    whose countdown box went to 0 px and was taken for one that fits, one that of 245351e, whose clock time ran off the right edge."""
     fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("tbFit", "fitTimes", "fitRows")]
     check(all(fns), "HP1: tbFit / fitTimes / fitRows not found")
     if not all(fns):
@@ -22556,23 +22556,24 @@ def hp1_large_text(tp, node):
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,CLAIM=true,innerHeight=700;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},cl=()=>{const s=new Set();return {s,add:c=>s.add(c),remove:c=>s.delete(c),toggle:(c,on)=>on?s.add(c):s.delete(c)}};
 const fit=e=>e.style.v['--fit']??1,tb={offsetHeight:68,tall:0,get clientWidth(){return W},toggleAttribute(k,v){this.tall=v}},WL={'Legal now · ends in':105,'Legal · ends in':88},WC={'end of shooting':88,close:53};
 const L={textContent:''},C0={textContent:''},M={textContent:'2h 31m',style:st()},off=()=>R.classList.s.has('off'),left=()=>X*Math.max(WL[L.textContent],82*fit(M)),time=()=>off()?0:14+X*WC[C0.textContent],BW=()=>64*X+28;
-// tb-text: basis 170, never under its content (when the CSS claims it); the button wraps when both don't fit in the line.
-const wraps=()=>Math.max(170,CLAIM?left()+time():0)+14+BW()>W-32,textW=()=>wraps()?W-32:W-32-14-BW(),leftBox=()=>CLAIM?Math.max(left(),textW()-time()):Math.max(0,textW()-time());
-const row={offsetTop:8,get offsetHeight(){return 48*X},get clientWidth(){return textW()},get scrollWidth(){return Math.max(textW(),leftBox()+time())}},R={classList:cl(),parentNode:row},B={get offsetWidth(){return BW()},get offsetTop(){return wraps()?16+48*X:10}};
+// tb-text: basis 170, never under its content (when the CSS claims it), so alone on its line it can grow past the strip (W - 32 inside its
+// padding); the button wraps when both don't fit in the line.
+const wraps=()=>Math.max(170,CLAIM?left()+time():0)+14+BW()>W-32,textW=()=>wraps()?Math.max(W-32,CLAIM?left()+time():0):W-32-14-BW(),leftBox=()=>CLAIM?Math.max(left(),textW()-time()):Math.max(0,textW()-time());
+const row={parentNode:{get parentNode(){return I}},offsetTop:8,get offsetHeight(){return 48*X},get clientWidth(){return textW()},get scrollWidth(){return Math.max(textW(),leftBox()+time())}},I={get clientWidth(){return W}},getComputedStyle=()=>({paddingLeft:'16px',paddingRight:'16px'}),R={classList:cl(),parentNode:row},B={get offsetWidth(){return BW()},get offsetTop(){return wraps()?16+48*X:10}};
 const box={classList:cl(),style:st(),get clientWidth(){return W-68}},big=s=>({textContent:s,parentNode:{parentNode:box,get clientWidth(){return box.classList.s.has('stack')?W-68:(W-80)/2}},getBoundingClientRect:()=>({width:Math.min(66,W*.17)/66*125*X*fit(box)})}),O=big('7:15AM'),C=big('4:46PM');
 // Date, opens, closes: whole; dates on two lines; times too ("Closes" is then the widest); then smaller text.
 const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1;return Math.max(W-68,(/w1/.test(c)?24:48)+X*f*((/w1/.test(c)?47:80)+(/w2/.test(c)?36+39:2*61)))}},B2={parentNode:T,_v:'x'};
 const $=i=>({tblt:L,tbcap:C0,tbmain:M,tbr:R,topbar:tb,alertsw:B,open:O,close:C,rows:B2,t14:{get offsetWidth(){return W-68}}})[i];
 const go=()=>{tbFit(['Legal now · ends in','Legal · ends in'],['end of shooting','close'],true);fitTimes(true);fitRows(true)};let n=0;
 for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2]){const w=W+' at '+X*100+'%';go();n++;
-  t('countdown and label whole '+w,leftBox()>=left()&&row.scrollWidth<=row.clientWidth);t('time goes before the button '+w,!wraps()||BW()+14+Math.max(170,88*X)>W-32);
+  t('countdown and label whole '+w,leftBox()>=left());t('nothing past the edge '+w,row.scrollWidth<=W-32);t('time goes before the button '+w,!wraps()||BW()+14+Math.max(170,88*X)>W-32);
   t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('table in its card '+w,T.offsetWidth<=W-68);
   if(X===1)t('normal text: all of it '+w,!off()&&!wraps()&&fit(M)===1&&!box.classList.s.size&&T.className===''&&fit(box)===1)}
 W=390;X=2;go();t('390 at 200%: no clock time, button beside, Closes under Opens',off()&&!wraps()&&box.classList.s.has('stack')&&!tb.tall);W=375;go();t('375 at 200%: the button drops, the clock time is back',wraps()&&!off());
 tb.offsetHeight=200;go();t('a tall strip does not stick',tb.tall===true);tb.offsetHeight=68;X=1;go();t('back to normal',!tb.tall&&!off()&&!box.classList.s.size&&fit(M)===1);
 console.log(JSON.stringify(r)+' '+n+' sizes');"""
     muts = [("the countdown has no claim on the width (e24a706)", "CLAIM=true", "CLAIM=false", "countdown and label whole 390 at 200%"),
-            ("a 0 px row counts as whole", "row.scrollWidth<=row.clientWidth,beside", "true,beside", "countdown and label whole"),
+            ("the row is measured against itself (245351e)", "row.scrollWidth<=room,beside", "row.scrollWidth<=row.clientWidth,beside", "nothing past the edge 375 at 200%"),
             ("the clock time never goes", ",[0,1,1,0],[1,1,1,0]]", "]", "time goes before the button"),
             ("the times never stack", "if(r()<.75)", "if(false)", "Closes under Opens")]
     res = node_many(node, [js] + [js.replace(o, n) for _, o, n, _ in muts])
