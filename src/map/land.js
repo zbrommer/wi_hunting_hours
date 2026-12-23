@@ -555,4 +555,4 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot'||w===TYPED)VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});

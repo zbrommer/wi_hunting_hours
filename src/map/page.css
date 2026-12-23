@@ -1,152 +1,150 @@
-/* Land map (Map Step B; statewide card mbC1). Same tokens as the home page; system fonts only (no font requests).
+/* Land map (Map Step B; statewide card mbC1; MP1, the owner's design of Dec 22, docs/land-map.md "Page: layout"). System fonts only (no font requests).
    The map draws with MapLibre from the county files on our own domain (range reads, or whole files saved in IndexedDB);
    everything else is plain HTML so screen readers get the answer from the panel (#panel, aria-live), not the canvas. */
-:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
+:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
+/* MP1: the design's other colors. --edge: outlines (3:1), --sel: a pressed choice, --go / --ongo: the one filled button, --on: a switch that is on
+   and the "public" tick, --sh: what lifts a control off the map. Night is dim red, with nothing bright: its filled button is dark. --p*, --s*: the style pictures. */
+:root{--head:light-dark(#13201b,#0b1310);--onhead:#fff;--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#efede5,#24372f);--go:#ff5f00;--ongo:#18211d;--on:light-dark(#2f6b46,#7fc79a);--sh:0 2px 12px rgba(20,30,25,.22);
+  --p1:light-dark(#efeadd,#22312b);--p2:light-dark(#c3d9ae,#2f4a37);--p3:light-dark(#9cc3dc,#3d6072);--p4:light-dark(#fff,#55685f);--p5:light-dark(#8a5a2b,#c79a66);--s1:#4d5b34;--s2:#a08d5c;--s3:#7d8a4c;--s4:#24361f;--s5:#d8cfb4;--s6:#ffe9a8;--s7:#fff}
+html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#1c0300;--go:#3b0e08;--ongo:#e8553f;--on:#b4250f;--sh:0 0 0 1px #3b0e08;
+  --p1:#120100;--p2:#2a0703;--p3:#5c1a10;--p4:#3b0e08;--p5:#a33525;--s1:#1c0300;--s2:#3b0e08;--s3:#2a0703;--s4:#0a0000;--s5:#5c1a10;--s6:#7a2417;--s7:#a33525}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
-/* LM1 (full-screen map, like onX): the map fills the whole screen (under the status bar and home indicator); every control
-   floats over it in 48 px buttons placed with the safe-area insets. --sheeth (tap sheet height on phones), --credh (credits
-   bar), --mboth (help chip + label note), --peekh (the phone peek's measured height, IN3-1), --padb / --padl (the map's padding, so the cross-hair sits in the clear part) are
-   set by fitSheet() in the script. */
-:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sheeth:0px;--peekh:0px;--lcolh:0px;--credh:calc(34px + var(--sb));--mboth:0px;--padb:0px;--padl:0px}
+/* The map fills the whole screen, under the header, the bottom bar and the safe areas; everything floats over it. --hdh: the header; --barh: the
+   bottom bar; --topb: the bottom of the row with the search box. Set by fitSheet() in the script: --base (what the lower controls and the credits stand on: the bar, or
+   an open card or tool bar), --peekh (the tap card's height on a phone), --lcolh (the status line), --padb / --padl (the map's padding, so the
+   cross-hair sits in the clear part). */
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--hdh:calc(60px + var(--st));--barh:calc(64px + var(--sb));--topb:calc(var(--hdh) + 60px);--base:var(--barh);--peekh:58vh;--lcolh:0px;--padb:0px;--padl:0px}
 html,body{height:100%;overflow:hidden}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overscroll-behavior:none}
-a{color:var(--blazeInk)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--sans);overscroll-behavior:none}
+button{color:inherit;font-family:inherit}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+h2{font:700 22px/1.2 var(--cond);margin:0}
 .vh,.maphelp.used .tip{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+/* The header, as on the hours page. In the iPhone app and a Home Screen web app it also fills the status bar's band. */
+.hd{position:fixed;z-index:30;left:0;right:0;top:0;height:var(--hdh);padding-top:var(--st);background:var(--head);color:var(--onhead)}
+.hd>div{height:100%;display:flex;align-items:center;column-gap:8px;padding:0 calc(var(--sr) + 16px) 0 calc(var(--sl) + 16px)}
+.logo{display:flex;align-items:center;gap:9px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto}.logo svg{flex:none}.logo i{font-style:normal;display:block;white-space:nowrap}
+.hd nav{display:flex;align-self:stretch}.hd nav a{display:flex;align-items:center;padding:0 9px;font:600 15px/1 var(--sans);text-decoration:none;white-space:nowrap;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px 0 currentColor}
+.moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;margin-right:-8px;cursor:pointer}.moon[aria-checked=true]{background:var(--sel)}.moon[aria-checked=true] svg{fill:currentColor}
+.hd :focus-visible{outline-color:currentColor;outline-offset:-3px}
+@media (max-width:359.98px){.hd>div{column-gap:4px}.logo{gap:6px}.hd nav a{padding:0 5px;font-size:13px}}
 .mapwrap{position:fixed;inset:0;background:var(--card)}
 #map{position:absolute;inset:0}
 #map:focus-visible,.maplibregl-canvas:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
-/* Status-bar band: zero high in a browser tab; in the iOS app (white status icons over the page) and a Home Screen web app
-   it keeps the status bar readable over a light day map. */
-.scrim{position:fixed;left:0;right:0;top:0;height:var(--st);z-index:30;pointer-events:none;background:var(--night);background:color-mix(in srgb,var(--night) 88%,transparent)}
-/* Floating buttons: card fill, 2 px ring and a soft shadow so they read on any land color; at night red rings, no shadow. */
-.fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:auto}
-.fab.round{width:48px;height:48px;padding:0}.fab svg{flex:none;width:24px;height:24px}
-/* IN3: My location is a labelled "Here" pill (~96 x 48, ink ring), the lowest control and, when the column becomes a row, the right-most one. */
-.fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink);border-radius:28px}.fab.tools{min-width:96px}.here .cmp,.here.ahead svg:not(.cmp){display:none}.here.ahead .cmp{display:block}
-/* FT1: Mark and Here are 56 px tall at rest and 48 px on short screens (under 700 px high) and wherever the lower column is a row. */
-@media (max-height:699px){.fab.here,.fab.mark{min-width:96px;min-height:48px}}.low-row .fab.here,.low-row .fab.mark{min-width:96px;min-height:48px}
-.fab[aria-pressed=true],.fab.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.fab[aria-checked=true]{border-color:var(--blaze)}.fab[aria-checked=true] svg{fill:currentColor}
-.night .fab,.night .toprow select{box-shadow:none;border-color:var(--ink)}.night .fab[aria-pressed=true],.night .fab.go{color:#000;border-color:var(--blaze)}
-.toprow{position:fixed;z-index:10;top:calc(var(--st) + 8px);left:calc(var(--sl) + 8px);right:calc(var(--sr) + 8px);display:flex;gap:8px}
-.toprow .back{color:var(--blazeInk);white-space:nowrap}
-.toprow select{flex:1;height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:16px var(--sans);box-shadow:0 1px 4px rgba(0,0,0,.35)}
-.col{position:fixed;z-index:10;right:calc(var(--sr) + 8px);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
-.col.up{top:calc(var(--st) + 64px)}
-.col.low{bottom:calc(var(--sheeth) + var(--credh) + var(--mboth) + 8px)}
-.col>*{pointer-events:auto}
-/* MapLibre's zoom buttons go under Layers and Night in the right column. */
-.maplibregl-ctrl-top-right{top:calc(var(--st) + 176px);right:calc(var(--sr) + 9px)}.maplibregl-ctrl-top-right .maplibregl-ctrl{margin:0}
-/* Status line, Try again and the zoom hint: top left, under the top row. */
-.lcol{position:fixed;z-index:10;top:calc(var(--st) + 64px);left:calc(var(--sl) + 8px);right:calc(var(--sr) + 64px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
-.lcol>*{pointer-events:auto}
-.mstat{margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:15px;line-height:1.35;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.3)}.mstat:empty{display:none}.mstat b{color:var(--ink)}
-.night .mstat{box-shadow:none}
-/* "Check a spot" cross-hair: fixed at the map's center (the padded center while a sheet is open); the map moves under it
+/* What floats on the map: card fill and a soft shadow, so it reads on any land color or photo; at night a thin red edge. */
+.fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:var(--sh);pointer-events:auto}
+.fab svg{flex:none;width:24px;height:24px}
+.fab.go{background:var(--go);color:var(--ongo)}
+/* Here (with a compass picture while ahead is up, FT5) and the map-style button: a small picture of the style with its name on it. */
+.fab.here{flex-direction:column;gap:1px;min-width:52px;min-height:52px;padding:3px 6px;font-size:13px;line-height:1.1}.here .cmp,.here.ahead svg:not(.cmp){display:none}.here.ahead .cmp{display:block}
+.fab.sty{position:relative;min-width:64px;height:64px;padding:3px;align-items:flex-end;overflow:hidden}.sty .pic{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);border-radius:9px}.sty span{position:relative;width:100%;padding:3px 2px;border-radius:8px;background:var(--card);font-size:13px;line-height:1.15;text-align:center}
+.defs{position:absolute}
+.toprow{position:fixed;z-index:16;top:calc(var(--hdh) + 12px);left:calc(var(--sl) + 12px);right:calc(var(--sr) + 12px)}
+.find{display:flex;align-items:center;gap:10px;height:48px;padding:0 4px 0 14px;border-radius:12px;background:var(--card);box-shadow:var(--sh);color:var(--mute)}.find:focus-within{outline:2px solid var(--ink)}.find>svg{flex:none;width:22px;height:22px}
+.find input{flex:1;height:100%;padding:0;border:0;outline:0;background:none;color:var(--ink);font:400 17px/1.2 var(--sans);appearance:none}.find input::placeholder{color:var(--mute);opacity:1}.find .x{margin:0}
+.flist{position:absolute;left:0;right:0;top:54px;max-height:calc(100vh - var(--topb) - 20px);max-height:calc(100dvh - var(--topb) - 20px);overflow:auto;padding:6px 0;border-radius:12px;background:var(--card);box-shadow:var(--sh)}.flist ul{list-style:none;margin:0;padding:0}
+.flist li{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:44px;padding:4px 14px;font-size:17px;font-weight:600;line-height:1.3;cursor:pointer}.flist li small{font-size:15px;font-weight:400;color:var(--mute)}.flist li[aria-selected=true]{background:var(--sel)}.flist li[aria-disabled=true]{color:var(--mute);font-weight:400;cursor:default}
+.flist p{margin:0;padding:8px 14px;font-size:15px;line-height:1.4}.flist p:empty{display:none}
+#gopill{display:flex;align-items:center;width:100%;height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--sh);font:600 16px/1.2 var(--sans);text-align:left;cursor:pointer}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The bottom bar: four labelled buttons. */
+.bar{position:fixed;z-index:12;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);height:var(--barh);padding:0 var(--sr) var(--sb) var(--sl);background:var(--card);box-shadow:var(--sh)}
+.bar button{display:grid;place-items:center;align-content:center;gap:3px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 13px/1.1 var(--sans);cursor:pointer}.bar svg{width:24px;height:24px}.bar button[aria-expanded=true]{background:var(--sel)}.bar button:focus-visible{outline-offset:-3px}
+.col{position:fixed;z-index:10;right:calc(var(--sr) + 12px);bottom:calc(var(--base) + 12px);display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}.col>*{pointer-events:auto}
+/* MapLibre's zoom buttons: with a mouse, and while a cross-hair is being placed; a finger pinches. */
+.maplibregl-ctrl-top-right{top:calc(var(--topb) + 12px);right:calc(var(--sr) + 12px)}.maplibregl-ctrl-top-right .maplibregl-ctrl{margin:0}
+@media not ((hover:hover) and (pointer:fine)){:root:not(.checking,.bar-place) .maplibregl-ctrl-top-right{display:none}}
+.maplibregl-ctrl-group{overflow:hidden;border-radius:12px!important;background:var(--card)!important;box-shadow:var(--sh)!important}.maplibregl-ctrl-group button{width:52px!important;height:46px!important}.maplibregl-ctrl-group button+button{border-top:1px solid var(--line)!important}
+/* The + and - are the icons' shapes as masks over --ink, so they follow the page's colors (a CSS filter chain landed on yellow-olive at night, QA
+   Gate 3). Selectors outrank the vendor CSS's icon rules (light, dark and forced-colors), so its gray image never shows.
+   The xmlns colon is %3A so the third-party URL check doesn't read the SVG namespace as a request. */
+.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background:var(--ink);-webkit-mask:var(--zi) center/29px 29px no-repeat;mask:var(--zi) center/29px 29px no-repeat}
+/* Forced colors (Windows High Contrast) would repaint the icon's background as the button's Canvas color and hide the
+   mask, so there the shape keeps a system ButtonText fill. */
+@media (forced-colors: active){.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{forced-color-adjust:none;background:ButtonText}}
+.maplibregl-ctrl-zoom-in{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M13 10v3h-3a1.5 1.5 0 0 0 0 3h3v3a1.5 1.5 0 0 0 3 0v-3h3a1.5 1.5 0 0 0 0-3h-3v-3a1.5 1.5 0 0 0-3 0'/%3E%3C/svg%3E")}
+.maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
+/* Status line, Try again and the zoom hint: under the search box. */
+.lcol{position:fixed;z-index:10;top:calc(var(--hdh) + 72px);left:calc(var(--sl) + 12px);right:calc(var(--sr) + 76px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}.lcol>*{pointer-events:auto}
+.mstat,.lblnote{width:max-content;max-width:100%;margin:0;border-radius:10px;background:var(--card);color:var(--ink);box-shadow:var(--sh)}.mstat{padding:8px 12px;font-size:15px;line-height:1.35}.mstat:empty,.lblnote:empty{display:none}
+.zoomhint{max-width:100%;min-height:44px;padding:0 14px;border:0;border-radius:99px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer;box-shadow:var(--sh)}
+/* "Check a spot" cross-hair: fixed at the map's center (the padded center while a card is open); the map moves under it
    (drag or arrow keys), Enter checks. */
 .cross{position:absolute;left:calc(50% + var(--padl) / 2);top:calc(50% - var(--padb) / 2);width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;color:var(--blaze)}
 .cross svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 1.5px #000)}
 .pin{width:18px;height:18px;border-radius:50%;background:var(--blaze);border:3px solid #fff;box-shadow:0 0 0 1px #000}
 .night .pin{border-color:#000;box-shadow:0 0 0 1px var(--ink)}
-/* Bottom left, above the credits: the first-tap help chip and the label-pause line (NA-lbl); taps go through both. */
-.mbot{position:fixed;z-index:10;left:calc(var(--sl) + 8px);right:calc(var(--sr) + 64px);bottom:calc(var(--sheeth) + var(--credh) + 8px);display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
-.lblnote{width:max-content;max-width:100%;box-sizing:border-box;margin:0;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:14px;line-height:1.3;pointer-events:none}.lblnote:empty{display:none}
-/* Attribution: always visible, never collapsed (MapLibre's own control is off): a fixed strip at the bottom of the screen,
-   riding on top of an open tap sheet, never under one (z-index over the sheets and their backdrop). */
-.cbar{position:fixed;z-index:26;left:0;right:0;bottom:var(--sheeth)}
-.credits{margin:0;padding:2px calc(var(--sr) + 8px) calc(var(--sb) + 2px) calc(var(--sl) + 8px);font-size:11px;line-height:15px;background:light-dark(rgba(244,242,236,.92),rgba(19,32,27,.92));color:var(--ink)}
-.night .credits{background:rgba(0,0,0,.9)}.credits a{color:inherit}
-.maplibregl-ctrl-group button{width:44px;height:44px}
-.night .maplibregl-ctrl-group{background:#0a0000;border:1px solid var(--line);box-shadow:none}.night .maplibregl-ctrl-group button+button{border-top-color:var(--line)}
-/* Night +/- icons: the icon shape as a mask over the night --ink red (a CSS filter chain landed on yellow-olive, QA Gate 3).
-   Selectors outrank the vendor CSS's icon rules (light, dark and forced-colors), so its gray image never shows.
-   The xmlns colon is %3A so the third-party URL check doesn't read the SVG namespace as a request. */
-.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background:var(--ink);-webkit-mask:var(--zi) center/29px 29px no-repeat;mask:var(--zi) center/29px 29px no-repeat}
-/* Forced colors (Windows High Contrast) would repaint the icon's red background as the button's Canvas color and hide the
-   mask, so there the shape keeps a system ButtonText fill. */
-@media (forced-colors: active){.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{forced-color-adjust:none;background:ButtonText}}
-.night .maplibregl-ctrl-zoom-in{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M13 10v3h-3a1.5 1.5 0 0 0 0 3h3v3a1.5 1.5 0 0 0 3 0v-3h3a1.5 1.5 0 0 0 0-3h-3v-3a1.5 1.5 0 0 0-3 0'/%3E%3C/svg%3E")}
-.night .maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
-.night .zoomhint{background:#0a0000}
-.maphelp{margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px;line-height:1.3;pointer-events:none}
-.maphelp.used{padding:0;border:0}.bar-open .maphelp{display:none}
-.btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
-.btn[aria-pressed=true],.btn.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
-.night .btn[aria-pressed=true],.night .btn.go{color:#000}
+/* Bottom left: the first-tap tip and the notes (taps go through them), then the credits. The credits are open when the map loads and fold into the
+   "i" after the first move or a few seconds (credFold); one tap on it shows them again. */
+.lbot{position:fixed;z-index:10;left:calc(var(--sl) + 12px);right:calc(var(--sr) + 88px);bottom:calc(var(--base) + 12px);display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.mbot{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%}
+.lblnote{padding:5px 10px;font-size:14px;line-height:1.3}
+.maphelp{margin:0;padding:8px 14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font-size:15px;font-weight:500;line-height:1.2}.maphelp.used{padding:0;box-shadow:none}.bar-open .maphelp{display:none}
+.cbar{position:relative;max-width:440px;min-width:44px;min-height:44px;border-radius:12px;pointer-events:auto}.cbar .credits{display:none}
+.cbar.open{padding:8px 12px 8px 44px;background:var(--card);box-shadow:var(--sh)}.cbar.open .credits{display:block}
+.credits{margin:0;font-size:12px;line-height:16px;color:var(--ink)}.credits+.credits{margin-top:4px}
+.inf{position:absolute;left:0;bottom:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--ink);cursor:pointer}.inf i{width:26px;height:26px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center;font:600 15px/1 var(--sans)}.cbar.open .inf i{background:var(--sel);box-shadow:none}
+.btn{min-height:48px;min-width:48px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}#retry{background:var(--card)}
+.btn[aria-pressed=true]{border-color:var(--ink);background:var(--sel);box-shadow:inset 0 0 0 1px var(--ink)}
+.btn.go{border-color:var(--go);background:var(--go);color:var(--ongo);font-size:17px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.acts .btn{flex:1 1 140px}
-/* Tap result: a bottom sheet (#spot) holding #panel, shown while #panel has content. Peek 45dvh; "More about this spot"
-   opens it to full height; it scrolls inside. Tablet / desktop: a card docked on the left. The Layers and menu sheets
-   (role=dialog) use the same frame, sit above the credits and have a backdrop. */
-.sheet{position:fixed;z-index:15;left:0;right:0;bottom:0;display:flex;flex-direction:column;max-height:45vh;max-height:45dvh;padding:0 calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px);border-radius:16px 16px 0 0;border-top:1px solid var(--line);background:var(--card);color:var(--ink);box-shadow:0 -2px 12px rgba(0,0,0,.3);animation:sheetup .15s ease-out}
-.sheet.full,.dlg{max-height:calc(100vh - var(--st) - 64px - var(--credh));max-height:calc(100dvh - var(--st) - 64px - var(--credh))}
-/* A full tap sheet leaves room under the top row for the status line / Try again / zoom hint (--lcolh, 0 when they're all hidden). */
-.sheet.full{max-height:calc(100vh - var(--st) - 64px - var(--credh) - var(--lcolh));max-height:calc(100dvh - var(--st) - 64px - var(--credh) - var(--lcolh))}
-.dlg{z-index:25;bottom:var(--credh);padding-bottom:10px}
-.night .sheet{box-shadow:none}
+/* Sheets: the tap card (#spot: a title row, then #panel, which scrolls, with its buttons always at the bottom), the tool bars and the panels (role=dialog,
+   with a backdrop). On a phone they come up from the bottom; on a wide or a short screen see the end of this file. */
+.sheet{position:fixed;z-index:15;left:0;right:0;bottom:0;display:flex;flex-direction:column;max-width:600px;max-height:var(--peekh);margin:0 auto;border-radius:18px 18px 0 0;background:var(--card);color:var(--ink);box-shadow:0 -4px 24px rgba(20,30,25,.25);animation:sheetup .15s ease-out}
+.night .sheet{box-shadow:var(--sh)}
+.sheet.full{max-height:calc(100vh - var(--topb) - 12px - var(--lcolh));max-height:calc(100dvh - var(--topb) - 12px - var(--lcolh))}
+.dlg{z-index:25;max-height:calc(100vh - var(--hdh) - 12px);max-height:min(82dvh,calc(100dvh - var(--hdh) - 12px))}
 @keyframes sheetup{from{transform:translateY(24px);opacity:.5}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
-.dlg-open #spot{display:none}
-.shead{display:flex;align-items:center;gap:8px;padding:8px 0;flex:none}.shead h2{flex:1;margin:0}.shead h2:focus{outline:none}.shead .x{margin-left:auto}
-/* UX-TP2: the tap sheet's header row is the spot's title (#sph: "Near X", area · zone, coordinates) with the round More
-   chevron and × beside it, in flow: nothing in the panel scrolls under them (phone sheet and desktop card alike). */
-#spot .shead{align-items:flex-start;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
-#spot .shead .fab{box-shadow:none}.sph{flex:1;min-width:0;padding-top:2px}.sph:empty{visibility:hidden}
-.sph h2{margin:0;font:700 23px/1.15 var(--cond);color:var(--ink)}
-.sph p{margin:2px 0 0;font-size:14px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
-/* A message (Check a spot, My location) has no title: no empty band above it. */
-#spot .shead:has(.sph:empty){padding-bottom:0;border-bottom-color:transparent}
-#spotmore svg{transition:transform .15s}.full #spotmore svg{transform:rotate(180deg)}
-@media (prefers-reduced-motion:reduce){#spotmore svg{transition:none}}
-.sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.grab{flex:none;display:grid;place-items:center;width:100%;height:24px;padding:0;border:0;border-radius:18px 18px 0 0;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:9px;background:var(--edge)}.grab::after{content:'';position:absolute;left:25%;right:25%;top:0;height:44px}.grab:focus-visible{outline-offset:-3px}
+.shead{flex:none;display:flex;align-items:flex-start;gap:10px;padding:0 calc(var(--sr) + 16px) 10px calc(var(--sl) + 16px)}.dlg .shead{padding-top:16px}.shead>div{flex:1;min-width:0}.shead h2{overflow-wrap:anywhere}.shead h2:focus{outline:none}
+.x{flex:none;width:44px;height:44px;margin:-8px -8px -8px 0;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:var(--ink);cursor:pointer;position:relative;z-index:1}.x svg{width:22px;height:22px}
+.sph:empty{visibility:hidden}.sph p{margin:1px 0 0;font-size:15px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
+.sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px);scrollbar-width:thin}
 .backdrop{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35)}
-/* FT1: the short bar (#tbar: "Truck marked" with Undo / Name it, the cross-hair's kinds, Move), in the tap sheet's place and
-   frame; one bar or sheet at a time. While it places a spot (.bar-place) the lower buttons step aside. .low-row: the lower
-   buttons in a row because the column would reach the zoom buttons over the bar; .zoom-off: no room for zoom at all. */
-.sheet.tbar{max-height:60vh;max-height:60dvh;padding-top:12px;overflow:auto}.dlg-open #tbar,.bar-place .col.low,.zoom-off .maplibregl-ctrl-top-right{display:none}
-.tbr{display:flex;align-items:center;gap:10px}.tbt{flex:1 1 90px;min-width:0;outline:none}.tbt b{display:block;font:700 18px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:14px;line-height:1.3;color:var(--mute)}
-.tbr .btn{min-height:56px;padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
+/* FT1: the short bar (#tbar: "Truck marked" with Undo / Name it, the cross-hair's kinds, Move, Measure), in the tap card's place, over the bottom bar; one bar or card at a
+   time. While it places a spot (.bar-place) the bottom bar and the lower buttons step aside. .low-tight (fitSheet): no room for all of it, so the style button goes
+   and the bar scrolls. .place-tight: the bar is at most what keeps the cross-hair, in the clear map's middle, 28 px under the search box; .place-top: a
+   status line over it steps aside too; .place-low: a note that comes up to it is only read out. */
+.sheet.tbar{bottom:var(--barh);max-height:60vh;max-height:60dvh;padding:12px calc(var(--sr) + 16px) 14px calc(var(--sl) + 16px);overflow:auto}
+.bar-place{--barh:0px}.bar-place .bar,.bar-place .col.low,.low-tight .sty{display:none}.bar-place .sheet.tbar{padding-bottom:calc(var(--sb) + 14px)}
+.low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--topb) - var(--barh) - 84px));max-height:max(120px,calc(100dvh - var(--topb) - var(--barh) - 84px))}
+.place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--topb) + 28px))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--topb) + 28px))))}.place-top .lcol{visibility:hidden}.place-low .lbot{clip-path:inset(50%)}
+.tbr{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.tbt{flex:1 1 130px;min-width:0;outline:none}.tbt b{display:block;font:700 20px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:14px;line-height:1.3;color:var(--mute)}
+.tbr .btn{padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
 /* A spot's plate: the map marker's square, in the sheets. */
 .plate{flex:none;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:8px;background:#13201b;color:#fff;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--line)}
 .plate svg{width:24px;height:24px}.night .plate{background:#000;color:#ff8466;border-color:#ff8466;box-shadow:none}
-.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
-.kinds button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:84px;padding:4px;border:2px solid var(--ink);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);cursor:pointer}
-.kinds svg{width:28px;height:28px}.kinds button[aria-pressed=true]{background:var(--blaze);border-color:var(--blaze);color:var(--spruce)}.night .kinds button[aria-pressed=true]{color:#000}
+.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.kinds button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:4px;border:1.5px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
+.kinds svg{width:26px;height:26px}.kinds button[aria-pressed=true]{background:var(--sel);border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .seg.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mksub{margin:0;font-size:15px;color:var(--mute);line-height:1.35}.mkacc{margin:10px 0 0;font-size:15px;line-height:1.4}
 .mkacc.weak{padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px}.mkacc:empty{display:none}
-@media (max-width:359px),(max-height:620px){.kinds button{min-height:68px}}@media (max-height:560px){.kinds{grid-template-columns:repeat(5,1fr)}.kinds button{min-height:60px}}
-/* The name sheet sits under the top row, so the phone's keyboard never covers it. */
-#namesheet{top:calc(var(--st) + 64px);bottom:auto;border-radius:16px;border-bottom:1px solid var(--line)}
-.namein{width:100%;height:52px;margin-top:8px;outline-offset:-2px!important;padding:0 12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:18px var(--sans)}
-/* The tap sheet's action row (Use for hours, Save) and a saved spot's own controls. */
-/* Large text: a button with no room for its words whole goes to the next line, never cut. */
-.go1{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.panel .go1 a.btn.go{flex:1;min-width:min-content;margin-top:0!important}.go1 .sv{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:60px;min-height:0;padding:2px 6px;font-size:13px;line-height:1.1}.go1 .sv svg{width:22px;height:22px}
-#sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
-.mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
+@media (max-height:560px){.kinds{grid-template-columns:repeat(5,1fr)}.kinds button{min-height:56px}}
+.namein{width:100%;height:52px;margin-top:8px;outline-offset:-2px!important;padding:0 12px;border:1.5px solid var(--edge);border-radius:10px;background:var(--bg);color:var(--ink);font:18px var(--sans)}
+#sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}.mk-open .pin{display:none}
+.mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
 /* The words beside the big number wrap, and are never cut (check_ft4). .rul: an unseen line of text as wide as the narrowest column they
    may have, in the hunter's own text size; with no room for it beside the number they go under it. The words themselves don't
    widen it. The same for the filled button, which goes to the next row; a long spot name there ends after two lines. */
 .mea{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:10px}.mea b{flex:none;max-width:100%;font:700 38px/1 var(--cond);font-variant-numeric:tabular-nums}.mea span{flex:1 1 auto;font-size:14px;line-height:1.3;color:var(--mute)}.mea i{font-style:normal}
 .rul{display:block}.rul::before{content:'where you started';display:block;height:0;overflow:hidden;visibility:hidden;white-space:nowrap}.rul>*{display:block;width:0;min-width:100%;overflow-wrap:break-word}.meab .rul::before{content:'point.'}#meaadd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.15}
-.seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:56px;padding:0 4px}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;min-width:min-content}#mearule{margin-top:8px;color:var(--ink);font-size:14px}
+.seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:52px;padding:0 4px}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;min-width:min-content}#mearule{margin-top:8px;color:var(--ink);font-size:14px}
 /* The ring at 100 yd with its rule: about 308 of the 340 px a bar may have at 320 x 568; on a small phone in landscape Line / Ring
    shares a row with the number, and the ring's sizes with Set ring here and Done; the rule comes under them, so the buttons are on screen first,
-   and 44 px rows leave room for its first line at 568 x 320. On a bigger phone in landscape (the bar is a card) the rule comes last too. */
+   and 44 px rows leave room for its first line at 568 x 320. */
 @media (max-width:359px),(max-height:620px){.sheet.tbar:has(.mea){padding-top:8px}.tbar:has(.mea) .seg.two{margin-top:0}.mea,.tbar .seg.mer,#mearule{margin-top:6px}.mer .btn,.meab .btn{min-height:48px}.acts.meab{margin-top:8px}.mea span{font-size:13px}#mearule{font-size:13px;line-height:1.25}}
-@media (max-width:767px) and (max-height:560px) and (min-width:560px){.sheet.tbar:has(.mea):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start;padding-top:4px}.tbar:has(.mea)>:nth-child(n+3){grid-column:1/-1}.tbar:has(.mea) .btn{min-height:44px}.mea{margin-top:0}
+@media (max-height:560px) and (min-width:560px){.sheet.tbar:has(.mea):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start;padding-top:4px}.tbar:has(.mea)>:nth-child(n+3){grid-column:1/-1}.tbar:has(.mea) .btn{min-height:44px}.mea{margin-top:0}
   #mearow:not([hidden]){grid-area:2/1;display:flex;flex-wrap:wrap;align-content:start;gap:5px;margin-top:4px}#mearow .btn{flex:1 1 auto}#mearow:not([hidden])~.meab{grid-area:2/2;margin-top:4px;align-content:start}#mearule{grid-row:3;margin-top:3px}}
-@media (min-width:768px) and (max-height:480px){#mearule{order:1}}
-/* That phone with a browser bar (844 x 340): the buttons whole, and the rule's first line. */
-@media (min-width:768px) and (max-height:380px){.sheet.tbar:has(.mea){padding-top:4px}.tbar:has(.mea) .btn{min-height:44px}.tbar:has(.mea) :is(.mea,.mer,.meab){margin-top:4px}.mea b{font-size:28px}#mearule{margin-top:3px}}
-.rgh{margin:14px 0 6px;font-size:16px}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{min-height:48px;padding:0 4px;justify-content:center}#rgn:empty{display:none}
+.rgh{margin:16px 0 6px;font:600 15px/1.3 var(--sans)}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{padding:0 4px;justify-content:center}#rgn:empty{display:none}
 .msv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#13201b;stroke-linecap:round;stroke-linejoin:round}.msv .k{stroke:#fff;stroke-width:7}.msv .g{stroke-width:3.5}.msv .h{stroke-width:2;stroke-dasharray:4 5}.msv .d{fill:#fff;stroke-width:4}.night .msv{stroke:#ff8466}.night .msv .k{stroke:#000}.night .msv .d{fill:#000}
-.sendtxt{margin:10px 0 0;padding:10px 12px;border:2px solid var(--line);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
-/* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
+.sendtxt{margin:10px 0 0;padding:10px 12px;border:1.5px solid var(--edge);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
+/* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the search box's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
-.god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbr{flex-wrap:wrap}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}
-.goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
-#gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}.low-tight #gobar .god{font-size:24px}
+.goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}
 .night .goc{color:#ff8466;border-color:#ff8466}
 @media (prefers-reduced-motion:no-preference){.cmp-on #goarr{transition:transform .12s linear}}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
@@ -161,174 +159,121 @@ a{color:var(--blazeInk)}
 .me .mt{top:16px;left:0;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--sans);color:#18211d;text-shadow:0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec}.night .me .mt{color:#ff8466;text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000}
 .me-dot .pin{display:none}
 .goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#ff8466}.night .goline line:first-child{stroke:#000}
-/* My spots in the Tools sheet. */
+/* My spots. */
 .bknote{margin-top:10px;color:var(--ink);overflow-wrap:anywhere}.bknote:empty{display:none}
 .mklist{list-style:none;margin:0;padding:0}.mklist li{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line)}
 .mklist button{flex:1;display:flex;align-items:center;gap:10px;min-width:0;min-height:56px;padding:4px 0;border:0;background:none;color:var(--ink);text-align:left;font:16px/1.25 var(--sans);cursor:pointer}
-.mklist button b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mklist button small{display:block;font-size:14px;color:var(--mute)}.mklist button>span:last-child{min-width:0}
-.mklist a{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;height:56px;border:2px solid var(--line);border-radius:10px;color:var(--ink);font:600 13px/1.1 var(--sans);text-decoration:none}.mklist a svg,.mklist .mg svg{width:22px;height:22px}
-.mklist .mg{flex:none;flex-direction:column;justify-content:center;gap:2px;width:60px;height:56px;padding:0;border:2px solid var(--line);border-radius:10px;font:600 13px/1.1 var(--sans)}
-.night .tbar .btn:not(.go),.night #marksheet .btn:not(.go){border-color:var(--mute)}.night ::selection{background:var(--blaze);color:#000}
-@media (max-width:359px){.mklist a,.mklist .mg{width:52px;height:48px;min-height:48px}#sph:has(>.plate) h2{font-size:20px}}@media (max-width:379px){.tbr>.plate:has(~.btn){display:none}}.night .mklist a,.night .mklist .mg,.night .mkacts .btn{border-color:var(--mute)}
-@media (min-width:768px){
-  .toprow{right:auto;width:380px}
-  .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
-  .sheet.full,.dlg{max-height:calc(100dvh - var(--st) - 80px - var(--credh))}
-  #spotmore{display:none}
-  .spot-open .lcol,.spot-open .mbot,.bar-open .lcol,.bar-open .mbot{left:calc(var(--sl) + 396px)}
-}
-/* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
-   zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
-@media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low,.low-row .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits,.bar-open .credits{padding-bottom:2px}
-  #spot:not(.full) .go1{margin-top:8px}.spot-open #mark{display:none}.spot-open .fab.here{min-width:96px;min-height:48px}}
-@media (max-width:379px){.bar-open.low-row #mark{display:none}
-  /* On the way back Mark stays: Tools is its icon alone and the two pills are a little narrower, so all four fit in 304 px. */
-  .go-bar.low-row #mark{display:inline-flex}.go-bar.low-row .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.go-bar.low-row .fab.here,.go-bar.low-row .fab.mark{min-width:88px;padding:0 8px}}
-/* FT2b: large text on a small phone, with a bar up: the lower row reached the upper buttons (.low-tight). Layers and Night go
-   side by side, the bar scrolls in the height that is left, and the notes over the credits are only read out. .low-icons:
-   the lower buttons would take two rows, so each is its icon alone (their labels still name them; a check mark for "Check the cross-hair spot", which has no icon) and the distance is smaller.
-   A bar's words keep 200 px, and its buttons go under them. */
-/* FT2c: while a spot is placed, a help chip or note that comes up to the cross-hair is only read out. */
-.place-low .mbot{clip-path:inset(50%)}
-@media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
-  .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
-  /* FT2c: placing a spot where the cross-hair would sit behind the top row: the bar is at most what keeps the clear
-     map's middle, where the cross-hair is, 28 px under it (the credits stay). .place-top: a status line over it steps aside too. */
-  .place-top .lcol{visibility:hidden}
-  .place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--st) + 84px) - var(--credh))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--st) + 84px) - var(--credh))))}
-  .low-icons:not(.spot-open) #mark{display:inline-flex}.low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
-/* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
-   the peek: its icon alone there (the aria-label still names it). */
-@media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
-/* FT1: with no sheet open the help chip and the label note stay left of the lower column (120 px) instead of lifting it, so
-   all four buttons fit under zoom at 320 x 568; a row (.low-row) still sits above them. */
-@media (min-height:561px){:root:not(.spot-open) .col.low{bottom:calc(var(--sheeth) + var(--credh) + 8px)}:root:not(.spot-open) .mbot{right:calc(var(--sr) + 120px)}
-  :root.low-row:not(.spot-open) .col.low{bottom:calc(var(--sheeth) + var(--credh) + var(--mboth) + 8px)}}
-@media (max-width:359px) and (max-height:740px),(max-width:767px) and (max-height:560px){#spot:not(.full) .go1{margin-top:6px}#spot:not(.full) .go1 .sv{min-width:52px;padding:0 4px;gap:0}}
-@media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
-/* IN3-1: the peek always shows the title, both hours rows' times and "Use this spot" (QA: the IN3 live line pushed them
-   under it). On phones the peek's max height is max(45dvh, --peekh): --peekh (set by fitSheet() -> peekFit()) is the
-   content's height up to "Use this spot", capped so the lower button row still fits under the top row and the status
-   column, so the peek shows all of it up to the cap; .spot-tall then hides the upper buttons, zoom, the help chip and the
-   zoom hint (the panel has Zoom in here), as on short screens. At the peek the title row drops its coordinates (area and zone stay; the panel's
-   hidden sentence and the full sheet keep them), the "ended" line waits for the full sheet, and the spacing is tighter;
-   a My location spot's Update keeps a 44 px target (::after) without a 44 px line. */
-@media (max-width:767px){#spot:not(.full){max-height:max(45vh,var(--peekh));max-height:max(45dvh,var(--peekh))}
-  #spot:not(.full) .shead{padding:8px 0}#spot:not(.full) .sph .ll,#spot:not(.full) .hend{display:none}
-  #spot:not(.full) .hours{margin-top:8px;padding:6px 12px 2px}#spot:not(.full) .panel .hours .live{margin:0 0 4px}
-  #spot:not(.full) .chip{font-size:12px}#spot:not(.full) .live .ln{font-size:18px}
-  #spot:not(.full) .hrs li{padding:6px 0}#spot:not(.full) .hrs .t{margin-top:2px}#spot:not(.full) .panel a.btn.go{min-height:48px;margin-top:8px}
-  #spot:not(.full) #gpsup{min-height:0;position:relative}#spot:not(.full) #gpsup::after{content:'';position:absolute;left:-6px;right:-6px;top:50%;height:44px;margin-top:-22px}}
-/* Short phone screens (under 740 high, e.g. 375x667, 320x568, landscape): at the peek each hours row puts its labels beside a
-   24 px time (UX-TP2's landscape layout), so both rows fit with little growth. */
-@media (max-width:767px) and (max-height:740px){#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
-/* Narrow short screens (under 360 wide and 740 high, e.g. 320x568): a little tighter still at the peek (44 px title buttons and "Use this
-   spot", smaller row labels, less padding), so the peek fits with Check a spot's two-row button bar. */
-/* Large text on a small phone: the title scrolls instead of filling the whole sheet; More and Close stay at its top. */
-@media (max-width:359px) and (max-height:620px){#spot .shead{max-height:26vh;max-height:26dvh;overflow-y:auto;margin:0 -8px;padding-left:8px!important;padding-right:8px!important}#spot .shead .fab{position:sticky;top:0}}
-@media (max-width:359px) and (max-height:740px){#spot:not(.full) .shead{padding:6px 0}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}
-  #spot:not(.full) .hours{margin-top:6px;padding:4px 8px 2px}#spot:not(.full) .panel .hours .live{gap:2px 8px}#spot:not(.full) .live .ln{line-height:1.1}
-  #spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px;padding:0 8px;font-size:18px}}
-/* Landscape-short screens (under 560 high, e.g. 667x375) with the tap sheet open: a peek of at least 60dvh; the upper buttons, the zoom
-   buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. At the
-   peek the live line and the day heading share a row, the two hours rows sit side by side, and the spacing, the title
-   buttons (44 px), "Use this spot" (44 px) and the row labels (14 px, status 12 px) are tighter. */
-@media (max-width:767px) and (max-height:560px){.low-icons #spot:not(.full){max-height:min(max(60vh,var(--peekh)),calc(100vh - var(--st) - 120px - var(--credh)));max-height:min(max(60dvh,var(--peekh)),calc(100dvh - var(--st) - 120px - var(--credh)))}
-  #spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
-  #spot:not(.full) .shead{padding:2px 0}#spot:not(.full) .panel .hours .live{margin:0 0 2px}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}#spot:not(.full) .sph h2{font-size:20px}#spot:not(.full) .sph p{font-size:13px}
-  #spot:not(.full) .hours{margin-top:4px;padding-top:4px;border-top-width:4px}#spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px}
-  #spot:not(.full) .hours{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}#spot:not(.full) .hours>*{flex:1 0 100%}#spot:not(.full) .hours>.live,#spot:not(.full) .hours>h3{flex:0 1 auto}
-  #spot:not(.full) .hrs{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}#spot:not(.full) .hrs li+li{border-top:0;border-left:1px solid var(--line);padding-left:12px}#spot:not(.full) .hrs li:only-child{grid-column:1/-1}}
-.col.low #checkgo{margin-right:auto}
-@media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
-.panel{padding:0 0 6px}
-.panel:empty{display:none}.panel:focus,#land:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--ink)}
+.mklist button b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.mklist button small{display:block;font-size:14px;color:var(--mute)}.mklist button>span:last-child{min-width:0}
+.mklist :is(a,.mg){flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:56px;height:52px;min-height:52px;padding:0;border:1.5px solid var(--edge);border-radius:10px;color:var(--ink);font:600 13px/1.1 var(--sans);text-decoration:none}.mklist :is(a,.mg) svg{width:22px;height:22px}
+.night ::selection{background:var(--blaze);color:#000}
+@media (max-width:359px){.mklist :is(a,.mg){width:48px;height:48px;min-height:48px}}
+/* The tap card. First what the land is and whether you can hunt there (#lead), then the hours, the wind line, the details; the buttons (.go1) stay at the bottom. */
+.panel:empty{display:none}.panel:focus,#land:focus{outline:none}.panel p{margin:0 0 6px}.panel b{font-weight:600}
+.panel:has(>.go1){padding-bottom:0!important}
+.go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px;margin:14px calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card)}
+.go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;text-decoration:none}.go1 .btn svg{flex:none;width:20px;height:20px}.go1 .btn.go{flex:1 1 auto}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
-.panel a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
-/* UX-TP2 hours block (the home page's tag: blaze top edge): one row per hunt type, Opens / Closes as the big numbers
-   (fmt()'s <i>AM</i>, never wrapped mid-time); the zone / area-line warnings sit inside it as notes. */
-.hours{margin:12px 0 0;padding:8px 12px 4px;border:1px solid var(--line);border-top:6px solid var(--blaze);border-radius:10px;background:var(--bg)}
-.panel .hours h3{margin:0;padding:0;border:0;font:600 13px/1.3 var(--sans);color:var(--mute)}
-.hrs{list-style:none;margin:0;padding:0}.hrs li{padding:8px 0;border-top:1px solid var(--line)}.hrs li:first-child{border-top:0}
-.hrs .k{display:block;font:600 15px/1.3 var(--sans);color:var(--ink)}.hrs .k small{font-size:inherit;font-weight:500;color:var(--mute)}
-.hrs .t{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
-.hrs .t>span{display:block;font-size:13px;font-weight:600;color:var(--mute);line-height:1.2}
-.panel .hrs .t b{display:block;font:700 32px/1.05 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.01em}
-.hrs .t b i{font-style:normal;font-size:.5em;margin-left:3px;color:var(--mute)}
-.panel .hours .warn{margin:6px 0;padding-left:8px;border-left:4px solid var(--blaze);font-size:14px;line-height:1.35;color:var(--ink)}
-/* IN3: the live line (a chip, then "Ends in 12 min · 4:46 PM"), a status per row and the "ended" line after the roll to
-   tomorrow. Only a legal chip is filled blaze (night: #000 on it, 4.7:1; the night ink was 1.2:1); "Not yet" is filled ink
-   (outlined at night) and "Closed now" outlined, so closed never looks like go. A closed row's times go grey. */
-.panel .hours .live{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 6px}
-.chip{display:inline-block;padding:1px 8px;border:2px solid var(--ink);border-radius:6px;font:700 13px/1.3 var(--sans);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
-.chip.legal{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.night .chip.legal{color:#000}
-.chip.wait{background:var(--ink);color:var(--card)}.night .chip.wait,.chip.closed{background:none;color:var(--ink)}
-.live .ln{font:700 20px/1.15 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums}
-.hrs .kr{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.hrs .kr .k{flex:1}
-.hrs .rs{flex:none;max-width:50%;font-size:13px;font-weight:600;line-height:1.3;color:var(--blazeInk);text-align:right}
-.hrs li.done .rs,.panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}
-.panel .hours .hend{margin:2px 0 6px;font-size:13px;line-height:1.35;color:var(--mute)}
-/* WX1: the wind line (one button that opens the hours, which sit under the action row), and the arrow on the map around the
-   pin. .old = a forecast 12 to 24 hours old; .old2 and the map arrow in grey (.wf) = older: solid, so it reads on dark photos too. The arrow and circle have an edge in the other tone, so they read on any map. */
-.wl{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:8px 0 0;padding:6px 10px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:400 14px/1.35 var(--sans);text-align:left}
-button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}.wl.old{border-left:6px solid var(--blaze)}
-.wl .wx{flex:1}.wl b{display:block;font:700 18px/1.2 var(--cond)}.wl small{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--mute)}.wl.old small,.wl.old2 small{color:var(--ink)}
-.wl .wa{flex:none;width:30px;height:30px}.wl .wc{flex:none;width:22px;height:22px}.wl[aria-expanded=true] .wc{transform:rotate(180deg)}.night .wl{border-color:var(--mute)}.night .wl.old{border-left-color:var(--blaze)}
-.wt{width:100%;margin:10px 0 14px;border-collapse:collapse;font-size:15px;line-height:1.2;font-variant-numeric:tabular-nums}
-.wt caption{padding:0 0 4px;text-align:left;font:700 17px/1.25 var(--cond)}.wt caption small{font:500 13px/1.3 var(--sans);color:var(--mute)}
-.wt th,.wt td{padding:7px 3px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.wt thead th{border:0;padding:2px 3px;font-size:13px;font-weight:600;color:var(--mute)}
-.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.cmp-on :is(.wt,.wl) .wa{transform:rotate(var(--turn,0deg))}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
-.wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}
-.wmk path{fill:#18211d;stroke:#fff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}.wmk circle{fill:none}.wmk .wo{stroke:#fff;stroke-width:8}.wmk .wi{stroke:#18211d;stroke-width:3.5}
-.wmk .wf path{fill:#7a847e}.wmk .wf .wi{stroke:#7a847e}
-.night .wmk path{fill:#ff8466;stroke:#000}.night .wmk .wo{stroke:#000}.night .wmk .wi{stroke:#ff8466}.night .wmk .wf path{fill:#a8503d}.night .wmk .wf .wi{stroke:#a8503d}
+/* The hours: one row per hunt type, Opens and Closes said over the first row (every row has the words, for a screen reader); the zone / area-line warnings sit
+   under them as notes. The live line first: a chip, then "Ends in 12 min · 4:46 PM". Only a legal chip is filled; "Closed now" is outlined, so closed never looks like go. */
+.hours{display:flex;flex-direction:column;margin-top:14px}.panel .hours h3{order:-1;margin:0;padding:0 0 4px;border:0;font:600 15px/1.3 var(--sans)}
+.panel .hours .live{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 6px}
+.chip{display:inline-block;padding:1px 8px;border:1.5px solid var(--edge);border-radius:6px;font:600 13px/1.4 var(--sans);white-space:nowrap}
+.chip.legal{border-color:var(--go);background:var(--go);color:var(--ongo)}
+.chip.wait{border-color:var(--ink)}.chip.closed{background:none;color:var(--ink)}
+.live .ln{font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums}
+.hrs{list-style:none;margin:0;padding:0}.hrs li{display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px 14px;padding:7px 0;border-top:1px solid var(--line)}
+.hrs .kr{flex:1 1 110px}.hrs .k,.hrs .rs{display:block;font-size:15px;line-height:1.3}.hrs .k small{font-size:inherit;color:var(--mute)}.hrs .rs{font-size:13px;color:var(--mute)}
+.hrs .t{flex:none;display:grid;grid-template-columns:repeat(2,minmax(74px,auto));gap:14px;text-align:right}.hrs .t>span{font-size:13px;line-height:1.3;color:var(--mute)}.hrs li+li .t>span{font-size:0}
+.panel .hrs .t b{display:block;font:700 22px/1.1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}.hrs .t b i{font:600 13px/1 var(--sans);margin-left:3px;color:var(--mute)}
+.panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}
+.panel .hours .warn{margin:2px 0 8px;padding-left:10px;border-left:3px solid var(--blazeInk);font-size:14px;line-height:1.35;color:var(--ink)}
+.panel .hours .hend{margin:0 0 8px;font-size:13px;line-height:1.35;color:var(--mute)}
+/* WX1: the wind line (one button that opens the hours) and its tag beside the pin. */
+.wl{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:6px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:400 15px/1.35 var(--sans);text-align:left}.panel p.wl{margin:0}
+button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mute)}.wl .wx{flex:1}.wl em{font-style:normal;color:var(--mute)}.wl .wo{display:block}.wl[aria-expanded=true] .wc{transform:rotate(180deg)}
+.windmore{padding:10px 0 4px;border-top:1px solid var(--line)}.days{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:9px;background:var(--sel)}.days button{min-height:44px;padding:0 14px;border:0;border-radius:7px;background:none;color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}.days [aria-pressed=true]{background:var(--card);box-shadow:0 0 0 1px var(--edge)}
+.wt{width:100%;margin-top:6px;border-collapse:collapse;font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums}.wt caption{padding:4px 0;text-align:left;font-size:13px;color:var(--mute)}
+.wt th,.wt td{padding:6px 0;border-top:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}.wt thead th{padding-left:4px;border:0;font-size:13px;color:var(--mute)}.wt :is(th,td):nth-child(-n+2){text-align:left}.wt :is(th,td):nth-child(2){padding-left:10px}
+.wt .wa{width:16px;height:16px;margin-right:7px;vertical-align:-3px;color:var(--mute)}.cmp-on .wt .wa{transform:rotate(var(--turn,0deg))}
+.wmk{width:0;height:0}.wd{position:absolute;display:flex;align-items:center;gap:6px;padding:4px 9px 4px 7px;border:0;border-radius:9px;background:var(--card);background:color-mix(in srgb,var(--card) 92%,transparent);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;white-space:nowrap;cursor:pointer}
+.wd::after{content:'';position:absolute;inset:-6px}.wd svg{flex:none;width:18px;height:18px}.wd small{display:block;font:500 13px/1.2 var(--sans);color:var(--mute)}
 /* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
-.panel a.btn.go{min-height:52px;margin-top:12px;font:700 20px/1.1 var(--cond)}
-.qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--blazeInk);font:600 16px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.qbtn svg{width:18px;height:18px;flex:none}
-.night .panel .btn:not(.go){border-color:var(--mute)}
-.panel .btn:focus-visible,.qbtn:focus-visible,.cwd button:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
-h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
-/* Layer toggles: 44 px+ buttons with a swatch in the layer's map color (--c, set from COLORS for day or night). */
-.layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}
-.layers button{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;text-align:left;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
-.layers button i{flex:none;width:18px;height:18px;border-radius:4px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 30%,transparent)}
-.layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
-.layers button[aria-pressed=true]{border-color:var(--ink)}
-.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
-/* LY4 / LY7 / LY6: the Map / Topo / Satellite / Hybrid choice at the top of the Layers sheet; a style that can't draw isn't offered, and with none (or ?styles=0) it is hidden. */
-/* LY10 / LY6: while another style can draw, a tag on the Layers button ("Photos", or "Topo" without them) says where the choice is. */
-#laybtn{position:relative}/* On the button's middle, but never past the screen's edge (8 px off the button) when its text is large: it grows to the left then. */
-.lbadge{position:absolute;right:50%;bottom:-5px;transform:translateX(min(50%,30px));white-space:nowrap;padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
-.stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
-.seg{display:flex;gap:6px}#stylepick{display:block}#stylepick[hidden]{display:none}#stylepick .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;margin-top:6px}#stylepick .btn{padding:0 4px}
-@media (max-width:359px){#stylepick .seg:has(.btn:nth-child(3):not([hidden])){grid-template-columns:1fr 1fr;grid-auto-flow:row}}
+.qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.qbtn svg{width:18px;height:18px;flex:none}#sph .qbtn{position:relative;min-height:0;padding:0}#sph .qbtn::after{content:'';position:absolute;inset:-12px -6px}
+/* The panels: rows with a hairline between them. Layers: a swatch in the layer's map color (--c, from COLORS for day or night), what it is, a switch. */
+.gp{margin:16px 0 2px;font:600 15px/1.3 var(--sans);color:var(--mute)}.gp:first-child{margin-top:0}
+.layers button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;cursor:pointer;font:600 16px/1.25 var(--sans)}
+.layers button i{flex:none;width:22px;height:22px;border-radius:6px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 30%,transparent)}.layers button span{flex:1}.layers button small{display:block;font-size:13px;font-weight:400;line-height:1.35;color:var(--mute)}
+.layers button u{flex:none;position:relative;width:44px;height:26px;border-radius:99px;background:var(--edge)}.layers button u::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--card)}.layers button[aria-pressed=true] u{background:var(--on)}.layers button[aria-pressed=true] u::after{left:21px}
+@media (prefers-reduced-motion:no-preference){.layers button u::after{transition:left .15s}}
+@media (forced-colors: active){.layers button u{border:1px solid ButtonText}.layers button u::after{forced-color-adjust:none;background:ButtonText}.layers button i{forced-color-adjust:none}}
 /* LY6: over the photos the land colors are brighter; the legend's squares show them on dark woods, as the map does. */
 .layers.photo button i{background:color-mix(in srgb,var(--c) 45%,#26301f)}.night .layers.photo button i{background:color-mix(in srgb,var(--c) 30%,#140200)}
-.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylecov,#styleoff{margin:0 0 12px}#stylenote.fail{color:var(--ink);padding-left:10px;border-left:3px solid var(--blazeInk)}
-.fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
+/* LY4 / LY7 / LY6: Map / Topo / Satellite / Hybrid; a style that can't draw isn't offered, and with none (or ?styles=0) the button on the map is hidden too. */
+.sts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:6px 5px 0}.sts button{padding:0 0 4px;border:0;border-radius:10px;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);cursor:pointer}.sts .pic{display:block;width:100%;height:74px;margin-bottom:8px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}.sts [aria-pressed=true] .pic{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--ink)}
+@media (max-width:339px){.sts{grid-template-columns:1fr 1fr}}
+#stylenote,#stylecov,#styleoff{margin:12px 0 0}#stylenote.fail{color:var(--ink);padding-left:10px;border-left:3px solid var(--blazeInk)}
+/* Tools: one row per tool. */
+.rw{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:600 16px/1.3 var(--sans);cursor:pointer}.body>.rw:first-of-type{border-top:0}.rw svg{flex:none;width:24px;height:24px}.rw span{flex:1}.rw small{display:block;font-size:15px;font-weight:400;line-height:1.35;color:var(--mute)}
+.rw[aria-pressed=true]{padding-left:10px;padding-right:10px;border-radius:10px;background:var(--sel)}
+.rwi{position:relative}.rwi>svg{position:absolute;left:0;top:16px;width:24px;height:24px;pointer-events:none}.rwi .rw{padding-left:36px}.rwi:not(:has(button:not([hidden]))){display:none}
+.about summary{list-style:none}.about summary::-webkit-details-marker{display:none}.about summary>svg:last-child{width:20px;height:20px;color:var(--mute)}.about[open] summary>svg:last-child{transform:rotate(180deg)}.body .about{border-bottom:1px solid var(--line);margin-bottom:12px}.about .fine{margin:0 0 12px}
+#livebox{margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}#livebox p{margin:0}#livebox .fine:empty{display:none}
+#saved h2{margin-top:12px;font:600 15px/1.3 var(--sans);color:var(--mute)}.svrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
+.fine{font-size:14px;color:var(--mute);margin:12px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
-.panel h3{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font:700 19px/1.2 var(--cond)}.panel .lc{margin:0 0 10px;padding-left:10px;border-left:3px solid var(--line)}
-.panel .lc p{margin:0 0 2px}.panel .sub{color:var(--mute);font-size:15px}
+.panel h3{margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line);font:600 15px/1.3 var(--sans);color:var(--mute)}.panel .lc{margin:0 0 10px}
+.panel .lc p{margin:0 0 2px}.panel .sub{color:var(--mute);font-size:15px;line-height:1.4}
 /* UX-TP2: a land card leads with its verdict: the title, then the access line in ink (the rest stays grey); warning cards
    (.stop) keep the blaze rule, title and verdict. */
-.panel .land .lc>p:first-child+p.sub{color:var(--ink);font-weight:500}
+.panel .land .lc>p:first-child+p.sub{color:var(--ink)}
 .panel .lc.stop b,.panel .land .lc.stop>p:first-child+p.sub{color:var(--blazeInk)}
 /* CWD: one row per station, the whole row is its "Show it on the map" button. */
 .cwd{list-style:none;margin:0;padding:0}
 .cwd button{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:15px/1.3 var(--sans);cursor:pointer}
-.cwd li:first-child button{border-top:0}.cwd .ty{display:block;font-size:13px;font-weight:600;color:var(--mute)}.cwd .nm{display:block;font-weight:600}
-.cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--blazeInk)}
-.panel .fine{margin:4px 0 0;font-size:13px;line-height:1.45}
+.cwd li:first-child button{border-top:0}.cwd .ty{display:block;font-size:13px;color:var(--mute)}.cwd .nm{display:block;font-weight:600}
+.cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--mute)}
+.panel .fine{margin:6px 0 0;font-size:13px;line-height:1.45}
 /* Owner block: the removal fallback and note fold into "How removal works" (owner, Dec 7: less text under the link). */
-.panel .rmhow{margin-top:0}.panel .rmhow summary{color:var(--blazeInk);font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
+.panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
-.panel .rmhow .sub{font-size:14px}.panel summary:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+.panel .rmhow .sub{font-size:14px}
 /* "No hunting here" / closed area / unknown access: a warning, not quiet grey text. */
-.panel .lc.stop{border-left-color:var(--blazeInk)}.panel .no{color:var(--blazeInk);font-weight:700}
+.panel .no{color:var(--blazeInk);font-weight:600}
 .panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:14px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
-.panel summary span{margin-left:6px;color:var(--blazeInk);font-weight:600;text-decoration:underline}
-.svrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
-/* 20 px short of its column: with large text the Photos tag on the Layers button reaches 13 px over it (LY6f). */
-.zoomhint{max-width:calc(100% - 20px);min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35)}.night .zoomhint{box-shadow:none;border-color:var(--ink)}
+.panel summary span{margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
+/* Phones: the tap card covers the bottom bar; the lower buttons and the credits ride on it, and step aside at full height. The style button steps aside for a card. */
+.spot-open .sty,.spot-full .col.low,.spot-full .lbot,.spot-open .maplibregl-ctrl-top-right{display:none}
+@media (max-width:899.98px){.dlg-open .tbar{display:none}}
+@media (forced-colors: active){.fab,.find,.flist,#gopill,.bar,.sheet,.mstat,.lblnote,.maphelp,.cbar.open,.zoomhint,.wd{border:1px solid ButtonText}}
+/* A short screen (a phone on its side): a lower header, the card on the left, the panels on the right, the bottom bar with its words beside the pictures. The search box makes way for
+   the card, and is gone while a cross-hair is placed. */
+@media (min-width:560px) and (max-height:619.98px){
+  :root{--hdh:calc(48px + var(--st));--barh:calc(48px + var(--sb))}.logo i{display:inline}
+  .bar button{display:flex;flex-direction:row;justify-content:center;align-items:center;gap:8px}.bar svg{width:20px;height:20px}
+  .toprow{top:calc(var(--hdh) + 8px);max-width:380px}.toprow,.lcol{transition:none}.lcol{top:calc(var(--hdh) + 64px)}.spot-open :is(.toprow,.lcol,.lbot){left:calc(var(--sl) + 360px)}:root{--topb:calc(var(--hdh) + 56px)}
+  .bar-place{--barh:0px;--topb:var(--hdh)}.bar-place .toprow{display:none}.bar-place .lcol{top:calc(var(--hdh) + 8px)}
+  #spot,#spot.full{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--hdh) + 8px);bottom:auto;width:340px;margin:0;max-height:calc(100vh - var(--hdh) - var(--barh) - 16px);max-height:calc(100dvh - var(--hdh) - var(--barh) - 16px);border-radius:14px}#spot :is(.panel,.shead,.go1){--sl:0px;--sr:0px;--sb:0px}
+  .grab{display:none}#spot .shead{padding-top:12px}.spot-full :is(.col.low,.lbot){display:flex}
+  .dlg{left:auto;right:calc(var(--sr) + 8px);width:380px;margin:0;max-height:calc(100vh - var(--hdh) - 8px);max-height:calc(100dvh - var(--hdh) - 8px)}
+  .fab.sty{height:56px;min-width:56px}.maplibregl-ctrl-top-right{top:auto;bottom:calc(var(--base) + 12px);right:calc(var(--sr) + 84px)}
+}
+/* A computer (900 px and up): the bottom bar stands at the top right with the panels beside it, the card is on the left under the search box, and the style button, Here
+   and zoom are at the bottom right. The panels leave the map in sight. */
+@media (min-width:900px) and (min-height:620px){
+  :root{--hdh:calc(64px + var(--st));--barh:0px;--topb:calc(var(--hdh) + 64px)}
+  .hd>div{padding:0 calc(var(--sr) + 24px) 0 calc(var(--sl) + 24px)}.logo{font-size:22px}.logo i{display:inline}.hd nav a{padding:0 16px;font-size:17px}.moon{margin-left:8px}
+  .toprow{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 16px);right:auto;width:380px}
+  .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:84px;height:auto;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
+  .bar-place .bar{display:grid}
+  .col{right:calc(var(--sr) + 16px);bottom:calc(var(--sb) + 126px);align-items:center;min-width:84px}.col #checkgo{align-self:flex-end}.fab.sty{width:84px;height:72px}
+  .maplibregl-ctrl-top-right{display:block!important;top:auto;bottom:calc(var(--sb) + 16px);right:calc(var(--sr) + 32px)}
+  .lcol{top:calc(var(--hdh) + 76px);right:calc(var(--sr) + 116px)}.lbot{left:calc(var(--sl) + 10px);right:calc(var(--sr) + 116px);bottom:calc(var(--sb) + 10px)}
+  .spot-open .lcol,.bar-open .lcol{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 412px)}.spot-open .lbot,.bar-open .lbot{left:calc(var(--sl) + 408px)}
+  .sheet{left:calc(var(--sl) + 16px);right:auto;top:calc(var(--hdh) + 76px);bottom:auto;width:380px;margin:0;border-radius:14px;box-shadow:var(--sh)}
+  .sheet,.sheet.full,.sheet.tbar{max-height:calc(100vh - var(--hdh) - 92px);max-height:calc(100dvh - var(--hdh) - 92px)}#spot :is(.panel,.shead,.go1),.sheet.tbar{--sl:0px;--sr:0px;--sb:0px}
+  .dlg{left:auto;right:calc(var(--sr) + 116px);top:calc(var(--hdh) + 16px);max-height:calc(100vh - var(--hdh) - 32px)!important;max-height:calc(100dvh - var(--hdh) - 32px)!important}.dlg :is(.shead,.body){--sl:0px;--sr:0px;--sb:0px}
+  .grab{display:none}#spot .shead{padding-top:16px}.backdrop{background:none}
+  .spot-open .sty{display:inline-flex}.spot-full .col.low,.spot-full .lbot{display:flex}
+}

@@ -72,7 +72,7 @@ liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden)
 function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   const lon=-lng,box=$('panel');lastShow=[lat,lng,why,acc];
   // FT1: a saved spot (why 'saved spot', or 'saved GPS spot' for one marked from the phone's location; acc = its id).
-  const mk=markOpen(why,acc),gps=why==='your location'||why==='saved GPS spot',saved=why==='saved spot'||why==='saved GPS spot';
+  const mk=markOpen(why,acc),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>'+(mk?'<div id="mkbox"></div>':'');spotHead('Outside Wisconsin',ll);if(mk)markPanel(mk,'Outside Wisconsin',ll);highlight({});return}

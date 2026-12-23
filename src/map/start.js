@@ -9,7 +9,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;sentAuto();return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentAuto);map.on('error',e=>console.error(e&&e.error||e));
-  map.on('moveend',viewSave);liveHooks();
+  map.on('moveend',viewSave);liveHooks();credMap();
   padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 // Try again (start) replaces it with the real map.
 function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
@@ -43,7 +43,7 @@ async function start(){plainEnd();
   BOUNDS=[w,s,e,n];
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
   $('asofd').textContent=asofLine(have);$('covm').textContent=$('cov').textContent+'.';
-  drawPicker(have);
+  findHave(have);
   // LY4: the layers index is read in the background (not after ?styles=0); the map never waits for it.
   const demReady=demSetup(sv);
   // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
@@ -87,7 +87,7 @@ async function start(){plainEnd();
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
   map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!VGPS)countCounty()});
-  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();
+  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();credMap();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});

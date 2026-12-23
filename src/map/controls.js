@@ -4,13 +4,14 @@ function zoomHint(){if(!map)return;
   const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph&&map.getZoom()<PZ?(pl?'photos and property lines':'photos'):'property lines'}`;
   b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+1})}});
-function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
+function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;document.documentElement.classList.toggle('checking',on);$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
-$('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','Map check a spot');setChecking(!checking)});
+// In Tools: on closes the panel and puts the keyboard on the map; × on the card, Esc or this row again ends it.
+$('check').addEventListener('click',()=>{const on=!checking;if(on)countEv('map-crosshair','Map check a spot');if(dlg)closeDlg(!on);setChecking(on)});
 $('checkgo').addEventListener('click',checkCenter);
-$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}});
+$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
@@ -48,7 +49,7 @@ $('panel').addEventListener('click',e=>{if(e.target.closest('#gpsretry'))gpsUpda
 
 // Layer toggles and night mode.
 function drawToggles(){const C=map?pal():COLORS[night()?'night':'day'];$('layers').classList.toggle('photo',!!map&&photoOn());
-  $('layers').innerHTML=LAYERS.filter(l=>l.key!=='cwd'||CWD).map(l=>`<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i>${esc(l.label)}</button>`).join('')}
+  $('layers').innerHTML=LAYERS.filter(l=>l.key!=='cwd'||CWD).map((l,i,a)=>`${l.g&&l.g!==(a[i-1]||{}).g?`<p class="gp">${l.g}</p>`:''}<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i><span>${esc(l.name)}<small>${esc(l.d)}</small></span><u aria-hidden="true"></u></button>`).join('')}
 $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);if(!l)return;
   off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers2',JSON.stringify([...off]))}catch(e){}
   b.setAttribute('aria-pressed',!off.has(k));
@@ -59,14 +60,14 @@ $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);
   zoomHint();
   countEv('map-layer-'+l.key,'Map layer: '+l.label)});
-// Two switches, one setting: the moon button over the map (one tap, for the stand) and the row in the Layers sheet.
-function drawNight(){const n=night();for(const id of ['nightbtn','nightrow'])$(id).setAttribute('aria-checked',n);$('nightrow').textContent=n?'On':'Off'}
-// LY7: a restyle that throws takes the switch back (class, stored setting, both switches), logs and says so; counted only
+// The moon in the header: one tap, for the stand.
+function drawNight(){$('nightbtn').setAttribute('aria-checked',night())}
+// LY7: a restyle that throws takes the switch back (class, stored setting, the switch), logs and says so; counted only
 // once it worked.
 function toggleNight(){const n=!night(),set=v=>{document.documentElement.classList.toggle('night',v);try{localStorage.setItem('wiNight',v?'1':'0')}catch(e){}drawNight();drawToggles()};
   set(n);try{if(map)map.setStyle(style())}catch(x){console.warn('Night mode: map not restyled:',x);set(!n);
     try{if(map)map.setStyle(style())}catch(y){console.warn('Night mode: map not restored:',y)}say('Night mode couldn’t change the map right now; try again.');return}
   if(n)countEv('map-night','Map night mode on')}
-$('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
+$('nightbtn').addEventListener('click',toggleNight);
 drawToggles();drawNight();
 

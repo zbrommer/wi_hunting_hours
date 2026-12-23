@@ -29,16 +29,18 @@ const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...P
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
 // W5/W7 (cls mfl-open), filled from the build's merged mfla areas (one shape per tract, MFL1), plus the DNR's open MFL/FCL points (one drawn per tract, h hides the rest). DNR land includes BCPL (state trust) land.
 // The aerial photos are map styles (Satellite, Hybrid: LY6, satStyle), not a layer in this list: every switch here works the same over them.
+// label: the count's title and the name in the docs, never changed; name and d: what the Layers panel says (g: its group). d never says more than the
+// tap card does about who may hunt there.
 const LAYERS=[
- {key:'closed',label:'Closed / restricted',ids:['closed-fill']},
- {key:'dnr',label:'DNR land',ids:['dnr-fill','bcpl-fill']},
- {key:'cfl',label:'County forest',ids:['cfl-fill']},
- {key:'fed',label:'Federal',ids:['fed-fill']},
- {key:'vpa',label:'VPA / THAP',ids:['vpa-fill']},
- {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
- {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
- {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
- {key:'cwd',label:'CWD stations',ids:['cwd-pt']}];
+ {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land; some of it is closed or has its own rules',ids:['dnr-fill','bcpl-fill']},
+ {key:'cfl',label:'County forest',g:'Public land and open land',name:'County forest',d:'Each county has its own rules',ids:['cfl-fill']},
+ {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'National forests, refuges and more; federal rules apply',ids:['fed-fill']},
+ {key:'mfl',label:'MFL likely open',g:'Public land and open land',name:'MFL land, likely open',d:'Private forest on the DNR’s open list; on foot only',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
+ {key:'vpa',label:'VPA / THAP',g:'Public land and open land',name:'VPA and THAP land',d:'Private land in an access program; rules per property',ids:['vpa-fill']},
+ {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Refuges and areas with their own rules',ids:['closed-fill']},
+ {key:'parcel',label:'Property lines',g:'Limits and lines',name:'Property lines',d:'From county tax maps, up close; not a survey',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
+ {key:'dmu',label:'Deer units (DMU)',g:'Deer',name:'Deer units',d:'The DNR’s deer management units',ids:['dmu-line','dmu-label']},
+ {key:'cwd',label:'CWD stations',g:'Deer',name:'CWD stations',d:'Sampling kiosks and carcass drop-off',ids:['cwd-pt']}];
 // CWD sampling and carcass-disposal stations (card IN2): the DNR's station list, statewide, in the manifest's "cwd"
 // {v: 1, asof, s: [{t, x, y, n?, c?, h?, don?}]} (tools/map_data.py cwd_layer; privacy review 2026-12-05). Shown only
 // while the list is at most CWD_DAYS old by this device's date (else no layer, never a stale one; the build drops it

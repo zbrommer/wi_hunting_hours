@@ -121,7 +121,7 @@ function markOpen(why,acc){if(why!==null&&why!=='your location')folEnd(true);meM
 function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
   if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){if(map.isMoving())map.stop();VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
 // The place panPin eases into view is the phone's: "You are here", or a spot marked from GPS (its sheet, or just marked).
-const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot');
+const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot'||lastShow[2]===TYPED);
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
 // tile it is in is not asked for by that move either.
 function markShow(m,go){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
@@ -138,7 +138,7 @@ function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn
     `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`;if(!m.sent)ringSync(m)}
 $('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
   if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
-  if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}
+  if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location'||why===TYPED;markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:why==='your location'?acc:null});return}
   if(b&&b.dataset.mk==='copy'){markCopy(b);return}if(!b||!m)return;const k=b.dataset.mk;
   if(k==='go')goStart(m);else if(k==='name')nameSheet(m,b);else if(k==='kind')markSheet('kind',b,m);else if(k==='move')markMove(m);else if(k==='del')markRemove(m);else if(k==='again')markAgain(m)});
 async function markCopy(b){let ok=false;try{await navigator.clipboard.writeText($('mkll').textContent);ok=true}catch(e){
@@ -284,7 +284,7 @@ async function nameSave(){const m=NAMING&&markBy(NAMING.id);if(!m||MKBUSY)return
   catch(e){$('nameerr').textContent=notChanged(m,e)}finally{MKBUSY=false}}
 $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();nameSave()}});
 
-// ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
+// ---- the My spots panel: nearest first with a position, else the newest first ----
 const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one or share a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
 function marksList(){goCheck();bkList();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
@@ -300,6 +300,6 @@ function marksList(){goCheck();bkList();const box=$('mklist');box.textContent=''
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
 $('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
   if(e.target.closest('[data-mkread]')){marksLoad();return}const g=e.target.closest('button[data-go]'),t=g&&markBy(g.dataset.go);if(t){goStart(t);return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
-$('menubtn').addEventListener('click',()=>{marksList();liveBox()});
+$('spotsbtn').addEventListener('click',marksList);$('menubtn').addEventListener('click',liveBox);
 marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidden)marksLoad()});
 
