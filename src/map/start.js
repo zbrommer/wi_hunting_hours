@@ -22,7 +22,7 @@ async function start(){plainEnd();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
-  NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
+  NAPI.slow=!DB&&DBSLOW;NAPI.gone=false;NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
   // Names API memory rules (once per page): answers expire after an hour (checked every minute), are dropped after 10 min in
   // the background, and names on / off is re-checked when the tab comes back and every 30 min (kill switch in an open tab).
   if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}

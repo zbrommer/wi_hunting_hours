@@ -19266,6 +19266,14 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
    for(const [how,late] of Object.entries(LATE))for(const [what,m] of [['names off',{names_api:undefined}],['a new names run',{names_api:{v:1,run:'9000000009-1'}}],['a county switched off',{counties:man().counties.map(c=>({...c,api:undefined}))}]]){
     await saved();const d=await late();await napiSetup(man(m),d);const now=napiName(THREE);
     t('storage '+how+', '+what+': no old name now or at the next open offline',d===null&&!now&&!await offline()&&SECS.length===0&&SECST.size===0&&!LS.has('wiSecDead'))}
+   // The hunter is told once the areas are known to be gone: only when there were some, only after a slow open, until one is saved again.
+   const DARK=()=>openWith(never,never,{open:15}),slow=async()=>{NAPI.slow=true;await napiSetup(man(),await DARK());NAPI.slow=false};
+   await saved();await slow();t('a slow open: nothing said yet, as nothing is known',!NAPI.gone);await napiSetup(man(),'db');t('the next open: the areas were there and are gone, and that is said',NAPI.gone===true&&SECST.size===0&&!LS.has('wiSecDead'));
+   await secSave(2,T0.la,T0.lo);t('... until one is saved again',!NAPI.gone&&SECS.length===1);
+   LS.clear();SECST.clear();await slow();await napiSetup(man(),'db');t('a slow open with no areas saved: nothing is said',!NAPI.gone&&!LS.has('wiSecDead'));
+   await saved();LS.set('wiSecDead','1');await napiSetup(man(),'db');t('areas dead for another reason: not called slow',!NAPI.gone&&SECST.size===0);
+   await saved();LS.set('wiSecDead','1');await slow();await napiSetup(man(),'db');t('... also when a slow open follows',!NAPI.gone&&SECST.size===0);
+   await saved();await slow();GETFAIL=true;await napiSetup(man({fresh:false}),'db');GETFAIL=false;t('the areas can’t be counted: they still go',SECST.size===0&&SECS.length===0&&napiName(THREE)===null&&!NAPI.gone);
    LS.clear();SECST.clear()}
   // A refresh whose new copy can't be written (storage full): the old copy is dropped, never served again.
   LS.clear();SECST.clear();await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
@@ -19574,7 +19582,8 @@ NA5_MUTANTS = [
     ("dead areas never loaded", "||(dead!==true&&dead.includes(r.sec))||", "||"),
     ("write across off deleted", "if(NAPI.off||!NAPI.on||Object.keys(s.names).some(p=>!napiAsk(p))){", "if(false){"),
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
-    ("MP2: storage that came too late marks all dead", "if(!db){if(NAPI.fresh)secDead(true);return}", "if(!db)return;"),
+    ("MP2: storage that came too late marks all dead", "if(!db){if(NAPI.fresh)secDead(NAPI.slow?'slow':true);return}", "if(!db)return;"),
+    ("MP2: a slow open said without areas", "if(n)NAPI.gone=true;", "NAPI.gone=true;"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
     ("gps tile never asked", "if(NAPI.gh.has(fine?", "if(false&&NAPI.gh.has(fine?"),
@@ -28081,6 +28090,8 @@ reset();LS.set('wiMapSaved','["053"]');NEEDUP.add('053');OLDF.set('b1.pmtiles','
 t('Update with a Topo pack: a full save (map files counted, the map line) ('+last()+')',ok===true&&DEMS===1&&!NEEDUP.has('053')&&!OLDF.size&&FETCH.length===2
   &&SAY[0]==='Downloading the Jackson County map (0.0 MB): 0%'&&last()==='Jackson County map saved on this device (0.0 MB).');
 // The saved list and button (real drawSave): a county not up to date is marked and offered an update.
+{const L='This device was slow to open; save your owner name areas again.',on=(a)=>{Object.assign(NAPI,{on:true,off:false,gone:true,fips:new Set(),...a});drawSaveReal();const h=EL.saved.innerHTML;NAPI.on=false;NAPI.gone=false;return h.includes(L)};reset();
+ t('areas lost in a slow open: said where they were listed, never with names off',on({})&&!on({gone:false})&&!on({off:true})&&!on({on:false}))}
 reset();LS.set('wiMapSaved','["053"]');drawSaveReal();const h0=EL.save.hidden;NEEDUP.add('053');drawSaveReal();
 t('drawSave: not up to date = marked in the list, Update offered ('+EL.save.innerHTML+')',h0&&!EL.save.hidden&&EL.save.innerHTML==='<span>Update Jackson County offline<small>0.0 MB</small></span>'
   &&EL.saved.innerHTML.includes('Jackson County · 0.0 MB · not up to date'));
@@ -30804,7 +30815,8 @@ OFF1C_MUTANTS = {
     "MP2: said at once, before a try": ("if(LOSTN){LOSTS=true;lostDraw()}", "{LOSTS=true;lostDraw()}"),
     "MP2: asked without a signal": ("if(document.hidden||!onLine()){", "if(document.hidden){"),
     "MP2: it never stops": ("LOST_MAX=10,", "LOST_MAX=1e9,"),
-    "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;\n", ""),
+    "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!got.length)throw gave;\n", ""),
+    "MP2: a county whose lines failed isn't noticed": ("const part=!!gave&&k!=='base';", "const part=false;"),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
     "OFF1d: a stalled range fallback is waited for": ("try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
     "OFF1d: a stalled saved base copy is waited for": ("try{await inTime(pm);const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)", "try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)"),
@@ -30991,6 +31003,9 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);GEN++;{const F0=[...FAIL];FAIL.clear();await L.lostTile({url:`wi://base/1/1/1?g=${GEN}`}).catch(()=>{});F0.forEach(f=>FAIL.add(f))}WL.mmoveend({});T('MP2 tiles of an older map (a Save, Try again) are forgotten',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(400);const n3=REQ.bD;await sleep(60);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
    rs();{const ac=new AbortController();ac.abort();FAIL.add('bD');FAIL.add('bW');await L.lostTile({url:`wi://base/0/0/0?g=${GEN}`},ac).catch(()=>{});await sleep(25);T('MP2 a tile the map gave up on isn’t missing',B().hidden)}
+   // A long wait left over from tiles that came back, or from the map before Try again, never holds up the first new try.
+   for(const how of ['healed','a new map']){rs();L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(40);FAIL.clear();if(how==='healed')await one('ov');else rs();FR.length=0;L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(60);T('MP2 an old wait doesn’t hold up a new gap: '+how,FR.length>0)}
+   L.MS.splice(0,9,15,30,40);
    // Property lines: one county's file fails, the other's lines are drawn, and the tile is asked for again.
    const own=()=>{MAN.counties=[{...D,own:'wD',api:1},{...W,own:'wW',api:1}];MAN.files.wD=MAN.files.wW={sha256:'9'.repeat(64)}};
    rs();own();PACKS.set('wW',pack('wW'));FAIL.add('wD');e=await one('own');T('MP2 one county’s property lines can’t be read: the saved county’s are drawn',served(e));await sleep(25);T('... and the missing ones are asked for again and said',!B().hidden&&/^Part of the map didn/.test(B().textContent));

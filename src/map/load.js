@@ -436,7 +436,7 @@ function drawSave(){const rowTxt=(b,t,n)=>{b.innerHTML=`<span>${esc(t)}<small>${
   if(!sb.hidden)rowTxt(sb,'Save owner names here',`An area about ${secMi(SECN,ce.lat)} miles across`);
   const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
-      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secMi(q.n,la)} miles across</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}),NAPI.gone&&NAPI.on&&!NAPI.off?['<p class="svrow"><span>This device was slow to open; save your owner name areas again.</span></p>']:[]);
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
 // Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
 let SECN=4;const secMi=(n,lat)=>Math.round(n*24901*Math.cos(lat*Math.PI/180)/8192);
@@ -447,7 +447,7 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
   else{SECN=4;say(({ok:`Owner names for this area are saved on this device. They update when you’re online and are deleted if not updated for ${SECTION_DAYS} days.`,
     have:'Owner names for this area are already saved.',big:'Too many properties here to save owner names offline.',
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
-    off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
+    off:'Owner names are off right now.',nodb:DBSLOW?`Couldn’t save owner names: ${SLOWDB}.`:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
 // LY4c: one Save at a time (a second tap while one runs is told so; it would race the first's status lines).
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&SAVING){say('A save is already running.');return}

@@ -17,7 +17,7 @@ async function lostTile(p,ac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+
 function lostSeen(){if(!LOST.size||!map||!map.style)return [];
   const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],z=Math.floor(map.getZoom());
   return [...LOST.values()].filter(q=>{const s=map.getSource(q.k);return !!s&&q.z===Math.min(z,s.maxzoom)&&meets(tileBox(q.z,q.x,q.y),v)})}
-function lostDraw(){const b=$('lostbtn'),n=lostSeen().length;if(!n){LOSTS=false;LOSTN=0}
+function lostDraw(){const b=$('lostbtn'),n=lostSeen().length;if(!n){LOSTS=false;LOSTN=0;clearTimeout(LOSTT);LOSTT=0}
   const t=!n||!LOSTS?'':onLine()?'Part of the map didn’t load. Tap to try again.':'Part of the map isn’t here: no signal. It loads when the signal is back.';if(b.textContent!==t)b.textContent=t;b.hidden=!t}
 function lostDue(){if(!LOSTT&&!LOSTB&&LOSTN<LOST_MAX)LOSTT=setTimeout(()=>lostTry(),LOST_MS[Math.min(LOSTN,LOST_MS.length-1)])}
 async function lostTry(now){clearTimeout(LOSTT);LOSTT=0;if(LOSTB)return;if(now)LOSTN=0;const all=lostSeen();if(!all.length||LOSTN>=LOST_MAX){lostDraw();return}

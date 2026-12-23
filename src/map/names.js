@@ -44,7 +44,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
+const NAPI={slow:false,gone:false,gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
 // Label tiles never asked for this open (FT1, FT2): NAPI.gh holds the z14, z15 and z16 tile keys touched by the accuracy
 // circle of every position the phone gave (Here, each fix of the live dot, a mark) and of every opened spot marked from one.
 // Squares only, never the positions, so an hour of walking leaves a few keys and no track. A fix worse than 110 yd (HOLD_M)
@@ -163,8 +163,10 @@ async function napiGet(path,quiet,tap){const ac=typeof AbortController==='functi
 // One area whose delete failed (Remove, a sweep) goes on the same marker as a list of area ids ('1' = every area).
 const napiLog=c=>{try{console.warn('wi-names: '+c)}catch(e){}};
 const deadGet=()=>{try{const v=localStorage.getItem('wiSecDead');if(!v)return [];if(v==='1')return true;const a=JSON.parse(v);return Array.isArray(a)?a.filter(x=>typeof x==='string'):true}catch(e){return []}};
-const deadSet=v=>{try{if(v===true)localStorage.setItem('wiSecDead','1');else if(!v||!v.length)localStorage.removeItem('wiSecDead');else localStorage.setItem('wiSecDead',JSON.stringify(v))}catch(e){}};
-const secDead=v=>{if(v===undefined)return deadGet()===true;deadSet(v?true:[]);return v};
+const deadSet=v=>{try{if(v===true||v==='slow')localStorage.setItem('wiSecDead',v===true?'1':'2');else if(!v||!v.length)localStorage.removeItem('wiSecDead');else localStorage.setItem('wiSecDead',JSON.stringify(v))}catch(e){}};
+const secDead=v=>{if(v===undefined)return deadGet()===true;deadSet(v==='slow'?v:v?true:[]);return v};
+// '2': every area too, dead only because the phone's storage didn't open in time (NAPI.slow). The next open that can count them says so (NAPI.gone, drawSave).
+const deadSlow=()=>{try{return localStorage.getItem('wiSecDead')==='2'}catch(e){return false}};
 const secDeadAdd=sec=>{const d=deadGet();if(typeof sec==='string'&&d!==true&&!d.includes(sec))deadSet(d.concat(sec))};
 const secDeadDel=sec=>{const d=deadGet();if(d!==true&&d.includes(sec))deadSet(d.filter(x=>x!==sec))};
 async function secClear(db){for(let i=0;i<2&&db;i++)try{await stx(db,'readwrite',s=>s.clear());return true}catch(e){}return false}
@@ -329,7 +331,9 @@ async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.
 // Dead areas (wiSecDead) are never loaded; storage that can't be read or a delete that fails marks them dead.
 // No storage this open (MP2: openDb gave up on a slow one) while the manifest is fresh: the areas can be neither checked nor deleted, so all are marked dead.
 // Without that, names switched off or changed since would show again at the next open without a signal.
-async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){if(await secClear(db))secDead(false);return}if(!db){if(NAPI.fresh)secDead(true);return}let all=[];
+async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){let n=0;if(db&&deadSlow())try{n=(await stx(db,'readonly',q=>q.getAll())||[]).length}catch(e){}
+    if(await secClear(db)){secDead(false);if(n)NAPI.gone=true;}return}
+  if(!db){if(NAPI.fresh)secDead(NAPI.slow?'slow':true);return}let all=[];
   try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){napiLog('sections-unreadable');secDead(true);return}
   const dead=deadGet(),still=[];
   for(const r of all){const s=secParse(r);
@@ -355,7 +359,7 @@ function secRefreshAll(){return SECRF||(SECRF=(async()=>{if(!NAPI.on||NAPI.off||
 async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db||secDead())return 'nodb';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
   if(SECS.some(s=>s.sec===sec))return 'have';
   const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
-  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return NAPI.off?'off':'nodb';NAPI.ok.add(sec);return 'ok'}
+  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return NAPI.off?'off':'nodb';NAPI.ok.add(sec);NAPI.gone=false;return 'ok'}
 // Removing a county's saved map removes the saved areas that hold its parcels or meet its box.
 async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
   const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
