@@ -43,6 +43,9 @@ function townOff(){const p=pickedTown(),t=p&&townAt(p);return t?{line:zoneFor(t[
 function keptSay(kept){
   const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
   return kept>0&&Date.now()-kept>30*864e5?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:''}
+// The spot this phone keeps, as the hours page saved it: [region, zone, place, first]; first = none yet, so it is the example's.
+function keptSpot(){try{const z=localStorage.getItem('wiZone');if(/^[A-F]$/.test(z))return [localStorage.getItem('wiRegion')==='S'?'S':'N',z,localStorage.getItem('wiPlace')||'',false]}catch(e){}
+  return ['N','E','',true]}
 // What opens next beside what is open now: within 30 days, else only the next one, with any that open the same day.
 function nextUp(now,on,which=mine){const next=hereRows(now.iso,which).filter(r=>r.open>=now.iso&&!(r.status==='published'&&begun(r,now)));
   return on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next}

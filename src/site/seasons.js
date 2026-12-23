@@ -43,8 +43,7 @@ function note(rows){
 const plainRow=(name,small,at)=>`<li class="s"><div><b>${esc(name)}</b><i>${at}</i></div>${small.filter(Boolean).map(x=>`<div><span>${esc(x)}</span></div>`).join('')}</li>`;
 let was='';
 function show(){
-  region='N';zone='E';place='';first=true;
-  try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(s)){first=false;zone=s;if(r==='S')region='S';place=localStorage.getItem('wiPlace')||''}}catch(e){}
+  [region,zone,place,first]=keptSpot();
   const now=chi(),key=[now.iso,now.min,first,region,zone,place].join();if(key===was)return;was=key;
   const bow=bowLine(now),L=openList(now),on=L.flatMap(x=>x.rows),next=nextUp(now,on,every).filter((r,i)=>i<3||r.open===now.iso),
     exp=hereRows(now.iso,every).filter(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),notes=note([...on,...next,...exp]);

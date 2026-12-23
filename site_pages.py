@@ -353,16 +353,18 @@ SEASON_GROUPS = (("Deer", r"\bdeer\b"), ("Bear and elk", r"\b(bear|elk)\b"), ("T
 DNR_DATES = "https://dnr.wisconsin.gov/topic/hunt/dates.html"
 
 
+def season_table() -> list:
+    """The rows of data/season-dates.json for the hours page and /seasons/. A season with no closed time gets dates far away on both sides."""
+    return [r | {"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else r for r in geo("season-dates.json")]
+
+
 def season_list() -> list:
-    """The rows of data/season-dates.json for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose. A season with
-    no closed time gets dates far away on both sides."""
+    """season_table() for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose."""
     keep, out = ("label", "zone", "region", "kind", "open", "close", "status", "opens_9am", "closed_counties", "hours", "permit", "bow_hours"), []
-    for r in geo("season-dates.json"):
+    for r in season_table():
         g = [i for i, (_, x) in enumerate(SEASON_GROUPS) if re.search(x, r["season"], re.I)]
         if len(g) != 1:
             sys.exit(f"/seasons/: {r['season']!r} is in {len(g)} groups of SEASON_GROUPS, it must be in one")
-        if r.get("all_year"):
-            r = r | {"open": "2000-01-01", "close": "9999-12-31"}
         out.append({"season": r["season"].replace("Canada goose", "Goose"), "g": g[0]} | {k: r[k] for k in keep if k in r})
     return sorted(out, key=lambda r: (r["close"] > "9", r["open"], r["season"]))
 

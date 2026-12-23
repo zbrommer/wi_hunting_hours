@@ -323,10 +323,9 @@ def home_page(ctx: dict, live: list) -> str:
                                   f" (they matched the {ctx['charts'][-1]} charts to within a minute) and are marked “Estimated”.")
     t = t.replace("__EST__", json.dumps([str(y) for y in ctx["estimated"]]))
     t = t.replace("__DATA__", json.dumps(ctx["data"], separators=(",", ":")))
-    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields, and not the rows for the page What's open today (OPEN1).
-    seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-    seasons = [r for r in seasons if "only" not in r]
-    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields. Its lists leave out the rows with "only" (`mine`): they are for the number of seasons open on /seasons/ (OPEN1).
+    seasons = site_pages.season_table()
+    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am", "closed_counties", "hours", "only")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))

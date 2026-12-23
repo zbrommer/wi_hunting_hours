@@ -32,7 +32,8 @@ To add a page: write a function in `site_pages.py` that takes `ctx` and returns 
 - An animal with no set hours says "No set hours" and, while a row with `bow_hours` is open for the spot, "Bow or crossbow: 7:15 AM to 4:46 PM" ("deer hours" without a spot; "where archery deer is open" when only some units still have it). The rule, its source and its end: `docs/data-and-build.md`, The hours of each season.
 - From a week before a season's end it says "4 days left", "Last day tomorrow", "Last day today"; today counts until its hours are over. An `expected` row is never in the list: it stands under "Expected today, not yet published".
 - "Goose", not "Canada goose": every goose row covers all wild geese (NR 10.01(1)).
-- About 145 KB (54 KB on the wire), most of it the towns, zone lines and county shapes that tell a spot's zones. No page links to it yet but the other plain pages' footers; the hours page's link and the app screen come next. `check_open1`.
+- About 145 KB (54 KB on the wire), most of it the towns, zone lines and county shapes that tell a spot's zones. `check_open1`.
+- **The way there** (`allOpen()` in the template, `#allopen`): one row under In season, "All 13 open today", or "Season dates" when three or fewer are open; under the openers when nothing of the hunter's hunt is open. The number is `openList()` for the spot this phone keeps (`keptSpot()`), because that is the only spot `/seasons/` can read: an exact spot of this visit could give another one. No tap count.
 
 Tables on the plain pages: no rule may break a time or a word inside a cell (`overflow-wrap`, `word-break`; `check_zones_deer`). With large text AM and PM go under the time, and a table that is still too wide scrolls in its own box (`.sc`; on `/chart/`, whose headings stick to the top of the screen, `chart.js` gives a month the box, `.wide`, only when its table is too wide).
 

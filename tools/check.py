@@ -696,13 +696,14 @@ for _id, _chg, _want in (("crow", {"kind": "bird"}, "hours should be 'big'"), ("
                          ("fox", {"label": "Trapping too"}, "no trapping")):
     _got = season_rows([{k: v for k, v in {**_one[_id], **_chg}.items() if v is not None}])
     check(len(_got) == 1 and _want in _got[0], f"OPEN1: season_rows() on a bad row ({_want}): {_got}")
-page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
+_all = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
+page_seasons = [r for r in _all if "only" not in r]   # those its lists show (mine); the others count for the link to /seasons/ (check_open1)
 # The whole row, not just its name: the page filters by mode and shows close dates (S1a).
-_SF = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
-check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
-      == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
+_SF = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am", "closed_counties", "hours", "only")
+check(sorted(json.dumps(s, sort_keys=True) for s in _all)
+      == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in build.site_pages.season_table()),
       "the page's SEASONS differ from data/season-dates.json (build.py passes id, season, area, label, zone, region, kind, mode, open, close, "
-      "status and opens_9am); rebuild")
+      "status, opens_9am, closed_counties, hours and only); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
@@ -2353,6 +2354,26 @@ def open1_problems(node, page, sets, want):
     return out
 
 
+# The hours page's link beside /seasons/ itself: the same phone, the same moment.
+OPEN1_LINK_JS = r"""const {page}=require(process.argv[1]),{home,html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&bad.length<9)bad.push(n+': '+x)};
+const EX="window.T={go(k,at,g){hunt=g;kind=KINDS[g].data;[region,zone,place,first]=k?[k.wiRegion,k.wiZone,k.wiPlace,false]:['N','E','',true];spotPt=at;spotExact=!!at;const n=chi(),was=()=>JSON.stringify([region,zone,place,first,spotPt]),a=was();openers(n);allOpen(n);return a===was()}};";
+const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...o});p.code.forEach(c=>p.run(c));return p},h=open(home.replace("$('slow').remove();",m=>m+EX)),s=open(html),show=s.timers.find(x=>x[1]===30000)[0];
+const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0;
+for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])}
+ const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=+(/ (\d+) seasons? open/.exec(s.$('day').textContent)||[0,0])[1],a=h.$('allopen');seen.add(n>3);
+ t('the number',a.textContent===(n>3?`All ${n} open today`:'Season dates'),id+' '+a.textContent+' / '+s.$('day').textContent);t('the spot of this visit is left alone',same,id);
+ if(here)continue;   // a spot of this visit that isn't kept: the link counts for the kept one, the lists are for this one
+ const names=new Set(s.$('list').querySelectorAll('.s').map(l=>base(l.querySelector('b').textContent))),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
+ t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);t('its place',h.$(on.length?'onlist':'oplist').nextElementSibling===a,id)}
+t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
+// The app: files are named, our lettering stays on the website, nothing is counted or asked for.
+for(const [w,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]]){const app=w==='app',a=open(home,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}}),b=open(html,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});
+ t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^All \d+ open today$/.test(a.$('allopen').textContent)&&b.$('day').textContent.includes(' '+a.$('allopen').textContent.match(/\d+/)[0]+' seasons open at your spot'),b.$('day').textContent);
+ const L=b.root.querySelectorAll('a').map(x=>x.getAttribute('href')).filter(x=>!/^(https:|mailto:)/.test(x));t(w+': links back to the hours page',L.filter(x=>x==='../').length>=3,L);if(app)t('app: a link the app would answer with the hours page',L.every(x=>x==='../'||/\.html$/.test(x)),L);
+ t(w+': our lettering',b.doc.head.querySelectorAll('style').some(x=>x.textContent.includes('@font-face'))!==app);t(w+': counts',!b.counts.length,b.counts);t(w+': stored',[...b.store.keys()].join()==='wiZone,wiRegion,wiPlace',[...b.store.keys()])}
+process.stdout.write(JSON.stringify(bad),()=>process.exit(0))"""
+
+
 def check_open1():
     """OPEN1, /seasons/: the real page in Node at noon on every day from Sep 1, 2026 to the last chart's end, and by the minute at both ends of every season, at midnight and when the clocks change; without a
     spot and at spots of data/season-zones.json, whose zones the DNR's shapes give. Against the season table as read here: what is open, last days, hours from the charts, none for the animals
@@ -2510,6 +2531,18 @@ def check_open1():
     check(f"times are up to {far} minutes different" in t, f"/seasons/: the two areas' times differ by up to {far} minutes; the line for a town by the area line says another number")
     old, new_ = (beside(kept_(n), ("2026-12-20", *mad))[0][0] for n in (31, 29))
     check(old == ["Saved on this device Nov 19. Season dates may have changed since."] and new_ == [], f"/seasons/: an old kept copy says {old}, a newer one {new_}")
+    # The hours page's link, for spots as that page keeps them; an exact spot of this visit must not change the number.
+    kept = [None, *({"wiZone": z, "wiRegion": a, "wiPlace": p} for z, a, p in (("E", "N", "Eau Claire"), ("C", "S", "Madison"), ("D", "N", "Near Hamburg"), ("B", "S", ""), ("E", "S", "La Crosse")))]
+    marks = sorted({(d, m) for d in ("2026-10-17", "2026-10-31", "2026-11-21", "2026-12-16", "2026-12-23", "2027-01-03", "2027-01-31", "2027-02-28", "2027-03-24", "2027-04-17", "2027-06-02", "2027-10-20") for m in (0, 480, 545, 720, 1050, 1439)})
+    runs = [[utc(d, m, 0), k, [44.95, 90.0] if k and k["wiPlace"] == "Near Hamburg" and m != 720 else None, ("big", "bird", "turkey")[(i + j) % 3]] for i, (d, m) in enumerate(marks) for j, k in enumerate(kept)]
+    runs += [[*r[:3], "big", kept[1]] for r in runs if r[1] in (None, kept[2])]
+    def link(home):
+        r = subprocess.run([node, "-e", OPEN1_LINK_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": home, "html": t, "runs": runs}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+        return json.loads(r.stdout) if not r.returncode else [f"crashed: {r.stderr.strip()[-400:]}"]
+    said, *broken = par_map(link, [html, *(html.replace(o, n) if html.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
+                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("n>3?`All", "n>0?`All")))])
+    check(not said, f"the hours page's link to /seasons/: {said}")
+    check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # Broken copies, each on the days it is about.
     muts = (("open after its last day's hours", "&&(c==null||now.min<c)", "", " 23:59"), ("open before its first hours", "if(!begun(r,now))continue;", "", " 8:59"), ("an expected season called open", "if(r.status==='published'&&", "if(", "2027-10-"),
             ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("a season with other hours that doesn't say so", "return t===usual?'':t}", "return ''}", "2026-10-20"), ("a 9 AM opener that doesn't say so", "return t===usual?'':t}", "return t===usual||r.kind==='big'?'':t}", "2026-10-17 9:00"),
@@ -2517,7 +2550,7 @@ def check_open1():
             ("the hours line without its exceptions", "<small>Unless a season shows its own</small>", "", "2026-12-20"), ("a bow line only from the archery opener", "r.bow_hours&&r.open", "r.bow_hours&&r.id!=='bear-2027'&&r.season!=='Bear'&&r.open", "2027-09-1"), ("no bow line", "rows[0].hours==='none'&&bow?", "false?", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
             ("a bow line for every unit after Jan 3", "' where archery deer is open'", "''", "2027-01-20"), ("the bow line only for a sure unit", "r=>every(r)&&r.bow_hours&&", "r=>every(r)&&r.bow_hours&&!r.zone&&", "2027-01-20"), ("birds with deer hours", "[o,c-20]", "[o,c]", "2026-10-20"),
             ("partridge in a closed county", "if(r.closed_counties&&", "if(false&&", "Clark"), ("a zone that isn't here", "if(!hit.length)continue;", "", "2026-12-20"), ("a 9 AM opener from first light", "r.nine.length===r.label.length?540:h[0]", "h[0]", "2026-10-17"),
-            ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "if(r==='S')region='S';", "", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))
+            ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "localStorage.getItem('wiRegion')==='S'?'S':'N'", "'N'", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))
     def broken(m):
         on_ = [k for k, s in enumerate(sets) if m[3] in s[1]]
         return open1_problems(node, t.replace(m[1], m[2]), [sets[k] for k in on_], [wants[k] for k in on_]) if m[1] in t else ["crashed: not in the page"]

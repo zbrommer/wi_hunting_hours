@@ -224,6 +224,7 @@ __SITE_HEADER__<main>
 <div class="mn">
 <section id="opener" aria-labelledby="onh" hidden>
   <h2 id="onh"></h2><p class="exs" hidden></p><ul class="rows" id="onlist"></ul>
+  <a class="r" id="allopen" href="seasons/"><span>Season dates</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
   <p class="zn" id="znote" hidden></p>
   <p class="zn" id="oldnote" hidden></p>
@@ -713,7 +714,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);oldNote();calDraw(now);
+  openers(now);allOpen(now);oldNote();calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -744,7 +745,7 @@ function turkeyNote(iso,c){
 // "Opens next", under "In season": the next 3 openers (today or later) for this hunt type, counted in days (Chicago date).
 // Pheasant, quail, partridge and Southern rabbit openers start at 9:00 AM, not legal light. Hidden when none are left in the table.
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
+const mine=r=>!r.only&&(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
 __SEASONS_JS__
 // In both lists a row names its units or zone under the season, before the date at its end (OU1d).
 // The openers under it: 3, or 2 beside 3 or more open seasons so the card stays short, and beside any only those within 30 days (else
@@ -765,6 +766,14 @@ function openers(now){
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
 }
+// The way to /seasons/, under what is open for this hunt: how many seasons that page has open now, every hunt counted. That page only knows the
+// spot this phone keeps ("Near Wausau"), so the number is for that one, never for the exact spot of this visit. Three or fewer are no list to
+// promise: then it leads to the dates. With nothing of this hunt open it stands under the openers.
+function allOpen(now){
+  const was=[region,zone,place,first,spotPt,hid];let n;
+  try{[region,zone,place,first]=keptSpot();spotPt=null;n=openList(now).length}finally{[region,zone,place,first,spotPt,hid]=was}
+  $('allopen').querySelector('span').textContent=n>3?`All ${n} open today`:'Season dates';
+  const at=$($('onlist').innerHTML?'onlist':'oplist');if(at.nextElementSibling!==$('allopen'))at.after($('allopen'))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old its season dates are.
 function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
 // IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
