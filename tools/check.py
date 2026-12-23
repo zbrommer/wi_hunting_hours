@@ -2409,7 +2409,14 @@ def _tar_ok(v):  # plain x.y.z >= 8.0.2; a prerelease ("8.0.2-rc.1") is below it
 _tars = [v.get("version", "") for k, v in lock.get("packages", {}).items() if k == "node_modules/tar" or k.endswith("/node_modules/tar")]
 check(_tars and all(_tar_ok(t) for t in _tars) and _tar_ok(re.sub(r"^\^", "", pkg.get("overrides", {}).get("tar", ""))),
       "app/package.json must keep overrides tar ^8.0.2+ and every tar in app/package-lock.json must be >= 8.0.2 (S18)")
-# tar 8 needs Node >= 22: the workflows that npm ci / lock the app must set it up.
+# DX42: the same for plist < 5.0.1 (via @capacitor/cli, native-run and simple-plist; Dependabot alert 20).
+def _plist_ok(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v or "")
+    return bool(m) and tuple(map(int, m.groups())) >= (5, 0, 1)
+_plists = [v.get("version", "") for k, v in lock.get("packages", {}).items() if k == "node_modules/plist" or k.endswith("/node_modules/plist")]
+check(_plists and all(_plist_ok(p) for p in _plists) and _plist_ok(re.sub(r"^\^", "", pkg.get("overrides", {}).get("plist", ""))),
+      "app/package.json must keep overrides plist ^5.0.1+ and every plist in app/package-lock.json must be >= 5.0.1 (DX42)")
+# tar 8 needs Node >= 22 (and plist 5 is an ES module, which the CLI's require() loads from Node 22.12): the workflows that npm ci / lock the app must set it up.
 for _wf in ("ios.yml", "widget-preview.yml", "npm-lock.yml"):
     _nv = re.findall(r"node-version:\s*['\"]?(\d+)", (ROOT / ".github" / "workflows" / _wf).read_text(encoding="utf-8"))
     check(_nv and all(int(n) >= 22 for n in _nv), f"{_wf}: node-version must be 22 or newer (tar 8 in app/ needs it)")
