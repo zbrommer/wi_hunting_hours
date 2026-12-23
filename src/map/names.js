@@ -327,7 +327,9 @@ async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.
 // At open: delete every saved area that's expired, malformed, holds a county whose names are off, or all of them when the
 // API path is off; keep the rest in SECS.
 // Dead areas (wiSecDead) are never loaded; storage that can't be read or a delete that fails marks them dead.
-async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){if(await secClear(db))secDead(false);return}if(!db)return;let all=[];
+// No storage this open (MP2: openDb gave up on a slow one) while the manifest is fresh: the areas can be neither checked nor deleted, so all are marked dead.
+// Without that, names switched off or changed since would show again at the next open without a signal.
+async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){if(await secClear(db))secDead(false);return}if(!db){if(NAPI.fresh)secDead(true);return}let all=[];
   try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){napiLog('sections-unreadable');secDead(true);return}
   const dead=deadGet(),still=[];
   for(const r of all){const s=secParse(r);
