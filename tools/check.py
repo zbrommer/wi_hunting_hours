@@ -29084,7 +29084,7 @@ def check_mw2():
     if not (node and m):
         return
     mf = re.search(r"^async function manifest\(db\)\{.*?^\}$", mp_src, re.S | re.M)
-    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\nlet DBSLOW=false;const DATA='/d/',slowDb=()=>false;\n" + (mf.group(0) if mf else "") + r"""
+    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\n" + re.search(r"^const inShell=.*$", mp_src, re.M).group(0) + "\nlet DBSLOW=false;const DATA='/d/',slowDb=()=>false;\n" + (mf.group(0) if mf else "") + r"""
 const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
   L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
   b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
@@ -29144,7 +29144,7 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "full storage makes every visit the first": (".catch(()=>{FIRST=false})", ".catch(()=>{})"),
                "storage that fails is a first visit": ("FIRST=n===0},()=>{}", "FIRST=n===0},()=>{FIRST=true}"),
                "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
-               "the iPhone app gets an address per piece": ("||location.protocol==='capacitor:'", ""),
+               "the iPhone app gets an address per piece": ("||inShell()", ""),
                "headers wait too": ("&&n>16384", ""),
                "photos wait too": ("part==='land'&&", "part!=='base'&&"),
                "the wait ends at the base map's header": ("for(const k of ['getHeader','getZxy'])", "for(const k of ['getHeader'])"),
