@@ -427,9 +427,14 @@ function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
+  const uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
+    // The closed or restricted areas alone, strictest first and outlined, over the one line (tail) that is all there is to say about the land; '' = none here.
+    closedOnly=(q,tail)=>{const z=czOrder(q.filter(x=>closedState(x)));highlight(z.length?{closed:z[0].name}:{});return z.length?'<h3>Land</h3><div class="land">'+z.map(x=>closedCard(x)).join('')+'</div>'+tail:''};
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
-    highlight({});return outsideHtml(cn)}
+    // A refuge can reach over water past every county's outline (Green Bay): its card comes first. With its tile still on the way, drawn once more (LANDC).
+    let z='';if(map.getZoom()>=PZ){if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),`<p class="warn">${outsideTxt(cn)}</p><p class="sub">${PAL}</p>`)}
+    if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
   if(map.getZoom()<PZ){highlight({});return closer}
   // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
@@ -441,16 +446,14 @@ function landHtml(lat,lng){
   const mr=mflPx(lat);
   const got=landHits(lat,lng),
     pts=map.queryRenderedFeatures([[p.x-mr,p.y-mr],[p.x+mr,p.y+mr]],{layers:['hit-mfl']}),
-    uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below is said unless this county's land tile for the spot was read.
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
     if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
-    // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
+    // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
     // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
-    if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];highlight(z.length?{closed:z[0].name}:{});
-      return z.length?'<h3>Land</h3><div class="land">'+z.map(q=>closedCard(q)).join('')+'</div>'+closer.replace(/^.*?class="sub"/,'<p class="warn"'):ovLoaded()?closer:noDataHtml(cn,'wait')}}
+    if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(ok?by('closed'):[],closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}

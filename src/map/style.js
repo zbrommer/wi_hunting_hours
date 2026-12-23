@@ -102,7 +102,8 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
 // name merged into one shape, so a farm isn't a 40-acre grid. With them, the property lines are the ownership lines from
 // PZ and the tax parcels show only faintly from TAXZ; taps still read the tax parcel (owner, removal link).
 // Owner labels: one per ownership shape with room (the build's group_labels; tile / zoom copies within LBLD dropped) from OWNZ, text looked up in the verified names file (ownLabels).
-const PZ=10,TAXZ=15,OWNZ=13;
+// LOTZ: from here every parcel is in the tiles; below it the build may leave small lots out (tools/map_data.py LOW_KEEP), so no parcel there says nothing.
+const PZ=10,TAXZ=15,OWNZ=13,LOTZ=13;
 // Tap queries use invisible, always-on "hit" layers, so a spot's land, deer unit and parcel show whatever layers are switched on.
 const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu','hit-grant'];
 // Highlight outline of the tapped parcel / property: [source-layer, tile property, value or null].
