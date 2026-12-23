@@ -28853,7 +28853,7 @@ timed(check_cz3)
 def check_mw2():
     """MW2: every piece read of a map file has its own address, and the vendored library still sees one file: a small real archive read through streamed()
     against a fake server, whole, then after the file changed under it."""
-    m = re.search(r"^function streamed\(url\)\{.*?return pm\}$", mp_src, re.S | re.M)
+    m = re.search(r"^const partOf=.*?^function streamed\(url,part\)\{.*?return pm\}$", mp_src, re.S | re.M)
     check(bool(m) and mp_src.count("new pmtiles.PMTiles(DATA") == 0 and mp_src.count("new pmtiles.PMTiles(LYR") == 0
           and all(s in mp_src for s in ("streamed(DATA+f+'?v='", "streamed(LYR+f)", "streamed(LYR+DEM.file)")),
           "MW2: the map, photo and height files are all opened through streamed()")
@@ -28874,14 +28874,29 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   o['a changed file: read past the browser cache']=REQ.length>=3&&REQ.slice(1).every(r=>r[2]==='reload');
   const ac=new AbortController();SIG=null;await pm.source.getBytes(0,4,ac.signal);o['an abort reaches the request']=SIG===ac.signal;
   REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
-  console.log(JSON.stringify(o))})();"""
+  o['base first: which files wait']=['base-025-a.pmtiles','low-base-a.pmtiles','low-ov-a.pmtiles','overlays-025-a.pmtiles','own-025-a.pmtiles'].map(partOf).join()==='base,base,,land,land';
+  // Base first: a big land piece waits for the base tile in flight, a header and a photo never; at most BASE_MS; then never again.
+  const T=ms=>new Promise(r=>setTimeout(r,ms)),B=streamed('/base-1.pmtiles','base'),L=streamed('/ov-1.pmtiles','land'),PH=streamed('/ph.pmtiles'),f0=globalThis.fetch,seen=u=>REQ.some(r=>r[0].startsWith(u));let open;
+  globalThis.fetch=async(u,o)=>{const r=await f0(u,o);if(u.startsWith('/base'))await new Promise(k=>open=k);return r};
+  REQ=[];const b=get(B),l1=L.source.getBytes(0,16384),l2=L.source.getBytes(200,16385),p1=PH.source.getBytes(300,16385);await T(20);
+  o['base first: only the big land piece waits']=seen('/ov-1.pmtiles?r=0-')&&seen('/ph')&&!seen('/ov-1.pmtiles?r=200-');
+  open();await T(30);o['base first: still waiting between the base header and its tile']=!seen('/ov-1.pmtiles?r=200-');open();await b;await l2;await T(5);
+  o['base first: the land piece goes once the base tile is in']=seen('/ov-1.pmtiles?r=200-');
+  const B2=streamed('/base-2.pmtiles','base');get(B2);await T(5);REQ=[];await L.source.getBytes(400,16385);o['base first: the first screen only']=seen('/ov-1.pmtiles?r=400-');
+  console.log(JSON.stringify(o));process.exit(0)})();"""
+    late = js[:js.index("(async()=>{const o={}")] + r'''globalThis.fetch=()=>new Promise(()=>{});let N=0;const F=pmtiles.FetchSource.prototype;F.getBytes=async function(){N++;if(this.url.startsWith('/base'))return new Promise(()=>{})};
+(async()=>{const o={};streamed('/base-1.pmtiles','base').getZxy(0,0,0).catch(()=>{});const t=Date.now();await streamed('/own-1.pmtiles','land').source.getBytes(9,20000);const w=Date.now()-t;
+  o['base first: a stalled base map holds the land for BASE_MS at most']=w>=50&&w<1500;console.log(JSON.stringify(o));process.exit(0)})();'''.replace("\\'", "'")
+    late = late.replace("BASE_MS=3000", "BASE_MS=60")
     cases = [js] + [js.replace(a, b) for a, b in MW2_MUTANTS.values()]
     check(all(js.count(a) == 1 for a, _ in MW2_MUTANTS.values()), "MW2: a mutant's text is gone from streamed()")
     red = []
     for rc, so, se in node_many(node, cases):
         got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
-        red.append([k for k, v in got.items() if not v] if len(got) >= 7 or rc else ["fewer than 7 cases"])
+        red.append([k for k, v in got.items() if not v] if len(got) >= 12 or rc else ["fewer than 12 cases"])
     check(not red[0], f"MW2: {red[0]}")
+    ((rc, so, se),) = node_many(node, [late])
+    check("BASE_MS=60" in late and rc == 0 and '":true}' in so, f"MW2: a stalled base map holds the land back: {so[-200:]} {(se or '')[-300:]}")
     check(all(red[1:]), f"MW2: a broken streamed() passes: {[k for k, r in zip(MW2_MUTANTS, red[1:]) if not r]}")
 
 
@@ -28889,6 +28904,11 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "a changed file isn't remembered": ("if(p.mustReload)s.mustReload=true;", ""),
                "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
                "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
+               "the land doesn't wait": ("part==='land'&&BASEN&&n>16384", "false"),
+               "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
+               "headers wait too": ("&&n>16384", ""),
+               "photos wait too": ("part==='land'&&", "part!=='base'&&"),
+               "the wait ends at the base map's header": ("for(const k of ['getHeader','getZxy'])", "for(const k of ['getHeader'])"),
                "the abort isn't passed on": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,undefined,tag)")}
 
 

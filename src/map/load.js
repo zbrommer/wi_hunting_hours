@@ -132,9 +132,18 @@ const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date 
 // MW2: a file read piece by piece from our server. Each piece has an address of its own (&r=<start>-<length>; the server ignores it): Chrome lets only one
 // request at a time through to one address, so 12 pieces of one file took 7.2 s on a slow line and 1.8 s this way (qa, Dec 23). The library still sees one
 // file (getKey, and one ETag for all its pieces); once the file has changed under it (mustReload), every piece is read past the browser's cache.
-function streamed(url){const pm=new pmtiles.PMTiles(url),s=pm.source;if(s&&s.getBytes)s.getBytes=(at,n,sig,tag)=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n);
-    p.mustReload=s.mustReload;return p.getBytes(at,n,sig,tag).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};return pm}
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
+// The base map first, on the first screen only: with every piece in parallel it shared the line with the bigger land tiles and showed 2 s later. So a county's
+// land and ownership pieces over 16 KB (never a file's header) wait until the base tiles asked for are in (baseUp), BASE_MS at most; once that is over, for good.
+// part: 'base', 'land' (these wait) or nothing (photos, heights and the statewide low-zoom land file, whose read has a time limit of its own, LOW_MS: never held).
+const partOf=f=>/^(low-)?base-/.test(f)?'base':/^low-/.test(f)?'':'land';
+let BASEN=0,baseGo;const BASE_MS=3000,baseUp=new Promise(r=>baseGo=r);
+function baseHold(pm){for(const k of ['getHeader','getZxy']){const f=pm[k].bind(pm);pm[k]=(...a)=>{if(!BASEN++)setTimeout(baseGo,BASE_MS);
+    const p=f(...a),d=()=>setTimeout(()=>{if(!--BASEN)baseGo()},0);p.then(d,d);return p}}}
+function streamed(url,part){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s||!s.getBytes)return pm;if(part==='base')baseHold(pm);
+  s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n);
+    p.mustReload=s.mustReload;return p.getBytes(at,n,sig,tag).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
+    return part==='land'&&BASEN&&n>16384?baseUp.then(go):go()};return pm}
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),partOf(f)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
 let PROBEWHY='';

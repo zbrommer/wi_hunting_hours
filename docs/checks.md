@@ -46,7 +46,7 @@ Read this when you add or change a check, when check.py fails and you need to kn
 
 ## Pieces of a map file (MW2)
 
-`check_mw2()`: `streamed()` with the vendored pmtiles library, a tiny real archive and a fake server: one address per piece, one file to the library, a file that changes under it is read again past the browser's cache, an abort reaches the request; `MW2_MUTANTS` must each turn a case red.
+`check_mw2()`: `streamed()` with the vendored pmtiles library, a tiny real archive and a fake server: one address per piece, one file to the library, a file that changes under it is read again past the browser's cache, an abort reaches the request; the base map goes first on the first screen, 3 s at most; `MW2_MUTANTS` must each turn a case red.
 
 ## Owner label rows per connected piece (OL6)
 
