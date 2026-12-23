@@ -103,6 +103,7 @@ LAYERS = [
 DNR_CACHE_VERSION = 4
 LAYER_REV = {}
 DNR_MAX_AGE_DAYS = 30
+DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_base): Dec 1 to Jan 31 is 61 days
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). A
 # layer that fails keeps the cached copy, whose date is the county's as-of date. Each with two statewide shape counts
@@ -3409,22 +3410,47 @@ def dnr_layers(cfg, cache):
     return asof, files
 
 
+def dnr_copy(d, days):
+    """A DNR copy's folder: (date read, {layer: file}) of the layers still current (LAYER_REV), or None if there is none, it
+    has another format or it is more than `days` old."""
+    if not (d / "meta.json").exists():
+        return None
+    m = json.loads((d / "meta.json").read_text())
+    if m.get("v") != DNR_CACHE_VERSION or (dt.date.today() - dt.date.fromisoformat(m["fetched"])).days > days:
+        return None
+    rev = m.get("rev", {})
+    return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"] if n in {x[0] for x in LAYERS} and rev.get(n, 0) == LAYER_REV.get(n, 0)}
+
+
 def dnr_base(cfg, cache):
+    """The county's DNR layers: (date read, {layer: file}, layers read in this run), see dnr_read. The first build of a
+    month has no copy under its key, and about one GitHub machine in nine can't reach the DNR's map server at all (Dec 23
+    2026), which cost those counties their build. If the workflow put last month's copy in dnr-old (never in the cached
+    folder: GitHub would save it under this month's key for good), it is used when the fresh read fails, with its own date."""
+    old = cache / "dnr-old" / cfg["fips"]
+    try:
+        return dnr_read(cfg, cache)
+    except Exception as e:   # noqa: BLE001
+        asof, files = dnr_copy(old, DNR_OLD_DAYS) or (None, {})
+        if not all(x[0] in files or x[0] in JOIN for x in LAYERS):   # none, too old, or a changed layer isn't in it
+            raise
+        print(f"::warning::map data: couldn't read the DNR layers ({where(e)}); using last month's copy from {asof}")
+        return asof, files, set()
+
+
+def dnr_read(cfg, cache):
     """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, layers read in this
     run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
     copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
     appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy."""
     d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
-    meta, today = d / "meta.json", dt.date.today()
-    names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), today.isoformat(), {}, {}
-    if meta.exists():
-        m = json.loads(meta.read_text())
-        if m.get("v") == DNR_CACHE_VERSION and (today - dt.date.fromisoformat(m["fetched"])).days <= DNR_MAX_AGE_DAYS:
-            asof, rev = m["fetched"], m.get("rev", {})
-            files = {n: d / f"{n}.geojson" for n in m["layers"] if n in names and rev.get(n, 0) == LAYER_REV.get(n, 0)}
-            print(f"DNR layers: cached copy from {asof}")
-            if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
-                return asof, files, set()
+    names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), dt.date.today().isoformat(), {}, {}
+    copy = dnr_copy(d, DNR_MAX_AGE_DAYS)
+    if copy:
+        asof, files = copy
+        print(f"DNR layers: cached copy from {asof}")
+        if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
+            return asof, files, set()
     whole = not files
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)

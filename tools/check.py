@@ -8203,6 +8203,15 @@ def check_mbc1b_matrix():
           "map-data.yml (mbC1b): county matrix from data/map-counties.json, per-county caches keyed on the county's own "
           "FIPS + bbox (e45: never the whole county list, so a new batch doesn't empty them), a county job never fails the "
           "run, no names file in a fragment while names are off, the assemble job always runs")
+    # A restored copy under any other key than the county's own for this month must be last month's, for the same county, box
+    # and format, and the very next step moves it out of the cached folder, or GitHub saves the old copy as this month's.
+    ck = "map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.%s }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}\n"
+    mv = ("      - if: steps.dnrcopy.outputs.cache-hit != 'true'\n"
+          '        run: if [ -d "$RUNNER_TEMP/map-cache/dnr" ]; then mv "$RUNNER_TEMP/map-cache/dnr" "$RUNNER_TEMP/map-cache/dnr-old"; fi\n')
+    check("restore-keys" not in y or y.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in jj["county"]
+          and "- id: dnrcopy\n" in jj["county"]
+          and 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"' in jj["county"],
+          "map-data.yml: the only fallback cache is last month's DNR copy of the same county, moved out of the cached folder at once")
 
 
 def check_mbc1b_s3_fragments():
@@ -23080,6 +23089,36 @@ def check_la2():
             check(False, "DNR1: a copy that is too old must not be used")
         except OSError:
             pass
+        # The first build of a month: last month's copy (in dnr-old) is used only when the fresh read fails, and is never put in
+        # the folder GitHub saves under the new month's key.
+        down.clear()
+        for case, age, gone, rev, want in (
+                ("a fresh read works", 40, (), {}, "fresh"), ("nothing answers", 40, url.values(), {}, "old"),
+                ("the read stops halfway", 61, (base[-1],), {}, "old"), ("a changed layer isn't in the old copy", 40, url.values(), {"cfl": 1}, "fail"),
+                ("the old copy is too old", m.DNR_OLD_DAYS + 1, url.values(), {}, "fail"), ("no old copy at all", None, url.values(), {}, "fail")):
+            shutil.rmtree(tmp)
+            tmp.mkdir()
+            down.clear()
+            m.LAYER_REV, src["cfl"] = {}, {"FR_PROP_NAME": "Old name"}
+            had = names(county()[1])
+            if age is None:
+                shutil.rmtree(tmp / "dnr")
+            else:
+                meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(age))), encoding="utf-8")
+                (tmp / "dnr").replace(tmp / "dnr-old")
+            m.LAYER_REV, src["cfl"] = rev, {"FR_PROP_NAME": "New name"}
+            down.update(gone)
+            try:
+                a, f, lg = county()
+                got = "fresh" if a == ago(0) and f["cfl"] == [{"name": "New name"}] else "old" if a == ago(age) and f["cfl"] == [
+                    {"name": "Old name"}] and names(f) == had and "using last month's copy" in lg else f"{a} {f['cfl']} {lg}"
+            except OSError:
+                got = "fail"
+            check(got == want and (tmp / "dnr").exists() == (want == "fresh"),
+                  f"last month's DNR copy: {case}: {got}, wanted {want}; the saved folder exists: {(tmp / 'dnr').exists()}")
+        m.LAYER_REV = {}
+        down.clear()
+        county()
         # A first read that stops halfway leaves no folder: GitHub would save it under the month's key and never replace it.
         shutil.rmtree(tmp / "dnr")
         down.clear()
