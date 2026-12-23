@@ -564,15 +564,21 @@ if teal:
 
 # Season openers (data/season-dates.json): ISO dates, open <= close, known status/kind, a source for every record,
 # 9 a.m. openers flagged, and the page carries exactly these openers (it never shows a date that isn't in the table).
-SEASONS = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-check(isinstance(SEASONS, list) and SEASONS, "data/season-dates.json must be a non-empty list")
-for r in SEASONS:
+# SEASONS = the hours page's rows; the others (`only`) are for the page What's open today (OPEN1).
+ALL_SEASONS = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
+check(isinstance(ALL_SEASONS, list) and ALL_SEASONS, "data/season-dates.json must be a non-empty list")
+SEASONS = [r for r in ALL_SEASONS if "only" not in r]
+for r in ALL_SEASONS:
     name = f"season-dates {r.get('season')!r} ({r.get('area')}, {r.get('open')})"
     try:
+        if r.get("all_year") is True and not {"open", "close"} & set(r):
+            raise StopIteration
         o, cl = dt.date.fromisoformat(r["open"]), dt.date.fromisoformat(r["close"])
         check(o <= cl and len(r["open"]) == len(r["close"]) == 10, f"{name}: open {r['open']} after close {r['close']} or not YYYY-MM-DD")
     except (KeyError, TypeError, ValueError):
         check(False, f"{name}: open/close missing or not ISO dates")
+    except StopIteration:
+        pass
     check(r.get("status") in ("published", "expected"), f"{name}: status {r.get('status')!r} not published/expected")
     check(r.get("kind") in ("big", "bird"), f"{name}: kind {r.get('kind')!r} not big/bird")
     check(str(r.get("source_url", "")).startswith("https://"), f"{name}: no source_url")
@@ -629,6 +635,54 @@ for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"),
                   ({"season": "Duck", "kind": "bird", "mode": "teal"}, "or left out"), ({"season": "Turkey", "kind": "big"}, "must say")):
     _got = turkey_rows([_r])
     check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
+# OPEN1: which hours each animal has, from NR 10.06 and the DNR's regulations 2026-27 (pages 5, 20, 29 to 31; docs/data-and-build.md, the hours of each season).
+# "big" = 30 min before sunrise to 20 min after sunset, "bird" = to sunset, "none" = no set hours. A season that isn't here needs its source first.
+HOURS_OF = {
+    "big": r"(Archery and crossbow deer|Gun deer|Muzzleloader deer|Youth deer hunt|December 4-day antlerless-only deer hunt|Antlerless-only holiday deer hunt)( \((extended|metro)\))?"
+           r"|Fall turkey|Pheasant|Ruffed grouse|Hungarian partridge|Crow|Gray and fox squirrel|Cottontail rabbit|Bobcat",
+    "bird": r"Spring turkey (youth hunt|Period [A-F])|Duck \(and coot\)|Canada goose",
+    "none": r"Coyote|Red and gray fox|Raccoon|Opossum, porcupine, skunk, weasel and woodchuck"}
+
+
+def season_rows(rows):
+    """OPEN1: what is wrong with the hours, permits and places of the season rows, as a list of messages."""
+    bad, ids = [], [r.get("id") for r in rows]
+    if len(set(ids)) != len(ids) or not all(re.fullmatch(r"[a-z-]+(-20\d\d(-\d)?)?", i or "") for i in ids):
+        bad.append("two rows with one id, or an id that isn't like crow-2026")
+    for r in rows:
+        s, none = str(r.get("season", "")), r.get("hours") == "none"
+        rule = [k for k, v in HOURS_OF.items() if re.fullmatch(v, s)]
+        name = f"season-dates {s!r} ({r.get('id')})"
+        if len(rule) != 1:
+            bad.append(f"{name}: not in HOURS_OF; read which hours it has in the DNR's regulations first")
+        elif rule[0] != ("none" if none else r.get("kind")) or r.get("hours") not in (None, "none"):
+            bad.append(f"{name}: its hours should be {rule[0]!r}")
+        if none != str(r.get("hours_url", "")).startswith("https://dnr.wisconsin.gov/"):
+            bad.append(f"{name}: hours_url (a DNR page) goes with hours none, and only there")
+        if bool(re.match(r"Bobcat|Spring turkey", s)) != (r.get("permit") is True):
+            bad.append(f"{name}: permit is for bobcat and spring turkey")
+        if (r.get("closed_counties") == ["Clark", "Marathon", "Taylor"]) != (s == "Hungarian partridge"):
+            bad.append(f"{name}: closed_counties is for partridge: Clark, Marathon and Taylor")
+        if ("all_year" in r) != bool(re.match(r"Coyote|Opossum", s)):
+            bad.append(f"{name}: all_year is for coyote and the unprotected mammals")
+        if r.get("only") not in (None, "open") or "only" in r and r.get("status") != "published":
+            bad.append(f"{name}: only is \"open\" or left out, and its row is published")
+        if not re.match(r"https://(dnr|docs\.legis)\.wisconsin\.gov/", str(r.get("source_url", ""))):
+            bad.append(f"{name}: its source isn't the DNR or the state's rules")
+        if re.search(r"trap", s + str(r.get("label")), re.I):
+            bad.append(f"{name}: hunting only, no trapping")
+    return bad
+
+
+for _m in season_rows(ALL_SEASONS):
+    check(False, _m)
+_one = {r["id"]: r for r in ALL_SEASONS}
+for _id, _chg, _want in (("crow-2026", {"kind": "bird"}, "hours should be 'big'"), ("coyote", {"hours": None, "hours_url": None}, "hours should be 'none'"), ("bobcat-2026", {"hours": "none", "hours_url": "https://dnr.wisconsin.gov/x"}, "hours should be 'big'"),
+                         ("canada-goose-north-2026", {"kind": "big"}, "hours should be 'bird'"), ("fox-2026", {"hours_url": None}, "hours_url"), ("bobcat-2026-2", {"permit": None}, "permit is for"), ("crow-2026", {"season": "Snowshoe hare"}, "not in HOURS_OF"),
+                         ("hungarian-partridge-2026", {"closed_counties": ["Clark"]}, "closed_counties"), ("crow-2026", {"all_year": True}, "all_year"), ("crow-2026", {"status": "expected"}, "published"), ("crow-2026", {"source_url": "https://example.com/"}, "its source"),
+                         ("raccoon-2026", {"label": "Trapping too"}, "no trapping")):
+    _got = season_rows([{k: v for k, v in {**_one[_id], **_chg}.items() if v is not None}])
+    check(len(_got) == 1 and _want in _got[0], f"OPEN1: season_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
 # The whole row, not just its name: the page filters by mode and shows close dates (S1a).
 _SF = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
