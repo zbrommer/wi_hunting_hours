@@ -3994,6 +3994,16 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting Nov 1-30'},'restricted',TL],[{entry:'Y',rest:'No hunting effective Sept 1 through Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting through Nov 30'},'restricted',TL],
   [{rest:'No hunting or trapping (Jackson County Forestry & Parks map)'},'no','No hunting here. Closed to hunting.'],   // LA4, HAND_CLOSED
+  [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Oneida County Code 14.18)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Wood County Ordinance 600)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
+  [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
+  [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
   [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],
   // PR 31 review 4: access limits for vehicles / boats / a structure aren't no-entry bans; abbreviations don't split a
@@ -28594,6 +28604,37 @@ def check_la4():
         a = [h["ring"] for h in m.HAND_CLOSED["053"] if h["name"] == name + " County Park"]
         check(len(a) == 1 and all(m._in_rings(x, y, a) for y, x in yes) and not any(m._in_rings(x, y, a) for y, x in no)
               and ha[0] < m.area_m2([[[list(p) for p in a[0]]]]) / 1e4 < ha[1], f"LA5: {name} County Park is the county's closed area")
+    # LA6: five more counties. Each area's size (ha) and a point inside it, all of them listed, so none is dropped or moved unseen.
+    la6 = {"035": {"Coon Fork County Park": (180, 44.6977, -91.0129), "L.L. Phillips County Park": (29, 44.8163, -91.3752),
+                   "Lake Eau Claire County Park": (16, 44.7561, -91.1401), "Harstad County Park": (16, 44.7395, -91.1678),
+                   "Lowes Creek County Park": (124, 44.7581, -91.4657), "Big Falls County Park": (58.2, 44.8190, -91.2973),
+                   "Lake Eau Claire County Beach": (0.77, 44.7659, -91.1164), "Beaver Creek Reserve": (167.5, 44.8130, -91.2750)},
+           "057": {"Castle Rock County Park": (92, 43.8868, -89.9774), "Kennedy County Park": (83, 43.9163, -90.1752),
+                   "Wilderness County Park": (128.4, 44.1610, -89.9840)},
+           "075": {"Veterans Memorial County Park": (67, 45.2700, -88.2068), "Goodman County Park": (100, 45.5184, -88.3365),
+                   "McClintock County Park": (130, 45.4773, -88.3292), "Morgan County Park": (64, 45.6716, -87.8935),
+                   "Menominee River County Park": (24, 45.2814, -87.7029), "Twelve Foot Falls County Park": (63.5, 45.5800, -88.1354),
+                   "Twin Bridge County Park": (40, 45.3145, -88.1971), "Thunder Mountain County Park": (67, 45.3058, -88.2922),
+                   "Lake Noquebay County Park": (8.2, 45.2445, -87.9061), "Lake Noquebay County Park, west lot": (2.2, 45.2436, -87.9082),
+                   "Dave's Falls County Park": (20, 45.4951, -87.9898), "Dolan Lake County Park": (8.8, 45.5129, -88.1159),
+                   "Long Slide Falls County Park": (16.8, 45.6861, -87.9320), "Camp Bird Youth Center": (131.7, 45.2700, -88.2700)},
+           "085": {"Almon County Park": (66, 45.5879, -89.4116), "Perch Lake County Park": (5.1, 45.6328, -89.5734),
+                   "Enterprise County Forest Campground": (14.3, 45.4898, -89.3982)},
+           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}}
+    for fips, want in la6.items():
+        got = {h["name"]: h["ring"] for h in m.HAND_CLOSED[fips]}
+        check(set(got) == set(want) and len(m.HAND_CLOSED[fips]) == len(want) and all(
+                  m._in_rings(x, y, [got[k]]) and abs(m.area_m2([[[list(p) for p in got[k]]]]) / 1e4 / ha - 1) < .03
+                  for k, (ha, y, x) in want.items()), f"LA6: {cos[fips]['name']}: every park's closed area is the county's")
+    # Camp Bird is Section 9's quarter and two forties too, and the piece of the NW NE west of the highway, not east of it.
+    cb = [h["ring"] for h in m.HAND_CLOSED["075"] if h["name"] == "Camp Bird Youth Center"]
+    check(all(m._in_rings(x, y, cb) for y, x in ((45.2680, -88.2624), (45.2645, -88.2600), (45.2702, -88.2567)))
+          and not any(m._in_rings(x, y, cb) for y, x in ((45.2720, -88.2550), (45.2645, -88.2700))), "LA6: Camp Bird is what the county's code describes")
+    # Land that stays out: Tower Ridge (hunting in season), forest south of Big Falls, private land north-west of Wilderness, the
+    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd.
+    check(not any(m._in_rings(x, y, [h["ring"]]) for f in la6 for h in m.HAND_CLOSED[f] for y, x in (
+        (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
+        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320))), "LA6: land the counties leave open stays out")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
