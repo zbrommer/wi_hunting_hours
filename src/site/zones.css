@@ -10,3 +10,4 @@
 #ans{margin-top:16px}#ans:empty{display:none}#ans:focus{outline:none}#ans p+p{margin-top:8px}
 .sc{overflow-x:auto}.zt{width:100%;border-collapse:collapse}.zt th,.zt td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
 .zt thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.zt tbody th{font-weight:600}.zt th:first-child{width:18%}.sc+p{margin-top:8px}
+@media print{#find>:not(#ans){display:none}}

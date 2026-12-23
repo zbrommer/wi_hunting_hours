@@ -50,16 +50,14 @@ RULES = [
 
 # Response headers for every path (wi-site-headers; /map/data/* adds CORS in wi-mapdata-headers). The CSP is static, so
 # it can't carry per-build inline-script hashes: inline scripts are allowed by 'unsafe-inline', while every script,
-# style, font, fetch, beacon and image host is pinned to our own origin, Google Fonts and GoatCounter (the only third
-# parties, web only). connect-src names the Google Fonts hosts because sw.js fetches fonts (a service worker's fetches
-# follow sw.js's own CSP); font-src 'self' is the land map's own Barlow files (map/vendor/fonts/, MP1); img-src names GoatCounter for count.js's image fallback. frame-ancestors works only as a header.
+# style, font, fetch, beacon and image host is pinned to our own origin and GoatCounter (the only third
+# party, web only). font-src 'self' is our own Barlow files (map/vendor/fonts/, MP1); img-src names GoatCounter for count.js's image fallback. frame-ancestors works only as a header.
 CSP = ("default-src 'self'; "
        "script-src 'self' 'unsafe-inline' https://gc.zgo.at; "
-       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src 'self' https://fonts.gstatic.com; "
+       "style-src 'self' 'unsafe-inline'; "
+       "font-src 'self'; "
        "img-src 'self' data: blob: https://wishootinghours.goatcounter.com; "
-       "connect-src 'self' https://wishootinghours.com https://wishootinghours.goatcounter.com "
-       "https://fonts.googleapis.com https://fonts.gstatic.com; "
+       "connect-src 'self' https://wishootinghours.com https://wishootinghours.goatcounter.com; "
        "worker-src 'self' blob:; child-src blob:; manifest-src 'self'; base-uri 'self'; form-action 'none'; "
        "frame-ancestors 'none'; object-src 'none'")
 SECURITY_HEADERS = {
@@ -71,8 +69,8 @@ SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Content-Security-Policy": CSP,
 }
-# The only third-party hosts the CSP may name (tools/check.py): Google Fonts and GoatCounter, both web only.
-THIRD_PARTY = {"fonts.googleapis.com", "fonts.gstatic.com", "gc.zgo.at", "wishootinghours.goatcounter.com"}
+# The only third-party hosts the CSP may name (tools/check.py): GoatCounter, web only.
+THIRD_PARTY = {"gc.zgo.at", "wishootinghours.goatcounter.com"}
 
 
 class Fail(Exception):
