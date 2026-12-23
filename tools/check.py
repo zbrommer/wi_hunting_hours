@@ -23084,11 +23084,15 @@ timed(check_ft1)
 # FT2 (Dec 22): the live dot, following and the way back to a saved spot, run as written (the names API code, Here, the LM1
 # sheet code, the spots section with the live-location block, show() and landAt()) on a fake page, map and phone. The rule
 # that matters most: a fix from the phone never causes an owner-name request; only an act of the hunter does, one view each.
-def _ft2_js(src, tests):
+# wind: with the real wind.js (WX1) in it, else wind is left out. Its file is asked for with fetch; wxDecode is the test's own.
+def _ft2_js(src, tests, wind=False):
     cut = lambda x, y: src[src.index(x):src.index(y, src.index(x))]
     ln = lambda x: cut(x, "\n") + "\n"
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     hooks = cut("  map.on('moveend',e=>{if(!folMove(e))SECN=4;", "map.on('moveend',offNote)") + "\n" + ln("  map.on('moveend',offNote)").replace("offNote();", "")
+    wx = "const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{},windDn=()=>12;" if not wind else ""
+    wj = "" if not wind else ("location.href='https://wishootinghours.com/map/?styles=1#44.30210,-90.84930,15,truck';const hoursFor=()=>[300,1200],addDays=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),sname=()=>'Sat';\n"
+                              + cut("// ---- WX1: wind at the spot ----", "\nwindSweep();") + "\nwindSweep();\n")
     return (r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let NOW=1.8e12;Date.now=()=>NOW;const TICK=[],TMO=[];
 const st0=globalThis.setTimeout,imm=()=>new Promise(f=>setImmediate(f)),tick=async()=>{for(let i=0;i<12;i++)await imm()};
@@ -23096,7 +23100,7 @@ globalThis.setInterval=(f,ms)=>{const o={f,ms,on:true};TICK.push(o);return o};gl
 globalThis.setTimeout=(f,ms)=>{const o={f,at:NOW+(ms||0),on:true};TMO.push(o);return o};globalThis.clearTimeout=o=>{if(o)o.on=false};
 // Time passes: timers due run, the live beat every 2 s.
 const pass=async(ms,step=2000)=>{for(let g=0;g<ms;g+=step){NOW+=Math.min(step,ms-g);for(const o of TMO.slice())if(o.on&&o.at<=NOW){o.on=false;o.f()}for(const o of TICK.slice())if(o.on&&o.ms===2000)o.f();await tick()}};
-const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{},windDn=()=>12;globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
+""" + wx + r"""globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
 const WR=[],LS=new Map();globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>{LS.set(k,String(v));if(k==='wiMapView')WR.push(v)},removeItem:k=>LS.delete(k)};
 const wiApp=false,WRN=[],CNT=[],ASK=[],SENT=[];const countEv=k=>CNT.push(k);console.warn=(...a)=>WRN.push(a.map(String).join(' '));
 globalThis.fetch=async(u,o)=>{SENT.push(u);const p=u.split('/api/names/v1/')[1];if(p)ASK.push(p);const z=p&&+p.split('/')[1],n={};if(p&&p[0]==='l'&&z===16&&FULL)for(let i=0;i<64;i++)n['0539999'+(1000000+i)]=['TEST OWNER'];
@@ -23107,19 +23111,19 @@ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:tr
 const fix=async(la,lo,o)=>{const p=pos(la,lo,o);for(const [ok] of [...GEO.w.values()])ok(p);for(const [ok] of GEO.once.splice(0))ok(p);await tick()},gerr=async c=>{for(const [,no] of [...GEO.w.values()])no({code:c});for(const [,no] of GEO.once.splice(0))no({code:c});await tick()};
 // The page: every element is made when asked for. #panel tells the sheet code when it changes, like the observer.
 const LI={};const cls=()=>{const s=new Set();return {add:(...k)=>k.forEach(x=>s.add(x)),remove:(...k)=>k.forEach(x=>s.delete(x)),contains:k=>s.has(k),toggle:(k,f)=>{const on=f===undefined?!s.has(k):!!f;on?s.add(k):s.delete(k);return on}}};
-let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};globalThis.innerHeight=844;globalThis.getComputedStyle=()=>({paddingBottom:'0px'});let REDUCE=false;globalThis.matchMedia=q=>({get matches(){return /reduced/.test(q)&&REDUCE},addEventListener(){}});
+let MO=null;globalThis.MutationObserver=class{constructor(f){const p=MO;MO=p?()=>{p();f()}:f}observe(){}};globalThis.innerHeight=844;globalThis.getComputedStyle=()=>({paddingBottom:'0px'});let REDUCE=false;globalThis.matchMedia=q=>({get matches(){return /reduced/.test(q)&&REDUCE},addEventListener(){}});
 globalThis.addEventListener=(k,f)=>{(LI[k]=LI[k]||[]).push(f)};
 class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',_l:{},_a:{},style:{setProperty(){}},dataset:{},classList:cls(),childNodes:[],scrollTop:0,offsetHeight:0,clientWidth:390,clientHeight:844,kids:{},className:''})}
   get textContent(){return this._t}set textContent(v){this._t=String(v);this._h=''}
   get innerHTML(){return this._h}set innerHTML(v){this._h=String(v);this._t=this._h.replace(/<[^>]+>/g,'');this.childNodes=v?[{}]:[];if(this.id==='panel')queueMicrotask(()=>MO&&MO());
     if(this.id==='sph'){delete EL.gpsup;delete EL.gpsoff;this.h2=null;const m=/<h2>(.*?)<\/h2>/.exec(this._h);if(m){this.h2=new El('h2');this.h2.textContent=m[1]}if(/id="gpsup"/.test(this._h)){const b=new El('gpsup');b.textContent='Update';this.b=b}else this.b=null}
-    if(this.id==='panel'&&/id="land"/.test(this._h))EL.land=new El('land')}
+    if(this.id==='panel'&&/id="land"/.test(this._h))EL.land=new El('land');if(this.id==='panel')for(const i of ['wind','windmore']){delete EL[i];if(this._h.includes('id="'+i+'"')){EL[i]=new El(i);EL[i].hidden=true}}}
   get firstElementChild(){return this.f=this.f||new El()}get children(){return this._c=this._c||[new El(),new El(),new El(),new El()]}
   querySelector(q){return q==='h2'&&this.id==='sph'?this.h2||null:q==='.qbtn'?this.b||null:q==='.go1'||q==='a.btn.go'?null:this.id==='sph'?null:(this.kids[q]=this.kids[q]||new El())}querySelectorAll(){return []}
   setAttribute(k,v){this._a[k]=String(v)}getAttribute(k){return this._a[k]??null}toggleAttribute(k,f){if(f)this._a[k]='';else delete this._a[k]}hasAttribute(k){return k in this._a}
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
   append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
-const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr')return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
+const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr'||/^wind/.test(id))return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
 globalThis.document={hidden:false,activeElement:null,documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
 for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','sendsheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
@@ -23145,7 +23149,7 @@ class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z
   drag(dx,dy){this.stop();const e={originalEvent:{type:'touchmove'}},m=this.mid();this.fire('movestart',e);const c=this.unproject([m[0]-dx,m[1]-dy]);this.c=[c.lng,c.lat];this.fire('move',e);this.fire('moveend',e)}
   zoom(d,o={type:'click'}){this.stop();const e={originalEvent:o};this.fire('movestart',e);this.z+=d;this.fire('move',e);this.fire('moveend',e)}
   remove(){this.dead=true}}
-globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{constructor(o){this.el=o&&o.element}setLngLat(p){this.p=p;return this}addTo(m){this.m=m;return this}getLngLat(){return {lng:this.p[0],lat:this.p[1]}}remove(){this.gone=true}}};
+globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{constructor(o){this.el=o&&o.element}setLngLat(p){this.p=p;return this}addTo(m){this.m=m;return this}getLngLat(){return {lng:this.p[0],lat:this.p[1]}}setRotation(a){this.rot=a;return this}remove(){this.gone=true}}};
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
@@ -23163,6 +23167,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
   map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
+""" + wj + r"""
 const GPS={id:'gps-000001',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1,gps:true,acc:8},TAP={id:'tap-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1,gps:false,acc:null};
 const reset=async()=>{document.hidden=false;if(LVW)liveOff(true);if(dlg)closeDlg(false);checking=false;BAR='';clearSpot();await tick();for(const o of TMO)o.on=false;NAPI.on=true;NAPI.off=false;NAPI.fips=new Set(['053','019']);NAPI.box=[[-93,42,-86,47]];
   for(const k of ['l','t','pt','fu'])NAPI[k].clear();NAPI.gh.clear();NAPI.lq=[];NAPI.busyAt=0;NAPI.lw=NAPI.fw=false;NAPI.fb=0;NAPI.lf=NAPI.tp=0;NAPI.lp=false;FULL=REDUCE=false;OUT=null;FIX=null;WANT=null;LVMSG='';VGPS=false;CLK=0;CLKR=null;NOW+=1e7;GEO.w.clear();GEO.once=[];GEO.made=0;PLAIN=false;MARKS=[{...GPS},{...TAP}];MKREAD='ok';CSEEN.clear();LS.clear();
@@ -23593,6 +23598,26 @@ const hc=async h=>{location.hash=h;CLEARED=0;for(const f of LI.hashchange||[])f(
 await reset();LS.clear();clear();WRN.length=IDB.length=0;SPOTIN=null;HASHV=undefined;await hc('#44.3021,-90.8493,14');t('before the page has read its address a new one is left for it',CLEARED===0&&location.hash==='#44.3021,-90.8493,14'&&hashView().join()===lo0+','+la0+',14');HASHV=null;clear();await hc('#44.30210,-90.84930,15,truck');t('a link opened in the same page: held, then shown',title()==='Truck, sent to you'&&HELD()&&MOVES.length>0&&MOVES.every(m=>m.held)&&CLEARED===1&&!location.hash);quiet('the same page');
 {const v=HASHV;clear();await hc('#44.3021,-90.8493,15,oak');t('a bad one there changes nothing, and is cleared too',CLEARED===1&&!location.hash&&SPOTIN&&SPOTIN.kind==='truck'&&HASHV===v&&MOVES.length===0)}
 """
+# A sent spot with the real wind code (WX1): the file comes late, into an open sheet.
+FT3_WIND = r"""
+const la0=44.3021,lo0=-90.8493,REQ=[],f0=fetch,own=()=>ASK.filter(p=>p[0]==='p').length;let come=null;
+globalThis.fetch=(u,o)=>{if(!String(u).includes('/wx/'))return f0(u,o);REQ.push([u,o||{}]);return new Promise(f=>{come=async()=>{f({ok:true,arrayBuffer:async()=>new ArrayBuffer(8)});for(let i=0;i<6;i++)await tick()}})};
+wxDecode=()=>({off:false,run:NOW-36e5,end:NOW+72*36e5,at:()=>[...Array(40).keys()].map(i=>({time:NOW-36e5+i*36e5,from:315,mph:9,gust:16,temp:28,rain:30}))});
+const wreset=async()=>{if(come)await come();WX=null;WXTRY=0;WXREAD=true;REQ.length=0;come=null},arrow=()=>!!WXMK&&!WXMK.mk.gone;
+await reset();await wreset();WRN.length=0;SPOTIN=null;location.hash='#44.30210,-90.84930,15,truck';HASHV=hashView();location.hash='';VGPS=true;realMap();map.c=[lo0,la0];map.z=15;map.once('style.load',sentAuto);clear();$('spot').h=300;map.fire('style.load');for(let i=0;i<6;i++)await tick();await idle();
+t('a sent spot asks for the one wind file, with nothing about the spot',lastShow[2]==='saved GPS spot'&&REQ.length===1&&REQ[0][0]==='https://wishootinghours.com/map/wx/wi.bin'&&Object.keys(REQ[0][1]).sort().join()==='cache,credentials,signal');
+t('no wind yet: no line, no arrow',$('wind').hidden&&!arrow()&&padNow.bottom===300);
+$('spot').h=350;await come();await idle();await idle();t('it comes late: the line, the arrow at the spot, the sheet measured again',!$('wind').hidden&&/from the NW, 9 mph/.test($('wind').innerHTML)&&arrow()&&WXMK.mk.p.join()===lo0+','+la0&&WXMK.mk.rot===135&&padNow.bottom===350);
+t('still no owner asked, nothing counted, no view kept, its own label squares held',own()===0&&CNT.length===0&&WR.length===0&&L().every(p=>!NAPI.gh.has(p.slice(2)))&&[14,15,16].every(z=>NAPI.gh.has(z+'/'+tilesAt(la0,lo0,z))));
+t('stored: only when the forecast ends; logged: no place',[...LS.keys()].join()==='wiWindEnd'&&MARKS.length===2&&!WRN.some(w=>/44\.3|90\.8/.test(w)));
+{const b=new El();b.dataset.snd='save';b.isConnected=true;b.closest=q=>q==='[data-snd]'?b:null;$('panel').fire('click',{target:b});for(let i=0;i<9;i++)await tick();t('Save: the sheet closes and the arrow goes',MARKS.length===3&&BAR==='said'&&!arrow()&&WXAT===null)}
+for(const [n,f] of [['Mark',()=>markCross()],['Check a spot',()=>setChecking(true)],['the sheet’s ×',()=>closeSpot()]]){await reset();show(la0,lo0,'');await tick();const a=arrow();f();await tick();t('no arrow left on the map: '+n,a&&!arrow()&&WXAT===null);if(checking)setChecking(false)}
+await reset();await wreset();show(la0,lo0,'');for(let i=0;i<6;i++)await tick();closeSpot();await tick();const pb=padNow.bottom,c=map.c.join();$('spot').h=500;await come();t('a file that comes after the sheet closed draws nothing and moves nothing',REQ.length===1&&!arrow()&&padNow.bottom===pb&&map.c.join()===c);
+"""
+FT3_WIND_MUTS = [
+    ("the spot in the wind request", "fetch(WXURL,", "fetch(WXURL+'?'+WXAT.lat,", "a sent spot asks for the one wind file, with nothing about the spot"),
+    ("the arrow stays", "if(!$('wind')){WXAT=null;windArrow(null)}", "", "no arrow left on the map: Mark"),
+]
 FT3_MUTS = [
     ("the name in the link", "${ownKind(p.kind)?p.kind:'other'}`;", "${ownKind(p.kind)?p.kind:'other'}${p.label===MKK[p.kind]?'':','+encodeURIComponent(p.label)}`;", "the name is in the text, never in the link"),
     ("the page's own address", "`${SEND_URL}${p.lat", "`${location.origin}/map/#${p.lat", "the iPhone app sends the website’s address"),
@@ -23641,6 +23666,10 @@ def check_ft3():
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT3 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
     check(len(res) == len(FT3_MUTS) + 1 == 23, f"FT3: {len(res)} of 23 runs")
+    wr = node_many(node, [_ft2_js(mp_src.replace(x, y), FT3_WIND, True) for x, y in [("WXTRY=now;", "WXTRY=now;")] + [m[1:3] for m in FT3_WIND_MUTS]])
+    check(wr[0][0] == 0 and wr[0][1].strip() == "[]", f"FT3: a sent spot with the wind line: {wr[0][1][:900]} {wr[0][2][:400]}")
+    for (k, x, _, w), (rc, so, se) in zip(FT3_WIND_MUTS, wr[1:]):
+        check(mp_src.count(x) == 1 and rc == 0 and so.startswith("[") and w in json.loads(so), f"FT3 wind mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
 
 
 timed(check_ft3)
@@ -23696,6 +23725,16 @@ MARKS=[{...TAP}];markShow(MARKS[0]);await tick();{const b={dataset:{ring:'200'}}
 await reset();MARKS=[{...TAP,kept:false},{...GPS,kept:false}];markShow(MARKS[0]);await tick();{const b={dataset:{ring:'100'}},me=markEdit;let go=null;markEdit=async(m,c)=>{await new Promise(f=>go=f);return me(m,c)};$('panel').fire('click',{target:{closest:q=>q==='[data-ring]'?b:null}});await tick();markShow(MARKS[1]);await tick();go();for(let i=0;i<4;i++)await tick();markEdit=me;t('an answer that comes after another spot was opened stays out of its sheet',MARKS[0].ring===100&&$('rgn').textContent==='')}
 await reset();map=null;meaOpen();await tick();t('no map: said',BAR==='said'&&MEA===null);
 """
+# Measure with the real wind code (WX1): its file comes while something is measured.
+FT4_WIND = r"""
+const la0=44.3021,lo0=-90.8493,f0=fetch;let come=null;
+globalThis.fetch=(u,o)=>String(u).includes('/wx/')?new Promise(f=>{come=async()=>{f({ok:true,arrayBuffer:async()=>new ArrayBuffer(8)});for(let i=0;i<6;i++)await tick()}}):f0(u,o);
+wxDecode=()=>({off:false,run:NOW-36e5,end:NOW+72*36e5,at:()=>[...Array(40).keys()].map(i=>({time:NOW-36e5+i*36e5,from:315,mph:9,gust:16,temp:28,rain:30}))});
+await reset();await here(la0,lo0);show(la0+.004,lo0,'');for(let i=0;i<6;i++)await tick();const late=come;meaOpen();await tick();map.c=[lo0,la0+.003];map.fire('move');const n=$('meabig').textContent,c=map.c.join(),pb=padNow.bottom;
+await late();windTick();await tick();await idle();t('wind that comes while measuring: no line, no arrow, and the measurement stays',BAR==='measure'&&!!WX&&WXAT===null&&!WXMK&&$('meabig').textContent===n&&map.c.join()===c&&padNow.bottom===pb);
+barHide();show(la0+.004,lo0,'');await tick();const a=!!WXMK;meaOpen();await tick();t('Measure opened from a sheet with wind: its arrow goes',a&&!WXMK&&BAR==='measure');barHide();
+MARKS=[{...TAP}];markShow(MARKS[0]);await tick();const b=!!WXMK;markMove(MARKS[0]);await tick();t('Move does the same',b&&!WXMK&&BAR==='move');
+"""
 FT4_MUTS = [
     ("measuring counted", "MEA={ring:false,", "countEv('map-measure');MEA={ring:false,", "measuring stores, sends and counts nothing"),
     ("a measured line stored", "p.push(c);meaDraw();", "p.push(c);localStorage.setItem('wiLine',JSON.stringify(p));meaDraw();", "measuring stores, sends and counts nothing"),
@@ -23734,6 +23773,8 @@ def check_ft4():
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT4 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
     check(len(res) == len(FT4_MUTS) + 1 == 11, f"FT4: {len(res)} of 11 runs")
+    wr = node_many(node, [_ft2_js(mp_src, FT4_WIND, True)])[0]
+    check(wr[0] == 0 and wr[1].strip() == "[]", f"FT4: measuring with the wind line: {wr[1][:900]} {wr[2][:400]}")
 
 
 timed(check_ft4)
