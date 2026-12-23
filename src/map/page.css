@@ -7,7 +7,7 @@
    and the "public" tick, --sh: what lifts a control off the map. Night is dim red, with nothing bright: its filled button is dark. --p*, --s*: the style pictures. */
 :root{--head:light-dark(#13201b,#0b1310);--onhead:#fff;--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#efede5,#24372f);--go:#ff5f00;--ongo:#18211d;--on:light-dark(#2f6b46,#7fc79a);--sh:0 2px 12px rgba(20,30,25,.22);
   --p1:light-dark(#efeadd,#22312b);--p2:light-dark(#c3d9ae,#2f4a37);--p3:light-dark(#9cc3dc,#3d6072);--p4:light-dark(#fff,#55685f);--p5:light-dark(#8a5a2b,#c79a66);--s1:#4d5b34;--s2:#a08d5c;--s3:#7d8a4c;--s4:#24361f;--s5:#d8cfb4;--s6:#ffe9a8;--s7:#fff}
-html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#1c0300;--go:#3b0e08;--ongo:#e8553f;--on:#b4250f;--sh:0 0 0 1px #3b0e08;
+html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#120100;--go:#3b0e08;--ongo:#e8553f;--on:#b4250f;--sh:0 0 0 1px #3b0e08;
   --p1:#120100;--p2:#2a0703;--p3:#5c1a10;--p4:#3b0e08;--p5:#a33525;--s1:#1c0300;--s2:#3b0e08;--s3:#2a0703;--s4:#0a0000;--s5:#5c1a10;--s6:#7a2417;--s7:#a33525}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
 /* The map fills the whole screen, under the header, the bottom bar and the safe areas; everything floats over it. --hdh: the header; --barh: the
@@ -115,7 +115,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .tbr .btn{padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
 /* A spot's plate: the map marker's square, in the sheets. */
 .plate{flex:none;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:8px;background:#13201b;color:#fff;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--line)}
-.plate svg{width:24px;height:24px}.night .plate{background:#000;color:#ff8466;border-color:#ff8466;box-shadow:none}
+.plate svg{width:24px;height:24px}.night .plate{background:#000;color:#e8553f;border-color:#e8553f;box-shadow:none}
 .kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .kinds button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:4px;border:1.5px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
 .kinds svg{width:26px;height:26px}.kinds button[aria-pressed=true]{background:var(--sel);border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
@@ -139,26 +139,26 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 @media (max-height:560px) and (min-width:560px){.sheet.tbar:has(.mea):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start;padding-top:4px}.tbar:has(.mea)>:nth-child(n+3){grid-column:1/-1}.tbar:has(.mea) .btn{min-height:44px}.mea{margin-top:0}
   #mearow:not([hidden]){grid-area:2/1;display:flex;flex-wrap:wrap;align-content:start;gap:5px;margin-top:4px}#mearow .btn{flex:1 1 auto}#mearow:not([hidden])~.meab{grid-area:2/2;margin-top:4px;align-content:start}#mearule{grid-row:3;margin-top:3px}}
 .rgh{margin:16px 0 6px;font:600 15px/1.3 var(--sans)}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{padding:0 4px;justify-content:center}#rgn:empty{display:none}
-.msv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#13201b;stroke-linecap:round;stroke-linejoin:round}.msv .k{stroke:#fff;stroke-width:7}.msv .g{stroke-width:3.5}.msv .h{stroke-width:2;stroke-dasharray:4 5}.msv .d{fill:#fff;stroke-width:4}.night .msv{stroke:#ff8466}.night .msv .k{stroke:#000}.night .msv .d{fill:#000}
+.msv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#13201b;stroke-linecap:round;stroke-linejoin:round}.msv .k{stroke:#fff;stroke-width:7}.msv .g{stroke-width:3.5}.msv .h{stroke-width:2;stroke-dasharray:4 5}.msv .d{fill:#fff;stroke-width:4}.night .msv{stroke:#e8553f}.night .msv .k{stroke:#000}.night .msv .d{fill:#000}
 .sendtxt{margin:10px 0 0;padding:10px 12px;border:1.5px solid var(--edge);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the search box's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
 .god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}.low-tight #gobar .god{font-size:24px}
 .goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}
-.night .goc{color:#ff8466;border-color:#ff8466}
+.night .goc{color:#e8553f;border-color:#e8553f}
 @media (prefers-reduced-motion:no-preference){.cmp-on #goarr{transition:transform .12s linear}}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
 /* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
-.me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#ff8466;--mr:#000;--ma:255,132,102}
+.me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#e8553f;--mr:#000;--ma:232,85,63}
 .me i{left:0;top:0;box-sizing:border-box;border-radius:50%;transform:translate(-50%,-50%)}
 .me .mc{border:1.5px solid rgba(var(--ma),.6);background:rgba(var(--ma),.14)}
 .me .md{width:25px;height:25px;border:3.5px solid var(--mr);background:var(--me);box-shadow:0 0 0 1.5px #000}.night .me .md{box-shadow:0 0 0 1.5px var(--me)}
 .me.old .md{background:var(--mr);border-color:var(--me)}.night .me.old .md{box-shadow:0 0 0 1.5px #000}
 /* The way you walk: a long point whose base is under the dot, so only its tip shows and it can't read as pointing back. */
 .me .mh{width:0;height:0;border:0;border-radius:0;filter:drop-shadow(0 0 1px var(--mr)) drop-shadow(0 0 1px var(--mr))}.me .mh::before{content:'';position:absolute;left:-13px;top:-37px;width:26px;height:33px;background:var(--me);clip-path:polygon(50% 0,100% 100%,0 100%)}
-.me .mt{top:16px;left:0;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--sans);color:#18211d;text-shadow:0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec}.night .me .mt{color:#ff8466;text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000}
+.me .mt{top:16px;left:0;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--sans);color:#18211d;text-shadow:0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec}.night .me .mt{color:#e8553f;text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000}
 .me-dot .pin{display:none}
-.goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#ff8466}.night .goline line:first-child{stroke:#000}
+.goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#e8553f}.night .goline line:first-child{stroke:#000}
 /* My spots. */
 .bknote{margin-top:10px;color:var(--ink);overflow-wrap:anywhere}.bknote:empty{display:none}
 .mklist{list-style:none;margin:0;padding:0}.mklist li{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line)}
@@ -205,7 +205,7 @@ button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mu
 .wt th,.wt td{padding:6px 0;border-top:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}.wt thead th{padding-left:4px;border:0;font-size:13px;color:var(--mute)}.wt :is(th,td):nth-child(-n+2){text-align:left}.wt :is(th,td):nth-child(2){padding-left:10px}
 .wt .wa{width:16px;height:16px;margin-right:7px;vertical-align:-3px;color:var(--mute)}.cmp-on .wt .wa{transform:rotate(var(--turn,0deg))}
 .wd{display:flex;align-items:center;gap:6px;padding:4px 9px 4px 7px;border:0;border-radius:9px;background:var(--card);background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:var(--sh);color:var(--ink);font:600 13px/1.2 var(--sans);text-align:left;white-space:nowrap;cursor:pointer}
-.wd::after{content:'';position:absolute;inset:-6px}.wd svg{flex:none;width:18px;height:18px}.wd small{display:block;font:500 13px/1.2 var(--sans);color:var(--mute)}
+.wd::after{content:'';position:absolute;inset:-6px}.wd svg{flex:none;width:18px;height:18px}.wd small{display:block;font:500 13px/1.2 var(--sans)}
 /* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
 .qbtn svg{width:18px;height:18px;flex:none}#sph .qbtn{position:relative;min-height:0;padding:0}#sph .qbtn::after{content:'';position:absolute;inset:-12px -6px}

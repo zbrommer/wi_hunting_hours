@@ -87,12 +87,12 @@ const markLayers=()=>[{id:'spot-name',type:'symbol',source:'spots',minzoom:12,la
 function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo());meaDraw()}
 const mkCanvas=(w,h)=>{const r=Math.max(2,Math.min(4,Math.ceil(window.devicePixelRatio||1))),c=document.createElement('canvas');c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);const x=c.getContext('2d');x.scale(r,r);return [x,()=>[x.getImageData(0,0,c.width,c.height),{pixelRatio:r}]]};
 // Day: white on dark green. Night: pale red on black, so no green or blue light. Selected: a 4 px blaze edge.
-function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#ff8466':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
+function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#e8553f':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
   const shape=()=>{const R=8,l=b,t=b,r=b+w,o=b+w;x.beginPath();x.moveTo(l+R,t);x.arcTo(r,t,r,o,R);x.arcTo(r,o,l,o,R);x.lineTo(29,o);x.lineTo(23,51);x.lineTo(17,o);x.arcTo(l,o,l,t,R);x.arcTo(l,t,r,t,R);x.closePath()};
   shape();x.strokeStyle=edge;x.lineWidth=e*2;x.save();x.beginPath();x.rect(0,0,46,52);x.clip();shape();x.stroke();x.restore();shape();x.fillStyle=n?'#000000':'#13201b';x.fill();
   x.translate(b+5,b+5);x.scale(26/24,26/24);x.strokeStyle=ink;x.lineWidth=2;x.stroke(new Path2D(MKP[k]));return out()}
 function nameImg(t,n){const f='700 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',[m]=mkCanvas(1,1);m.font=f;const w=Math.min(260,Math.ceil(m.measureText(t).width)+8),[x,out]=mkCanvas(w,22);
-  x.font=f;x.textBaseline='middle';x.textAlign='center';x.lineJoin='round';x.strokeStyle=n?'#000000':'#f4f2ec';x.lineWidth=4;x.strokeText(t,w/2,11);x.fillStyle=n?'#ff8466':'#18211d';x.fillText(t,w/2,11);return out()}
+  x.font=f;x.textBaseline='middle';x.textAlign='center';x.lineJoin='round';x.strokeStyle=n?'#000000':'#f4f2ec';x.lineWidth=4;x.strokeText(t,w/2,11);x.fillStyle=n?'#e8553f':'#18211d';x.fillText(t,w/2,11);return out()}
 function markImage(e){let m=/^mk-([a-z]+)-(d|n)(-s)?$/.exec(e.id),im=null;
   if(m&&MKP[m[1]])im=plateImg(m[1],m[2]==='n',!!m[3]);else if((m=/^mkn-(\d+)-(d|n)$/.exec(e.id))){const t=[...MKN].find(x=>x[1]===+m[1]);if(t)im=nameImg(t[0],m[2]==='n')}
   if(im&&map&&!map.hasImage(e.id))map.addImage(e.id,im[0],im[1])}
