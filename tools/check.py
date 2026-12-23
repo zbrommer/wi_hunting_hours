@@ -24135,7 +24135,7 @@ await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=sn
  phone(0,0);click('panel',b);await tick();t('nothing works: the text to copy by hand',dlg===$('sendsheet')&&$('sendgo').hidden&&$('sendtxt').textContent.includes(pub('44.32000,-90.86000,15,stand')));closeDlg(false);
  t('sending makes no request, count or log line',SENT.length===0&&CNT.length===0&&WRN.length===0);
  phone(1,1);await tapPx(300,500);click('panel',b);await tick();t('a tapped place is a Spot',SH.length===1&&/^Spot: [^]*,15,other$/.test(SH[0].text))}
-{const add=[],g={querySelector:()=>null,insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));
+{const add=[],g={querySelector:()=>null,getBoundingClientRect:()=>({top:0,bottom:0,height:0}),insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));
  add.length=0;phone(1,1);await here(la0,lo0);clearSpot();meShow();await tick();click('panel',snd('send'));await tick();t('no Send on “You are here”, however it opens',lastShow[2]==='your location'&&add.length===0&&SH.length===0);$('panel').querySelector=q0}
 // ---- a link opened in the same page
 const hc=async h=>{location.hash=h;CLEARED=0;for(const f of LI.hashchange||[])f();await tick();await idle()};
