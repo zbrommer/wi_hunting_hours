@@ -32,7 +32,7 @@ function rivNames(fs,z,v){const k=512*2**z/360,my=y=>-Math.log(Math.tan(Math.PI/
   for(const f of fs){const q=f.properties||{},n=q['name:en']||q.name,g=f.geometry;if(!n||z<9||z<12&&rivCreek(n)||!g)continue;
     for(const l of g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]){const p=l.map(px);let a=Infinity,m=Infinity,d=-Infinity,e=-Infinity;for(const [x,y] of p){a=Math.min(a,x);d=Math.max(d,x);m=Math.min(m,y);e=Math.max(e,y)}
       if(a<=b[2]&&d>=b[0]&&m<=b[3]&&e>=b[1]){const o=by.get(n);if(o)o.push(p);else by.set(n,[p])}}}
-  for(const [n,ls] of by){const was=RIVAT.get(n),at=was&&[...px(was),was[2]],P=rivPlaces(ls,b,rivLen(n,z),at,/ (?:Creek|Brook|Coulee)$/.test(n)&&v.wet);if(!P.length)continue;const i=at?P.findIndex(q=>!q.a===!at[2]&&Math.hypot(q.at[0]-at[0],q.at[1]-at[1])<40):0;if(i>0)P.unshift(...P.splice(i,1));
+  for(const [n,ls] of by){const was=RIVAT.get(n),at=was&&[...px(was),was[2]],P=rivPlaces(ls,b,rivLen(n,z),at,rivCreek(n)&&/ (?:Creek|Brook|Coulee|Run|Branch|Ditch)$/.test(n)&&v.wet);if(!P.length)continue;const i=at?P.findIndex(q=>!q.a===!at[2]&&Math.hypot(q.at[0]-at[0],q.at[1]-at[1])<40):0;if(i>0)P.unshift(...P.splice(i,1));
     RIVP.set(n,P.map(p=>({at:ll(p.at),f:{type:'Feature',properties:{t:n,s:rivPx(n,z),c:rivCreek(n)?1:0,...(p.a?{a:p.a}:{})},geometry:p.line?{type:'LineString',coordinates:p.line.map(ll)}:{type:'Point',coordinates:ll(p.at)}}})));
     up.set(n,[...RIVP.get(n)[0].at,P[0].a]);out.push(RIVP.get(n)[0].f)}
   RIVAT=up;return {type:'FeatureCollection',features:out}}
