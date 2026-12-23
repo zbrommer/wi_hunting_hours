@@ -23135,8 +23135,8 @@ globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{construct
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
@@ -23538,7 +23538,7 @@ read('#44.3021,-90.8493,10,truck');t('a sent spot’s squares are held at any zo
 read('#44.3021,-90.8493,14');t('the hours page’s link is a view, not a spot',SPOTIN===null&&HELD());
 // ---- opening: nothing stored, asked, counted; on the plain map and on the real one
 const quiet=n=>{t(n+': nothing stored',LS.size===0&&IDB.length===0&&MARKS.length===2);t(n+': no owner asked, nothing counted, no view kept',owner()===0&&CNT.length===0&&WR.length===0&&CSEEN.has('053'));t(n+': its label squares are never asked for',L().every(p=>!NAPI.gh.has(p.slice(2)))&&HELD());t(n+': nothing logged',WRN.length===0)};
-const open=async(h,real)=>{await reset();WRN.length=0;IDB.length=0;SPOTIN=null;HASHV=undefined;location.hash=h;if(real){HASHV=hashView();location.hash='';VGPS=true;realMap();map.c=[HASHV[0],HASHV[1]];map.z=HASHV[2];map.once('style.load',sentAuto)}else{map=null;padNow=null;const M0=maplibregl.Map;let n=0;maplibregl.Map=class extends M0{constructor(o){super(o);n=NAPI.gh.size}};plainMap();maplibregl.Map=M0;t('its squares are held before there is a map',n>2)}clear();LS.clear();map.fire('style.load');await tick();await idle();await idle()};
+const open=async(h,real,slow)=>{await reset();WRN.length=0;IDB.length=0;SPOTIN=null;HASHV=undefined;location.hash=h;if(real){HASHV=hashView();location.hash='';VGPS=true;realMap();map.slow=!!slow;map.c=[HASHV[0],HASHV[1]];map.z=HASHV[2];map.once('style.load',sentAuto)}else{map=null;padNow=null;const M0=maplibregl.Map;let n=0;maplibregl.Map=class extends M0{constructor(o){super(o);n=NAPI.gh.size}};plainMap();maplibregl.Map=M0;t('its squares are held before there is a map',n>2)}clear();LS.clear();map.fire('style.load');await tick();await idle();await idle()};
 await open('#44.30210,-90.84930,15,truck');t('the plain map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&PLAIN&&!location.hash);quiet('the plain map');
 await open('#44.30210,-90.84930,15,truck',1);t('the map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&MKSEL==='');quiet('the map');
 clear();map.zoom(1);await idle();t('a zoom by hand asks around it, never for its own square',L().length>0&&L().every(p=>!NAPI.gh.has(p.slice(2)))&&owner()===0);
@@ -23546,6 +23546,13 @@ clear();map.zoom(1);await idle();t('a zoom by hand asks around it, never for its
 await open('#44.30210,-90.84930,15,other',1);t('a spot with no kind of its own is a Spot',title()==='Spot, sent to you');
 // ---- Save
 await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();{const m=MARKS[2]||{};t('Save puts it with the spots, as one marked from a phone',IDB.length>0&&MARKS.length===3&&m.kind==='camp'&&m.label==='Camp'&&m.lat===la0&&m.lon===lo0&&m.gps===true&&m.acc===null&&SPOTIN===null);t('and still asks no owner and counts nothing',owner()===0&&CNT.length===0)}
+// ---- the land source comes late, with no parcel or another one drawn at first (LY6f looks a tapped parcel up again then)
+{const H='#44.30210,-90.84930,15,truck',first=p=>{PIDF=p;map.slow=true},come=async()=>{const w=$('land').innerHTML!=='<p>LAND</p>';PIDF=null;map.slow=false;map.fire('sourcedata');await tick();await idle();return w&&$('land').innerHTML==='<p>LAND</p>'};
+ for(const [p,n] of [['','no parcel'],['0531','another parcel']]){
+  PIDF=p;await open(H,1,true);let d=await come();t('a sent spot, the land late, '+n+' at first: no owner asked',d&&owner()===0);
+  clearSpot();await tick();first(p);clear();NAPI.t.clear();click('mklist',{closest:q=>q==='[data-sent]'?{}:null});await idle();d=await come();t('the same from Tools, '+n+' at first',d&&title()==='Truck, sent to you'&&owner()===0);
+  const q=map.project([lo0,la0]);clearSpot();await tick();first(p);clear();NAPI.t.clear();await tapPx(q.x,q.y);await come();t('a tap there is looked up, '+n+' at first',owner()===(p?2:1));
+  PIDF=p;await open(H,1,true);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();const m=MARKS[2];if(m)markShow(m);await idle();d=await come();t('the same, saved while late and opened from My spots, '+n+' at first',d&&!!m&&lastShow[3]===m.id&&owner()===0)}}
 // ---- not lost, and not in the way
 {const a=[],x={insertAdjacentHTML:(p,h)=>a.push(h)};await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();sentRow(x);const n0=a.length;const o=SPOTIN;
  await open('#44.30210,-90.84930,15,camp',1);clearSpot();await tick();sentRow(x);t('until it is saved it is in Tools, then not',n0===0&&o===null&&a.length===1&&a[0].includes('Camp, sent to you'))}
@@ -23581,6 +23588,7 @@ FT3_MUTS = [
     ("squares held by zoom alone", "if(z>12||k)gpsHold", "if(z>12)gpsHold", "a sent spot’s squares are held at any zoom"),
     ("squares not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "a sent link opens where it was made"),
     ("opened like a tap", "show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}", "show(SPOTIN.lat,SPOTIN.lon,'',SENT_ID)}", "the map: no owner asked, nothing counted, no view kept"),
+    ("own-place guard removed", "||!left||mine||quiet||tok!==landTok", "||!left||tok!==landTok", "a sent spot, the land late, no parcel at first: no owner asked"),
     ("saved by opening", "'saved GPS spot',SENT_ID)}", "'saved GPS spot',SENT_ID);sentSave()}", "the map: nothing stored"),
     ("the link kept on the phone", "function sentShow(far){if(!SPOTIN)return;", "function sentShow(far){if(!SPOTIN)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
     ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null,", "{lat:s.lat,lon:s.lon,gps:false,acc:null,", "Save puts it with the spots, as one marked from a phone"),
@@ -23617,7 +23625,7 @@ def check_ft3():
     for (k, _, _, w), (rc, so, se) in zip(FT3_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT3 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT3_MUTS) + 1 == 22, f"FT3: {len(res)} of 22 runs")
+    check(len(res) == len(FT3_MUTS) + 1 == 23, f"FT3: {len(res)} of 23 runs")
 
 
 timed(check_ft3)

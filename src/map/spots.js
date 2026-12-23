@@ -280,7 +280,7 @@ async function nameSave(){const m=NAMING&&markBy(NAMING.id);if(!m||MKBUSY)return
 $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();nameSave()}});
 
 // ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
-const mkKeep=()=>'Kept only on this phone. Nobody else can see them, and '+(location.protocol==='capacitor:'?'deleting the app deletes them.':wiApp?'clearing the app’s data deletes them.':'clearing this browser’s data deletes them. A private window forgets them when it closes.');
+const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
 function marksList(){goCheck();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
