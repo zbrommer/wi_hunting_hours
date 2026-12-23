@@ -437,11 +437,12 @@ function grantOwner(pid){const n=nameOf(pid),s=String(n&&n[0]||'').toUpperCase()
   return s?GRANTORS.find(o=>o[0].some(x=>s.startsWith(x)))||null:null}
 // The switch: false and that land reads "Private land" again, with no map build (docs/land-map.md, State grant land).
 const GRANT_ON=true;
-// under = every parcel under the tap: all must be tax-exempt tax parcels, and for the link all of one owner. cz: in a closed area no link either.
+// under = every parcel under the tap: all must be tax-exempt tax parcels, and for the link all of one owner. In a closed area there is no link.
 const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
-function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
-  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
-    u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}
+// LF1: the link is under the owner's name, which comes after the card; the card says the same for every parcel, whatever the name is.
+function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner's hunting rules</a></p>`:''}
+function grantCard(){
+  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -525,11 +526,12 @@ function landHtml(lat,lng){
     pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
     card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
   if(trl)L.unshift(tribalCard(ta.n));
-  let priv=false;
+  // gl: the parcels of a state grant card, for the link in the owner block; not in a closed area, nor without a land answer (gap), nor where a reservation's note takes the card's place.
+  let priv=false,gl=null;
   if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?grantCard(under,cz):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
     // LY6d: a coarser shape still drawn with the source loaded is the same wait (no frame since its tiles came in).
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
@@ -554,6 +556,8 @@ function landHtml(lat,lng){
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   return landOut(L.join(''));
 }
+// HTM0: the land block as it was written last (landAt, ownPut).
+let HTM0='';const READING='<p class="sub">Reading the land data for this spot…</p>';
 let landTok=0;
 // PLAIN (FT1): the map drawn with no map data (plainMap).
 let PLAIN=false;
@@ -619,19 +623,16 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // spot's own parcel is already the right one. That answer is complete, so it stays as it is when the view can't add to it
   // (late: the spot off the screen, below PZ, land tiles loading again, a coarser tile there again, or another parcel than the one looked up, PID0),
   // and it is written again only when the text differs (HTM0), with what is open and focused in it kept (landKeep).
-  // LY6f: the lookup runs before the wait for the land source, so the parcel to draw after it can be another one than was looked
-  // up (after a zoom out: the finer tile's) or the first one there, and read "unavailable" though nobody had asked. unasked: the
-  // parcel to draw isn't PID0, is from the tile the spot lies in, and the spot is on the screen. It is looked up then (the panel
-  // still says "Looking up the owner…"), never for the phone's own place or a saved spot. left: a tap sends two lookups at most,
-  // whichever run they come from; a parcel that needs none (public, or known already) doesn't count.
-  // The wait (settle) comes once, before the first of the two is judged.
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2,wet=false;
-  const unasked=()=>{if(!NAPI.on||!left||mine||quiet||tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid=pidAt(lat,lng);if(!pid||pid===PID0)return false;
-    const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&String((f.properties||{}).pid)===pid&&landHere(f,lat,lng))};
+  // LF1: the land first, the owner's name after. The card is written as soon as the spot's land is in; then the parcel on it is looked up (napiTap) and only
+  // its owner line is written again (ownPut). A parcel is asked for once a tap (asked), whatever comes of it, also when the block is run again (LANDW: a county at the line
+  // still loading); a second one only when a later run draws another parcel, and a third never. Never for the phone's own place or a saved spot, and a redraw (late) asks nothing.
+  // A refused lookup keeps its second try (on) while the block is read again, not once it shows another parcel or is gone.
+  // That the parcel is being looked up is a state ownerOf reads (napiWait), set before the card is written.
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=new Set();
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
-  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=null;try{highlight({})}catch(x){}}
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;try{highlight({})}catch(x){}}
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
@@ -639,18 +640,18 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}else if(f&&!NAMES.has(f))await ensureNames(f);
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
     // most LOAD_WAIT; landHtml then judges what's there.
-    await settle()};
-  const settle=async()=>{if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))await end();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},
-      chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
-  const end=async()=>{if(!unasked()){draw();return}PID0=pidAt(lat,lng);if(await napiTap(PID0,lat,lng,false,parcelAt(lat,lng).cls,()=>tok===landTok))left--;await end()};
-  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
+    if(tok!==landTok||!$('land'))return;if(ovLoaded()||landOwn(lat,lng))return end();if(!own||!$('land').textContent)$('land').innerHTML=READING;
+    let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)};
+  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
+    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask)napiWait(pid,false)}};
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML=READING;landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
-// MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Looking up the owner…"), as landHtml
+// MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Reading the land data…"), as landHtml
 // wrote them in #land, word for word; there they are then not shown a second time (.led); Deer unit, Owner and the notices stay in Land details, and "Zoom in to check exact boundaries" comes along to the first lines. A picture says what kind of
 // answer it is: the tick only where today's card itself reads as open (DNR land, county forest; not a state park, open in parts) and no card here is a warning; the warning
 // one also where a card without the warning colors asks for permission. For a place with no name of its own the
