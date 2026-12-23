@@ -26307,7 +26307,7 @@ def check_ly6_switch():
     r, m = res
     check(r["n"] == 132 and min(r["layers"]) > 40 and not r["bad"] and not r["err"],
           f"LY6 switch: after a style switch the map must be the same as a fresh load of that style ({r['n']} of 132 switches): {r['bad'][:4]} {r['err'][:3]}")
-    check(m["n"] == 132 and "Satellite > Map: roads-case zoom, roads zoom, places zoom" in m["bad"] and all(re.search(r"^Satellite( at night)? > ", x) for x in m["bad"]),
+    check(m["n"] == 132 and "Satellite > Map: roads-case zoom, roads zoom, river-label zoom, water-label zoom, places zoom" in m["bad"] and all(re.search(r"^Satellite( at night)? > ", x) for x in m["bad"]),
           f"LY6 switch: the mutant without an explicit maxzoom must lose the roads and town names after Satellite: {m['bad'][:3]}")
 
 
