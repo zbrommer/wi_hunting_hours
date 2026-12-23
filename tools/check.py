@@ -1359,6 +1359,7 @@ def ics_problems(raw):
     """(problems, events) of an iCalendar file (bytes) read by the letter of RFC 5545, by a reader that shares nothing with the page:
     3.1 lines (CRLF only, 75 octets at most, no character cut by a fold), 3.3.11 text escapes, 3.6 one of each required property,
     3.6.1 all-day events end on the day after. Events are {name: (parameters, value unescaped)}."""
+    from datetime import date
     bad, events, ev, cal = [], [], None, []
     if not raw.endswith(b"\r\n") or re.search(rb"(?<!\r)\n|\r(?!\n)", raw):
         bad.append("a line that doesn't end in CRLF")
@@ -1429,6 +1430,7 @@ def check_in7():
     last day, the hours, the 9:00 AM starts; the same UID when a date moves and a higher SEQUENCE later; the same file in any time
     zone; not on a first visit, not in the iPhone app, not when there is nothing to add."""
     import base64
+    from datetime import date
     ids = [r.get("id") for r in SEASONS]
     check(all(re.fullmatch(r"[a-z-]+-20\d\d(-\d)?", i or "") for i in ids) and len(set(ids)) == len(ids), "IN7: every row of season-dates.json needs an id of its own, like gun-deer-2027, that stays when its date moves")
     # The reader itself: a good file passes, each broken one is told.
@@ -10644,6 +10646,7 @@ def check_site_deploy():
         t = re.sub(r"href=\\?\"https://[^\"]*\"", "", t)  # links built in script strings
         t = t.replace("const APPSTORE='https://apps.apple.com/", "")  # a link target (navigation isn't limited by the CSP)
         t = t.replace(' xmlns="http://www.topografix.com/GPX/1/1"', "")  # FT7: the backup file's XML namespace, a name that is never fetched
+        t = t.replace("'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html'", "")  # IN7: words in the calendar file
         used = set(re.findall(r"https?://([\w.-]+)", t)) - {"www.w3.org"}
         check(used <= hosts, f"CSP: dist/{page} loads from hosts the CSP doesn't allow: {sorted(used - hosts)}")
     # 404 page: served for every missing path, so absolute links; brand; no outside requests; not in the sitemap.
