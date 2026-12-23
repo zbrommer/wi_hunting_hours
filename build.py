@@ -269,6 +269,9 @@ def map_page(home: str) -> str:
     # Reservations and trust land for the tribal land card (card TL1; tools/make_tribal.py, Census TIGER/Line 2024 AIANNH).
     m = m.replace("__TRIBAL__", json.dumps(json.loads((ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8"))["areas"],
                                            separators=(",", ":")))
+    # Land trusts whose own hunting page the grant land card links to (LA3a; the short ids stay out of the page).
+    m = m.replace("__GRANT_OWNERS__", json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
+        (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")))
     return m
 
 
