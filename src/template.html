@@ -1245,7 +1245,8 @@ for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=
 function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'map/',f=(a,o,z)=>`${m}#${a.toFixed(4)},${(-o).toFixed(4)},${z}`;
   if(spotPt&&spotExact)return [f(spotPt[0],spotPt[1],14),'Land map here'];
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
-  const p=savedTown(),t=p&&townAt(p);return p?[f(t[2],t[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
+  const p=savedTown(),t=p&&townAt(p);
+  return p?[f(t[2],t[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
 // The saved place's town in PLACES ("Near" and "Around" are for it too), or undefined.
 function savedTown(){const n=place.replace(/^(Near|Around) /,''),c=PLACES.filter(x=>x[0]===n);return c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0]}
 // The iPhone app serves this page for a path without a file name.

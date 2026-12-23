@@ -470,11 +470,23 @@ sys.stdout = _ANNOT
 __import__("atexit").register(_ANNOT.flush)   # held text is written (after its check) at exit
 __import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
-html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+# The hours page as it is sent, without its comments, and the same page with them (html), which the checks below read: check_strip proves
+# that nothing else differs.
+html_bare = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+
+
+def _commented(bare):
+    d, e = (json.loads(re.search(p, bare).group(1)) for p in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)"))
+    charts = [int(y) for y in sorted(d) if y not in e]
+    ctx = {"copy": build.site_pages.seo_copy(charts[-1]), "data": d, "charts": charts, "estimated": [int(y) for y in e], "places": build.build_places()}
+    return build.home_page(ctx, build.site_pages.pages(ctx))
+
+
+html = _commented(html_bare)
 # The land map page's whole source: the files of src/map/, joined as build.py joins them (it stops on a missing or unlisted
 # one). Every check reads the page's source from here, never one of its files; map_join_problem() below ties it to dist/.
 mp_src = build.map_source()
-check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
+check(not re.search(r"__[A-Z_]+__", html_bare), "dist/index.html still has a __PLACEHOLDER__")
 D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
 EST = json.loads(re.search(r"EST=new Set\((\[.*?\])\)", html).group(1))
 PLACES = json.loads(re.search(r"const PLACES=(\[.*?\]);", html).group(1))
@@ -3809,14 +3821,17 @@ console.log(JSON.stringify(pairs.map(([x,y])=>{try{const [t,c]=read(x),[u,d]=rea
 
 
 def check_strip():
-    """The built /map/ page has no comments (strip_comments.py), and nothing else is gone: its scripts token by token (STRIP_JS), its style
-    and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
+    """The hours page and /map/ are sent without comments (strip_comments.py), and nothing else is gone: their scripts token by token (STRIP_JS),
+    their style and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
     for manifest.json: the page's own manifest() gets that answer, once, and never an old or a failed one."""
     import strip_comments as sc
     from html.parser import HTMLParser
-    parts = lambda t: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip()]
-    full, bare = parts(mp_full), parts(mp)
-    check(mp == sc.page(mp_full) and len(full) == len(bare) == 3 and len(mp.encode()) < .8 * len(mp_full.encode()), "strip: dist/map/index.html is not the page without its comments (run python build.py)")
+    parts = lambda t, data=False: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip() and ("json" in g) == data]
+    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 3)}   # with comments, without, at most this much of it, scripts
+    full, bare = ([p for x in sent.values() for p in parts(x[k])] for k in (0, 1))
+    for name, (a, b, most, n) in sent.items():
+        check(b == sc.page(a) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
+              f"strip: {name} is not the page without its comments (run python build.py)")
 
     def events(t):
         out = []
@@ -3825,12 +3840,13 @@ def check_strip():
             def handle_endtag(self, tag): out.append(("/" + tag,))
             def handle_data(self, d): out.append(" ".join(d.split())) if self.cdata_elem is None and d.strip() else None
             def handle_comment(self, d): out.append("comment") if keep else None
-        keep = t is mp
+        keep = t is mp or t is html_bare
         P(convert_charrefs=False).feed(t)
         return out
     words = lambda e: [x if isinstance(x, tuple) else x for x in e if x]
     join = lambda e: re.sub(r"\s+", " ", " ".join(x if isinstance(x, str) else repr(x) for x in words(e)))
-    check(join(events(mp)) == join(events(mp_full)) and "comment" not in events(mp), "strip: the markup of the built map page is not the source's, or a comment is left in it")
+    for name, (a, b, *_) in sent.items():
+        check(join(events(b)) == join(events(a)) and "comment" not in events(b), f"strip: the markup of {name} is not the source's, or a comment is left in it")
 
     def css_bare(s):   # a second reading: character by character
         out, i, q = [], 0, ""
@@ -3849,18 +3865,19 @@ def check_strip():
                 i += 1
         return re.sub(r"\s*([{};,])\s*", r"\1", re.sub(r"\s+", " ", "".join(out))).strip()
     sheet = lambda t: re.search(r"<style>(.*?)</style>", t, re.S).group(1)
-    check(css_bare(sheet(mp_full)) == css_bare(sheet(mp)) and "/*" not in sheet(mp), "strip: the style of the built map page is not the source's, or a comment is left in it")
+    for name, (a, b, *_) in sent.items():
+        check(css_bare(sheet(a)) == css_bare(sheet(b)) and "/*" not in sheet(b), f"strip: the style of {name} is not the source's, or a comment is left in it")
     css = {"a{b:c}/* x */d{e:f}": "a{b:c}d{e:f}", "a{/*x*/b:url(//h/*.png)}": "a{b:url(//h/*.png)}", 'a::after{content:"/* no */"}/* yes */': 'a::after{content:"/* no */"}', "  /* a\n  line */\nb{}\n": "b{}\n", "a/**/b{}": "a/**/b{}"}
     check(all(sc.css(k) == v for k, v in css.items()), f"strip: css: { {k: sc.css(k) for k, v in css.items() if sc.css(k) != v} }")
     # What only looks like a comment, and comments in every place (the parser proves these too).
     cases = {"let a='//x',b=\"/*y*/\";// z\n": "let a='//x',b=\"/*y*/\";\n", "let u=`http://a/${b/*c*/+`//${1}/*n*/`}//d`;//e": "let u=`http://a/${b +`//${1}/*n*/`}//d`;",
              "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);//c\nr": "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);\nr", "let q=a/b/c;// d / e\n": "let q=a/b/c;\n", "if(a)/x\\/\\/y/.test(a);//z\n": "if(a)/x\\/\\/y/.test(a);\n",
              "let v=(a+b)/2;//c\nlet w=(b)/3//c\n": "let v=(a+b)/2;\nlet w=(b)/3\n", "function f(){return/*a*/1}": "function f(){return 1}", "function f(){return/*a\n*/1}": "function f(){return\n1}",
-             "let a=1/* x\n */\nlet b=2": "let a=1\nlet b=2", "  // whole line\n  a();\n  /* and\n  two */\n  b()\n": "  a();\n  b()\n", "a.return/2//x\n": "a.return/2\n", "let s='it\\'s // in';// out\n": "let s='it\\'s // in';\n",
+             "let a=1/* x\n */\nlet b=2": "let a=1\nlet b=2", "  // whole line\n  a();\n  /* and\n  two */\n  b()\n": "  a();\n  b()\n", "a.return/2//x\n": "a.return/2\n", "a.of/2//x\n": "a.of/2\n", "let a=1.5/2//x\n": "let a=1.5/2\n", "let s='it\\'s // in';// out\n": "let s='it\\'s // in';\n",
              "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];//'\n": "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];\n", "let t=`${{a:`}`}.a}//k`//l": "let t=`${{a:`}`}.a}//k`", "x=a[0]/2/*c*/;y=/[\\]/]/;//": "x=a[0]/2 ;y=/[\\]/]/;"}
     got = {k: sc.js(k) for k in cases}
     check(got == cases, f"strip: js: { {k: v for k, v in got.items() if v != cases[k]} }")
-    for bad in ("let a={}/2;//x", "a++/2//x", "let a='x", "let a=`x", "f((1)", "f(1))", "let a=/x"):
+    for bad in ("let a={}/2;//x", "a++/2//x", "let a='x", "let a=`x", "f((1)", "f(1))", "let a=/x", "let a=1./2;//x", "let of=4,a=of/2;//x", "let await=4,a=await/2;//x", "let yield=4,a=yield/2;//x"):
         try:
             sc.js(bad)
             check(False, f"strip: {bad!r} must stop the build")
@@ -3876,7 +3893,7 @@ def check_strip():
         return check(False, f"strip: the parser did not run: {r.stderr.strip()[-300:]}")
     res = json.loads(r.stdout)
     n = len(full)
-    check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of the built map page is not the source's: {res[:n]}")
+    check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of a built page is not the source's: {res[:n]}")
     check(not any(x["bad"] for x in res[n:-3]), f"strip: a case reads differently: {[(k, x['bad']) for k, x in zip(cases, res[n:-3]) if x['bad']]}")
     check(all(x["bad"] for x in res[-3:]), f"strip: a broken copy wasn't reported: {res[-3:]}")
     # The early request, with the page's own DATA and manifest().
@@ -4749,7 +4766,11 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['Early waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted',"No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). Other hunting isn't closed by this area."],
   ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
-  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']];
+  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.'],
+  // LA3a: land trust places (data/closed-trust.json).
+  ['No hunting, the owner says','','no','No hunting here, the owner says.'],
+  ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
+  ['No hunting or trapping, the owner says; deer control by its permission','','no','No hunting or trapping here, the owner says. Deer are hunted only with its permission.']];
 t('ruled count',Object.keys(CZ_RULE).length===RULED.length);
 for(const [rest,closed,k,w] of RULED){const q={name:'X',entry:closed?'Y':undefined,rest,closed,auth:'https://docs.legis.wisconsin.gov/x'},c=closedCard(q);
   t('ruled '+rest+' '+c,closedState(q)===k&&c.includes(esc(w))&&c.includes('<b>Closed or restricted area: X</b>')===!!k&&c.includes('lc stop')===!!k&&c.includes('class="no"')===!!k&&!/Closed: |Restrictions: /.test(c)&&c.includes('href="https://docs.legis.wisconsin.gov/x"'));
@@ -4797,7 +4818,7 @@ for(const [q,d,k,lead] of [
 // CZ2: the refuges whose rule allows gun and muzzleloader deer hunting, by the DNR's own links as the tiles carry them (30 of NR 11.05 to 11.07, Dec 23 2026):
 // said for 28; Horicon Marsh (the DNR's dates aren't the rule's) and Meadow Valley (its link names no paragraph) read as before. Never open, never softer than 'no' outside the rule's own words.
 const LG='https://docs.legis.wisconsin.gov/',RD=[['document/administrativecode/NR%2011.05(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.05(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.05(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2m)(a)','Jan 1 - Dec 31'],['document/administrativecode/NR%2011.06(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(5)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(6)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(7)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.07(1)(a)'],['document/administrativecode/NR 11.07(10)(a)'],['document/administrativecode/NR%2011.07(11)(a)'],['document/administrativecode/NR%2011.07(12)(a)'],['document/administrativecode/NR%2011.07(13)(a)'],['document/administrativecode/NR 11.07(14)(b)'],['document/administrativecode/NR%2011.07(15)(a)'],['document/administrativecode/NR%2011.07(1m)'],['document/administrativecode/NR%2011.07(2)(a)'],['document/administrativecode/NR%2011.07(3)(a)'],['document/administrativecode/NR 11.07(4)'],['document/administrativecode/NR 11.07(5)(a)'],['document/administrativecode/NR 11.07(6)(a)'],['document/administrativecode/NR%2011.07'],['document/administrativecode/NR 11.07(8)(a)'],['code/admin_code/nr/001/11/ii/07/9/a'],['document/administrativecode/NR 11.07(9)(b)'],['code/admin_code/nr/001/11/ii/07/9/c'],['document/administrativecode/NR%2011.07(9)(d)']].map(([a,c])=>({name:'X',entry:'L',rest:RF,closed:c||'Sep 1 - Nov 30',auth:LG+a})),
-  ALLOW=n=>`The refuge rule (NR 11.${n}) allows ${n==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. Not the October youth hunt, ${n==='07'?'':'the late-December holiday hunt, '}archery or crossbow.`;
+  ALLOW=n=>`The refuge rule (NR 11.${n}) allows ${n==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. Not the October youth hunt${n==='07'?'':', the late-December holiday hunt,'} or the archery and crossbow seasons.`;
 t('cz2 count',RD.length===30&&RD.filter(refugeDeer).length===28&&REF_DEER.size===28);
 for(const q of RD){const n=refugeDeer(q),a=q.auth,x=n&&(/11(?:\.|\/ii\/)(0[567])/.exec(a)||[])[1];t('cz2 section '+a,n===x||!n&&/11\.07$|2m/.test(a));
   FAKE='2026-10-15';t('cz2 in the refuge dates '+a,closedState(q)===(n?'except':'no')&&closedLead(q)===(n?`No entry or hunting here now, until ${n==='07'?'Nov 30':'Dec 31'}. (Refuge Sep 1–${n==='07'?'Nov 30':'Dec 31'}.) `+ALLOW(n):/2m/.test(a)?'No hunting here. No public entry.':'No entry or hunting here now, until Nov 30. (Refuge Sep 1–Nov 30.)'));
@@ -7932,7 +7953,7 @@ def check_mbc1_counties():
           and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
           "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county; "
           "the cut shape comes back as GeoJSON text, never a geometry column (CF-DUP2)")
-    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl"} and "dmu" not in map_data.CLIP and "mfla" not in map_data.CLIP,
+    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "grant"} and "dmu" not in map_data.CLIP and "mfla" not in map_data.CLIP,
           "map_data.py: every land layer is clipped to its county (not the deer units, whose outline is drawn)")
     mw = map_data.county_rings("Milwaukee")
     ex = max((p for r in mw for p in r), key=lambda p: p[0])
@@ -11070,6 +11091,8 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
+    grantors = "const GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
+        (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")) + ";"
     for page in ("index.html", "questions/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
@@ -11077,6 +11100,7 @@ def check_site_deploy():
         t = re.sub(r"href=\\?\"https://[^\"]*\"", "", t)  # links built in script strings
         t = t.replace("const APPSTORE='https://apps.apple.com/", "")  # a link target (navigation isn't limited by the CSP)
         t = t.replace(' xmlns="http://www.topografix.com/GPX/1/1"', "")  # FT7: the backup file's XML namespace, a name that is never fetched
+        t = t.replace(grantors, "") if page == "map/index.html" else t   # LA3a: that one list, link targets only (check_la3a)
         t = t.replace("'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html'", "")  # IN7: words in the calendar file
         used = set(re.findall(r"https?://([\w.-]+)", t)) - {"www.w3.org"}
         check(used <= hosts, f"CSP: dist/{page} loads from hosts the CSP doesn't allow: {sorted(used - hosts)}")
@@ -23866,7 +23890,7 @@ def check_la2():
           and fws("No", web="https://www.fws.gov/x")["url"] == "https://www.fws.gov/x",
           "LA2: only an FWS unit whose status is exactly No reads closed; any other or missing status adds nothing")
     asked = json.dumps([list(x[3].values()) for x in m.LAYERS if x[0] in m.JOIN])
-    check(not re.search(r"CONTACT|ADDRESS|PHONE|EMAIL|FORMAL|OWNER|CITY|ZIP", asked) and set(m.JOIN) == {"fws"} <= set(m.FRESH) and "Stewardship_Grant" not in json.dumps(m.LAYERS)
+    check(not re.search(r"CONTACT|ADDRESS|PHONE|EMAIL|FORMAL|OWNER|CITY|ZIP", asked) and set(m.JOIN) == {"fws"} <= set(m.FRESH)
           and set(m.JOIN.values()) == {"closed"} and {"vpa", "closed"} <= set(m.CLIP) and not set(m.JOIN) & m.LOW_OV_LAYERS
           and m.LOW_KEYS["closed"] >= {"name", "rest", "url"},
           f"LA2: no contact, address or title field is requested, and the joined shapes are closed areas, clipped to the county: {asked}")
@@ -23874,7 +23898,7 @@ def check_la2():
     url = {x[1]: x[0] for x in m.LAYERS}
     src = {"vpa": {"PROGRAM": "VPA", "REC_NO": "V1"}, "closed": {"PROP_NAME_LABEL": "Refuge", "RESTRICTIONS": "No entry"},
            "fws": {"Organization_Name": "Test NWR", "Hunt_Unit_Name": "Closed", "Huntable": "No"}}
-    count, down, calls, answer = {k: 200 for k in src}, set(), [], {}
+    count, down, calls, answer = {**{k: 200 for k in src}, "grant": 700}, set(), [], {}
 
     def get(u, tries=None, timeout=120):
         base, _, q = u.partition("?")
@@ -23912,7 +23936,7 @@ def check_la2():
         src["vpa"]["REC_NO"], src["closed"]["PROP_NAME_LABEL"] = "V2", "New refuge"
         a, f, lg = county()
         check(a == ago(18) and f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and names(f)[0] == "New refuge" and set(calls) == set(m.FRESH)
-              and len(calls) == 9 and "::warning::" not in lg,
+              and len(calls) == 3 * len(m.FRESH) and "::warning::" not in lg,
               f"LA2: leases and closed areas come from the service on every build, the rest from the copy, and the as-of date stays the copy's: {a} {calls} {lg}")
         down.update(("closed", "fws"))
         count.update(vpa=60)
@@ -23972,7 +23996,7 @@ def check_la2():
         down.update(set(base) - {"cfl"})
         src["cfl"] = {"FR_PROP_NAME": "New name"}
         a, f, lg = county()
-        check(a == ago(18) and f["cfl"] == [{"name": "New name"}] and set(calls) == {"cfl"} | set(m.FRESH) and set(f) == set(base) | {"vpa", "closed"},
+        check(a == ago(18) and f["cfl"] == [{"name": "New name"}] and set(calls) == {"cfl"} | set(m.FRESH) and set(f) == set(base) | set(m.FRESH) - set(m.JOIN),
               f"DNR1: only the changed layer is read again: {a} {sorted(set(calls))} {f['cfl']}")
         for k in ("cfl", "vpa", "closed"):
             m.LAYER_REV = {k: 1}
@@ -24054,7 +24078,8 @@ def check_la2():
             m.urllib.request.urlopen = uo
         # Each layer's row as of its number: a changed row needs a new number in LAYER_REV (then update this table).
         pinned = {"dnr": (0, "5f1464b7"), "closed": (0, "ce0485d6"), "cfl": (0, "d0fb5dde"), "bcpl": (0, "85384b6c"),
-                  "fed": (0, "e2186059"), "fws": (0, "26dd726a"), "vpa": (0, "27f7a5ee"), "dmu": (0, "7368b7e6"), "mfl": (0, "d8944095")}
+                  "fed": (0, "e2186059"), "fws": (0, "26dd726a"), "vpa": (0, "27f7a5ee"), "dmu": (0, "7368b7e6"), "mfl": (0, "d8944095"),
+                  "grant": (0, "03b20a18")}
         import hashlib
         got = {k: (m_rev.get(k, 0), hashlib.sha256(json.dumps([x for x in m.LAYERS if x[0] == k]).encode()).hexdigest()[:8])
                for k in dict.fromkeys(x[0] for x in m.LAYERS)}
@@ -24099,7 +24124,7 @@ def check_w1w2():
           and "if(stale())return;stop();hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
           "counted; W2: a late fix is dropped after a hand pick, typing a town, a map tap or opening the panel")
-    _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
+    _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\nfunction savedTown\(\)\{.*?\n", tp, re.S)
     check(bool(_lh), "W1: landHref() not found")
     # Both land map links show in the apps too (owner, Dec 7): no .webonly/.apponly on either. HP1 dropped the third, under the mini map.
     _ml = [re.search(r'<a [^>]*\bid="%s"[^>]*>' % i, tp) for i in ("landrow", "navmap")]
@@ -24120,10 +24145,10 @@ t('east-positive lon',H('#44.5,89.5,14')==='null');
 // FT2b: only an exact spot's link holds its label squares; a refused link holds nothing.
 GH.length=0;H('#44.5,-89.5,12');H('#41.9,-89.5,14');H('#abc');t('a town or a refused link holds no squares',GH.length===0);H('#44.5,-89.5,14');t('an exact spot holds its squares',JSON.stringify(GH)==='[[-89.5,44.5,101]]');
 const ZONES=[{z:'A'},{z:'B'},{z:'C'},{z:'D'},{z:'E'},{z:'F'}],zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F',
-  NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846],['Wausau','Marathon',44.9591,89.6301]];
-let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + _lh.group(0) + r"""
+  NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207],['Wausau','Marathon',44.9591,89.6301]];
+let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + re.search(r"\nconst townAt=[^\n]*\n", shared).group(0) + _lh.group(0) + r"""
 t('none',JSON.stringify(landHref())==='["map/","Open land map"]');
-place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4846,12","Land map at Hayward"]');
+place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4850,12","Land map at Hayward"]');
 place='Near Hayward';t('near town',landHref()[1]==='Land map at Hayward');
 spotPt=[46.1,91.5];t('town spot not exact',landHref()[1]==='Land map at Hayward');
 spotExact=true;t('session spot z14',JSON.stringify(landHref())==='["map/#46.1000,-91.5000,14","Land map here"]');
@@ -24165,20 +24190,21 @@ def check_hp1_page():
           "HP1: in the iPhone app the header, the strip and the windows clear the notch")
     check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
           and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
-    lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
-    more = [re.search(x, tp) for x in (r"\nfunction placePt\(\)\{[^\n]*", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
+    lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\nfunction savedTown\(\)\{.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
+    more = [re.search(x, tp) for x in (r"(?s:\nfunction placePt\(\)\{.*?a:null\})", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
     check(all(more) and re.search(r"\nspotPt=placePt\(\);renderZones\(\);.*?render\(\);", tp), "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
     node = shutil.which("node")
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
     if not (lh and nh and all(more) and node):
         return
+    town_at = re.search(r"\nconst townAt=[^\n]*\n", shared).group(0)
     js = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let location={protocol:'https:'},spotPt=null,spotExact=false,place='',zone='E',region='N';
-const zoneFor=()=>'E',NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846]];""" + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
-t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4846,12');
-place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4846,12'&&spotExact===true);
+const zoneFor=()=>'E',inNorth=()=>true,NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207]];""" + town_at + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
+t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4850,12');
+place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4850,12'&&spotExact===true);
 place='46.1000, -91.5000';t('typed coordinates give no place',navHref()==='map/');spotPt=null;spotExact=false;t('saved coordinates give no place',navHref()==='map/');
 location.protocol='capacitor:';t('the app names the file',navHref()==='map/index.html');
-location.protocol='https:';place='Hayward';t('a saved town has its dot',JSON.stringify(placePt())==='[46.013,91.4846]');place='';t('no place, no dot',placePt()===null);
+location.protocol='https:';place='Hayward';t('a saved town has its dot',JSON.stringify(placePt())==='[46.013,91.485]');place='';t('no place, no dot',placePt()===null);
 for(const s of [9119,7260,7259,3600,3599,60]){const n=tbLeft(s).replace(/<[^>]+>/g,'').match(/\d+/g).map(Number),w=spoken(s).match(/\d+/g).map(Number),m=s>=3600?n[0]*60+n[1]:n[0];t('same minutes '+s,m===(/hour/.test(spoken(s))?w[0]*60+(w[1]||0):w[0]))}
 console.log(JSON.stringify(r)+' 14 cases');"""
     res = node_many(node, [js, js.replace("spotExact=false;try{", "try{"), js.replace("t==='Land map here'?h.split('#')[0]:h", "h")])
@@ -28997,6 +29023,7 @@ def check_cz3():
     if not node:
         return
     hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
+    hand += sorted({h["rest"] for h in json.loads((ROOT / "data" / "closed-trust.json").read_text(encoding="utf-8"))["places"]})   # LA3a
     lost = [h for h in hand if not any(h.startswith(a) for a, _ in CZ3_HAND)]
     check(not lost, f"CZ3: a hand-listed closed text without a strictness in CZ3_HAND: {lost}")
     tx = [{"q": {"entry": e, "rest": r, "closed": "Jan 1 - Dec 31" if c == "A" else c}, "k": k} for e, r, c, k in CZ3_TEXTS]
@@ -29387,12 +29414,12 @@ console.log(JSON.stringify([r,[
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
-  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
+  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on state grant land',[z,PA('exempt'),hit('grant',{})],'stop','Marsh',w,'Bought with state grant money: check the rules first'),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
   O(n+' area on open MFL',[z,PA('mfl-open')],'stop','Marsh',w,'Likely open MFL land',over),O(n+' area on private land with an open MFL point',[z,PA(null),MF('O',10,0)],'stop','Marsh',w,'Likely open MFL land',over),
   O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
     rc, so, se = node_many(node, [states])[0]
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 30, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 32, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -30093,6 +30120,180 @@ def check_pl4g():
 
 
 timed(check_pl4g)
+
+
+def check_la3a():
+    """LA3a: land a state grant helped buy (docs/land-map.md, State grant land). What is asked for and drawn: shapes only. The
+    card: the same for a removed, blank, unanswered or names-off parcel; a link only for a listed land trust the page already names."""
+    import urllib.parse
+    m = map_data
+    # 1. The request: the object number and the shape, nothing else, whatever the service sends back.
+    rows = [x for x in m.LAYERS if x[0] == "grant"]
+    ok_cols = {"TRANS_TYPE_CODE", "PUBLIC_ACCESS_TEXT", "SPECIAL_RESTRICTION_TEXT"}
+    check(len(rows) == 1 and rows[0][3] == {} and rows[0][4] == {} and set(re.findall(r"[A-Z]+_[A-Z_]+", rows[0][2])) == ok_cols
+          and "grant" in m.CLIP and "grant" in m.FRESH and "grant" in m.OPTIONAL and "grant" not in m.LOW_OV_LAYERS and "grant" not in m.LOW_KEYS,
+          f"LA3a: the grant layer asks for no field and filters on its three columns only: {rows}")
+    mt = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(mt.count("Stewardship_Grant") == 1 and not re.search(r"FORMAL_NAME|CONTACT_NAME|CA_CUSTOMER|GRANT_NO", mt),
+          "LA3a: the grant service is read in one place, and no title, contact, customer or grant number column is named in the build")
+    asked, get0 = [], m.get
+    sq = {"type": "Polygon", "coordinates": [[[-91, 44], [-90.9, 44], [-90.9, 44.1], [-91, 44.1], [-91, 44]]]}
+
+    def get(u, tries=None, timeout=120):
+        base, _, q = u.partition("?")
+        if not base.endswith("/query"):
+            return b'{"objectIdField": "OBJECTID", "maxRecordCount": 1000}', {}
+        asked.append(urllib.parse.parse_qs(q))
+        return json.dumps({"features": [{"id": 7, "properties": {"OBJECTID": 7, "TITLE": "SOMEONE", "PARCEL_ID": "1"}, "geometry": sq}]}).encode(), {}
+    m.get = get
+    try:
+        ln = m.layer_lines("grant", (-91, 44, -90, 45), 1, 5)
+    finally:
+        m.get = get0
+    check([a["outFields"] for a in asked] == [["OBJECTID"]] and asked[0]["where"] == [rows[0][2]]
+          and [json.loads(x) for x in ln] == [{"type": "Feature", "properties": {}, "geometry": sq}],
+          f"LA3a: only the object number is asked for and only the shape is kept: {asked} {ln}")
+    # 2. Cut to the tax-exempt parcels; anything GDAL can't answer leaves the shape out.
+    units = [(0, 0, 10, 10), (20, 0, 30, 10), (40, 0, 50, 10), (60, 0, 70, 10)]
+    parcels = [("035000000001", "exempt", (0, 0, 6, 10)), ("035000000002", None, (6, 0, 9, 10)), ("035000000003", "state", (9, 0, 10, 10)),
+               ("035000000004", "exempt", (20, 0, 30, 10)), ("035000000005", "mfl-open", (40, 0, 50, 10)), ("035WATER", None, (60, 0, 61, 10))]
+
+    def cut(mode=None):
+        tmp, seen, r0 = Path(tempfile.mkdtemp()), {}, m.run
+        (tmp / "g").write_text("".join(json.dumps(m.feature("grant", {}, _pl4g_rect(*u))) + "\n" for u in units), encoding="utf-8")
+        (tmp / "p").write_text("".join(_pl4g_parcel(*x) for x in parcels), encoding="utf-8")
+        m.run = _pl4g_fake(mode, None, seen)
+        try:
+            f, a, b = m.grant_exempt(tmp / "g", tmp, tmp / "p")
+            fs = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
+            return a, b, [round(m.area_m2(m.polygons(x["geometry"]), 44.8) / m.area_m2([_pl4g_rect(0, 0, 1, 1)["coordinates"]], 44.8)) for x in fs], \
+                [x["properties"] for x in fs], seen, sorted(x.name for x in tmp.iterdir())
+        except m.Fail:
+            return "fail"
+        finally:
+            m.run = r0
+            shutil.rmtree(tmp, ignore_errors=True)
+    g = cut()
+    check(g[:4] == (4, 3, [60, 100, 90], [{}] * 3) and g[4] == {0: [0, 1, 1], 1: [0], 2: [0, 1], 3: [0, 1]} and g[5] == ["g", "grant-exempt.geojson", "p"],
+          f"LA3a: the grant shapes keep only tax-exempt parcels (and land with no parcel): {g}")
+    check(cut("obj")[:3] == g[:3] and [cut(x)[2] for x in ("err", "nounion", "loseland")] == [[100, 90]] * 3 and cut("fail") == cut("badvalid") == "fail",
+          "LA3a: a shape without a sound answer is left out, and a failed run raises (the county then has no grant land)")
+    bc = mt[mt.index("\ndef build_county("):mt.index("\ndef build_parts(")]
+    k = bc[bc.index('    if "grant" in layers and'):bc.index('    if "mfl" in layers and layers["mfl"].stat().st_size:   # MFL1')]
+    check("trim_selftest(work) is not True" in k and 'del layers["grant"]' in k and "supp" not in k and "names" not in k and "rows" not in k,
+          "LA3a: the cut runs only after the GDAL self-test, a failure drops the layer, and no name or removal list is near it")
+    # 3. The raw-roll counts: our short codes and numbers, statewide; the same with and without a removal list (rows, not names).
+    ow = json.loads((ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]
+    day = lambda s: __import__("datetime").date.fromisoformat(s)
+    check(len(ow) == 11 == len({o["id"] for o in ow}) and all(
+              set(o) == {"id", "names", "url", "checked", "until"} and re.fullmatch("[a-z]+", o["id"]) and o["names"]
+              and all(re.fullmatch(r"[A-Z]+( [A-Z]+)+", n) and not {"THE", "AND"} & set(n.split()) for n in o["names"])
+              and re.fullmatch(r"https://[a-z.]+/[\w/?=.-]+", o["url"]) and 0 < (day(o["until"]) - day(o["checked"])).days <= m.TRUST_DAYS + 1 for o in ow)
+          and not re.search(r"bdmcc|swibirds|mmsd|jotform", json.dumps(ow)),
+          "LA3a: eleven land trusts, each with its own page over https, read in the 13 months before the link stops; the four left out stay out")
+    check('tr[g] += 1' in bc and "for _, own in rows:" in bc and bc.index("tr[g] += 1") < bc.index("    del rows, names")
+          and m.line_ok({"k": "trusts", "tnc": 3}) and not m.line_ok({"k": "trusts", "tnc": "THE NATURE CONSERVANCY"}), "LA3a: the count reads the raw roll and carries numbers only")
+    for tot in (True, False):
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            m.print_lines([{"lines": [{"k": "trusts", "tnc": 2, "mvc": 0}]}, {"lines": [{"k": "trusts", "tnc": 3, "mvc": 0}]}], totals=tot)
+        check(o.getvalue() == "land trusts found on the tax roll (parcels, totals): tnc 5, mvc 0\n", f"LA3a: one line of totals: {o.getvalue()}")
+    # 4. The closed places: whole, sound shapes with a source and a date; the tiles get a name and a text the page knows, no address.
+    raw, day0 = (ROOT / "data" / "closed-trust.json").read_bytes().replace(b"\r\n", b"\n"), __import__("datetime").date(2026, 12, 23)   # a fixed day: the list's age never fails this check
+    pl = json.loads(raw)["places"]
+    check(hashlib.sha256(raw).hexdigest() == m.TRUST_SHA, "LA3a: data/closed-trust.json changed: set TRUST_SHA in tools/map_data.py to "
+          f"{hashlib.sha256(raw).hexdigest()} in the same commit (it starts the map build)")
+    if hashlib.sha256(raw).hexdigest() != m.TRUST_SHA:
+        return   # the build refuses the list too, so nothing below can run
+    cos = {c["fips"]: c["name"] for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))["counties"]}
+    cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    for h in pl:
+        rings, bad = m.county_rings(cos[h["fips"]]), []
+        for r in (r for q in h["polys"] for r in q):
+            e = list(zip(r, r[1:]))
+            bad += [1 for i in range(len(e)) for j in range(i + 2, len(e)) if cross(*e[i], e[j][0]) * cross(*e[i], e[j][1]) < 0
+                    and cross(*e[j], e[i][0]) * cross(*e[j], e[i][1]) < 0] + [1] * (len(r) < 4 or r[0] != r[-1])
+        mid = [sum(p[i] for p in h["polys"][0][0][1:]) / (len(h["polys"][0][0]) - 1) for i in (0, 1)]
+        check(set(h) == {"name", "fips", "rest", "page", "source", "map_date", "checked", "polys"} and not bad and m._in_rings(*mid, rings)
+              and f"['{h['rest']}|']:['no'," in mp_src and h["page"].startswith("https://") and h["source"].startswith("https://")
+              and all(re.fullmatch(r"20\d\d-\d\d-\d\d", h[k]) for k in ("map_date", "checked")),
+              f"LA3a: {h['name']}: a sound shape in its county, a source, page and dates, and a text of its own in CZ_RULE")
+    got = {(cos[h["fips"]], h["name"]): m.area_m2(h["polys"]) / 4046.86 for h in pl}
+    check(len(pl) == len(got) == 35 and abs(got[("Winnebago", "Terrell's Island")] - 1229) < 5 and abs(sum(got.values()) - 2971) < 5
+          and not re.search(r"Plum Creek|Marimor|Muir|Mammoth|Rice Lake|Moraine-Outwash|Rusch|Valley View|South Oak|Kellner", " ".join(n for _, n in got)),
+          f"LA3a: the 35 closed places, none of them a place that is only partly closed: {len(pl)} {sum(got.values()):.0f}")
+    tmp, sha0 = Path(tempfile.mkdtemp()), m.TRUST_SHA
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            f = [json.loads(x) for x in m.with_hand_closed({}, "139", tmp, day0)["closed"].read_text(encoding="utf-8").splitlines()]
+        check(len(f) == 1 and set(f[0]["properties"]) == {"name", "rest"} and f[0]["geometry"]["type"] == "MultiPolygon", f"LA3a: a closed trust place carries no page address: {f[0]['properties']}")
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            none = m.with_hand_closed({}, "139", tmp, day0.replace(year=2028, month=2))
+        check(none == {} and o.getvalue().startswith("::warning::") and "Terrell" not in o.getvalue(), "LA3a: a place not read for 13 months is left out, with a warning")
+        m.TRUST_SHA = "0" * 64
+        try:
+            m.trust_closed("139", day0)
+            said = ""
+        except m.Fail as e:
+            said = str(e)
+        check("set TRUST_SHA to " + sha0 in said and "Terrell" not in said, f"LA3a: a changed list without its new hash stops the build and says what to do: {said}")
+    finally:
+        m.TRUST_SHA = sha0
+        shutil.rmtree(tmp, ignore_errors=True)
+    # 5. The card, by the page's own landHtml and names code.
+    check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
+          "LA3a: build.py puts the land trusts in the page")
+    check(mp_src.count("GRANTORS") == 2 and "?GRANTORS.find(o=>" in mp_src and len(re.findall(r"\bgrantOwner\(", mp_src)) == 3
+          and mp_src.count('<a href="${esc(u)}" target="_blank" rel="noopener">The owner\'s hunting rules</a>') == 1
+          and re.search(r"\nconst GRANT_ON=(true|false);", mp_src)
+          and '    if not GRANT_LAND:\n        layers.pop("grant", None)\n    if "grant" in layers and layers["grant"].stat().st_size:' in
+          (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+          "LA3a: the land trusts' addresses are only ever a link's target (why the CSP check leaves that list out), and the card and the layer each have their switch")
+    if not node:
+        return
+    names = [n for o in ow for x in o["names"] for n in (x, "The " + x.title() + ", Inc.", x + "ANCY INC")] + [
+        "Ice Age Park & Trail Foundation, Inc", "NATURE CONSERVANCY, THE", "SMITH NATURE CONSERVANCY", "CONSERVANCY", "", "WAUKESHA COUNTY LAND CONSERVANCY",
+        "BUTTE DES MORTS CONSERVATION CLUB", "CONSERVATION FUND", "MADISON AUDUBON SOCIETY", "DOOR COUNTY", "LAND TRUST", "THE", "__proto__"]
+    js = re.sub(r"\nconst GRANT_ON=(true|false);", "\nlet GRANT_ON=true;", _pl4_pre(mp_src)) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
+let ASKED=0;globalThis.chi=()=>({iso:'2026-12-23'});globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};   // a fixed day
+const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner's hunting rules<\/a>/,
+  WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.";
+const say=(n,id=ID)=>NAPI.t.set(id,{n,at:Date.now()}),fresh=()=>{NAPI.on=true;NAPI.off=NAPI.mine=false;NAPI.fresh=true;NAPI.down='';NAPI.t.clear();NAPI.fips.clear();NAPI.fips.add('035')};
+const card0=(hs=[PA('exempt'),GR])=>{const [l,o]=tap(hs);return [l,o,LANDK]};
+fresh();say(null);const [L0,O0]=card0();
+t('the card',L0.includes(T)&&L0.includes(esc(WORDS))||L0.includes(WORDS));t('a warning, counted as private, once',L0.includes('class="lc stop"')&&LANDK==='private'&&L0.split('class="lc').length===2);
+t('no link, no other claim',!LK.test(L0)&&!L0.includes('<a ')&&!OPEN.test(L0)&&!/public hunting|Private land|trust/i.test(L0));t('a removed parcel reads Private',/>Private</.test(O0));
+// A removed, blank, redacted or decoy parcel has the one answer null; the others give the page no name either.
+for(const [k,f] of [['not looked up',()=>{}],['lookup failed',()=>{NAPI.down='net'}],['over the limit',()=>{NAPI.down='busy'}],['the phone\'s own place',()=>{NAPI.mine=true}],['names off for this open',()=>{NAPI.off=true;say(['THE NATURE CONSERVANCY'])}],
+  ['names off',()=>{NAPI.on=false}],['the county\'s names off',()=>{NAPI.fips.clear();say(['THE NATURE CONSERVANCY'])}],['an answer too old',()=>{NAPI.t.set(ID,{n:['THE NATURE CONSERVANCY'],at:Date.now()-NAPI_TTL-1})}],
+  ['an unlisted owner',()=>say(['ST MARY CHURCH'])],['a listed name second',()=>say(['ST MARY CHURCH','THE NATURE CONSERVANCY'])],['an empty name',()=>say([''])]]){fresh();f();const [l,,k0]=card0();t(k+': the very same card',l===L0&&k0==='private')}
+// Listed: the link to that owner's page, and nothing else changes.
+const hitName=n=>{fresh();say([n]);const l=card0()[0],a=LK.exec(l);t('only the link is added: '+n,!a||l.replace('<p class="sub">'+a[0]+'</p>','')===L0);return a?GRANTORS.findIndex(o=>a[0].includes('href="'+esc(o[1])+'"')):-1};
+const FOUND=NM.map(hitName);
+fresh();say(['THE NATURE CONSERVANCY']);{const o=GRANTORS[0][2];GRANTORS[0][2]=todayIso();t('the last day',LK.test(card0()[0]));GRANTORS[0][2]='2026-01-01';t('a page not read for 13 months',card0()[0]===L0);GRANTORS[0][2]=o}
+// Every parcel under the tap: exempt tax parcels, and one owner for the link.
+const P2=(c,id='035000000002')=>PA(c,id);
+{const l=card0([PA('exempt'),P2('exempt'),GR])[0];t('two parcels, one named: no link',l===L0);say(['NATURE CONSERVANCY'],'035000000002');t('two parcels of one owner: link',LK.test(card0([PA('exempt'),P2('exempt'),GR])[0]));say(['DOOR COUNTY LAND TRUST'],'035000000002');t('two owners: no link',card0([PA('exempt'),P2('exempt'),GR])[0]===L0)}
+for(const c of [null,undefined,'','private','mfl-closed','mfl-open','state','county','fed','cfl','EXEMPT']){t('class '+c+': no grant card',!card0([PA(c),GR])[0].includes(T));for(const hs of [[PA('exempt'),P2(c),GR],[P2(c),PA('exempt'),GR]])t('with a parcel of class '+c+': no grant card',!card0(hs)[0].includes(T))}
+for(const id of ['035RAILROAD','035WATER','035DEEDED ROW','035GAP','999','035STATE'])t(id+': no grant card',!card0([PA('exempt',id),GR])[0].includes(T)&&!card0([PA('exempt'),PA('exempt',id),GR])[0].includes(T));
+t('no grant shape: private land as before',card0([PA('exempt')])[0].includes('Private land')&&!card0([PA('exempt')])[0].includes(T));t('no parcel: no grant card',!card0([GR])[0].includes(T));
+for(const x of [D(),hit('cfl',{name:'F'}),hit('fed',{name:'R',agency:'USFWS'}),hit('vpa',{prog:'VPA',rec:'V1'}),hit('bcpl',{n:1})])t('another land card: '+x.layer.id,!card0([x,PA('exempt'),GR])[0].includes(T));
+// A closed place first, in the owner's rule, with no link even for a listed owner; below it the same card.
+for(const [k,c] of Object.entries(CZ_RULE).filter(([k])=>/the owner says/.test(k))){fresh();say(['THE NATURE CONSERVANCY']);const q={name:'Bratt Woods',rest:k.split('|')[0]},l=card0([hit('closed',q),PA('exempt'),GR])[0];
+  t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T)&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!l.includes('Restrictions:'))}
+t('three closed texts',Object.keys(CZ_RULE).filter(k=>/the owner says/.test(k)).length===3);
+fresh();GRANT_ON=false;t('switched off: private land as before',card0()[0]===card0([PA('exempt')])[0]&&card0()[0].includes('Private land'));GRANT_ON=true;
+t('the card asks for nothing',ASKED===0&&!COUNTS.length);
+console.log(JSON.stringify([r,FOUND]));"""
+    rc, so, se = node_many(node, [js])[0]
+    r, found = json.loads(so) if rc == 0 and so.startswith("[") else ([so[:600] + se[:600]], [])
+    check(not r, f"LA3a: the grant card: {r[:6]}")
+    ids = [o["id"] for o in ow]
+    mine = [ids.index(x) if x else -1 for x in (m.grant_owner([n], ow) for n in names)]
+    check(found == mine and mine[:3] == [0, 0, 0] and mine[-13:] == [7, 0] + [-1] * 11 and set(mine) == set(range(-1, 11)),
+          f"LA3a: the page and the build find the same land trusts by name: {found} {mine}")
+
+
+timed(check_la3a)
 
 
 def check_la4():
