@@ -619,10 +619,10 @@ for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"),
     check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
 # The whole row, not just its name: the page filters by mode and shows close dates (S1a).
-_SF = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+_SF = ("season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
 check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
       == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, region, kind, mode, open, close, "
+      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, zone, region, kind, mode, open, close, "
       "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
@@ -1208,6 +1208,107 @@ def check_in11():
 
 
 timed(check_in11)
+
+
+# IN5: the seasons for the hunter's own spot. The page runs in Node (tools/page_dom.js).
+IN5_JS = r"""const {page}=require(process.argv[1]),{pages,spots,cases,plain}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const at=d=>Date.parse(d+':00-06:00'),NAME={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'};
+const list=(p,i)=>[...p.$(i).innerHTML.matchAll(/<li class="r"><span>(.*?)<\/span><i>(.*?)<\/i><\/li>/g)].map(m=>[...m[1].split('<small>').map(x=>x.replace(/<[^>]+>/g,'')),m[2]]);
+const note=p=>p.$('znote').hidden?'':p.$('znote').textContent;
+const mk=(H,now,ls,o)=>{const p=page(H,{now,ls,...o});p.code.forEach(c=>p.run(c));return p};
+const type=(p,la,lo)=>{p.$('q').value=`${la}, ${lo}`;p.$('q').dispatchEvent({type:'input'});p.$('sugg').querySelector('button').click()};
+// Rows that all open today, so each one that applies is on the list, with a label of its own when its side isn't sure.
+const T='2026-11-02',R=(season,kind,zone,close)=>({season,kind,zone,label:'Label '+zone,open:T,close,status:'published'});
+const BIG=[R('Ruffed grouse','big','grouse:A','2026-11-20'),R('Ruffed grouse','big','grouse:B','2026-11-21'),R('Cottontail rabbit','big','rabbit:N','2026-11-22'),R('Cottontail rabbit','big','rabbit:S','2026-11-23'),
+  R('Long deer','big','deer:x','2026-11-24'),R('Metro deer','big','deer:m','2026-11-25'),R('Holiday deer','big','deer:h','2026-11-26')],
+  BIRD=[R('Duck','bird','duck:N','2026-11-20'),R('Duck','bird','duck:S','2026-11-21'),R('Canada goose','bird','goose:N','2026-11-22'),R('Canada goose','bird','goose:S','2026-11-23'),R('Canada goose','bird','goose:M','2026-11-24')];
+const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='N'):s==='deer'?l.split(':')[0].includes(c):l===c};
+const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
+const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
+const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
+for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,at(T+'T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind});
+  spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
+    for(const r of rows){const s=r.zone.split(':')[0],own=truth[s],L=[...new Set([own,...near[s]])],hit=L.filter(l=>fits(r.zone,l)).length,g=got.find(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8)));
+      if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
+      else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
+      else{sure.n++;const m=own.split(':')[1],w=s==='deer'?(r.zone==='deer:h'?'Held in your deer unit':m?'Runs longer in your metro unit: '+m:'Runs longer in your deer unit'):`Your ${s} zone: ${s==='duck'?(own==='N'?'North':'South'):NAME[own]}`;
+        t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
+    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
+    // The same spot remembered by its nearest town only: what is true there is still on the list.
+    if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
+      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
+t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
+// Real days in the real table, word for word.
+for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n]),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
+// Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
+// isn't in the saved zone) the lists are the ones of a page that knows no zones.
+for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
+  const a=mk(H,at(d+'T12:00'),{...ls,wiKind:kind}),b=mk(plain,at(d+'T12:00'),{...ls,wiKind:kind});t('without a place, the rows as they were',['onlist','oplist'].every(i=>a.$(i).innerHTML===b.$(i).innerHTML)&&!note(a),`${d} ${kind} ${JSON.stringify(ls)}`)}
+// Picking a zone by hand after a town takes the place away, and with it the zones.
+{const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&!note(p),JSON.stringify(list(p,'onlist')))}
+// Nothing more is saved, counted or asked for than by a page that knows no zones. The GPS fix itself is used, and its accuracy.
+{const geo=acc=>({getCurrentPosition:f=>f({coords:{latitude:44.62,longitude:-90.30,accuracy:acc}})}),run=(h,acc)=>{const p=mk(h,at('2026-12-01T12:00'),{wiKind:'bird'},{geo:geo(acc)});p.$('loc').click();return p},a=run(H,20),b=run(plain,20),c=run(H,3000);
+t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([...b.store])&&JSON.stringify(a.counts)===JSON.stringify(b.counts)&&!/44\.6|90\.3/.test(JSON.stringify([...a.store])),JSON.stringify([...a.store]));
+t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]))}
+return bad};
+console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
+IN5_CASES = []
+
+
+def check_in5():
+    """IN5: which seasons the hours page shows for the hunter's own spot. The spots of data/season-zones.json, each with the zone the
+    DNR's full shapes give it, against the page (exact spots, and the same spots remembered by town); near a line both sides; real days
+    word for word; no place, no change; nothing saved or counted. The table's zone rows each name a zone the lines have."""
+    import gzip, math
+    import make_season_zones as mz
+    data = json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))
+    has = {s: {c for l, r, *_ in rows for z in (l, r) for c in (z.split(":")[0] + ("m" if ":" in z and "m" not in z.split(":")[0] else "") if s == "deer" else [z])} for s, rows in data["sets"].items()}
+    has["duck"] = {"N", "S", "O"}
+    want = {"Northern Goose": "goose:N", "Southern Goose": "goose:S", "Mississippi River Goose": "goose:M", "Southern Duck": "duck:S", "Northern Duck": "duck:N", "Open Water": "duck:O", "Grouse Zone A": "grouse:A",
+            "Grouse Zone B": "grouse:B", "Northern rabbit": "rabbit:N", "Southern rabbit": "rabbit:S", "Metro sub-units only": "deer:m", "Metro and extended": "deer:x", "Farmland Zone 2 counties": "deer:h"}
+    for r in SEASONS:
+        name, z = f"IN5: season-dates {r['season']!r} ({r['open']})", r.get("zone")
+        check(z == next((v for k, v in want.items() if k in r["label"]), None), f"{name}: zone {z!r} doesn't go with its label {r['label']!r}")
+        check(not z or z.split(":")[1] in has[z.split(":")[0]], f"{name}: no line of data/season-zones.json has {z!r}")
+        # The extended and holiday counties are picked each year: the shapes in the file are for one season only.
+        check(z not in ("deer:x", "deer:h") or data["deer_season"][:4] + "-07" < r["open"] < f"{int(data['deer_season'][:4]) + 1}-07", f"{name}: the deer units in the zone file are for {data['deer_season']}; make them again (tools/make_season_zones.py), or leave its zone out")
+    page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
+    check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
+    gz = len(gzip.compress(json.dumps(page_sets, separators=(",", ":")).encode(), 9))
+    check(gz < 10_000, f"IN5: the zone lines are {gz} bytes gzipped (10,000 at most: this page has to open on a weak signal)")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN5: Node is missing on the runner")
+    L, spots = {k: mz.unpack(v) for k, v in data["sets"].items()}, []
+    for x, y, *z in data["spots"]:
+        truth, near, clear = dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {}, True
+        for s in truth:
+            d = {}
+            for l, r, pts, *side in L["goose" if s == "duck" else s]:
+                km = 9 if side else math.sqrt(min(mz.seg((x, y), a, b)[0] for a, b in zip(pts, pts[1:]))) * 111.2
+                for q in (l, r):
+                    d[q] = min(km, d.get(q, 9))
+            near[s] = [q for q, km in d.items() if km < .3]
+            clear &= not any(.295 < km < .305 for km in d.values())
+        if clear:
+            spots.append([x, y, truth, near])
+    muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
+    plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
+    check(plain != html and '"zone": "' not in plain, "IN5: the copy without zones still has them")
+    pages = [html, *(html.replace(o, n) for o, n in muts.values())]
+    def run(h):
+        return subprocess.run([node, "-e", IN5_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": [h], "spots": spots, "cases": IN5_CASES, "plain": plain}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+    res = par_map(run, pages)
+    for r in res:
+        if r.returncode:
+            return check(False, f"IN5: the page failed in Node: {r.stderr.strip()[-500:]}")
+    got, *broken = [json.loads(r.stdout)[0] for r in res]
+    check(not got, f"IN5: {got}")
+    check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN5: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
+
+
+timed(check_in5)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
@@ -17530,7 +17631,7 @@ def ou1_runs(node, tp, runs):
     a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
     js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
-const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
+const hm=m=>m+' min',get=()=>[400,1000],hereRows=()=>SEASONS.filter(mine),zoneNote=()=>'';let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
 """ + tp[a:b] + r"""
 let NOW='';const day=x=>{if(x==='today')return NOW;if(x==='tomorrow')return addDays(NOW,1);const m=/^(\w{3}) (\d+)(?:, (\d{4}))?$/.exec(x);if(!m)return '';
   const f=y=>y+'-'+String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1])/3+1).padStart(2,'0')+'-'+m[2].padStart(2,'0'),y=+NOW.slice(0,4),d=m[3]?f(m[3]):f(y)<NOW?f(y+1):f(y);

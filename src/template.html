@@ -82,6 +82,7 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 /* Under the panel */
 .mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl)}
 .mn section>h2{margin-bottom:4px}
+.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
 .sb{padding-top:16px;border-top:1px solid var(--line);font:600 15px/1.3 var(--sans);color:var(--mute)}.sb+.rows>.r:first-child{border-top:0;padding-top:4px}
 .example .r{color:var(--mute)}
 /* Next days: five rows on a phone until "Show 14 days", all of them on a computer */
@@ -220,6 +221,7 @@ __SITE_HEADER__<main>
 <section id="opener" aria-labelledby="onh" hidden>
   <h2 id="onh"></h2><p class="exs" hidden></p><ul class="rows" id="onlist"></ul>
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
+  <p class="zn" id="znote" hidden></p>
   <a class="r" href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener"><span class="in">Not every season is listed. <u>See the DNR’s dates</u></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></a>
 </section>
 <section class="days" id="days" aria-labelledby="t14"><h2 id="t14">Next days</h2><p class="exs" hidden></p>
@@ -725,9 +727,9 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
 // "In season" (OU1), above the openers whenever anything is open (an opener close by never hides it, OU1b): 3 rows
 // whose table dates span today, then a line saying the list isn't complete (the table doesn't hold every season). Order (OU1c):
-// statewide deer seasons, other statewide seasons, then those with a limit (a zone, metro units), so a limited one never pushes out
-// a statewide one; within each, those that opened today, then the one that closes first. Two kinds are kept even past
-// 3 rows: a deer season (metro gun; an antlerless-only hunt, which the other deer rows point at) and any season on its opening day. A longer season for some units that doesn't fit, "X (extended)", is told on
+// statewide deer seasons, other statewide seasons (a zone row that applies at the hunter's spot counts as one, IN5), then those with a limit (a zone, metro units), so a limited one never pushes out
+// a statewide one; within each, those that opened today, then the one that closes first. Three kinds are kept even past
+// 3 rows: both sides of a zone line close to the spot; a deer season (metro gun; an antlerless-only hunt, which the other deer rows point at) and any season on its opening day. A longer season for some units that doesn't fit, "X (extended)", is told on
 // X's row. A season joins when its first day's hours start (at 9:00 AM for opens_9am) and leaves when its last day's hours end. Only
 // published rows: "open" is never said of a date the DNR hasn't published. The zone rows of one season that close together
 // share a line naming each zone, or no zone at all when they make up the whole state: WHOLE, by hand, because the table leaves out
@@ -737,14 +739,14 @@ const WHOLE={'Cottontail rabbit':['DNR’s Northern rabbit zone only','DNR’s S
 const opensAt=r=>r.opens_9am?540:get(r.open)?.[0],begun=(r,now)=>r.open<now.iso||r.open===now.iso&&opensAt(r)!=null&&now.min>=opensAt(r);
 function openNow(now){
   const c=get(now.iso)?.[1],by=new Map(),al=r=>/antlerless-only/i.test(r.season),deer=r=>/\bdeer\b/.test(r.season);let noBuck=false;
-  for(const r of SEASONS)if(mine(r)&&r.status==='published'&&r.open<=now.iso&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
+  for(const r of hereRows(now.iso))if(r.status==='published'&&r.open<=now.iso&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
     if(al(r))noBuck=true;if(!begun(r,now))continue;
     const k=[r.season,r.close,/ only$/.test(r.label)||r.label].join('|'),o=by.get(k),fresh=r.open===now.iso;o?(o.label.push(r.label),o.fresh=fresh):by.set(k,{...r,fresh,label:[r.label]})}
   const L=[...by.values()];
-  for(const r of L){r.where=WHOLE[r.season]?.every(x=>r.label.includes(x))?'':r.label.map((x,i)=>i<r.label.length-1?x.replace(/ only$/,''):x).join(' and ');r.rank=r.where?2:deer(r)?0:1}
+  for(const r of L){r.where=WHOLE[r.season]?.every(x=>r.label.includes(x))?'':r.label.map((x,i)=>i<r.label.length-1?x.replace(/ only$/,''):x).join(' and ');r.rank=r.where&&!r.yours?2:deer(r)?0:1}
   L.sort((a,b)=>a.rank-b.rank||b.fresh-a.fresh||(a.close<b.close?-1:a.close>b.close?1:0));
   const longer=(x,r)=>x.season.startsWith(r.season+' (')&&x.close>r.close;
-  L.forEach((r,i)=>r.top=i<3||(deer(r)||r.fresh)&&!L.some(b=>b.top&&longer(r,b)));
+  L.forEach((r,i)=>r.top=i<3||(deer(r)||r.fresh||r.near)&&!L.some(b=>b.top&&longer(r,b)));
   for(const r of L)r.longer=L.find(x=>!x.top&&longer(x,r));
   if(noBuck)for(const r of L)if(deer(r)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
@@ -755,7 +757,7 @@ function openNow(now){
 function openers(now){
   // A date in another year says the year once it is more than two months away ("to Jan 3" in December needs none).
   const on=openNow(now),top=on.filter(r=>r.top),yr=iso=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.iso.slice(0,4)&&iso>addDays(now.iso,60)?', '+iso.slice(0,4):''),
-    next=SEASONS.filter(r=>mine(r)&&r.open>=now.iso&&!(r.status==='published'&&begun(r,now))),
+    next=hereRows(now.iso).filter(r=>r.open>=now.iso&&!(r.status==='published'&&begun(r,now))),
     near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=top.length>2?2:3,
     list=near.filter((r,i)=>i<room||r.open===now.iso),
     row=(name,notes,at)=>`<li class="r"><span>${esc(name)}${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`;
@@ -767,7 +769,58 @@ function openers(now){
     const past=d===0&&t!=null&&now.min>=t,when=d===0?(past?'Opened today':t==null?'':`Opens in ${hm(t-now.min)}`):'';
     return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
+  const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
 }
+// IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
+// DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides]; the goose set does for ducks too. Points
+// are steps of 0.0001 degree. A spot's zone is the side it is on of the nearest line. All of it on the phone: nothing is sent or stored.
+const ZL=__ZONES__,ZWORD={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'},zmemo={};
+// Counties on Lake Michigan or Green Bay, for the Open Water duck zone (its edge is 500 feet off the shore, so it is told in words).
+const LAKECO=new Set(['Marinette','Oconto','Brown','Door','Kewaunee','Manitowoc','Sheboygan','Ozaukee','Milwaukee','Racine','Kenosha']);
+const zlines=k=>zmemo[k]??=ZL[k].map(([l,r,v,side])=>{const P=[];for(let i=0,x=0,y=0;i<v.length;i+=2)P.push((x+=v[i])*.71e-4,(y+=v[i+1])*1e-4);return [l,r,P,side]});
+// Where the hunter is: an exact spot of this session or saved coordinates (km = how far off it may be, 0.3 at least), else the saved
+// town, or for "Near <town>" a spot somewhere around it. null when only an area and a zone were picked, or the town isn't in them.
+function spotFor(){
+  if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
+  const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
+  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),at=n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all;
+  return at.length?{at:at.map(p=>[p[2],p[3],p[1]]),km:5,town:n}:null}
+// The zones of a set the spot may be in: its own, and those across every line within km. A town reaches 3 miles, and as far as it is the
+// nearest town (every spot kept as "Near <town>" is in there; 0.014 degree, 1 mile, to spare).
+function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
+  for(const [la,lo] of s.at){const x=-lo*.71,y=la,near=s.town?PLACES.filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];let bd=9,bk=1,z='';
+    for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/L)):0,d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
+      if(d<bd+1e-9){// at a corner, the line that points closest to the spot decides
+        const e=t<.5?1:-1,c=t===0||t===1?-e*(dx*(x-ax-t*dx)+dy*(y-ay-t*dy))/Math.sqrt(L||1):0;
+        if(d<bd-1e-9||c<bk){bd=d;bk=c;z=dx*(y-ay)>dy*(x-ax)?l:r}}
+      if(side||out.has(l)&&out.has(r))continue;
+      if(d*111.2<=s.km)out.add(l).add(r);
+      else if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.sqrt(L)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);
+        if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014)){out.add(l).add(r);break}}}
+    out.add(z)}
+  return zmemo[key]=out}
+// The table's rows for the hunt type, for this spot: a row whose zone isn't here is left out, one that surely applies says "Your ... zone",
+// one that may (near a line) stays as it is, with near = what the line is between. A longer season for some deer units takes the place
+// of the statewide one where it applies. hid: "Your duck zone: North. No more duck dates ..." when only another zone still has dates.
+let hid=[];
+function hereRows(iso){
+  const rows=SEASONS.filter(mine),s=spotFor(),out=[],mineZ={},left={};hid=[];if(!s)return rows;
+  for(const r of rows){if(!r.zone){out.push(r);continue}
+    const [k,c]=r.zone.split(':');
+    if(c==='O'){const co=s.at.map(p=>p[2]||countyAt(p[0],p[1]));if(co.some(x=>!x||LAKECO.has(x)))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
+    const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
+    if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]??=[]).push(!!hit.length)}
+    if(!hit.length)continue;
+    if(hit.length<L.length){out.push({...r,near:k});continue}
+    if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}`});continue}
+    const m=new Set(L.map(l=>l.split(':')[1])),one=m.size===1&&[...m][0];
+    out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
+  for(const k in left)if(!left[k].includes(true))hid.push(`Your ${k} zone: ${mineZ[k]}. No more ${k} dates for it in our list.`);
+  return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
+// Under the lists: that both sides of a line are shown (rows = those on screen), and a zone with no dates left.
+function zoneNote(rows){const s=spotFor();if(!s)return '';
+  const k=new Set(rows.map(r=>r.near).filter(Boolean)),z=['duck','goose','grouse','rabbit'].filter(x=>k.has(x)),w=[z.length&&z.join(' and ')+' zone',k.has('deer')&&'deer unit'].filter(Boolean).join(' and ');
+  return [w&&(s.town?`A ${w} line runs near ${s.town}, so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map.`:`Your spot is close to a ${w} line, so dates for either side may be listed. Each row says which.`),...hid].filter(Boolean).join(' ')}
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 // Search names: the town plus its USPS short spellings (PLACES[i][5], "|"-joined; QA Q2), so "Wisc Dells" still finds it.
@@ -779,7 +832,7 @@ const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm)
 // (rAF-throttled via mapReq) sets the viewBox and redraws only the zone lines and the overlay (towns, zone letters, scale
 // bar, dot, cross-hair), sized by k = map units per screen px so marks, text and dashes stay the same size on screen.
 const MX=lon=>(92.95-lon)*28.4,MY=lat=>(47.15-lat)*40,MW=MX(86.75),MH=MY(41.95),MZMAX=16;
-let spotPt=null,spotExact=false,probe=null,mz=1,mcx=MW/2,mcy=MH/2,mraf=0;
+let spotPt=null,spotExact=false,spotKm=.3,probe=null,mz=1,mcx=MW/2,mcy=MH/2,mraf=0;
 function mapBase(){
   const pt=([a,b])=>MX(-a).toFixed(2)+','+MY(b).toFixed(2),path=r=>'M'+r.map(pt).join('L')+'Z',land=WIMAP.map(path).join(''),L=AREALINE,
     north='M'+[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]].map(pt).join('L')+'Z';
@@ -1009,7 +1062,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
   const km=lineKm(lat,lon);zone=zoneFor(lon);setPlace(name.replace(/^(Your location|Map spot), near /,'Near '));picked();
-  spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();
+  spotPt=[lat,lon];spotExact=!!exact;spotKm=Math.max(.3,tapKm||(acc||0)/1000);probe=null;mapReset();
   // A map spot warns within its tap tolerance of a zone line too (same as the cross-hair's warning), with the distance.
   const zd=Math.abs(lon-Math.round(lon)),edge=(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
