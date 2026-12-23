@@ -95,12 +95,15 @@ function wxAge(run,now){const h=Math.floor((now-run)/WXH),t=wxLocal(run),td=wxLo
 // The whole state for a spot at a moment, without the page: null = show nothing; msg = one line, no arrow; else line (the hour
 // the arrow is for), age and days (the hours from one hour before opening to one after closing, today and the next two days,
 // in the spot's zone and the chosen hunt; only hours the file has, and only ones still to come).
+// The file gives the chance of rain or snow for the hour that ENDS at each time; a row shows the hour that STARTS at its time,
+// so it takes the next hour's. Blank where the file has no value for exactly that hour (the last hourly row and later).
+const wxRain=l=>l.map((r,i)=>{const n=l[i+1];return{...r,rain:n&&n.time-r.time===WXH?n.rain:null}});
 const WX_NONE='No current forecast. Open the map with signal to get one.';
 function windView(w,at,now,gone){
   if(!w||now>w.end)return gone||w?{msg:WX_NONE}:null;
   if(w.run>now)return{msg:'This phone’s clock looks wrong, so the wind can’t be shown. Check the date and time.'};
   const all=w.at(at.lat,at.lng);if(!all)return null;
-  const td=wxLocal(now).iso,rows=all.filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
+  const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
   for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
     const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
@@ -116,7 +119,7 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=v=>'<h3>Wind for your hours</h3><p class="fine">Letters say where the wind comes from. Arrows show where your scent goes.</p>'+
   v.days.map(d=>`<table class="wt"><caption>${d.name} <small>legal ${plain(d.t[0])} to ${plain(d.t[1])}</small></caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`).join('')+
-  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour before each time, for that hour alone. Other forecasts can read higher.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
+  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour after each time. Other forecasts can read higher.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
 
 // ---- on the page ----
 // Hooks in show(): windLine() puts the empty line above the buttons where there is room, else under them (a short phone's

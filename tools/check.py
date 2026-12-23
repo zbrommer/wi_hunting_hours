@@ -25939,7 +25939,7 @@ const HRS=[...Array(48).keys()].map(i=>i+1).concat([51,54,57,60,63,66,69,72]);
 const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf=new ArrayBuffer(len),b=new Uint8Array(buf),v=new DataView(buf);
   b.set([87,73,87,88,1,1]);v.setUint16(6,48+nt,true);v.setUint32(8,o.run/1000,true);v.setUint32(12,o.run/1000+4e3,true);v.setInt32(16,424e5,true);v.setInt32(20,-93e6,true);
   v.setUint32(24,9e4,true);v.setUint32(28,125e3,true);v.setUint16(32,54,true);v.setUint16(34,52,true);v.setUint16(36,nt,true);b[38]=5;v.setUint32(40,len,true);b.set(hrs,48);
-  const F=[h=>typeof o.dir==='function'?o.dir(h):o.dir??27,()=>o.mph??9,()=>o.gust??16,()=>100+(o.temp??28),h=>h>48?255:o.rain??3];
+  const F=[h=>typeof o.dir==='function'?o.dir(h):o.dir??27,()=>o.mph??9,()=>o.gust??16,()=>100+(o.temp??28),h=>h>48?255:typeof o.rain==='function'?o.rain(h):o.rain??3];
   F.forEach((f,k)=>{let was=0;hrs.forEach((h,i)=>{const x=f(h);b.fill((x-was)&255,48+nt+(k*nt+i)*n,48+nt+(k*nt+i+1)*n);was=x})});
   v.setUint32(len-4,crc(b,len-4),true);return buf};
 // The page around it.
@@ -25990,7 +25990,7 @@ t('west wind: read out',EL.wind.innerHTML.includes('<span class="vh">Now: Wind f
 t('west wind: arrows east',EL.wind.innerHTML.includes('rotate(90 12 12)')&&EL.windmore.innerHTML.includes('rotate(90 12 12)')&&!/rotate\((?!90 )/.test(EL.windmore.innerHTML));
 t('west wind: map arrow east, at the spot, turning with the map',arrow().length===1&&arrow()[0].rot===90&&arrow()[0].p.join()==='-90.5,44.98'&&arrow()[0].o.rotationAlignment==='map'&&arrow()[0].o.element.innerHTML.includes('M48 3'));
 t('rain and snow: one heading, said in full',EL.windmore.innerHTML.includes('<span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span>')&&!/>Rain</.test(EL.windmore.innerHTML));
-t('the chance is for one hour: said',text(EL.windmore.innerHTML).includes('Precip is the chance of rain or snow in the hour before each time, for that hour alone. Other forecasts can read higher.'));
+t('the chance is for one hour: said',text(EL.windmore.innerHTML).includes('Precip is the chance of rain or snow in the hour after each time. Other forecasts can read higher.'));
 t('both labels in the hours',text(EL.windmore.innerHTML).includes('Letters say where the wind comes from. Arrows show where your scent goes.'));
 t('credit, area and storm lines',['Based on NOAA/National Weather Service data.','Forecast for the area, not your tree.','Not for storm warnings'].every(x=>text(EL.windmore.innerHTML).includes(x)));
 EL.windbtn=mkEl();t('no hours until asked',EL.windmore.hidden);CLICK({target:{closest:()=>1}});t('a tap opens them, at full height',!EL.windmore.hidden&&FULL===1&&EL.windbtn.attr['aria-expanded']==='true');
@@ -26005,6 +26005,12 @@ CLICK({target:{closest:()=>1}});SHEET=false;CLICK({target:{closest:()=>1}});t('o
  const e=windView(WX,WXAT,t0+10*H+59*6e4);t('evening: the next morning, named',e.when==='7 AM tomorrow'&&e.days[0].iso==='2026-12-23');
  t('an hour the file does not have is never "now"',(()=>{const g={...wxDecode(make({run:t0,hrs:[1,2,3,8]})),fetched:NOW},w=h=>windView(g,WXAT,t0+h*H).when;return w(3.4)==='Now'&&w(5)==='4 PM'&&w(7.6)==='Now'})());
  t('nothing past the last hour',!windView(WX,WXAT,t0+72*H).msg&&windView(WX,WXAT,t0+72*H+6e4).msg==='No current forecast. Open the map with signal to get one.')}
+// The chance of rain or snow: the file's is for the hour ending at a time, a row's for the hour starting then.
+{const p=WANT.places[1],d=wxDecode(bin(SAMPLE)),g=wxRain(d.at(p.lat,p.lon)),v=h=>p.rows.find(x=>x.hour===h).rain,at=h=>g.find(x=>x.time===d.run+h*H).rain,eq=(a,b)=>a!==null&&b!==null&&Math.abs(a-b)<.01;
+ t('precip: a known hour is on the row before it',eq(at(1),v(2))&&eq(at(2),v(3))&&eq(at(47),v(48)));t('precip: blank where the file has no hour after',at(3)===null&&at(48)===null&&at(51)===null&&at(72)===null);
+ const w=windView({...wxDecode(make({run:t0,rain:h=>h%10})),fetched:NOW},WXAT,NOW),l=w.days.flatMap(x=>x.rows),hr=x=>(x.time-t0)/H;
+ t('precip: the first row shown, both sides of a night, the last hourly row and later',w.days.length===3&&hr(l[0])===2&&l[0].rain===30&&l.every(x=>hr(x)<48?x.rain===(hr(x)+1)%10*10:x.rain===null)&&l.some(x=>hr(x)===48));
+ t('precip: written in its row',wxRow(l[0]).includes('<td>30%</td>'))}
 // Light wind.
 {const v=windView({...wxDecode(make({run:t0,mph:4})),fetched:NOW},WXAT,NOW),y=wxRow(v.r);t('light: the words',wxWords(v)[0]==='Now: Light wind. Direction can’t be trusted.');t('light: a hollow circle, no arrow and no direction',!/rotate|>W</.test(wxIcon(v.r)+y)&&wxIcon(v.r).includes('<circle')&&y.includes('direction can’t be trusted'));
  windArrow(v.r);t('light: a circle on the map',arrow().length===1&&arrow()[0].o.element.innerHTML.includes('<circle')&&!arrow()[0].o.element.innerHTML.includes('<path'));
@@ -26089,6 +26095,8 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "ran out before the open: nothing said": ("if(e!=='0')WXRAN=true;", "", "a copy ran out before the map opened, no data: said"),
         "not swept when looked at again": ("if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()", "", "back in front, no spot: a copy that ran out is deleted"),
         "the buttons pushed down": ("if(d)p.scrollTop+=d", "", "late wind, sheet scrolled: the buttons stay"),
+        "precip of the hour before": ("rows=wxRain(all).filter", "rows=all.filter", "precip: the first row shown"),
+        "precip carried over a gap": ("n&&n.time-r.time===WXH?", "n?", "precip: blank where the file has no hour after"),
         "a day-old forecast called now": ("&&age.old<2", "", "24 hours and older doesn’t look current"),
         "off ignored": ("if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
         "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)stay();return", "if(!box.hidden){windHide();stay()}return", "no file: hidden"),
