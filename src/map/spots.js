@@ -168,7 +168,7 @@ const unsaved=(m,e)=>saidBar({k:m.kind,h:`${m.label} isn’t saved`,s:`${markWhy
 const markSelect=m=>{if(BAR)barHide();MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};pinDue=Date.now();marksDraw()};
 // The kind, or "Stand 2" when there is one already (one past the highest number in use).
 const autoName=(k,skip)=>{const b=MKK[k],re=new RegExp('^'+b+'(?: (\\d{1,4}))?$'),n=MARKS.filter(m=>m.id!==skip).map(m=>re.exec(m.label)).filter(Boolean).map(x=>+(x[1]||1));return n.length?`${b} ${Math.max(...n)+1}`:b};
-// Save a new spot, then show what happened: marked, or on the map but not kept (never "marked" before it was read back).
+// Save a new spot (the answer: true once it is on the map, kept or not), then show what happened: marked, or on the map but not kept (never "marked" before it was read back).
 async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
   try{const m=markRec({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)+'0',kind:k,label:autoName(k),lat:p.lat,lon:p.lon,t:Date.now(),gps:p.gps,acc:p.acc});
     if(!m){markNote('That spot couldn’t be read. Try again.',true);return}
@@ -176,9 +176,9 @@ async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
     if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
-    if(err){unsaved(m,err);return}
+    if(err){unsaved(m,err);return true}
     const y=m.acc==null?0:Math.round(m.acc*YD);
-    saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>{if(p.back)p.back();return markRemove(m,true)},name:b=>nameSheet(m,b)})}
+    saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>{if(p.back)p.back();return markRemove(m,true)},name:b=>nameSheet(m,b)});return true}
   finally{MKBUSY=false}}
 async function markAgain(m){const x=markBy(m.id);if(!x)return;let err=null;try{await markPut(x)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
   if(err){clearSpot();markSelect(x);unsaved(x,err);return}

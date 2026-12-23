@@ -10,9 +10,10 @@ const kindName=k=>k==='other'?'Spot':MKK[k];
 const sendLink=p=>`${SEND_URL}${p.lat.toFixed(5)},${p.lon.toFixed(5)},${SEND_Z},${ownKind(p.kind)?p.kind:'other'}`;
 const sendText=p=>`${p.label}: ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}\n${sendLink(p)}`;
 // The open sheet's place: a saved spot, the spot a link brought, or any other place.
-const sendFrom=()=>{const m=markBy(MKSEL);if(m)return m;if(!lastShow)return null;const [lat,lon,,id]=lastShow,k=id===SENT_ID&&SPOTIN?SPOTIN.kind:'other';return {kind:k,label:kindName(k),lat,lon}};
-// Every sheet's action row gets Send (spotHead calls it), but not for a place a link can't open (outside Wisconsin).
-function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn sv" data-snd="send">${mkSvg(SENDP)}<span>Send</span></button>`)}
+const sendFrom=()=>{const m=markBy(MKSEL);if(m)return m;if(!lastShow||lastShow[2]==='your location')return null;const [lat,lon,,id]=lastShow,k=id===SENT_ID&&SPOTIN?SPOTIN.kind:'other';return {kind:k,label:kindName(k),lat,lon}};
+// Every sheet's action row gets Send (spotHead calls it), but not "You are here" (privacy.html: the phone's own position is
+// never sent; the hunter can mark it, then send that), nor a place a link can't open (outside Wisconsin).
+function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&lastShow[2]!=='your location'&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn sv" data-snd="send">${mkSvg(SENDP)}<span>Send</span></button>`)}
 // The first Send says who can see the link before anything is made to leave the page; after that Send goes straight on.
 let SENDING=null;
 function sendSpot(p,b){let ok=false;try{ok=localStorage.getItem('wiSendOk')==='1'}catch(e){}if(ok)sendGo(p,b);else sendSheet(p,b,'Anyone with this link can see this spot.',true)}
@@ -42,8 +43,8 @@ function sentShow(far){if(!SPOTIN)return;SPOTIN.shown=true;markGo(SPOTIN.lat,SPO
 function sentRow(box){if(SPOTIN)box.insertAdjacentHTML('beforeend',`<p class="fine" style="margin:8px 0 0">Not saved: <button type="button" class="qbtn" data-sent>${kindName(SPOTIN.kind)}, sent to you</button></p>`)}
 $('mklist').addEventListener('click',e=>{if(e.target.closest('[data-sent]')&&SPOTIN){closeDlg(false);folEnd(true);if(BAR)barHide();if(checking)setChecking(false);sentShow(2);$('panel').focus({preventScroll:true})}});
 // back: Undo right after Save.
-async function sentSave(){const s=SPOTIN,n=MARKS.length;if(!s)return;await markSave(s.kind,{lat:s.lat,lon:s.lon,gps:true,acc:null,back:()=>{SPOTIN=s}});if(MARKS.length>n&&SPOTIN===s){SPOTIN=null;marksList()}}
+async function sentSave(){const s=SPOTIN;if(!s)return;const ok=await markSave(s.kind,{lat:s.lat,lon:s.lon,gps:true,acc:null,back:()=>{SPOTIN=s}});if(ok&&SPOTIN===s){SPOTIN=null;marksList()}}
 // A sent link opened in a page that already shows the map: the browser changes only the part after the #. Any other link
 // there changes nothing; both are cleared from the address. Before start() has read the address, it reads this one too.
 addEventListener('hashchange',()=>{if(!location.hash||HASHV===undefined)return;const was=SPOTIN;SPOTIN=null;const v=hashView();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  if(!v||!SPOTIN){SPOTIN=was;return}HASHV=v;if(!map)return;folEnd(true);if(dlg)closeDlg(false);if(BAR)barHide();if(checking)setChecking(false);sentShow(2)});
+  if(!v||!SPOTIN){SPOTIN=was;return}HASHV=v;if(!map){if(lastShow&&lastShow[3]===SENT_ID)sentShow();return}folEnd(true);if(dlg)closeDlg(false);if(BAR)barHide();if(checking)setChecking(false);sentShow(2)});

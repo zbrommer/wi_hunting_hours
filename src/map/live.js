@@ -115,8 +115,9 @@ function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZ
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
-// nor one the hunter's own moves brought within LV_FAR yards of the phone's last position (panned away and back).
-function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
+// nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
+// can be someone's position too (panned away and back).
+function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();if([FIX,HASHV&&{lat:HASHV[1],lng:HASHV[0]}].some(p=>p&&cwdKm(p.lat,p.lng,c.lat,c.lng)*1e3*YD<=LV_FAR))return;try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
 // Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
 // way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
 function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),(GOT||Date.now())+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
