@@ -120,6 +120,17 @@ FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FW
 # tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
 LAND_ZOOMS = (7, 15)
 PARCEL_ZOOMS = (10, 15)
+# mbC2t: a parcel or ownership shape is in the tiles of these zooms only from this many hectares of true area; from
+# FULL_Z on every one is. A 512 px tile shows 56 m a pixel at z10 and 28 m at z11 (43 N), so a shape under about 3.6 px
+# square was a grey smear nobody could read or tap, and a Milwaukee z10 tile held 3.6 MB of them (parcel + own, Dec 23).
+# An open MFL parcel stays at any size: its access rule is read from the parcel. Label points (ownpt) start at FULL_Z
+# (the page reads them from map zoom 12.5). By area only, so nothing here follows a name or the removal list. The land
+# map page must say "Zoom in closer", not "No parcel here", where a tap below FULL_Z meets no parcel.
+# How: one filtered input and one tippecanoe run per zoom, tile-joined (zoom_runs), not a per-feature minzoom (above)
+# and not --drop-*-as-needed, which thins only dense tiles, so what a tap finds would vary by tile.
+LOW_KEEP = ((10, 4.0), (11, 1.0))   # (tile zoom, least hectares)
+FULL_Z = LOW_KEEP[-1][0] + 1
+LOW_TILE_MAX = 350_000   # bytes: a county's largest z10 / z11 tile, parcel + own together, stays under this (warned)
 # Land layers merged by property before tiling (QA M6/M10): the DNR, county forest and BCPL layers come as 40-acre pieces
 # (Black River State Forest = 2,028), which drew a grid and made the tap highlight a grid too. Pieces are merged only when
 # EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
@@ -2468,14 +2479,184 @@ OWN_META_MAX = 1 << 20   # bytes of (compressed) PMTiles metadata read at most
 OWNV = {True: 2, False: 3}   # manifest county ownv: 2 = no owner points, merged; 3 = no owner points, unmerged
 
 
-def own_tile_cmd(dst, src, pts, keep):
-    """Pure: the tippecanoe call that tiles the own file. Keeps only OWN_TILE_KEYS, writes no tilestats, -r1 keeps every
-    label point at every zoom (so the lowest zoom's tiles hold every point: verify_own_tiles reads them). The ownpt layer
-    only when there is a point (a county without public land has none since S126A)."""
+def low_keep(area, cls, ha, near=False):
+    """Pure (mbC2t): does a shape of this many square metres and tax-roll class (None: an ownership shape) stay in the
+    tiles of a zoom that keeps shapes from ha hectares? near: fill_near's answer: a tap there must still find it."""
+    return area >= ha * 10000 or cls == "mfl-open" or near
+
+
+# mbC2t review: the page judges public land by the parcels under the tap and within its NEAR_M (45 m):
+# a private lot turns the card into "treat it as private", a road placeholder into a road line. iOS 1.1.5 has the page
+# without the "Zoom in closer" answer, so every small parcel in or by such land stays in the z10 and z11 tiles, whatever
+# its class: a tap there reads as with all the parcels. LOW_NEAR: how near, 15 m for how far a z10 tile rounds the two
+# shapes, plus NEAR_M where the page looks at the neighbors too. Under a DNR easement or lease only a road or water
+# placeholder changes the card (dnrVerdict), so only those stay there. Tested against the DNR's shapes as read, before the merge, the clip and the cut (PL4g): those only take
+# land away, so nothing the page can show is missed. A lot reaching past every county outline stays too (the state's edge,
+# ~100 m simplified): the page takes a parcel under the tap as proof that the spot is in Wisconsin.
+# By class or ID, anywhere (low_own): the lots with a warning of their own on the page: federal and tribal ones (the tribal
+# card needs the parcel; an exempt one only in Menominee) and closed MFL.
+LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15}   # metres
+LOW_CLS = ("fed", "tribal", "mfl-closed")
+LOW_ROUND_M, LOW_CELL_M = 15, 200
+
+
+def _seg_near(a, b, c, d, r2):
+    """Pure: do the segments a-b and c-d (metres) cross or come within sqrt(r2) of each other?"""
+    def pt(p, q, s):
+        dx, dy = s[0] - q[0], s[1] - q[1]
+        n = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / n)) if n else 0.0
+        return (p[0] - q[0] - t * dx) ** 2 + (p[1] - q[1] - t * dy) ** 2 <= r2
+    if pt(a, c, d) or pt(b, c, d) or pt(c, a, b) or pt(d, a, b):
+        return True
+    side = lambda p, q, s: (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def low_own(pid, cls):
+    """Pure (mbC2t): has this parcel a warning of its own on the page (LOW_CLS, the page's tribalLand), wherever it is?"""
+    return cls in LOW_CLS or no_fips(pid) or bool(TRIBAL_PID.fullmatch(str(pid or "").strip())) or (
+        cls == "exempt" and str(pid or "").strip()[:3] == "078")   # Menominee County is the reservation (TRIBAL_WHOLE)
+
+
+def fill_near(layers, county=()):
+    """mbC2t: near(polys, road): is a parcel (polygon coordinates; road: a road or water placeholder) in, over or near (LOW_NEAR) public land, or past
+    every county outline? layers: {layer: GeoJSON lines file}. county: the outline rings of the county and its neighbors."""
+    polys = []   # (metres, or None: a DNR easement or lease, rings)
+    for name in LOW_NEAR:
+        src = layers.get(name)
+        if src and src.stat().st_size:
+            with open(src, encoding="utf-8") as lines:
+                for line in lines:
+                    ft = json.loads(line) if line.strip() else {}
+                    g, far = ft.get("geometry") or {}, LOW_NEAR[name] if name != "dnr" or dnr_owned(ft.get("properties")) else None
+                    pts = g.get("coordinates") or []
+                    polys += [(far, q) for q in ([[[pts, pts]]] if g.get("type") == "Point" else [[[q, q]] for q in pts]
+                                                 if g.get("type") == "MultiPoint" else polygons(g))]   # a point: a "shape" of one spot
+    polys = [(far, q) for far, q in ((far, [ring for ring in poly if ring]) for far, poly in polys) if q]
+    county = [ring for ring in county if ring]
+    first = polys[0][1][0][0] if polys else county[0][0] if county else (0, 44.5)
+    kx, ky = 111320 * math.cos(math.radians(first[1])), 110574
+    r, big = max(LOW_NEAR.values()), LOW_CELL_M * 10
+    metres = lambda rings: [[(p[0] * kx, p[1] * ky) for p in ring] for ring in rings]
+
+    def add_edges(ring, to, far=0):   # cell -> the edges whose box meets it
+        for i in range(1, len(ring)):
+            a, b = ring[i - 1], ring[i]
+            for cx in range(math.floor(min(a[0], b[0]) / LOW_CELL_M), math.floor(max(a[0], b[0]) / LOW_CELL_M) + 1):
+                for cy in range(math.floor(min(a[1], b[1]) / LOW_CELL_M), math.floor(max(a[1], b[1]) / LOW_CELL_M) + 1):
+                    to.setdefault((cx, cy), []).append((a, b, far))
+    edges, boxes, line, inside = {}, {}, {}, {}
+    for far, poly in polys:
+        poly = metres(poly)
+        for ring in poly:
+            add_edges(ring, edges, far)
+        b = _box([poly])
+        for cx in range(math.floor(b[0] / big), math.floor(b[2] / big) + 1):
+            for cy in range(math.floor(b[1] / big), math.floor(b[3] / big) + 1):
+                boxes.setdefault((cx, cy), []).append((b, poly, far))
+    county = metres(county)
+    for ring in county:
+        add_edges(ring, line)
+
+    def out(p):   # past every county outline? One answer per cell that no outline crosses
+        k = (math.floor(p[0] / LOW_CELL_M), math.floor(p[1] / LOW_CELL_M))
+        if k in line:
+            return not any(_in_rings(p[0], p[1], [ring]) for ring in county)
+        if k not in inside:
+            inside[k] = any(_in_rings(p[0], p[1], [ring]) for ring in county)
+        return not inside[k]
+
+    def near(polys, road=False):
+        lot = metres([ring for poly in polys for ring in poly if ring])
+        for ring in lot:
+            x, y = ring[0]   # one corner inside a unit, or an edge near a unit's edge
+            for b, poly, far in boxes.get((math.floor(x / big), math.floor(y / big)), ()):
+                if (road or far is not None) and b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_rings(x, y, poly):
+                    return True
+            for i in range(len(ring)):
+                a, b = ring[i - 1], ring[i]
+                x0, x1, y0, y1 = min(a[0], b[0]) - r, max(a[0], b[0]) + r, min(a[1], b[1]) - r, max(a[1], b[1]) + r
+                for cx in range(math.floor(x0 / LOW_CELL_M), math.floor(x1 / LOW_CELL_M) + 1):
+                    for cy in range(math.floor(y0 / LOW_CELL_M), math.floor(y1 / LOW_CELL_M) + 1):
+                        for c, d, far in edges.get((cx, cy), ()):
+                            if far is None:
+                                if not road:
+                                    continue
+                                far = LOW_ROUND_M
+                            if (min(c[0], d[0]) <= x1 and max(c[0], d[0]) >= x0 and min(c[1], d[1]) <= y1
+                                    and max(c[1], d[1]) >= y0 and _seg_near(a, b, c, d, far * far)):
+                                return True
+        if not lot:
+            return False
+        xs, ys = [p[0] for ring in lot for p in ring], [p[1] for ring in lot for p in ring]
+        for cx in range(math.floor(min(xs) / LOW_CELL_M), math.floor(max(xs) / LOW_CELL_M) + 1):   # a unit inside the lot
+            for cy in range(math.floor(min(ys) / LOW_CELL_M), math.floor(max(ys) / LOW_CELL_M) + 1):
+                if any((road or far is not None) and _in_rings(c[0], c[1], lot) for c, _, far in edges.get((cx, cy), ())):
+                    return True
+        return bool(county) and any(out(p) for ring in lot for p in ring)
+
+    return near
+
+
+def zoom_runs(src, work, tag, near=None):
+    """mbC2t: the tippecanoe runs of a parcel or ownership input (GeoJSON lines): [(first zoom, last zoom, input file)],
+    one per LOW_KEEP zoom with its own filtered copy of src (whole lines, nothing added; a zoom that keeps no shape has
+    no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres. near:
+    fill_near's test, for the parcels; the ownership shapes go by area alone."""
+    files, small = [], dict.fromkeys((z for z, _ in LOW_KEEP), 0)
+    try:
+        for z, ha in LOW_KEEP:
+            f = work / f"{tag}-z{z}.geojson"
+            files.append([open(f, "w", encoding="utf-8"), f, z, ha, 0])
+        with open(src, encoding="utf-8") as lines:
+            for line in lines:
+                line = line.strip().lstrip("\x1e")
+                if not line:
+                    continue
+                ft = json.loads(line)
+                polys, pr = polygons(ft.get("geometry")), ft.get("properties") or {}
+                cls = pr.get("cls")
+                area, by = area_m2(polys), False
+                if near and not all(low_keep(area, cls, x[3]) for x in files):
+                    by = low_own(pr.get("pid"), cls) or near(polys, ph_kind(pr.get("pid")) in ("row", "water"))
+                for x in files:
+                    if low_keep(area, cls, x[3], by):
+                        x[0].write(line + "\n")
+                        x[4] += 1
+                        small[x[2]] += not low_keep(area, cls, x[3])
+    finally:
+        for x in files:
+            x[0].close()
+    if near:   # from the raw roll and the DNR's shapes only, so it says nothing about removals
+        print("parcel tiles: small lots kept in or by public land, with a warning of their own or at the state's edge: "
+              + ", ".join(f"z{z} {n}" for z, n in small.items()))
+    return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
+
+
+OWN_TILE_NAME = ("-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12")
+
+
+def own_tile_cmd(dst, src, pts, keep, z0=FULL_Z, z1=PARCEL_ZOOMS[1]):
+    """Pure: one tippecanoe call for the own file (own_tiles joins them). Keeps only OWN_TILE_KEYS, writes no tilestats,
+    -r1 keeps every label point at every zoom of the run (so the FULL_Z tiles hold every point: verify_own_tiles reads
+    them). The ownpt layer only in a run that starts at FULL_Z, and only when there is a point (a county without public
+    land has none since S126A)."""
     return (["tippecanoe", "-o", str(dst), *keep, "--no-tile-stats", *[x for k in OWN_TILE_KEYS for x in ("-y", k)],
-             f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
-             "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
-             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if pts.stat().st_size else []))
+             f"-Z{z0}", f"-z{z1}", *OWN_TILE_NAME,
+             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if z0 >= FULL_Z and pts.stat().st_size else []))
+
+
+def own_tiles(dst, src, pts, keep, work):
+    """Tiles the own file (mbC2t): zoom_runs' tippecanoe runs, then one tile-join into dst, without tilestats (which
+    tile-join would add back: C3). Returns the runs' .mbtiles (their sizes are logged)."""
+    parts = []
+    for z0, z1, f in zoom_runs(src, work, "own"):
+        parts.append(work / f"own-z{z0}.mbtiles")
+        run(own_tile_cmd(parts[-1], f, pts, keep, z0, z1))
+    run(["tile-join", "-o", str(dst), "--force", "--quiet", "--no-tile-size-limit", "--no-tile-stats", *OWN_TILE_NAME,
+         *map(str, parts)])
+    return parts
 
 
 def pm_each(path, tid_end=None):
@@ -2515,8 +2696,9 @@ def verify_own_tiles(path, deep=False):
     """S126A (C3, C4): the check on a built own-<fips>.pmtiles ITSELF, before it is tiled into a fragment, before the
     assemble job moves it into the map data and stamps ownv, and before a restore keeps a deployed copy. The PMTiles
     metadata lists only the layers own (fields exactly {o}) and ownpt (fields within {c, f, g, d, b}) and has no
-    tilestats; and the tiles themselves carry no other layer or property key: every tile of the file's lowest zoom
-    (with -r1 those hold every label point), or with deep=True every tile of the file (the county job). So a file with
+    tilestats; and the tiles themselves carry no other layer or property key: every tile up to FULL_Z, where the label
+    points start (mbC2t; with -r1 its tiles hold every one; a listed ownpt layer not met by then is refused), or with
+    deep=True every tile of the file (the county job). So a file with
     a parcel ID p on a point (one built before the cut, or by a wrong keep list) never passes, whatever a manifest says
     about it. Raises Fail (fixed words); returns how many tiles it read."""
     try:
@@ -2534,7 +2716,7 @@ def verify_own_tiles(path, deep=False):
         raw = gzip.decompress(raw) if head[97] == 2 else raw
         meta = json.loads(raw.decode("utf-8"))
         seen, n = {}, 0
-        for _, tile in pm_each(path, None if deep else pm_tileid(head[100] + 1, 0, 0)):
+        for _, tile in pm_each(path, None if deep else pm_tileid(max(head[100], FULL_Z) + 1, 0, 0)):
             n += 1
             for name, keys in mvt_layer_keys(tile).items():
                 seen.setdefault(name, set()).update(keys)
@@ -2557,6 +2739,8 @@ def verify_own_tiles(path, deep=False):
         raise Fail("ownership tiles: the own file has no ownership tile at its lowest zoom")
     if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):
         raise Fail("ownership tiles: a tile carries a layer or property other than own {o} and ownpt {c, f, g, d, b}")
+    if "ownpt" in listed and "ownpt" not in seen:   # points this read never met can't be vouched for
+        raise Fail("ownership tiles: the own file lists label points that none of the tiles read hold")
     return n
 
 
@@ -2771,8 +2955,8 @@ def rows_gate(lbls, work, say, label=""):
 def own_selftest(work, keep):
     """S126A (A2), with the real GDAL and tippecanoe, where the own files are built: in unmerged mode nothing in the
     built own FILE comes from names, the removal list or an owner group. A tiny fake county (six square parcels: one
-    owner's touching pair, a second owner, a state pair) is built to its own.pmtiles three times through build_own +
-    own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
+    owner's touching pair, a second owner, a state pair; each about 3.5 ha, so only the state pair is in the z10 run) is
+    built to its own.pmtiles three times through build_own + own_tiles, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
     hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
     files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
     reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
@@ -2803,7 +2987,7 @@ def own_selftest(work, keep):
                                     key="selftest", info=info)
             if info.get("merged") is not False:
                 raise Fail("the self-test built in merged mode")
-            run(own_tile_cmd(d / "own.pmtiles", src, pts, keep))
+            own_tiles(d / "own.pmtiles", src, pts, keep, d)
             verify_own_tiles(d / "own.pmtiles", deep=True)
             got.append((d / "own.pmtiles").read_bytes())
             lab.append(sorted(rows_l))
@@ -3334,8 +3518,8 @@ def arcgis(url, where, fields, bbox, tries=None, timeout=120):
         out += feats
         if len(feats) < page and not d.get("exceededTransferLimit") and not d.get("properties", {}).get("exceededTransferLimit"):
             return out
-        if not feats:
-            return out
+        if not feats:   # it says there are more but sends none: an unfinished read, never the whole layer
+            raise Fail("the map service says it has more shapes but sent none")
         off += len(feats)
 
 
@@ -4182,6 +4366,9 @@ ONEIDA_PARK = {
     "rest": "No hunting (Oneida County Forestry)", "page": "https://www.oneidacountywi.gov/departments/fr/hunting/",
     "checked": "2026-12-23",
 }
+# Chippewa, Clark and Price (LA6, second part): Kemper's Woods and Price's Big Falls have the county's own line. Clark's
+# campgrounds and Smith Lake have only a campsite map, so the county land on that map says part of it is closed. Winx
+# Flowage is the code's own description (the east half of a section). Only Big Falls leans out (5 m).
 HAND_CLOSED = {"053": [{
     "name": "Wazee Lake Recreation Area",
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4487,7 +4674,7 @@ HAND_CLOSED = {"053": [{
 }, {
     "name": "Camp Bird Youth Center", **MARINETTE_PARK,
     "rest": "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)",
-    "source": "https://www.marinettecountywi.gov/i_marinette/d/chapter_16.pdf", "map_date": "2018-04-17",
+    "source": "https://www.marinettecountywi.gov/i_marinette/d/Administration/ordinances/chapter_16_-_4.17.18.pdf", "map_date": "2018-04-17",
     "ring": [
             (-88.27249, 45.27372), (-88.26732, 45.27364), (-88.25724, 45.27340), (-88.25726, 45.27223),
             (-88.25719, 45.27150), (-88.25709, 45.27123), (-88.25694, 45.27098), (-88.25671, 45.27074),
@@ -4542,6 +4729,102 @@ HAND_CLOSED = {"053": [{
             (-90.12982, 44.40171), (-90.12871, 44.40082), (-90.12841, 44.40070), (-90.12756, 44.40014),
             (-90.12711, 44.39958), (-90.12658, 44.39922), (-90.12626, 44.39881), (-90.12596, 44.39860),
             (-90.12562, 44.39822), (-90.12483, 44.39821),
+    ],
+}], "017": [{
+    "name": "Kemper's Woods",
+    "rest": "Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)",
+    "page": "https://www.chippewacountywi.gov/648", "source": "https://www.chippewacountywi.gov/DocumentCenter/View/696",
+    "map_date": "2026-12-23", "checked": "2026-12-23",
+    "ring": [
+            (-91.36034, 44.91528), (-91.35778, 44.91529), (-91.35787, 44.91174), (-91.35274, 44.91171),
+            (-91.35283, 44.90807), (-91.36046, 44.90810), (-91.36034, 44.91528),
+    ],
+}], "019": [{
+    "name": "Rock Dam County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_094fcf57beed40c9b1a38d2d10f41153.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.85505, 44.73506), (-90.85505, 44.73365), (-90.85331, 44.73344), (-90.85265, 44.73329),
+            (-90.85135, 44.73278), (-90.84898, 44.73173), (-90.84810, 44.73249), (-90.84797, 44.73266),
+            (-90.84797, 44.73249), (-90.84790, 44.73256), (-90.84775, 44.73285), (-90.84771, 44.73310),
+            (-90.84779, 44.73368), (-90.84882, 44.73360), (-90.84982, 44.73391), (-90.85010, 44.73413),
+            (-90.85022, 44.73430), (-90.85024, 44.73463), (-90.85067, 44.73469), (-90.85127, 44.73503),
+            (-90.85505, 44.73506),
+    ],
+}, {
+    "name": "Sherwood County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_3f344e15b18246b0b62e3097d841e5bf.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.37612, 44.42770), (-90.36844, 44.42768), (-90.36842, 44.43193), (-90.37609, 44.43195),
+            (-90.37612, 44.42770),
+    ],
+}, {
+    "name": "Snyder County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_05b51331217f4e16ade7863f42136c63.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.71853, 44.57642), (-90.71854, 44.57595), (-90.71825, 44.57550), (-90.71826, 44.57533),
+            (-90.71899, 44.57456), (-90.71870, 44.57456), (-90.71841, 44.57483), (-90.71731, 44.57483),
+            (-90.71731, 44.57590), (-90.71712, 44.57590), (-90.71712, 44.58174), (-90.72090, 44.58170),
+            (-90.72090, 44.57987), (-90.72021, 44.57907), (-90.72001, 44.57864), (-90.71974, 44.57887),
+            (-90.71966, 44.57888), (-90.71962, 44.57878), (-90.71988, 44.57850), (-90.71982, 44.57836),
+            (-90.71954, 44.57828), (-90.71934, 44.57834), (-90.71924, 44.57832), (-90.71920, 44.57827),
+            (-90.71941, 44.57814), (-90.71941, 44.57799), (-90.71913, 44.57781), (-90.71901, 44.57766),
+            (-90.71872, 44.57672), (-90.71853, 44.57642),
+    ],
+}, {
+    "name": "Winx Flowage", "rest": "No hunting of migratory birds (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf",
+    "map_date": "2026-12-23",
+    "ring": [
+            (-90.69045, 44.55301), (-90.68017, 44.55293), (-90.68022, 44.53832), (-90.69044, 44.53842),
+            (-90.69045, 44.55301),
+    ],
+}], "099": [{
+    "name": "Big Falls County Park", "rest": "No hunting or trapping (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/104", "map_date": "2024-09-17",
+    "ring": [
+            (-90.63405, 45.40352), (-90.63399, 45.40317), (-90.63365, 45.40282), (-90.63260, 45.40210),
+            (-90.63227, 45.40195), (-90.63188, 45.40147), (-90.63192, 45.40099), (-90.63285, 45.40052),
+            (-90.63311, 45.40069), (-90.63351, 45.40081), (-90.63442, 45.40142), (-90.63492, 45.40223),
+            (-90.63502, 45.40227), (-90.63519, 45.40281), (-90.63562, 45.40320), (-90.63629, 45.40341),
+            (-90.63708, 45.40341), (-90.63772, 45.40315), (-90.63814, 45.40323), (-90.63868, 45.40392),
+            (-90.63912, 45.40436), (-90.63909, 45.40468), (-90.63878, 45.40521), (-90.63880, 45.40556),
+            (-90.63966, 45.40672), (-90.64035, 45.40729), (-90.64078, 45.40782), (-90.64084, 45.40798),
+            (-90.64071, 45.40804), (-90.64067, 45.40817), (-90.64032, 45.40820), (-90.63975, 45.40776),
+            (-90.63967, 45.40766), (-90.63970, 45.40727), (-90.63962, 45.40726), (-90.63939, 45.40704),
+            (-90.63939, 45.40699), (-90.63929, 45.40699), (-90.63925, 45.40688), (-90.63910, 45.40686),
+            (-90.63906, 45.40676), (-90.63896, 45.40676), (-90.63884, 45.40664), (-90.63855, 45.40664),
+            (-90.63851, 45.40675), (-90.63840, 45.40678), (-90.63829, 45.40670), (-90.63768, 45.40672),
+            (-90.63767, 45.40665), (-90.63754, 45.40665), (-90.63745, 45.40652), (-90.63652, 45.40594),
+            (-90.63530, 45.40558), (-90.63479, 45.40500), (-90.63440, 45.40473), (-90.63472, 45.40445),
+            (-90.63472, 45.40438), (-90.63411, 45.40397), (-90.63405, 45.40352),
+    ],
+}, {
+    "name": "Smith Lake County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/12107", "map_date": "2025-01-01",
+    "ring": [
+            (-90.50369, 45.90569), (-90.50369, 45.90038), (-90.50126, 45.90038), (-90.50124, 45.90061),
+            (-90.50113, 45.90071), (-90.50098, 45.90070), (-90.50088, 45.90094), (-90.50088, 45.90110),
+            (-90.50071, 45.90124), (-90.50067, 45.90149), (-90.50049, 45.90156), (-90.50029, 45.90149),
+            (-90.50013, 45.90159), (-90.49937, 45.90230), (-90.49903, 45.90251), (-90.49893, 45.90266),
+            (-90.49895, 45.90281), (-90.49888, 45.90299), (-90.49862, 45.90304), (-90.49858, 45.90316),
+            (-90.49846, 45.90321), (-90.49823, 45.90322), (-90.49801, 45.90344), (-90.49800, 45.90350),
+            (-90.49793, 45.90352), (-90.49807, 45.90382), (-90.49793, 45.90416), (-90.49777, 45.90431),
+            (-90.49778, 45.90440), (-90.49809, 45.90472), (-90.49820, 45.90496), (-90.49866, 45.90524),
+            (-90.49896, 45.90552), (-90.49835, 45.90550), (-90.49811, 45.90559), (-90.49799, 45.90569),
+            (-90.50369, 45.90569),
     ],
 }]}
 
@@ -5483,20 +5766,37 @@ def parcel_count(mbtiles, probe=PARCEL_PROBE):
     return sum(len(L.get("features") or []) for L in d.get("features") or [] if L.get("type") == "FeatureCollection")
 
 
-def biggest_tiles(mbtiles, zooms=(10, 11, 12)):
-    """{zoom: largest tile in bytes} of an .mbtiles file (sqlite, stdlib), or {} if it can't be read. Count-only log:
+def biggest_tiles(*mbtiles, zooms=(10, 11, 12)):
+    """{zoom: largest tile in bytes} over .mbtiles files (sqlite, stdlib), a tile in several files counted as one (what a
+    phone loads for that spot: the parcel runs and the own runs together), or {} if one can't be read. Count-only log:
     Milwaukee and Dane hold ~10x Jackson's parcels, and their z10-12 city tiles are what a phone has to draw."""
     import sqlite3
+    sizes = {}
     try:
-        con = sqlite3.connect(f"file:{mbtiles}?mode=ro", uri=True)
-        try:
-            q = (f"SELECT zoom_level, MAX(LENGTH(tile_data)) FROM tiles WHERE zoom_level IN "
-                 f"({','.join('?' * len(zooms))}) GROUP BY zoom_level")
-            return {int(z): int(b) for z, b in con.execute(q, list(zooms)) if b is not None}
-        finally:
-            con.close()
+        for m in mbtiles:
+            con = sqlite3.connect(f"file:{m}?mode=ro", uri=True)
+            try:
+                for z, x, y, b in con.execute(f"SELECT zoom_level, tile_column, tile_row, LENGTH(tile_data) FROM tiles WHERE "
+                                              f"zoom_level IN ({','.join('?' * len(zooms))})", list(zooms)):
+                    sizes[(z, x, y)] = sizes.get((z, x, y), 0) + (b or 0)
+            finally:
+                con.close()
     except Exception:
         return {}
+    big = {}
+    for (z, _, _), b in sizes.items():
+        big[int(z)] = max(big.get(int(z), 0), int(b))
+    return big
+
+
+def big_line(big):
+    """The logged sizes of biggest_tiles' answer: "largest z10 0.13 MB, z11 ..."; plain words when nothing was measured."""
+    return "largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())) if big else "sizes not measured"
+
+
+def low_over(big):
+    """Pure (mbC2t): is a tile under FULL_Z bigger than LOW_TILE_MAX?"""
+    return any(z < FULL_Z and b > LOW_TILE_MAX for z, b in big.items())
 
 
 def county_key(name):
@@ -6329,10 +6629,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         basemap(cfg, cache, a.protomaps_build, out / r_base)
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
-    land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
-    parts = [parcel_mb]
-    cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
-    run(cmd)
+    land_mb, parcel_parts = work / "land.mbtiles", []
+    outlines = county_rings(cfg["name"]) + [ring for rs in neighbor_rings(cfg["name"]) for ring in rs]
+    for z0, z1, f in zoom_runs(parcel, work, "parcel", fill_near(layers, outlines)):   # mbC2t: z10 / z11 without lots too small to see
+        parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
+        run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])
+    parts, parcel_mb = list(parcel_parts), parcel_parts[-1]   # the last run has every parcel (the check tile is in it)
     probe = PARCEL_PROBES.get(fips)
     n = parcel_count(parcel_mb, probe) if probe else None
     if probe is None:
@@ -6341,9 +6643,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         print(f"parcel tiles: {n} parcels in the check tile (need {probe[3]})")
         if n < probe[3]:
             raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
-    big = biggest_tiles(parcel_mb)
-    if big:
-        print("parcel tiles: largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())))
+    print(f"parcel tiles: {big_line(biggest_tiles(*parcel_parts))}")
     # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
     layers = dict(layers)
     # MFL1: open MFL parcels merged into one area per tract (mfla), filled by the page instead of per tax parcel.
@@ -6409,9 +6709,16 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             ok = own_selftest(work, keep)
             if ok is not True:
                 raise Fail(f"the ownership self-test didn't pass: {ok}")
-            run(own_tile_cmd(own_mb, own_src, own_pt, keep))
+            own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)
             verify_own_tiles(own_mb, deep=True)
             r["own"], r["ownm"] = own_mb, 1 if own_mode else 0
+            # mbC2t: the tile sizes, for the assemble job's log (print_lines: a line here would follow the removal list)
+            sz = {f"own{z}": b for z, b in biggest_tiles(*own_parts).items()}
+            sz.update({f"all{z}": b for z, b in biggest_tiles(*parcel_parts, *own_parts).items()})
+            if multi:
+                lines.append({"k": "own-tiles", **sz})
+            else:
+                print(own_sizes([(cfg["name"], sz)]))
         except Exception as e:
             own_mb.unlink(missing_ok=True)
             say(f"::warning::map data:{label} couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
@@ -6721,12 +7028,28 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     return st
 
 
-LINE_KINDS = {"dry", "own-dry", "own"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
+LINE_KINDS = {"dry", "own-dry", "own", "own-tiles"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
 def counties(n):
     return f"{n} count{'y' if n == 1 else 'ies'}"
+
+
+def own_sizes(sizes):
+    """The log lines of the own files' largest tiles (mbC2t), over counties [(name, {"own10": bytes, "all10": ...})]:
+    own = the ownership file, all = with the county's parcel tiles at the same spot. The largest at each zoom with its
+    county, and a warning naming the counties over LOW_TILE_MAX under FULL_Z. Sizes of public files: per tax parcel they
+    don't follow the removal list at all, and shapes are merged by owner only while that list is empty (S126A)."""
+    def top(k):
+        big = [max(((d[f"{k}{z}"], n) for n, d in sizes if f"{k}{z}" in d), default=None) for z in (10, 11, 12)]
+        return ", ".join(f"z{z} {x[0] / 1e6:.2f} MB ({x[1]})" for z, x in zip((10, 11, 12), big) if x) or "not measured"
+    none = [n for n, d in sizes if not d]
+    over = [n for n, d in sizes if low_over({int(k[3:]): v for k, v in d.items() if k.startswith("all")})]
+    return (f"ownership tiles ({counties(len(sizes))}): largest {top('own')}; with the parcels: {top('all')}"
+            + (f"\n::warning::ownership tiles: not measured in {counties(len(none))}" if none else "")
+            + (f"\n::warning::map tiles: over {LOW_TILE_MAX / 1e6:.2f} MB under z{FULL_Z} (parcels + ownership in one tile) in "
+               f"{', '.join(sorted(over))}: slow on a phone; raise LOW_KEEP" if over else ""))
 
 
 def print_lines(results, all_pass=False, totals=True):
@@ -6735,7 +7058,7 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot, mv, trim = {}, [0, 0], {}
+    tot, mv, trim, sizes = {}, [0, 0], {}, []
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
@@ -6755,6 +7078,9 @@ def print_lines(results, all_pass=False, totals=True):
                 continue
             if not totals:
                 continue
+            if ln["k"] == "own-tiles":
+                sizes.append(((r.get("cfg") or {}).get("name") or "?", {k: v for k, v in ln.items() if k != "k"}))
+                continue
             t = tot.setdefault(ln["k"], {"counties": 0})
             t["counties"] += 1
             for k, v in ln.items():
@@ -6771,6 +7097,8 @@ def print_lines(results, all_pass=False, totals=True):
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
+    if sizes:
+        print(own_sizes(sizes))
     for name in TRIM:
         if name in trim:
             print(f"land trim (totals): {trim_line(name, trim[name])}")
