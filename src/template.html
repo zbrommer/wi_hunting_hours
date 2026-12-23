@@ -727,8 +727,8 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
 // "In season" (OU1), above the openers whenever anything is open (an opener close by never hides it, OU1b): 3 rows
 // whose table dates span today, then a line saying the list isn't complete (the table doesn't hold every season). Order (OU1c):
-// statewide deer seasons, other statewide seasons (a zone row that applies at the hunter's spot counts as one, IN5), then those with a limit (a zone, metro units), so a limited one never pushes out
-// a statewide one; within each, those that opened today, then the one that closes first. Three kinds are kept even past
+// statewide deer seasons, other statewide seasons (a zone row that applies at the hunter's spot counts as one, IN5), then those
+// with a limit (a zone, metro units), so a limited one never pushes out a statewide one; within each, those that opened today, then the one that closes first. Three kinds are kept even past
 // 3 rows: both sides of a zone line close to the spot; a deer season (metro gun; an antlerless-only hunt, which the other deer rows point at) and any season on its opening day. A longer season for some units that doesn't fit, "X (extended)", is told on
 // X's row. A season joins when its first day's hours start (at 9:00 AM for opens_9am) and leaves when its last day's hours end. Only
 // published rows: "open" is never said of a date the DNR hasn't published. The zone rows of one season that close together

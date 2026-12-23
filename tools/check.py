@@ -803,7 +803,7 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
 check("function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}" in html
-      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
+      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;spotKm=Math.max(.3,tapKm||(acc||0)/1000);probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when it or its window closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
@@ -1252,7 +1252,23 @@ t('nothing new saved or counted',JSON.stringify([...a.store])===JSON.stringify([
 t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is close to a duck and goose zone line/.test(note(c))&&list(c,'onlist').length>1,JSON.stringify([list(a,'onlist'),note(a),list(c,'onlist'),note(c)]))}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
-IN5_CASES = []
+_AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
+_TWIN = "so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map."
+_AR27, _GR = _AR + " | Expected: not yet published, check the DNR regulations | Sep 18, 2027", "Your grouse zone: B. No more grouse dates for it in our list."
+# [day, saved spot, In season, Opens next, the note]: read off the DNR's 2026 maps and dates (regulations pages 3 and 11, the zone maps).
+IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx, n] for d, z, a, p, k, on, nx, n in (
+    ("2026-12-01T12:00", "E", "N", "Eau Claire", "bird", ["Canada goose | Your goose zone: North | to Dec 16"], [], "Your duck zone: North. No more duck dates for it in our list."),
+    ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
+     "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-12-08T12:00", "E", "S", "La Crosse", "bird", ["Canada goose | Mississippi River Goose Zone only | to Jan 5"], ["Canada goose | DNR’s Southern Goose Zone only | Dec 19"], "A goose zone line runs near La Crosse, " + _TWIN),
+    ("2026-12-01T12:00", "C", "S", "Madison", "big", [f"Gun deer | {_XM}Madison | to Dec 9", "Muzzleloader deer | to Dec 9", f"{_AR} | {_XM}Madison | {_X}, 2027"],
+     ["December 4-day antlerless-only deer hunt | Dec 10", "Antlerless-only holiday deer hunt | Held in your deer unit | Dec 24"], ""),
+    ("2026-12-24T12:00", "C", "N", "Wausau", "big", [f"{_AR} | to Jan 3", "Fall turkey | to Jan 3", "Ruffed grouse | Your grouse zone: A | to Jan 3"], [_AR27.replace(" | ", " | Opens again | ", 1)], ""),
+    # Racine and Kenosha counties: metro, so archery runs on, but no holiday hunt. Barron County: the holiday hunt, archery to Jan 3.
+    ("2026-12-24T12:00", "A", "S", "Kenosha", "big", [f"{_AR} | {_XM}Milwaukee | {_X}", "Fall turkey | to Jan 3", "Pheasant | to Jan 3"], [_AR27], _GR),
+    ("2026-12-24T12:00", "E", "N", "Rice Lake", "big", ["Antlerless-only holiday deer hunt | Held in your deer unit | to Jan 1", f"{_AR} | No bucks where an antlerless-only hunt is open | to Jan 3", "Fall turkey | to Jan 3"],
+     [_AR27.replace(" | ", " | Opens again | ", 1)], ""))]
 
 
 def check_in5():
@@ -17628,7 +17644,7 @@ def ou1_runs(node, tp, runs):
     """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, next}. A row on the page is a season, its small notes and
     a date at its end ("to Jan 3"); each is read back into one sentence ("... through Sun, Jan 3, 2027 | note"), with BAD in it when the
     date doesn't say its year though it is in another year and more than 60 days off (HP3)."""
-    a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
+    a, b = tp.index("const esc=s=>"), tp.index("\n// IN5: which seasons apply at the hunter's own spot.")  # no spot here: hereRows() is every row (check_in5 has the rest)
     js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
 const hm=m=>m+' min',get=()=>[400,1000],hereRows=()=>SEASONS.filter(mine),zoneNote=()=>'';let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
@@ -17842,14 +17858,14 @@ def check_ou1():
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
-    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
+    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<p class="zn" id="znote" hidden></p>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
           "OU1: the season lists never read as complete: the line under them says so and links to the DNR's dates")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
     muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "2027-01-04T06:00"),
             ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
-            ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
+            ("expected rows called open", "if(r.status==='published'&&", "if(", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
             ("no qualifier", "${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}", "", "2027-01-04T06:00"),
             ("only the first zone named", "o.label.push(r.label)", "0", "2026-11-10"),
@@ -17866,15 +17882,15 @@ def check_ou1():
             ("a full list of openers beside the open ones", "r.open<=addDays(now.iso,30)||r.open===next[0].open", "true", "next 2026-12-21"),
             ("one of the openers that share a day", "||r.open===next[0].open", "", "next 2026-09-16"),
             ("in both lists on opening day", "&&!(r.status==='published'&&begun(r,now))", "", "next 2026-12-24T12:00"),
-            ("a limited season vanishes on its opening day", "(deer(r)||r.fresh)", "deer(r)", "2026-10-17T09:00 S"),
-            ("a metro deer season is cut after its opening day", "(deer(r)||r.fresh)", "(al(r)||r.fresh)", "2026-11-24"),
+            ("a limited season vanishes on its opening day", "(deer(r)||r.fresh||r.near)", "deer(r)", "2026-10-17T09:00 S"),
+            ("a metro deer season is cut after its opening day", "(deer(r)||r.fresh||r.near)", "(al(r)||r.fresh)", "2026-11-24"),
             ("an opener of today is cut", "i<room||r.open===now.iso", "i<room", "next 2026-09-12T06:39"),
             ("the extended row loses its units", "[r.where&&esc(r.where),", "['',", "2027-01-31T12:00"),
             ("extended archery told twice on opening day", "&&!L.some(b=>b.top&&longer(r,b))", "", "2026-09-12T12:00"),
             ("one opener beside four or five open rows", "top.length>2?2:3", "Math.max(1,5-top.length)", "next 2026-09-12"),
             ("a zone-only season pushes out a statewide one", "a.rank-b.rank||", "", "2026-12-22"),
             ("deer isn't first among the statewide ones", "?0:1}", "?1:1}", "2026-10-17T09:00"),
-            ("the antlerless-only hunt is cut while the deer rows point at it", "(deer(r)||r.fresh)", "r.fresh", "2026-12-31T12:00"),
+            ("the antlerless-only hunt is cut while the deer rows point at it", "(deer(r)||r.fresh||r.near)", "r.fresh", "2026-12-31T12:00"),
             ("nothing about extended archery", "!x.top&&longer(x,r)", "false", "2026-12-22"),
             ("extended archery without its units", "${esc(x.where.replace(/ only$/,''))}: to", "To", "2026-12-22"),
             ("an open season's next opener reads as closed", "again&&'Opens again',", "", "next 2026-12-31"),
