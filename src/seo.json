@@ -14,6 +14,16 @@
     "description": "Every Wisconsin shooting time for {year} in one chart: opening and closing by date, area and zone, from the DNR’s charts. Print the page for your zone.",
     "link": "{year} shooting hours chart"
   },
+  "zones": {
+    "title": "Wisconsin Shooting Hours Zone Map: Zones A to F by Town",
+    "description": "Which Wisconsin shooting hours zone are you in? A map of the Northern and Southern areas and Zones A to F, a town search and the minutes to add.",
+    "link": "Shooting hours zone map"
+  },
+  "deer": {
+    "title": "Wisconsin Deer Hunting Hours: Today and Opening Day",
+    "description": "Wisconsin deer hours: 30 minutes before sunrise to 20 minutes after sunset, for bow, gun and muzzleloader. Today’s times and opening day in every zone.",
+    "link": "Deer hunting hours"
+  },
   "questions": {
     "title": "Wisconsin Shooting Hours Questions: Zones, Rules, Charts",
     "description": "Short answers on Wisconsin shooting hours: zones, the 20-minute rule after sunset, early teal, late seasons, the DNR charts and the land map.",
@@ -24,6 +34,8 @@
   "faq_links": {
     "hours page": "/",
     "{year} shooting hours chart": "/chart/",
+    "zone map page": "/zones/",
+    "deer hours": "/deer/",
     "DNR's hunting regulations": "https://dnr.wisconsin.gov/topic/hunt/regulations.html",
     "charts for deer, bear, small game and fall turkey": "https://dnr.wisconsin.gov/node/119961",
     "charts for waterfowl and spring turkey": "https://dnr.wisconsin.gov/node/119966",
@@ -106,7 +118,7 @@
       "show": "both",
       "group": "Zones and charts",
       "q": "Is there a Wisconsin shooting hours zone map?",
-      "a": "On the hours page, tap your spot and then \"Pick on a map\": the small map shows the Northern/Southern line and the zone lines A to F. The DNR's regulations have the official zone map."
+      "a": "Yes. Our zone map page shows the Northern/Southern line and Zones A to F, and finds your zone by town. On the hours page, tap your spot and then \"Pick on a map\" for a map you can zoom. The DNR's regulations have the official zone map."
     },
     {
       "show": "both",

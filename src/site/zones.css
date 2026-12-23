@@ -1,0 +1,12 @@
+.zmap{display:block;width:100%;max-width:480px;height:auto;margin:0 auto}
+.zmap .land{fill:var(--card)}.zmap .north{fill:var(--north)}.zmap path{stroke-linejoin:round}
+.zmap .cl{fill:none;stroke:var(--mute);stroke-width:1.5;opacity:.45}.zmap .ol{fill:none;stroke:var(--mute);stroke-width:2.5}
+.zmap .zl{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:9 9}.zmap .al{fill:none;stroke:var(--ink);stroke-width:6}
+.zmap text{fill:var(--ink);font:600 34px var(--sans)}.zmap .z{font-size:52px;font-weight:700;text-anchor:middle}.zmap .m{font-size:34px;font-weight:400;text-anchor:middle}
+.zmap .in{stroke:var(--card);stroke-width:8;paint-order:stroke;stroke-linejoin:round}.zmap .e{text-anchor:end}.zmap .a{font-weight:700;font-size:36px;text-anchor:middle}
+.zmap circle{fill:var(--ink)}figure{margin:0}figcaption{margin-top:16px}
+#find label{display:block;font-weight:600}#q{width:100%;min-height:48px;margin-top:8px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none}
+#list .r{justify-content:space-between}#list .r>span+span{flex:none;max-width:60%;font-weight:400;font-size:15px;color:var(--mute)}
+#ans{margin-top:16px}#ans:empty{display:none}#ans:focus{outline:none}#ans p+p{margin-top:8px}
+.sc{overflow-x:auto}.zt{width:100%;border-collapse:collapse}.zt th,.zt td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
+.zt thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.zt tbody th{font-weight:600}.zt th:first-child{width:18%}.sc+p{margin-top:8px}

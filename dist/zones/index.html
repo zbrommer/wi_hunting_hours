@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13201b">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="WI Hours">
+<link rel="icon" href="../icons/icon-192.png">
+<!-- The frame of every plain page (site_pages.py fills it in). No visit counter here, like privacy.html. -->
+<title>Wisconsin Shooting Hours Zone Map: Zones A to F by Town</title>
+<meta name="description" content="Which Wisconsin shooting hours zone are you in? A map of the Northern and Southern areas and Zones A to F, a town search and the minutes to add.">
+<link rel="canonical" href="https://wishootinghours.com/zones/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WI Shooting Hours">
+<meta property="og:url" content="https://wishootinghours.com/zones/">
+<meta property="og:title" content="Wisconsin Shooting Hours Zone Map: Zones A to F by Town">
+<meta property="og:description" content="Which Wisconsin shooting hours zone are you in? A map of the Northern and Southern areas and Zones A to F, a town search and the minutes to add.">
+<meta property="og:image" content="https://wishootinghours.com/icons/og.png">
+<meta property="og:image:alt" content="WI Shooting Hours logo: an orange sun rising over a dark horizon">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Wisconsin Shooting Hours Zone Map: Zones A to F by Town">
+<meta name="twitter:description" content="Which Wisconsin shooting hours zone are you in? A map of the Northern and Southern areas and Zones A to F, a town search and the minutes to add.">
+<meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": "https://wishootinghours.com/"}, {"@type": "ListItem", "position": 2, "name": "Shooting hours zone map", "item": "https://wishootinghours.com/zones/"}]}</script>
+<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
+// App check, decided here before anything third-party is requested. The iOS app (Capacitor) and the Android app (TWA of
+// this site) load no web fonts and no GoatCounter, so both can say "Data Not Collected"; they use system fonts (--sans/--cond).
+// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa in sessionStorage remembers that for reloads and
+// later pages (privacy.html and back) in the same app session only. The TWA shares Chrome's storage, so localStorage would make
+// later normal Chrome visits act as the app (QA B20); the old localStorage copy is removed.
+// Android + standalone (TWA or a Home Screen install) also counts as the app. Only these if(!wiApp) blocks may load fonts/counter.
+var wiApp=location.protocol==='capacitor:';
+try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
+try{localStorage.removeItem('wiTwa')}catch(e){}
+try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
+try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
+try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
+if(wiApp)document.documentElement.classList.add('inapp');
+// The website's lettering (HP3; MP1's files): Barlow, latin, from our own domain. The apps get no font rule and keep the phone's own.
+// swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
+if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]
+  .map(([f,w,u])=>`@font-face{font-family:"${f}";font-style:normal;font-weight:${w};font-display:swap;src:url(../map/vendor/fonts/${u}.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join('');document.head.append(s)}
+</script>
+<style>
+/* The style every page shares (docs/home-page.md, Plain pages).
+   HP3 "One style" (Dec 22): one dark panel, then plain rows with thin lines and no boxes; boxes only for windows. Six text sizes
+   (13, 15, 17, 22, 32 and the times), spacing in 8s, corners 10 on controls and 16 on windows. Orange marks legal light and
+   the one main button (Notify me; Use my location on a first visit, when Notify me is hidden), never a link, an outline or a warning. */
+:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#e6e2d6,#263a32);--north:light-dark(#dfe7df,#2b4238);--hero:#13201b;--on:#fff;--soft:#b7c4bc;--rail:#2f423a;--tint:#2b3732;--org:#ff5f00;--go:#ff5f00;--oi:#18211d;--focus:var(--ink);--gl:max(16px,env(safe-area-inset-left));--gr:max(16px,env(safe-area-inset-right))}
+/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
+:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--sel:#240602;--north:#240602;--hero:#000;--on:#e8553f;--soft:#d94c37;--rail:#180401;--tint:#240602;--org:#b4250f;--go:#d8402f;--oi:#000}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer}p,h1,h2,h3,ul,ol{margin:0}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+h1,h2,h3{font:700 22px/1.2 var(--cond)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.nt{font-size:15px;line-height:1.45;color:var(--mute)}
+/* Header: 56 px on a phone, 64 on a computer, the name on one line. With a wide stand-in font the name gives way, never a link; with large text the header wraps. */
+.hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
+.logo{flex:1 1 80px;display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
+.logo span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.hr{display:flex;flex-wrap:wrap;align-items:center}.hd nav{flex:none;display:flex}
+.hd nav a{display:flex;align-items:center;min-height:56px;padding:0 10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
+.hd nav a[aria-current]{color:var(--on);box-shadow:inset 0 -3px currentColor}
+.hd nav a:focus-visible{outline-offset:-3px}
+.ib{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none}
+#moonbtn[aria-pressed=true]{background:var(--tint)}
+@media(max-width:399.98px){.inapp .hd nav a{padding:0 6px}}
+@media(max-width:349.98px){.hd{padding-left:12px}.logo svg{display:none}}
+/* iOS app: the header clears the notch, and the clock keeps a cover of the header's color once the header has scrolled away */
+.app .hd{padding-top:env(safe-area-inset-top)}
+.app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
+/* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
+.r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
+.r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
+.r>.tog,.r>svg{flex:none}.r>svg{color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+.rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
+details{border-top:1px solid var(--line)}
+summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
+summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
+details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
+.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+/* Paper: dark text on white, the header's name too, whatever the screen shows (browsers leave the dark backgrounds out). chart.css has its own layout. */
+@media print{
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#bbb;--edge:#666;--sel:#eee;--north:#ddd;--hero:#fff;--on:#000;--soft:#333;--rail:#ddd;--tint:#eee;--org:#000;--go:#eee;--oi:#000}
+.ib{display:none}
+}
+@media(min-width:900px){
+:root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
+.hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
+}
+main,footer{max-width:760px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-top:32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
+h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}
+@media(min-width:900px){main{padding-top:40px}}
+.zmap{display:block;width:100%;max-width:480px;height:auto;margin:0 auto}
+.zmap .land{fill:var(--card)}.zmap .north{fill:var(--north)}.zmap path{stroke-linejoin:round}
+.zmap .cl{fill:none;stroke:var(--mute);stroke-width:1.5;opacity:.45}.zmap .ol{fill:none;stroke:var(--mute);stroke-width:2.5}
+.zmap .zl{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:9 9}.zmap .al{fill:none;stroke:var(--ink);stroke-width:6}
+.zmap text{fill:var(--ink);font:600 34px var(--sans)}.zmap .z{font-size:52px;font-weight:700;text-anchor:middle}.zmap .m{font-size:34px;font-weight:400;text-anchor:middle}
+.zmap .in{stroke:var(--card);stroke-width:8;paint-order:stroke;stroke-linejoin:round}.zmap .e{text-anchor:end}.zmap .a{font-weight:700;font-size:36px;text-anchor:middle}
+.zmap circle{fill:var(--ink)}figure{margin:0}figcaption{margin-top:16px}
+#find label{display:block;font-weight:600}#q{width:100%;min-height:48px;margin-top:8px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none}
+#list .r{justify-content:space-between}#list .r>span+span{flex:none;max-width:60%;font-weight:400;font-size:15px;color:var(--mute)}
+#ans{margin-top:16px}#ans:empty{display:none}#ans:focus{outline:none}#ans p+p{margin-top:8px}
+.sc{overflow-x:auto}.zt{width:100%;border-collapse:collapse}.zt th,.zt td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
+.zt thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.zt tbody th{font-weight:600}.zt th:first-child{width:18%}.sc+p{margin-top:8px}
+</style></head><body>
+<header class="hd"><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
+  <div class="hr"><nav aria-label="Site"><a href="../">Hours</a><a id="navmap" href="../map/">Land map</a></nav>
+  <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></header>
+<main>
+<div><h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p></div>
+<section id="find" hidden><label for="q">Find your zone by town</label><input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"><div id="list" aria-live="polite"></div><div id="ans" tabindex="-1"></div></section>
+<figure><svg class="zmap" viewBox="-14 -90 764 970" role="img" aria-labelledby="mapt" aria-describedby="mapd"><title id="mapt">Map of Wisconsin’s shooting hours areas and zones</title><defs><clipPath id="wi"><path d="M7 244l2-15 10-7 2-11 6-10 8-6 10-3 3-5 7 1 4-8 9 1 2-7 5-2 0-95 2 3 7 0 4-6-3-3 6-2 1-3 4-2 17 11 19-2 22-10 9 0 16-6 7-5 6-2 8-8-2 5 3 2 5-5 0 3 4 0 1-4 4 0 10-10 5 2 8-5 3 5 4 0 5 7-3 0-3 10-9 11 3 10-6 5-4 12 4 1 13-7 6-5-2-1 1-1 6 1-6-7 22 19 6 0 10 3 2 6 7-3 3 2-1 3 5-1 0 3 6 1 11 26 117 32 32 19 2-2 2 3 4-2 7 2 1 4 6 0 2-5 1 2 9-2 2 4 4-1 5 4 4-3 6 6 9-1 2 2 5 0 10 4 0 7 3 1-7 8 4 5 3 2 9-2 4 6 9 0 8 8 3 5-5 2 0 2 5 6 1 4-2 4-5 0 5 10-8 11 1 4-4 8 2-2 2 5 2-2 9 0 7-6 4 3 1 5-7 13-3 13 6 5 3 6 8 3-4 7-1 10-16 3-7 5 1 6-18 27 1 11-2-3-2 14-4 3 5 5 8 0 4-6-2 0 6-6 12-6 4-8 0-4 13-18 6-2 0 4 2-5 4 0-2-3 4 3 6-6 5 10 0-9-2-4 9-20 3-3 2 2 5-20 2-1 5 4 1-5 5-2 2-10 3 1 1-7 3 1 7-1 0 12-7-1 0 11 2 2-3 1-2-3-2 2 4 9-1 2-4-3 1 6-4-2-2 9-6 7 2 6-5 4 2 5-7 4-6 10-4 14-13 24-9 37 4 20-6 8-10 6-10 36 1 11 4 8-1 12-10 20 0 11-9 17-5 22 4 13-2 7 4 9-4 8 6 9 2 20 8 9-7 23 2 23-323-2 0-5-7-16-28-8-12-8-5-23-5-4-4-26 1-11 13-19-6-9-12-9 2-4-4-10 2-9-3-4 1-7-4-5 0-9 3-17-5-12-17-24-18-5-13-12-1-4-18-11-2-12-4-3 1-5-5-6-10-6-20-7-7-7-5-11-24-2-3-6-6-1-1-6-20-16 5-14-1-10 3-6-2-6 0-8-4-6 7-9-3-11 0-16 6-5 1-6 6-7 0-7-9-11 0-5-5-4-12-1-1-8zM681 288l2-11 1 3 6-2 4 3-3 10-4 0 1 6-7-9zM245 58l7-2 12-12 6 4-11 5 1 5-6 0-6 5-2 1-1-6z"/></clipPath></defs><path class="land" d="M7 244l2-15 10-7 2-11 6-10 8-6 10-3 3-5 7 1 4-8 9 1 2-7 5-2 0-95 2 3 7 0 4-6-3-3 6-2 1-3 4-2 17 11 19-2 22-10 9 0 16-6 7-5 6-2 8-8-2 5 3 2 5-5 0 3 4 0 1-4 4 0 10-10 5 2 8-5 3 5 4 0 5 7-3 0-3 10-9 11 3 10-6 5-4 12 4 1 13-7 6-5-2-1 1-1 6 1-6-7 22 19 6 0 10 3 2 6 7-3 3 2-1 3 5-1 0 3 6 1 11 26 117 32 32 19 2-2 2 3 4-2 7 2 1 4 6 0 2-5 1 2 9-2 2 4 4-1 5 4 4-3 6 6 9-1 2 2 5 0 10 4 0 7 3 1-7 8 4 5 3 2 9-2 4 6 9 0 8 8 3 5-5 2 0 2 5 6 1 4-2 4-5 0 5 10-8 11 1 4-4 8 2-2 2 5 2-2 9 0 7-6 4 3 1 5-7 13-3 13 6 5 3 6 8 3-4 7-1 10-16 3-7 5 1 6-18 27 1 11-2-3-2 14-4 3 5 5 8 0 4-6-2 0 6-6 12-6 4-8 0-4 13-18 6-2 0 4 2-5 4 0-2-3 4 3 6-6 5 10 0-9-2-4 9-20 3-3 2 2 5-20 2-1 5 4 1-5 5-2 2-10 3 1 1-7 3 1 7-1 0 12-7-1 0 11 2 2-3 1-2-3-2 2 4 9-1 2-4-3 1 6-4-2-2 9-6 7 2 6-5 4 2 5-7 4-6 10-4 14-13 24-9 37 4 20-6 8-10 6-10 36 1 11 4 8-1 12-10 20 0 11-9 17-5 22 4 13-2 7 4 9-4 8 6 9 2 20 8 9-7 23 2 23-323-2 0-5-7-16-28-8-12-8-5-23-5-4-4-26 1-11 13-19-6-9-12-9 2-4-4-10 2-9-3-4 1-7-4-5 0-9 3-17-5-12-17-24-18-5-13-12-1-4-18-11-2-12-4-3 1-5-5-6-10-6-20-7-7-7-5-11-24-2-3-6-6-1-1-6-20-16 5-14-1-10 3-6-2-6 0-8-4-6 7-9-3-11 0-16 6-5 1-6 6-7 0-7-9-11 0-5-5-4-12-1-1-8zM681 288l2-11 1 3 6-2 4 3-3 10-4 0 1 6-7-9zM245 58l7-2 12-12 6 4-11 5 1 5-6 0-6 5-2 1-1-6z"/><g clip-path="url(#wi)"><path class="north" d="M72 417l7 1 14 0 0-10 0-14 19 1 36 0 0 14 31 0 7 0 3 0 7-1 7 0 7 1 8 0 12 0 0 13 14 0 0 14 25 0 10 0 7 0 13 0 0-20 0-14 0-8 9 0 14 0 7 0 13 0 16 0 6 0 29 0 10 1 3 0 4 0 10 0 1 0 7 0 5 0 4 0 6 0 13 0 8 0 10 0 3 0 9 0 3 0 5 0-1 12 0 3 4 0 21 0 3 0 6 0 5 0 2 0 1-7 0-5-1 0 0-2 0-1 2 0 0 1 2 0 3 0 2 0 1 0 1 0 2 0 16 0 14-1 12 1 4 0 11 0 13 0 8 0 8 0 15 0 28 0 25 0 89 0 0-532-852 0 0 553z"/><path class="cl" d="M346 464l20 0M366 464l15 1M381 465l0 42M381 507l0 54M381 561l-14 0-7 0M360 561l-1 0 0-1 0-3-2-1-2-4-2-6 0-3-1-1 0-1-1-1-1-1-3-3-1-2-1-1 0-1-1-1 0-1-2-2-1-1-1-1-1-2 0-1-1-2 0-1-1-2 0-1 1 0 2 0 0-1 1 0-1-2 0-3-1-1 0-3 0-2-1 0-4-2 0-1 1-1 0-1-1-1-1-2 0-3 0-1-1 0 0-2 0-1 0-1 1-1 1 0 1-1-1-1 0-1 0-1 1 0 1 0 1 0 1 0-1-1 1 0 0-1 1-2 0-3 1 0 0 1 2 0 0 2 1 0 1 0 0-1 0-2 0-1 0-1 2 1 0-1 0-2-2 0-1 0 1-1 1 0 1 0 0-1-1 0-1 0 0-1 0-1 2 0 0-2 0 1 1 0-1-3 0-1M273 91l0 40-1 14 15 1 0 13 14 0 0 9 0 5 0 14M301 187l-43 0M258 187l-28 0 0-28M230 159l0-16 0-4 0-4 0-10 0-21 0-14M90 242l14 0M104 242l56 0M160 242l0 55M160 297l0 14-14 0M146 311l-56-1M90 310l0-68M230 159l-23 0-13 0-35 0M159 159l0-55 0-3 0-38M535 395l1 0 0 1 11 0 16 0M589 401l0 18 0 33M589 452l-14 0 0 14-18-1M557 465l-17 0M540 465l1-55-7 0M534 410l1-12-1 0 0-3 1 0M148 408l13 1M161 409l0 55 0 1-1 0 1 0-1 0 1 0-1 1-1 1-1 1-1 0 1 0-1 0 0 1-1 0 0-1 0 1-1-1 1 1-1 0-1 0 0 1-1 0 0 1-1 1 1 1 1 2-1 0-1 1 0 1 1 1 1 0 0 1 0-1 0 1 1 0 1 1 0-1 0 1 1 0-1 0 1 0 1 1 0 2 1 0 0 1 0 1 0 1 0 1 1 0 0 1 1 0 0 1-1 2 0 1-1 0 0 1-1 1 0 2-1 0 0 1 0 1 1 1 0 1M98 439l0-1 1-1 0-1 0-1 0-1 2-5 0-1 1-2 1-4 0-1-1-2 1-3 0-2 1-2 1-2 0-1 2 0 1-1 40 0M75 159l27 0M102 159l0 28 2 0 0 55M90 242l0-14-24 0-17-1-1 0 0 14-41 0M516 465l24 0M557 465l1 56M558 521l-14 0M544 521l0-7-28 0M516 514l0-49M160 297l70 0M230 297l0 28 0 14M230 339l0 28M230 367l-69 0-13 0M148 367l0-42-2 0 0-14M230 339l56 0 13 0M299 339l0 55M299 394l0 42M299 436l-13 0-42 0 0-14-14 0 0-13M230 409l0-42M381 561l40 0M421 561l13 0 0 2 14 0M448 563l0 41 0 14M448 618l-7 1-34 0 0-2-40 0M367 617l-1-1 0-2 1-1 2-2 1-2 2-3 1 0 1 0 2 0 2-1 2-2 1-28-2-1-3 0-1 0-2-1-1 0-2 0-4 0-1-1 0-1 2-2 0-1-2 0-2-1-1 0-1 0 0-1 0-1-1-1 1-1-2-2M359 561l1 0M198 596l50 0 2 0 7 0 2 0M259 596l0 7 0 33M259 636l-1 0-1 0-1 1 0 1-3 3-1 1 0 1-1 1-1 0-2 1-1 1-3 1-1 1-1 2-1 0-1 0-1 2-2 0-2 0-2 1-1 1-1 0-1 0-1 0-2 3-2 2-2 1-1 0-1 0-1 2-1 1-1 0-1 0-2 1 0 1-1 0-1 0-1 0-2-1-3 0-1 0-2 2M354 631l2-3 1-2 4 0 0-1 1 0 1 0 0-1 1 0 2 0 0-1 0-1 1-2 1-1-1-2M448 618l0 14M448 632l-1 14 0 42M447 688l-40 1M407 689l0-2-53 0M354 687l0-56M448 563l14 0M462 563l55 0 0 14M517 577l0 28-2 0 0 28M515 633l-14 0M501 633l-22-1-31 0M633 396l-41 0M159 159l-57 0M148 367l0 28M148 395l-55 0M93 395l-1-28M92 367l0-42-2-1 0-14M230 409l-27-1M203 408l-42 1M148 408l0-13M556 219l0 11-16-1-26-1M514 228l-28 0 0-41-1 0 0-5M462 521l55 0-1-7M544 521l0 56M544 577l-27 0M462 563l0-42M514 228l0 42 0 14M514 284l-29-1M485 283l-28 0 0-13-14 0M443 270l0-69M443 201l0-14 13 0 0-15M259 636l1 0 2-1 1 0 2 0 1-1 2-2 2-1 2 0 1-1 2 1 1 0 2 0 1 0 3 1 2 0 1 0 1 0M286 632l1 62M287 694l0 49M354 694l0-7M407 689l0 55M354 743l0-49M430 507l32 0M462 507l0 14M421 561l0-19 1-1 1 0 2 0 5 0 0-7-1 1-1 0-1 0-1-1 1 0-1-1 0-9 4 0 0-17M286 632l1 0 2 0 6-2 2 0 3 1 1 0 1 0 1 2 1 0 2-1 0 1 2 1 2 2 3 2M313 638l1 0 0 1 3-2 3 0 2 1 2 0 1 0 1 0 2 3 1-1 0-1 1-1 0-1 1-1 1-1 3-2 2 0 2 0 2 0 5 1 3-2 1 1 1 0 2-1 1-1M354 694l-41 0-26 0M343 136l0 51-13 0M330 187l-29 0M299 436l0 28 1 0M300 464l0 15M300 479l-14-1-54 1-2 2-1-1-1 1 0-1-1 1-1 0 0 1-1 0 0 1-1 0 0 1 1 1-1 0 1 8M225 493l-21 0 0-2M204 491l0-27-1 0 0-1 0-55M501 633l0 28 0 28M501 689l-27 0M474 689l-27-1M300 464l46 0M359 561l-44 0-15 0M300 561l0-14M300 547l0-68M528 726l13 0 0-9 43 0M528 745l0-19M614 452l-25 0M173 507l12 0 0-1-1-1 0-1-1-1 0-1-1-1 1 0 0-2 0-1 1 0 0-1 1-1 1-2 1 0 2 0 1-1 1 0 0-1 1 1 1 1 0 1 1 0 1 0 1 1 0-1 1 0 0-1 1-1 0-1 1 0 0-2 1 0 0-1 0 1 1 1 1-1 1 1 1 0M225 493l6-1 1 26 0 30M232 548l-40 0M400 269l10 0 18 0 15 1M485 283l0 28 5 0 0 14M490 325l-39 0 0 14M451 339l-28 0M423 339l0-14-23 0M400 325l0-56M330 283l0-28M330 255l70 0 0 14M400 325l-70 0M330 325l0-35 0-7M593 521l-35 0M299 339l14 0 0-14 17 0M423 339l0 56M423 395l-14 0-16-1-40 0M353 394l-54 0M589 349l1-4-14 1 0-1-7 0 0-4-20-1 0-14-8 0 0-14-14 0 1-28-14 0M381 507l49 0M490 325l17 0 0 42M507 367l-28 0 0-14-28 0 0-14M555 633l20 0M582 689l-28 0M554 689l0-18 1-38M300 547l-14 1-18 0 0-1-2 0 0 1-34 0M535 395l0-4-1-10 0-13-27-1M330 200l70 0 15 0 0 6 4 0 5 0 5 1-1-7 7 1 8 0M330 255l0-26 0-16 0-13M493 409l25 1 16 0M516 465l-38 0M478 465l1-21 0-35 14 0M558 577l28 0M555 633l0-28 3 0 0-28M72 417l21 1 0-23M21 366l44 0 14 1 13 0M90 310l-68 0M423 395l0 70M423 465l-29 0-13 0M366 464l0-42-13 0 0-28M258 242l0-18 0-30 0-7M330 187l0 13M330 283l-8 0-20 0-24 1-20 0M258 284l0-42M528 689l26 0M528 726l-1-23 1-14M300 575l13 0 0 32 0 31M259 596l0-20 41-1M474 689l0 14 0 14 0 28M160 242l28 0 70 0M258 284l-28-1 0 14M300 575l0-14M160 242l0-55-1 0 0-28M493 409l1-13-71-1M558 577l-14 0M501 689l27 0M555 633l-29 0-11 0M478 465l-16 0M462 465l-39 0M462 465l0 42"/><path class="al" d="M72 417l7 1 14 0 0-10 0-14 19 1 36 0 0 14 31 0 7 0 3 0 7-1 7 0 7 1 8 0 12 0 0 13 14 0 0 14 25 0 10 0 7 0 13 0 0-20 0-14 0-8 9 0 14 0 7 0 13 0 16 0 6 0 29 0 10 1 3 0 4 0 10 0 1 0 7 0 5 0 4 0 6 0 13 0 8 0 10 0 3 0 9 0 3 0 5 0-1 12 0 3 4 0 21 0 3 0 6 0 5 0 2 0 1-7 0-5-1 0 0-2 0-1 2 0 0 1 2 0 3 0 2 0 1 0 1 0 2 0 16 0 14-1 12 1 4 0 11 0 13 0 8 0 8 0 15 0 28 0 25 0"/></g><path class="ol" d="M7 244l2-15 10-7 2-11 6-10 8-6 10-3 3-5 7 1 4-8 9 1 2-7 5-2 0-95 2 3 7 0 4-6-3-3 6-2 1-3 4-2 17 11 19-2 22-10 9 0 16-6 7-5 6-2 8-8-2 5 3 2 5-5 0 3 4 0 1-4 4 0 10-10 5 2 8-5 3 5 4 0 5 7-3 0-3 10-9 11 3 10-6 5-4 12 4 1 13-7 6-5-2-1 1-1 6 1-6-7 22 19 6 0 10 3 2 6 7-3 3 2-1 3 5-1 0 3 6 1 11 26 117 32 32 19 2-2 2 3 4-2 7 2 1 4 6 0 2-5 1 2 9-2 2 4 4-1 5 4 4-3 6 6 9-1 2 2 5 0 10 4 0 7 3 1-7 8 4 5 3 2 9-2 4 6 9 0 8 8 3 5-5 2 0 2 5 6 1 4-2 4-5 0 5 10-8 11 1 4-4 8 2-2 2 5 2-2 9 0 7-6 4 3 1 5-7 13-3 13 6 5 3 6 8 3-4 7-1 10-16 3-7 5 1 6-18 27 1 11-2-3-2 14-4 3 5 5 8 0 4-6-2 0 6-6 12-6 4-8 0-4 13-18 6-2 0 4 2-5 4 0-2-3 4 3 6-6 5 10 0-9-2-4 9-20 3-3 2 2 5-20 2-1 5 4 1-5 5-2 2-10 3 1 1-7 3 1 7-1 0 12-7-1 0 11 2 2-3 1-2-3-2 2 4 9-1 2-4-3 1 6-4-2-2 9-6 7 2 6-5 4 2 5-7 4-6 10-4 14-13 24-9 37 4 20-6 8-10 6-10 36 1 11 4 8-1 12-10 20 0 11-9 17-5 22 4 13-2 7 4 9-4 8 6 9 2 20 8 9-7 23 2 23-323-2 0-5-7-16-28-8-12-8-5-23-5-4-4-26 1-11 13-19-6-9-12-9 2-4-4-10 2-9-3-4 1-7-4-5 0-9 3-17-5-12-17-24-18-5-13-12-1-4-18-11-2-12-4-3 1-5-5-6-10-6-20-7-7-7-5-11-24-2-3-6-6-1-1-6-20-16 5-14-1-10 3-6-2-6 0-8-4-6 7-9-3-11 0-16 6-5 1-6 6-7 0-7-9-11 0-5-5-4-12-1-1-8zM681 288l2-11 1 3 6-2 4 3-3 10-4 0 1 6-7-9zM245 58l7-2 12-12 6 4-11 5 1 5-6 0-6 5-2 1-1-6z"/><path class="zl" d="M108 -84V842"/><text class="m" x="108" y="872">92° W</text><path class="zl" d="M222 -84V842"/><text class="m" x="222" y="872">91° W</text><path class="zl" d="M335 -84V842"/><text class="m" x="335" y="872">90° W</text><path class="zl" d="M449 -84V842"/><text class="m" x="449" y="872">89° W</text><path class="zl" d="M562 -84V842"/><text class="m" x="562" y="872">88° W</text><text class="z" x="54" y="-40">F</text><text class="m" x="54" y="-6">+20</text><text class="z" x="165" y="-40">E</text><text class="m" x="165" y="-6">+16</text><text class="z" x="278" y="-40">D</text><text class="m" x="278" y="-6">+12</text><text class="z" x="392" y="-40">C</text><text class="m" x="392" y="-6">+8</text><text class="z" x="506" y="-40">B</text><text class="m" x="506" y="-6">+4</text><text class="z" x="633" y="-40">A</text><text class="m" x="633" y="-6">+0</text><text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text><circle cx="98" cy="72" r="7"/><text class="in" x="111" y="83">Superior</text><circle cx="25" cy="347" r="7"/><text class="in" x="38" y="358">Hudson</text><circle cx="164" cy="375" r="7"/><text class="in" x="177" y="386">Eau Claire</text><circle cx="378" cy="351" r="7"/><text class="in" x="391" y="362">Wausau</text><circle cx="563" cy="421" r="7"/><text class="in e" x="550" y="435">Green Bay</text><circle cx="195" cy="532" r="7"/><text class="in" x="208" y="543">La Crosse</text><circle cx="404" cy="653" r="7"/><text class="in" x="417" y="664">Madison</text><circle cx="566" cy="656" r="7"/><text class="in" x="579" y="667">Milwaukee</text></svg><figcaption class="nt" id="mapd">The shaded part is the Northern area: Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. The rest is the Southern area. The thick line between them follows county lines. The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>
+<section><h2>Minutes to add</h2><div class="sc"><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 min</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 min</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 min</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 min</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 min</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 min</td></tr></tbody></table></div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>
+<section><h2>Your times</h2><a id="tochart" class="r" href="../chart/"><span>See the chart for your zone</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></section>
+<p class="nt">A town’s zone comes from the center of its ZIP code, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>
+</main>
+<footer>
+<a class="r" href="../"><span>Today’s shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../chart/"><span>2027 shooting hours chart</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../deer/"><span>Deer hunting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../questions/"><span>Questions about shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../map/"><span>Hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../privacy.html"><span>Privacy</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<p class="lgl">Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html" target="_blank" rel="noopener">DNR <span>regulations<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></span></a>. Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+</footer>
+<script>
+{
+const root=document.documentElement,b=document.getElementById('moonbtn'),m=document.querySelector('meta[name=theme-color]'),day=m.content;
+const show=on=>{root.classList.toggle('night',on);b.setAttribute('aria-pressed',on);m.content=on?'#000000':day};
+show(root.classList.contains('night'));
+b.addEventListener('click',()=>{const on=!root.classList.contains('night');show(on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}});
+// iPhone app: clear the notch, and name the file of a page in a folder (Capacitor serves the home page for a path without a file name).
+if(window.Capacitor?.isNativePlatform?.()){root.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
+if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?:\.\.?\/)*[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}
+}
+</script>
+<script>
+{
+// The town search: the list (towns.json, ours) is asked for once, when the box is first used. What is typed and picked stays in this page.
+const ADD={"A":0,"B":4,"C":8,"D":12,"E":16,"F":20},$=i=>document.getElementById(i),q=$('q'),list=$('list'),ans=$('ans'),AREA={N:'Northern',S:'Southern'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
+let T=null,asked=null;  // a town: [name, county, area, zone, the zone line it is close to or 0, 1 = near the area line, other spellings]
+const load=()=>T||asked||(asked=fetch('towns.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(t=>{T=t;look()})
+  .catch(()=>{asked=null;if(q.value.trim())list.innerHTML='<p>The town list didn’t load. Check your signal, then type again.</p>'}));
+function look(){
+  // A ZIP or anything else without letters: say what to type (the list has no ZIPs).
+  const x=norm(q.value);if(x.length<2){list.innerHTML=/[^a-z.'’\s-]/i.test(q.value)?'<p>Type a town name.</p>':'';return}
+  if(!T){list.innerHTML='<p>Loading the town list…</p>';load();return}
+  const hits=[];T.forEach((t,i)=>{const n=[t[0],...(t[6]||'').split('|').filter(Boolean)].map(norm);if(n.some(v=>v.startsWith(x)))hits.push([0,i]);else if(n.some(v=>v.includes(x)))hits.push([1,i])});
+  hits.sort((a,b)=>a[0]-b[0]||T[a[1]][0].localeCompare(T[b[1]][0]));
+  list.innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" data-i="${i}"><span>${esc(T[i][0])}</span><span>${esc(T[i][1])} Co.</span></button>`).join('')||'<p>No match. Try a nearby town.</p>'}
+const chart=(hash,text)=>{const c=$('tochart');c.setAttribute('href',c.getAttribute('href').split('#')[0]+hash);c.querySelector('span').textContent=text};
+function pick(t){
+  const [name,county,a,z,line,near]=t,add=ADD[z];q.value=name;list.innerHTML='';
+  ans.innerHTML=`<p><b>${esc(name)}</b> (${esc(county)} Co.): <b>${AREA[a]} area, Zone ${z}</b>. ${add?`Add ${add} minutes to every time on the ${AREA[a]} chart.`:`Use the ${AREA[a]} chart’s times as they are.`}</p>`+
+    (line?`<p><b>This is close to a zone line</b> (${line}° W). If you’re hunting on the other side of it, use that zone.</p>`:'')+
+    (near?'<p><b>This town is near the line between the Northern and Southern areas</b> (a county line). If you’re hunting in the next county, check its area.</p>':'');
+  chart(`#${AREA[a].slice(0,5).toLowerCase()}-${z.toLowerCase()}`,`See the chart for ${AREA[a]} area, Zone ${z}`);
+  ans.focus()}
+q.addEventListener('focus',load);q.addEventListener('input',()=>{ans.innerHTML='';chart('','See the chart for your zone');look()});
+q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const b=list.querySelector('button');if(b)pick(T[+b.dataset.i])});
+list.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(T[+b.dataset.i])});
+// Arrow keys go through the list, and up from the first town back to the box.
+for(const el of [q,list])el.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,b=[...list.querySelectorAll('button')],i=b.indexOf(document.activeElement)+d;if(!d||!b.length||i<-1)return;e.preventDefault();(i<0?q:b[Math.min(i,b.length-1)]).focus()});
+$('find').hidden=false;
+}
+</script>
+</body></html>
