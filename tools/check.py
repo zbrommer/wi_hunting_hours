@@ -726,9 +726,9 @@ check(_org == {".go,.btn", ".br i", ".br #goose", ".legend i", "tr.sel button::b
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("tb.firstElementChild.hidden=first;" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
-      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:exName()+'. Set your spot above to see your hours.'}`" in html
+      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot above to see your hours.`}`" in html
       and [x for x in re.findall(r'<p class="(exlbl|exs)" hidden></p>', html)] == ["exlbl", "exs", "exs"],
-      "a first visit shows no countdown for the example spot, and every section with example times says 'Example'")
+      "a first visit shows no countdown for the example spot, and every section with example times says 'Example', the first one with its hunt")
 # w1: a town / location / coordinates pick closes the window and scrolls to the times (HP3: every pick, the window covers them,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("if(!edge&&!areaEdge)showAnswer();\n  else{$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class=\"ftimes\"></span>');fTimes()}" in html
