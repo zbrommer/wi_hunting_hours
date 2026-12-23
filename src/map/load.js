@@ -84,7 +84,7 @@ async function getFile(db,name,info,onp,url,stall,keep){
   const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason||new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
   const arm=()=>{if(ac){tm();tm=limit(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
   const parts=[];let got=0,blob;
-  const over=()=>{if(keep&&keep.until&&Date.now()>keep.until)throw new Error(name+' late')};
+  const over=()=>{if(keep&&keep.until&&Date.now()>keep.until){const e=new Error(name+' late');if(ac)ac.abort(e);throw e}};
   try{over();arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
     if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;over();parts.push(value);got+=value.length;onp(got)}}
     else parts.push(await w(r.arrayBuffer()));
@@ -288,12 +288,12 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
     if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(!gave)gave=err;continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
-  // OFF1d, MP2: a base or ownership tile that a file couldn't be read for is an error, never an empty or partial tile MapLibre
-  // would keep as loaded: it asks again later. (A land tile's given-up county is marked failed above: Try again.)
-  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;
-  if(got.length<2)return {data:got[0]||new Uint8Array(0)};
+  // OFF1d, MP2: a base or ownership tile with nothing in it because a file couldn't be read is an error, never an empty tile MapLibre would
+  // keep as loaded. part: drawn without a county that failed (its land, or its property lines), for lostTile, which asks again.
+  if(gave&&k!=='ov'&&!got.length)throw gave;
+  const part=!!gave&&k!=='base';if(got.length<2)return {data:got[0]||new Uint8Array(0),part};
   // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
-  try{return {data:mergeMVT(got)}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
+  try{return {data:mergeMVT(got),part}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
 // OFF1d: a county file (streamed or saved) whose header read stalls with no failure is given up after READ_MS and fails
 // like any other read (TimeoutError), so its open object is dropped (reopen) and Try again, the next tile or the range
 // fallback asks afresh. Only the header read is limited: the library makes it without the caller's signal and keeps it
