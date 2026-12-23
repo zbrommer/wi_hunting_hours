@@ -1183,7 +1183,8 @@ for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentP
   // At 320 px with large text the note would cover how to leave: it waits for that to go, then shows (and is announced).
   const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();for(let i=0;i<200&&p.$('tbnote').hidden;i++)await new Promise(r=>setTimeout(r,1));t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
-{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();await wait();p.leave();p.clock.t+=7000;let up='';for(let i=0;i<15;i++){await wait();if(!p.$('tbnote').hidden)up=tx(p,'tbnote')}t('left before a note was due: it is dropped',!up,up)}
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();await wait();p.leave();p.clock.t+=7000;let up='';for(let i=0;i<15;i++){await wait();if(!p.$('tbnote').hidden)up=tx(p,'tbnote')}t('left before a note was due: it is dropped',!up&&/Couldn’t get a location fix/.test(tx(p,'herenote')),up)}
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();const early=!p.$('tbnote').hidden;p.leave();t('left before a new spot was told: told at once',!early&&!p.$('tbnote').hidden&&/^Spot set: Near/.test(tx(p,'tbnote')),tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 // A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
 {let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:44.68,longitude:-90.001,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();await wait();done();const now=!p.$('stand').open&&p.$('settings').open;await wait();await wait();
@@ -1225,7 +1226,7 @@ def check_in11():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
     muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
             "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
-            "left before a note was due": ("$('stand').open&&note(msg)", "note(msg)"),
+            "left before a note was due": ("here||note(msg)", "note(msg)"), "left before a new spot was told": ("note.out?.();", ""),
             "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
             "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
             "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
@@ -2082,6 +2083,9 @@ def check_zones_deer():
     hear = lambda page, n=99: play(page, [{"towns": towns, "up": False, "stall": 1, "steps": [{"type": "wausau"}, {"pass": 1000}, {"pass": 10000}, {"pass": 1000}, {"up": 1, "again": 1}, {"pass": 1000}, {"type": "e"}, {"type": "ea"}, {"type": "eau"}, {"pass": 1000}, {"type": "wa"}, {"pass": 1000}, {"type": "zzzz"}, {"pass": 1000}, {"pick": i["plain"]}, {"pass": 1000}][:n]}])
     h, gave = hear(zt), "The town list didn’t load. Check your signal."
     x = h[0]["shown"] if h else [{}] * 16
+    # With one letter typed there is nothing to list yet: the button still asks again.
+    one = play(zt, [{"towns": towns, "up": False, "stall": 1, "steps": [{"type": "w"}, {"focus": 1}, {"pass": 10000}, {"up": 1, "again": 1}, {"type": "wausau"}]}])
+    check(bool(one) and "Try again" in one[0]["shown"][2]["list"] and len(one[0]["asks"]) == 2 and one[0]["shown"][3]["list"] == "" and "Wausau" in one[0]["shown"][4]["list"], "/zones/: Try again with one letter typed asks for the list again")
     told = [y.get("told") for y in x]
     check(bool(h) and "Loading the town list…" in x[1]["list"] and told[1] == "Loading the town list…" and x[2]["list"] == f'<p>{gave}</p><button type="button" class="r" data-again>Try again</button>' and told[3] == gave and h[0]["asks"] == ["towns.json"] * 2
           and "Wausau" in x[4]["list"] and x[4]["at"] == "box" and told[5] == told[6] == told[7] == told[8] == "2 towns found." and re.fullmatch(r"\d towns found\.", told[9]) and re.fullmatch(r"\d\d+ towns found\. The first 6 are listed\.", told[11]) and told[13] == "No match. Try a nearby town." and told[15] == "",

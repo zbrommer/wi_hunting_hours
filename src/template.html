@@ -440,7 +440,8 @@ if(window.IntersectionObserver)new IntersectionObserver(l=>{const e=l.at(-1);gon
 let last=null;
 // Shown in the open window when there is one: a window is above the rest of the page.
 // Over the stand countdown it waits until "Tap anywhere to leave" has gone (6 s): on a small phone it would cover it.
-function note(msg){clearTimeout(note.w);const left=$('stand').open?stAt+7000-Date.now():0;if(left>0&&left<=7000){note.w=setTimeout(()=>$('stand').open&&note(msg),left);return}
+// here: it also stays on the page (hereNote). Leaving the countdown before its turn drops that one and shows any other at once (note.out).
+function note(msg,here){clearTimeout(note.w);note.out=null;const left=$('stand').open?stAt+7000-Date.now():0;if(left>0&&left<=7000){note.out=()=>here||note(msg);note.w=setTimeout(()=>note(msg,here),left);return}
   const n=$('tbnote'),w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);n.textContent=msg;n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,8000)}
 function notify(title,body){
   try{navigator.vibrate?.([400,200,400,200,800])}catch(e){}
@@ -1229,7 +1230,7 @@ function locate(src){
 // What a location request has to say: in the window while it is open, else under the spot in the panel.
 function hereNote(h){const o=$('settings').open;for(const [n,v] of [[$('herenote'),o?'':h],[$('winnote'),o?h:'']])if(n.innerHTML!==v)n.innerHTML=v;
   // The stand countdown covers the page: a request that failed or came back rough says so on it too.
-  const w=$('stand').open&&$('herenote').querySelector('.w');if(w)note(w.textContent)}
+  const w=$('stand').open&&$('herenote').querySelector('.w');if(w)note(w.textContent,true)}
 $('loc').addEventListener('click',()=>locate('loc'));
 $('here').addEventListener('click',()=>locate('here'));
 for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
@@ -1337,7 +1338,7 @@ function letGo(){if(!needWake()&&lock){const l=lock;lock=null;l.release().catch(
 $('standbtn').addEventListener('click',()=>{if(first)return;stAt=Date.now();tick();winOpen('stand');fitStand();try{history.pushState({stand:1},'')}catch(e){}wake()});
 // The second tap of a double tap on the row isn't a tap to leave.
 $('stand').querySelector('.sx').addEventListener('click',e=>{if(Math.abs(Date.now()-stAt)<500)e.stopPropagation()});
-$('stand').addEventListener('close',()=>{stOff=Date.now();letGo();if(history.state?.stand)history.back()});
+$('stand').addEventListener('close',()=>{stOff=Date.now();clearTimeout(note.w);note.out?.();letGo();if(history.state?.stand)history.back()});
 // The second tap of a double tap to leave isn't for the page behind. A key press (a click with detail 0) always works.
 document.addEventListener('click',e=>{if(e.detail&&Math.abs(Date.now()-stOff)<500){e.preventDefault();e.stopPropagation()}},true);
 addEventListener('popstate',()=>{if($('stand').open)winClose('stand')});

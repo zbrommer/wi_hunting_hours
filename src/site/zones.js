@@ -33,7 +33,7 @@ function pick(t){
   chart(`#${AREA[a].slice(0,5).toLowerCase()}-${z.toLowerCase()}`,`See the chart for ${AREA[a]} area, Zone ${z}`);
   ans.focus()}
 // A row: a town, or "Try again" (the button goes, so the focus is put back in the box).
-const go=b=>{if(b.dataset.i)return pick(T[+b.dataset.i]);q.focus();look()};
+const go=b=>{if(b.dataset.i)return pick(T[+b.dataset.i]);q.focus();load();look()};
 q.addEventListener('focus',load);q.addEventListener('input',()=>{ans.innerHTML='';chart('','See the chart for your zone');look()});
 q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const b=list.querySelector('button');if(b)go(b)});
 list.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b)});
