@@ -14,7 +14,7 @@ $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Ente
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
-// last fix. Off, or following: center and open the hours sheet. The dot on but the map moved by hand: center only
+// last fix. Off: center and open the hours sheet. Following: ahead is up, or north again (FT5, aheadTap). The dot on but the map moved by hand: center only
 // (hereBack). Counted (map-locate) only when the tap turns Here on, and for Update as before.
 // hereAt(f, w): w, the tap this fix answers late (WANT). The squares around the fix are held and its county marked as already counted (AN2: the county you're in is
 // never counted) before the map moves: it can settle (idle -> owner-label requests) before show() gets here. An answer that
@@ -24,6 +24,7 @@ function hereAt(f,w){const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
   folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
 $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
+  if(!up&&aheadTap())return;
   if(up||!HERE)countEv('map-locate','Map my location');
   if(!up&&hereBack())return;
   if(lf){hereAt(lf);return}

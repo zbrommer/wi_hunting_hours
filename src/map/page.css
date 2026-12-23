@@ -24,7 +24,7 @@ a{color:var(--blazeInk)}
 .fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:auto}
 .fab.round{width:48px;height:48px;padding:0}.fab svg{flex:none;width:24px;height:24px}
 /* IN3: My location is a labelled "Here" pill (~96 x 48, ink ring), the lowest control and, when the column becomes a row, the right-most one. */
-.fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink);border-radius:28px}.fab.tools{min-width:96px}
+.fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink);border-radius:28px}.fab.tools{min-width:96px}.here .cmp,.here.ahead svg:not(.cmp){display:none}.here.ahead .cmp{display:block}
 /* FT1: Mark and Here are 56 px tall at rest and 48 px on short screens (under 700 px high) and wherever the lower column is a row. */
 @media (max-height:699px){.fab.here,.fab.mark{min-width:96px;min-height:48px}}.low-row .fab.here,.low-row .fab.mark{min-width:96px;min-height:48px}
 .fab[aria-pressed=true],.fab.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.fab[aria-checked=true]{border-color:var(--blaze)}.fab[aria-checked=true] svg{fill:currentColor}
@@ -139,6 +139,7 @@ a{color:var(--blazeInk)}
 .goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
 #gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .night .goc{color:#ff8466;border-color:#ff8466}
+@media (prefers-reduced-motion:no-preference){#goarr{transition:transform .12s linear}}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
 /* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
 .me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#ff8466;--mr:#000;--ma:255,132,102}

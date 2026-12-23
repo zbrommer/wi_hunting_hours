@@ -5452,7 +5452,7 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);\n  map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);\n  map.on('render',landLabels);map.on('moveend',e=>{if(!e.trn)LBLDUE=true});" in mp_src
       and mp_src.count("ownLabels(") == 4,   # the function, the empty set below OWNZ, the build, the cleared set after a failed build (OL1b)
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels, "
       "refreshed (cleared first) by every loadNames")
@@ -23080,7 +23080,7 @@ const fix=async(la,lo,o)=>{const p=pos(la,lo,o);for(const [ok] of [...GEO.w.valu
 // The page: every element is made when asked for. #panel tells the sheet code when it changes, like the observer.
 const LI={};const cls=()=>{const s=new Set();return {add:(...k)=>k.forEach(x=>s.add(x)),remove:(...k)=>k.forEach(x=>s.delete(x)),contains:k=>s.has(k),toggle:(k,f)=>{const on=f===undefined?!s.has(k):!!f;on?s.add(k):s.delete(k);return on}}};
 let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};globalThis.innerHeight=844;globalThis.getComputedStyle=()=>({paddingBottom:'0px'});let REDUCE=false;globalThis.matchMedia=q=>({get matches(){return /reduced/.test(q)&&REDUCE},addEventListener(){}});
-globalThis.addEventListener=(k,f)=>{(LI[k]=LI[k]||[]).push(f)};
+globalThis.addEventListener=(k,f)=>{(LI[k]=LI[k]||[]).push(f)};globalThis.removeEventListener=(k,f)=>{LI[k]=(LI[k]||[]).filter(x=>x!==f)};globalThis.screen={orientation:{angle:0}};
 class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',_l:{},_a:{},style:{setProperty(){}},dataset:{},classList:cls(),childNodes:[],scrollTop:0,offsetHeight:0,clientWidth:390,clientHeight:844,kids:{},className:''})}
   get textContent(){return this._t}set textContent(v){this._t=String(v);this._h=''}
   get innerHTML(){return this._h}set innerHTML(v){this._h=String(v);this._t=this._h.replace(/<[^>]+>/g,'');this.childNodes=v?[{}]:[];if(this.id==='panel')queueMicrotask(()=>MO&&MO());
@@ -23099,16 +23099,16 @@ const esc0=k=>{const e={key:k,defaultPrevented:false,preventDefault(){this.defau
 const show0=h=>{document.hidden=h;for(const f of LI.visibilitychange||[])f()};
 // The map: Web Mercator at 512 px a tile, with padding; a glide (easeTo) ends when end() is called; idle when idle() is.
 const mx=l=>(l+180)/360,my=l=>(1-Math.asinh(Math.tan(l*Math.PI/180))/Math.PI)/2,lx=x=>x*360-180,ly=y=>Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI;let MOVES=[],MAPS=0,EVN=0;
-class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z=o.zoom??14;this.p={top:0,right:0,bottom:0,left:0};this.box=new El('map');this.cv=new El('canvas');this.mb=null;this.touchZoomRotate=this.keyboard={disableRotation(){}}}
+class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z=o.zoom??14;this.b=0;this.p={top:0,right:0,bottom:0,left:0};this.box=new El('map');this.cv=new El('canvas');this.mb=null;this.touchZoomRotate=this.keyboard={disableRotation(){}}}
   on(k,f){if(typeof f==='function')(this.L[k]=this.L[k]||[]).push(f)}off(k,f){this.L[k]=(this.L[k]||[]).filter(x=>x!==f)}triggerRepaint(){}once(k,f){const g=(...a)=>{this.L[k]=this.L[k].filter(x=>x!==g);f(...a)};this.on(k,g)}
   fire(k,e={}){EVN++;for(const f of (this.L[k]||[]).slice())f({type:k,...e})}
   s(){return 512*2**this.z}mid(){return [195+(this.p.left-this.p.right)/2,this.box.clientHeight/2+(this.p.top-this.p.bottom)/2]}
-  project(q){const [lo,la]=Array.isArray(q)?q:[q.lng,q.lat],m=this.mid(),s=this.s();return {x:m[0]+(mx(lo)-mx(this.c[0]))*s,y:m[1]+(my(la)-my(this.c[1]))*s}}
-  unproject(q){const [x,y]=Array.isArray(q)?q:[q.x,q.y],m=this.mid(),s=this.s();return {lng:lx(mx(this.c[0])+(x-m[0])/s),lat:ly(my(this.c[1])+(y-m[1])/s)}}
-  getBounds(){const a=this.unproject([0,844]),b=this.unproject([390,0]);return {getWest:()=>a.lng,getSouth:()=>a.lat,getEast:()=>b.lng,getNorth:()=>b.lat}}
+  project(q){const [lo,la]=Array.isArray(q)?q:[q.lng,q.lat],m=this.mid(),s=this.s(),x=(mx(lo)-mx(this.c[0]))*s,y=(my(la)-my(this.c[1]))*s,[c,d]=this.cd();return {x:m[0]+x*c+y*d,y:m[1]-x*d+y*c}}cd(){const r=this.b*Math.PI/180;return [Math.cos(r),Math.sin(r)]}getBearing(){return this.b}
+  unproject(q){const [x,y]=Array.isArray(q)?q:[q.x,q.y],m=this.mid(),s=this.s(),[c,d]=this.cd(),u=x-m[0],v=y-m[1];return {lng:lx(mx(this.c[0])+(u*c-v*d)/s),lat:ly(my(this.c[1])+(u*d+v*c)/s)}}
+  getBounds(){const q=[[0,844],[390,0],[0,0],[390,844]].map(p=>this.unproject(p)),X=q.map(p=>p.lng),Y=q.map(p=>p.lat);return {getWest:()=>Math.min(...X),getSouth:()=>Math.min(...Y),getEast:()=>Math.max(...X),getNorth:()=>Math.max(...Y)}}
   getZoom(){return this.z}getCenter(){return {lng:this.c[0],lat:this.c[1]}}getContainer(){return this.box}getCanvas(){return this.cv}getCanvasContainer(){return this.box}isMoving(){return !!this.G}loaded(){return !this.busy}areTilesLoaded(){return !this.busy}
   getMaxBounds(){return this.mb||null}hasImage(){return true}getSource(){return null}getLayer(){return null}isStyleLoaded(){return true}addControl(){}resize(){}getStyle(){return {layers:[]}}
-  set(o){if(o.center)this.c=Array.isArray(o.center)?o.center.slice():[o.center.lng,o.center.lat];if(o.zoom!==undefined)this.z=o.zoom;if(o.padding)this.p={...o.padding}}
+  set(o){if(o.center)this.c=Array.isArray(o.center)?o.center.slice():[o.center.lng,o.center.lat];if(o.zoom!==undefined)this.z=o.zoom;if(o.bearing!==undefined)this.b=((o.bearing+180)%360+360)%360-180;if(o.padding)this.p={...o.padding}}
   jumpTo(o,e={}){this.stop();MOVES.push({k:'jump',o,e,held:NAPI.gh.size>0});this.fire('movestart',e);this.set(o);this.fire('move',e);this.fire('moveend',e)}
   easeTo(o,e={}){this.stop();MOVES.push({k:'ease',o,e,held:NAPI.gh.size>0});this.G={o,e};this.fire('movestart',e)}
   fitBounds(b,o,e={}){this.jumpTo({center:[(b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2],zoom:11},e)}
@@ -23134,7 +23134,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
             + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "$('retry')") + r"""
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
-  map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
+  map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',e=>{if(!e.trn)LBLDUE=true});liveDraw()};
 const GPS={id:'gps-000001',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1,gps:true,acc:8},TAP={id:'tap-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1,gps:false,acc:null};
 const reset=async()=>{document.hidden=false;if(LVW)liveOff(true);if(dlg)closeDlg(false);checking=false;BAR='';clearSpot();await tick();for(const o of TMO)o.on=false;NAPI.on=true;NAPI.off=false;NAPI.fips=new Set(['053','019']);NAPI.box=[[-93,42,-86,47]];
   for(const k of ['l','t','pt','fu'])NAPI[k].clear();NAPI.gh.clear();NAPI.lq=[];NAPI.busyAt=0;NAPI.lw=NAPI.fw=false;NAPI.fb=0;NAPI.lf=NAPI.tp=0;NAPI.lp=false;FULL=REDUCE=false;OUT=null;FIX=null;WANT=null;LVMSG='';VGPS=false;CLK=0;CLKR=null;NOW+=1e7;GEO.w.clear();GEO.once=[];GEO.made=0;PLAIN=false;MARKS=[{...GPS},{...TAP}];MKREAD='ok';CSEEN.clear();LS.clear();
@@ -23228,7 +23228,7 @@ await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}FIX=null;markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
 await reset();await here(la0,lo0);for(let i=1;i<5;i++){NOW+=3e3;await fix(la0+i*200*M,lo0);await pass(1e3)}{const n=MOVES.length;pinDue=0;mapResized();await tick();t('the phone turned while following: the map isn’t pulled back to the sheet’s place',FOL&&pinDue===0&&!MOVES.slice(n).some(m=>m.k==='ease'))}
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();await pass(7e4);GEO.w.clear();$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});await tick();clear();NAPI.l.clear();{const q=GEO.once.length;for(const [,no] of GEO.once.splice(0))no({code:1});await tick();await idle();t('Update refused while following: off, and no names asked for the view GPS made',q===1&&!HERE&&!FOL&&L().length===0)}
-await reset();await here(la0,lo0);closeSpot();await tick();NOW+=12e3;$('loc').click();await fix(la0+1500*M,lo0,{acc:700});NOW+=2500;liveBeat();await tick();t('a rough place while following: the map stays there, following off, the good dot kept',!FOL&&HERE&&!!ME&&FIX.lat===la0&&map.c[1]>la0+800*M);
+await reset();await here(la0,lo0);closeSpot();await tick();NOW+=21e3;$('loc').click();await fix(la0+1500*M,lo0,{acc:700});NOW+=2500;liveBeat();await tick();t('a rough place while following: the map stays there, following off, the good dot kept',!FOL&&HERE&&!!ME&&FIX.lat===la0&&map.c[1]>la0+800*M);
 await reset();fixIn({lat:la0+1500*M,lng:lo0,acc:1600,t:NOW});await here(la0,lo0,{t:NOW-1500});t('a good fix a moment older than a rough one: the good place',FOL&&!!ME&&FIX.lat===la0&&Math.abs(map.c[1]-la0)<.02);
 await reset();await here(la0,lo0);NOW+=1e3;await fix(la0,lo0,{acc:300});gpsUpdate();await tick();NOW+=7e3;liveBeat();t('a good fix after a rough one: no rough-location line',FOL&&!$('livenote').textContent.includes('rough'));
 await reset();await here(la0,lo0);$('liveend').click();$('loc').click();await gerr(3);map.drag(300,0);await fix(la0,lo0);await tick();const eo=!$('spot').hidden&&/too long/.test($('panel').textContent);$('loc').click();await tick();t('Here on a dot that came later: the old “took too long” sheet goes',eo&&FOL&&$('spot').hidden);
@@ -23281,7 +23281,7 @@ map.mb={contains:()=>false};NOW+=3e3;await fix(la0+px(900),lo0);t('off the map: 
 // What ends following.
 for(const [k,f] of [['the county list',()=>{$('county').value='Clark';$('county').fire('change')}],['an arrow key',()=>map.zoom(0,{type:'keydown',key:'ArrowUp'})],['a tap on the land',()=>tapPx(20,120)],['a saved spot',()=>markShow(markBy(TAP.id),true)],['Check a spot',()=>$('check').click()],['the cross-hair',()=>markCross()],['Move',()=>markMove(markBy(TAP.id))],['Zoom in here',()=>$('panel').fire('click',{target:{closest:s=>s==='[data-zoomin]'?{}:null}})]]){
   await reset();await here(la0,lo0);clear();const fb=FOL;let at=null;const o0=map.jumpTo,o1=map.easeTo;map.jumpTo=function(...a){if(at===null)at=FOL;return o0.apply(this,a)};map.easeTo=function(...a){if(at===null)at=FOL;return o1.apply(this,a)};await f();await tick();t(k+' ends following before the map moves; the dot stays',fb&&!FOL&&!NAPI.fol&&at!==true&&HERE&&!!ME)}
-await reset();await here(la0,lo0);map.zoom(1,{type:'keydown',key:'+'});t('a zoom key keeps following',FOL);map.drag(90,0);await tapPx(20,120);clear();NOW+=15e3;$('loc').click();await tick();t('Here: back to the dot, the other place’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&MOVES.some(m=>m.k==='jump'&&m.o.center[1]===la0));await fix(la0,lo0);$('loc').click();await tick();t('Here while following: the hours sheet',!$('spot').hidden&&lastShow[2]==='your location');
+await reset();await here(la0,lo0);map.zoom(1,{type:'keydown',key:'+'});t('a zoom key keeps following',FOL);map.drag(90,0);await tapPx(20,120);clear();NOW+=15e3;$('loc').click();await tick();t('Here: back to the dot, the other place’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&MOVES.some(m=>m.k==='jump'&&m.o.center[1]===la0));await fix(la0,lo0);clear();$('loc').click();await tick();t('Here while following: no sheet, nothing counted (FT5: ahead is up)',$('spot').hidden&&FOL&&AHEAD&&CNT.length===0);$('loc').click();{const q=map.project([FIX.lng,FIX.lat]);await tapPx(q.x,q.y)}t('the dot: the hours sheet',!$('spot').hidden&&lastShow[2]==='your location'&&!AHEAD);
 // 27. Where you were.
 t('no pin over the dot',document.documentElement.classList.contains('me-dot'));NOW+=13e4;await fix(la0+80*M,lo0);t('80 m on: still here',/^You are here/.test($('sph').h2.textContent));NOW+=1e3;await fix(la0+95*M,lo0);t('over 100 yd: where you were, with Update and the pin',$('sph').h2.textContent==='You were here · 2 min ago'&&!!$('gpsup')&&!document.documentElement.classList.contains('me-dot'));
 // 9. The way back.
