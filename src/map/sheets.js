@@ -82,7 +82,9 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
   if(!mapSized())return;
   // A jump would stop a move in progress (the pin ease, "Show it on the map", a drag): wait for its moveend (one listener).
   if(map.isMoving()){if(!padWait){padWait=true;map.once('moveend',()=>{padWait=false;fitSheet();panPin()})}return}
-  const c=map.getContainer(),at=map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);
+  // FT4: while something is measured the place under the cross-hair stays there and the map moves instead: the bar's height
+  // changes with its words. A fix from the phone can change them, so this move asks for no owner labels of its own (lblHold).
+  const c=map.getContainer(),mea=BAR==='measure'&&MEA,at=mea?aimAt():map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);if(mea)lblHold();
   padNow=p;RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');map.jumpTo({center:at,padding:p},{lm1:true})}
 // A newly shown spot (show() at new coordinates) whose pin is under the sheet, the top row, a floating button (FT1: at
 // 320 x 568 it could sit under Check a spot) or off screen is eased into the clear part: only within 3 s of the show (the

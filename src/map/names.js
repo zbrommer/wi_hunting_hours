@@ -63,6 +63,8 @@ const gpsHold=(lng,lat,acc)=>{const m=acc>0&&acc<=HOLD_M?acc*1.01:0;for(const z 
 const LBL_VIEW=6e4;
 const lblGate=on=>{if(on&&!NAPI.fol)lblDrop();NAPI.fol=on;if(!on)NAPI.fz=null};
 const lblFreeze=()=>{if(NAPI.fol&&map)NAPI.fz={b:map.getBounds(),z:map.getZoom(),at:Date.now()}};
+// Our own small move while measuring (fitSheet): only the view from before it is asked for, until the hunter's next act.
+const lblHold=()=>{if(!NAPI.fol){lblGate(true);lblFreeze()}};
 const lblView=()=>{if(!NAPI.fol)return {b:map.getBounds(),z:map.getZoom()};if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;return NAPI.fz};
 // Are there label tiles in the view that moving the map by hand would load (the follow line)? Never the held ones.
 const lblNames=()=>NAPI.on&&!NAPI.off&&!PLAIN&&NAPI.box.length>0;

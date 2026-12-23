@@ -18591,7 +18591,7 @@ def check_na5():
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
-    check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "Nothing you tap leaves your device, except a spot you choose to send. To look up owner names, a tapped parcel’s number and the part of the map on screen may be sent to this site." in mp_src
           and "gps=why==='your location'||why==='saved GPS spot'," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
@@ -23488,8 +23488,9 @@ def check_ft2():
     check(mp_src.count("VGPS=false") == 3 and mp_src.count("VGPS=!!gps") == 1 and mp_src.count("viewAway();") == 3,
           "FT2: VGPS (the view is the phone's: never stored) ends only in handPan and viewCame, and in markGo after the glide is stopped; "
           "another place the hunter chooses goes through viewAway(), never VGPS=false")
-    check(mp_src.count("lblFreeze()") == 3 and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
-          "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked; a held square is never let go")
+    check(mp_src.count("lblFreeze()") == 4 and mp_src.count("const lblHold=()=>{if(!NAPI.fol){lblGate(true);lblFreeze()}};") == 1 and mp_src.count("lblHold()") == 1
+          and "mea=BAR==='measure'&&MEA," in mp_src and "if(mea)lblHold();" in mp_src and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
+          "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked (FT4: the bar's own move while measuring keeps it to the hunter's view before it, never a new one); a held square is never let go")
     # FT2b: which way the walking pointer points must be plain at a glance: a point under the dot (no base in sight, drawn
     # before it), its visible part longer than wide.
     def points(s):
@@ -23656,6 +23657,18 @@ map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label s
  await go();liveOff(true);t('the dot turned off: the same',sub()==='N from where you started'&&near(yd(),300,3));
  await go();await walk(0,{acc:95});const w=also();bar({tb:'add'});const w2=also();t('a number and its unit never part where the words wrap',/GPS\u00a0±104\u00a0yd$/.test($('meaalso').textContent));await go();t('a weak fix is said, for as long as the line starts there',w==='GPS ±104 yd'&&/GPS ±104 yd$/.test(w2)&&also()==='')}
 barHide();
+// ---- the bar grows by itself (its words wrap, maybe after a fix)
+await reset();await here(la0,lo0);closeSpot();await tick();$('tbar').h=80;meaOpen();await tick();map.set({zoom:16,center:[lo0,la0+.02]});
+{const b=map.getBounds().getSouth(),[x,y]=tileXY(lo0,b,16),s=tileBox(16,x,y)[1];map.drag(0,854-map.project([lo0,s]).y);await idle();const k='l/16/'+x+'/'+(y+1),c=map.c.slice(),n=big();clear();
+ await fix(la0,lo0);$('tbar').h=200;fitSheet();await idle();t('the bar grows with no tap: the same place under the cross-hair, the same number',near(map.c[1],c[1],1e-9)&&near(map.c[0],c[0],1e-9)&&padNow.bottom>=200&&big()===n);
+ t('and its move asks for no owner labels',map.getBounds().getSouth()<s&&L().length===0);await fix(la0,lo0);await idle();t('nor does the next fix',L().length===0);
+ const q=map.mid();await tapPx(q[0]+30,q[1]+30);await idle();t('the hunter’s next tap does',L().includes(k));$('tbar').h=80}
+// a finger still down (the map is moving), the bar grows, the finger lifts: kept then, and nothing moved before
+{fitSheet();await idle();const o={lng:lo0,lat:la0+75/YD/111195},e={originalEvent:{type:'touchmove'}};MEA.pts=[{lat:la0,lon:lo0,acc:40,was:true}];map.G={o:{center:o},e};map.c=[o.lng,o.lat];map.fire('move',e);const n=big(),J=MOVES.length,pb=padNow.bottom;$('tbar').h=130;fitSheet();fitSheet();
+ t('a finger still down: the map isn’t moved under it',MOVES.length===J&&padNow.bottom===pb&&map.isMoving());map.end();await idle();
+ t('the bar grew during a drag: the same place and number when the finger lifts',near(map.c[1],o.lat,1e-9)&&near(map.c[0],o.lng,1e-9)&&padNow.bottom>pb&&big()===n&&MOVES.length===J+1);
+ aimTo({lng:lo0,lat:la0+.001});$('tbar').h=80;fitSheet();map.end();await idle();t('and at the end of a glide',near(map.c[1],la0+.001,1e-9)&&padNow.bottom===pb)}
+barHide();
 // ---- the ring
 await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
 {const r=+/class="g"[^>]* r="([\d.]+)"/.exec(CLK2())[1],p=map.project([lo0,la0]),q=map.unproject([p.x+r,p.y]);t('drawn to scale',near(cwdKm(la0,lo0,q.lat,q.lng)*1000*YD,200,.5))}
@@ -23679,6 +23692,8 @@ FT4_MUTS = [
     ("the start walks on after a point", "  meaStay();p.push(c);", "  p.push(c);", "once a point was added the start stays put, and the words say so"),
     ("an old fix still from you", "&&goodFix(FIX)&&fixAge()<LV_OLD)MEA", "&&goodFix(FIX))MEA", "a fix that goes old while the bar is open: the start stays put, and says so"),
     ("a weak fix not said", "[meaAlso(all),meaWeak()]", "[meaAlso(all)]", "a weak fix is said, for as long as the line starts there"),
+    ("the cross-hair slips when the bar grows", "at=mea?aimAt():map.unproject(", "at=map.unproject(", "the bar grows with no tap: the same place under the cross-hair, the same number"),
+    ("the bar's own move asks for labels", "if(mea)lblHold();", "", "and its move asks for no owner labels"),
     ("a failed ring shown as kept", "const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}", "m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
 ]
 
@@ -23706,7 +23721,7 @@ def check_ft4():
     for (k, _, _, w), (rc, so, se) in zip(FT4_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT4 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT4_MUTS) + 1 == 9, f"FT4: {len(res)} of 9 runs")
+    check(len(res) == len(FT4_MUTS) + 1 == 11, f"FT4: {len(res)} of 11 runs")
 
 
 timed(check_ft4)
@@ -23765,6 +23780,12 @@ STY=true;clear();{const f0=namesInView;let n=0;namesInView=()=>{n++};for(let i=0
 await up();await settle(pose(90+DE));map.zoom(1);t('a zoom button keeps it',AHEAD&&FOL);await pass(6e3);await fix(la0,lo0);t('no sensor: said',$('livenote').textContent===AH_NOTE&&near(map.b,90,4));await fix(la0,lo0);await pass(6e3);map.end();t('and after 10 seconds north up, not an old direction',map.b===0&&AHEAD);
 await fix(la0,lo0,{s:1.4,h:180});NOW+=2500;liveBeat();map.end();t('walking south without a sensor: south is up',near(map.b,180,1)&&$('livenote').textContent==='');
 await up();REDUCE=true;clear();await face(pose(90+DE),30);t('Reduce Motion: jumps',near(map.b,90,15)&&MOVES.length>0&&MOVES.every(m=>m.k==='jump'));REDUCE=false;
+// ---- with Measure's hold on the names asked for (lblHold)
+{await up();$('tbar').h=200;map.set({zoom:16});await settle(pose(135+DE));await pass(LBL_VIEW);NAPI.l.clear();clear();meaOpen();await tick();t('Measure from ahead is up: the map goes back to north first',!AHEAD&&!FOL&&ears()===0&&map.isMoving()&&!NAPI.fz);map.end();
+ const z=NAPI.fz,q=z&&[z.b.getWest(),z.b.getSouth(),z.b.getEast(),z.b.getNorth()],s=512*2**16;t('and the view kept is that one, north up and no wider than the screen',map.b===0&&NAPI.fol&&!!z&&Math.abs((mx(q[2])-mx(q[0]))*s-390)<1&&Math.abs((my(q[1])-my(q[3]))*s-844)<1);
+ await idle();t('its names are asked, no others',L().length>0&&L().every(p=>{const m=p.split('/');return meets(tileBox(+m[1],+m[2],+m[3]),q)}));clear();NAPI.l.clear();$('tbar').h=300;for(let i=0;i<20;i++){ev(pose(i*20));await fix(la0,lo0)}fitSheet();t('a sensor and a growing bar leave it as it is',NAPI.fz===z&&NAPI.fol&&map.b===0&&AHEAD===false);
+ barHide();$('tbar').h=80;await idle();$('loc').click();await idle();const y=NAPI.fz;$('loc').click();await tick();NAPI.l.clear();clear();for(let h=0;h<=360;h+=9){await face(pose(h),3);await idle()}
+ const w=[y.b.getWest(),y.b.getSouth(),y.b.getEast(),y.b.getNorth()];t('then ahead is up again: the turns ask only for the view of the tap that centered',AHEAD&&NAPI.fz===y&&NAPI.fol&&L().every(p=>{const m=p.split('/');return meets(tileBox(+m[1],+m[2],+m[3]),w)}))}
 // ---- owner names, one level, one a quarter turn, two along their lots: read off the turned map itself
 {const N=(t,g,p)=>({type:'Feature',properties:{t,...p},geometry:g}),P=c=>({type:'Point',coordinates:c}),Ln=(...c)=>({type:'LineString',coordinates:c});
  LBL={type:'FeatureCollection',features:[N('A',P([lo0,la0])),N('B',P([lo0,la0+.001]),{ro:-90}),N('C',Ln([lo0,la0],[lo0+.001,la0+.0004])),N('D',Ln([lo0,la0],[lo0+.001,la0-.0004]))]};const J=JSON.stringify(LBL);
@@ -23799,7 +23820,7 @@ FT5_MUTS = [
 
 def check_ft5():
     cs = (ROOT / "src" / "map" / "compass.js").read_text(encoding="utf-8")
-    check(cs in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|lblFreeze|lblGate|localStorage|setItem|indexedDB|location\.|navigator\.", cs),
+    check(cs in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|lblFreeze|lblGate|lblHold|localStorage|setItem|indexedDB|location\.|navigator\.", cs),
           "FT5: the compass makes no request, count, log line, stored value or act of its own")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check(pv.count("as it does when you move the map yourself. While you use Go, or turn the map so ahead is up, your phone’s compass is read too, only to turn the arrow and the map. Its readings stay on your device and are never saved or sent. A turned map loads the map pieces around you the same way.</li>") == 1,
