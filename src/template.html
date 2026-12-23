@@ -535,7 +535,7 @@ function showFirst(){
   $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=$('zcard').hidden=first;stripShow();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
-function picked(){locate.tok=(locate.tok||0)+1;saveSpot();if(first){first=false;showFirst()}}
+function picked(){locate.tok=(locate.tok||0)+1;hereNote('');saveSpot();if(first){first=false;showFirst()}}
 function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o){hereNote('');locate.tok=(locate.tok||0)+1}stripShow()}
 // W2, HP1: the Here / land map row sits right under the spot line while Change is open, for returning visitors.
 function stripShow(){$('spotacts').hidden=first||$('settings').hidden}
@@ -779,7 +779,7 @@ function render(){
     put('math',`${src}${za?`, plus ${za} min for Zone ${zone}`:` (Zone ${zone}, nothing added)`}.${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}`)}
   // HP1: the 14-day table starts at the day the card shows by itself (today, or tomorrow once today's hours have ended) and stays
   // there while the picked day is in it, so picking a row only moves the mark; a day outside it starts its own 14.
-  const auto=rolled===now.iso?addDays(now.iso,1):clampIso(now.iso),from=iso<auto||iso>addDays(auto,13)?iso:auto;
+  const over=now.sec>=(get(now.iso)?.[1]??1440)*60&&get(addDays(now.iso,1)),auto=over?addDays(now.iso,1):clampIso(now.iso),from=iso<auto||iso>addDays(auto,13)?iso:auto;
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(from,13).slice(0,4));$('yr').textContent=y;
   $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
   const tp=$('teal');tp.hidden=!tl;
@@ -1233,7 +1233,7 @@ $('next').addEventListener('click',()=>{countEv('day-change','Another day');pin(
 // A row of the 14-day table shows that day. On a phone the times are above the table, so they come back into view. Focus stays on the row.
 $('rows').addEventListener('click',e=>{const d=e.target.closest('tr')?.dataset.d;if(!d)return;pin();$('date').value=d;render();
   $('rows').querySelector(`[data-d="${d}"] button`)?.focus({preventScroll:true});
-  if($('card').getBoundingClientRect().bottom<200)$('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
+  if($('open').getBoundingClientRect().top<Math.max(0,$('topbar').getBoundingClientRect().bottom))$('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
 // The site name and Hours: back to the day the page opens on, at the top, without loading it again.
 document.querySelector('.hd').addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||!e.target.closest('a[href="./"]'))return;e.preventDefault();
   pinned=rolled='';$('date').value=clampIso(chi().iso);render();scrollTo(0,0)});
