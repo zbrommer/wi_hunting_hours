@@ -25895,14 +25895,16 @@ const abs=x=>{const u=new URL(typeof x==='string'?x:x.url,O+'/sw.js');u.hash='';
 // Cache Storage: put reads the whole body first (a cut body or a full phone stores nothing).
 const STORE=new Map(),ORDER=[];let FULL=()=>false;
 const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k));return v&&v.clone()},put:async(k,v)=>{const u=v.url,b=await v.arrayBuffer();if(FULL(P(k)))throw new Error('QuotaExceededError');const s=new Response(b,{status:v.status,headers:v.headers});s.from=u;m.set(abs(k),s);ORDER.push(P(k))},
-  delete:async k=>m.delete(abs(k)),add:async k=>{const v=await fetch(k);if(!v.ok)throw new TypeError('bad');m.set(abs(k),new Response(await v.arrayBuffer(),{headers:v.headers}))}}};
+  delete:async k=>m.delete(abs(k)),add:async k=>{const v=await fetch(k);if(!v.ok)throw new TypeError('bad');m.set(abs(k),new Response(await v.arrayBuffer(),{headers:v.headers}))},
+  addAll:async l=>{const V=await Promise.all(l.map(k=>fetch(k)));if(!V.every(v=>v.ok))throw new TypeError('bad');for(const [i,v] of V.entries())m.set(abs(l[i]),new Response(await v.arrayBuffer(),{headers:v.headers}))}}};
 globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
 const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?v.clone().text():''};
 // The network: what each path answers now; every request and its cache mode.
-const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{};
+const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{},LATE=()=>{};
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
 globalThis.fetch=async(q,o={})=>{const u=P(q);const sg=o.signal||(typeof q==='object'&&q.signal);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(v==='stall'||typeof q==='object'&&HOLD===u)return new Promise((k,no)=>{DROP=()=>no(new TypeError('gone'));if(sg)sg.addEventListener('abort',()=>no(new Error('AbortError')))});if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
+  if(v==='late')return new Response(new ReadableStream({start(c){const w=x=>c.enqueue(new TextEncoder().encode(x));w('<div id="card">');LATE=()=>{w('home of the new year');c.close()}}}),{headers:{'x-csp':'1'}});
   if(v==='stuck')return new Response(new ReadableStream({start(c){c.enqueue(new Uint8Array(9))}}),{headers:{'x-csp':'1'}});
   if(v==='cut'){let i=0;const s=new Response(new ReadableStream({pull(c){i++?c.error(new TypeError('network error')):c.enqueue(new Uint8Array(9))}}));return s}
   const s=typeof v==='number'?real('no',{status:v}):real(v);Object.defineProperty(s,'url',{value:O+u});const c=s.clone.bind(s);s.clone=()=>{const x=c();Object.defineProperty(x,'url',{value:O+u});return x};return s};
@@ -25912,7 +25914,7 @@ const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()
 // The worker's time limit runs out when expire() is called.
 // REAL4: the 4 s limits on a page still running.
 const REALT=globalThis.setTimeout,TO=new Map(),R4=new Map(),REAL4={[Symbol.iterator]:()=>[...R4.values()][Symbol.iterator]()};let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms===4000){R4.set(++TN,f);return TN}if(ms!==12e4&&ms!==1e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i);R4.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
-const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
+const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>{p.catch(()=>{});WAIT.push(p)},respondWith:p=>{a=p}});return a};
 const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
 const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
 const pair=v=>['/map/',...['gl-'+v+'.css','gl-'+v+'.js','pm.js'].map(f=>'/map/vendor/'+f)],has=(...l)=>l.every(x=>kept().includes(x)),whole=async v=>has(...pair(v))&&(await text('/map/')).includes('<title>'+v);
@@ -25973,7 +25975,9 @@ NET.set('/privacy.html',404);const d=await get('/privacy.html');await settle();t
 // A kept page answers for one that stops halfway, never finishes, or comes as any error (the site's 404 page is also what a blocked phone gets); without
 // a copy the answer goes to the page as it comes. A page that isn't ours never takes the copy's place.
 for(const [k,v,u] of [['cut halfway','cut','/'],['stuck halfway','stuck','/'],['stuck halfway','stuck','/chart/'],['cut halfway','cut','/chart/'],['a 404',404,'/'],['a 403',403,'/'],['a 429',429,'/']]){await fresh('');NET.set('/',HM);NET.set('/chart/','chart');await get('/');await get('/chart/');await settle();NET.set(u,v);
-  const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await a.text()===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
+  const g=get(u);await tick();for(const e of [...REAL4])e();await tick();const a=await Promise.race([g,tick().then(()=>null)]);t('the hours page or the chart '+k+': the kept copy',!!a&&a.status===200&&await Promise.race([a.text().catch(()=>'cut'),tick().then(()=>'stuck')])===(u==='/'?HM:'chart')&&await text(u)===(u==='/'?HM:'chart'))}
+// The copy never hides a newer page for long: one that comes whole after the 4 s is kept, and the next visit shows it.
+{await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await a.text():'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',was===HM&&await (await get('/')).text()===HM+' of the new year')}
 await fresh('');NET.set('/','stuck');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nothing kept: the page as it comes',!!a&&a.headers.get('x-csp')==='1')}
 await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','<title>sign in</title>');{const a=await get('/');await settle();t('a page that is not the hours page is never kept',(await a.text()).includes('sign in')&&await text('/')===HM)}
 {const m=caches.match;await fresh('');caches.match=async()=>{throw new Error('storage')};UP=false;const a=await Promise.race([get('/'),tick().then(()=>null)]);caches.match=m;t('storage that fails: an answer all the same',!!a&&a.type==='error')}
@@ -26003,13 +26007,14 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
         "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
         "a server error shows the kept copy": ("r.status >= 500", "false"),
-        "the hours page or the chart cut halfway: the kept copy": (".catch(() => k)", ""),
-        "the hours page or the chart stuck halfway: the kept copy": ("await r.blob()", "r.body"),
+        "the hours page or the chart cut halfway: the kept copy": ("new Response(await r.blob(), { status", "new Response(r.body, { status"),
+        "the hours page or the chart stuck halfway: the kept copy": ("setTimeout(() => kept().then(show), 4000)", "0"),
         "the hours page or the chart a 404: the kept copy": ("key === './' ? !r.ok : ", ""),
-        "nothing kept: the page as it comes": ("if (!k) return show(r);", ""),
+        "nothing kept: the page as it comes": ("if (!k) return show(r);", "if (!k) return show(new Response(await r.blob(), { status: r.status }));"),
         "a page that is not the hours page is never kept": ("if (!t.includes('<div id=\"card\"')) return;", ""),
-        "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key)"),
-        "a missing icon does not cost the hours page its copy": ("c.add(p).catch(() => {})", "c.add(p)"),
+        "a page that came late is the next visit’s": ("key === './' ? keepHome(c) : ", "key === './' ? 0 : "),
+        "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
+        "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => c.add(p).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
         "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
@@ -26018,7 +26023,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 31, f"FT1b: {len(res)} of 31 worker runs")
+    check(len(res) == 32, f"FT1b: {len(res)} of 32 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};

@@ -145,7 +145,7 @@ self.addEventListener('fetch', e => {
         const k = r.status && await kept();
         if (!k) return show(r);
         if (key === './' ? !r.ok : r.status >= 500) return show(k);
-        show(await (async () => new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers }))().catch(() => k));
+        show(new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers }));
       }).catch(async () => show(await kept() || Response.error()));
     }));
   }
