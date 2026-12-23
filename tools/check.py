@@ -1677,6 +1677,7 @@ def check_pages():
             if h and not re.match(r"https://|mailto:", h):
                 f = (ROOT / "dist" / path.rpartition("/")[0] / h).resolve()
                 check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
+        check('href=""' not in t and f'<footer>\n<a class="r" href="{up or "./"}"><span>Today’s shooting hours' in t, f"{w}: a link with no address, or the footer's first link isn't the hours page")
         gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
         check(not gone, f"{w}: links inside the page go to nothing: {gone}")
         check(rows(t) == asked(t) and t.count('class="q"') == len(rows(t)), f"{w}: its question data isn't word for word the closed rows it shows")
@@ -25861,7 +25862,7 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 2 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
           "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")

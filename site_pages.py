@@ -113,7 +113,7 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": SITE},
         {"@type": "ListItem", "position": 2, "name": p.link, "item": url}]}
-    links = ([row(up, "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
+    links = ([row(up or "./", "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
              + [row(up + "map/", "Hunting land map")] + [row(up + o.path, o.link) for o in live if o.path == "privacy.html" != p.path])
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
              "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
