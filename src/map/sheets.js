@@ -34,13 +34,45 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // The tap card's height on a phone: 60 % of the screen (the design), less where that would leave no room for the search box, the pin and Here
 // over it; with Check a spot on, at most what keeps the cross-hair, in the clear map's middle, under the search box. The land comes first
 // in the card and its buttons stay at its bottom, so both always show. That height never ends in the middle of a line: where one of the card's rows would be cut, the card is up to
-// 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size).
-let PEEKX=0,TOP0=false;
-function peekFit(open,wide){if(!open||wide){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',v+'px'),p=$('panel'),g=p.querySelector('.go1');
-  if(!g||p.scrollTop||$('spot').classList.contains('full')){set(h+(g?PEEKX:0));return}
-  PEEKX=0;set(h);const y=Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom);
-  for(const e of p.querySelectorAll('.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2){const up=Math.ceil(q.bottom-y)+8;PEEKX=up<=40&&h+up<=cap?up:Math.max(180-h,Math.floor(q.top-y)-2);break}}
-  if(PEEKX)set(h+PEEKX)}
+// 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size). On a phone on its side
+// the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
+// The land's first line is never one of them: the card doesn't end over that one (golow).
+function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
+// The lines of the land's answer, as they stand on the screen.
+function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
+// Where the first line of the land's answer ends, in px from the top of the screen.
+function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
+let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
+// top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
+// leaves free. cap: what it takes by itself: in Check a spot also what keeps the cross-hair in the clear; only the land's first line goes past that.
+function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=H-tb-8,cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
+    edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
+  PEEKH=Math.min(h,top);if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
+  PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
+  // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
+  if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
+  const y=edge(),q=row(y);if(!q)return;
+  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
+  // Taller by what that row needs, if no other row is cut then; else it ends over the row.
+  const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
+// The "Spot saved" box stands over the buttons, unless it would then cover the land's first line at the card's first height, or push the buttons out of
+// sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
+// (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
+function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
+  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
+  fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
+// Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
+// its warning of a weak place, if it has one. The card opens in full where the box needs that.
+function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
+  if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
+  if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
+// The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
+// until the land's cards are in or the hunter touches the card.
+function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow();svAt()}
+// Where our own moves left the card (SVB.at): Undo puts back only those, never what the hunter scrolled or opened since.
+function svAt(){if(SVB)SVB.at=$('panel').scrollTop}
+for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
   HC.toggle('spot-open',open);HC.toggle('spot-full',open&&sp.classList.contains('full'));HC.toggle('bar-open',bar);HC.toggle('go-bar',bar&&go);
@@ -108,7 +140,7 @@ function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now(
 // The card's first height (peekFit) or full height, by the handle at its top; a new spot opens at the first. Back to it (Show less, a new spot) scrolls the
 // panel to its top so the land and the hours show (BUG-TP2-1); Show more keeps the scroll. A panel nobody can see doesn't take a new scroll (closed, or under another
 // panel), so fitSheet does it once the card is on screen (TOP0), whatever opened it.
-function spotFull(f){if(!f)TOP0=true;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
+function spotFull(f){if(!f)TOP0=true;if(SVB)SVB.full=false;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").

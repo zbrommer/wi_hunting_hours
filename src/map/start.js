@@ -26,13 +26,13 @@ async function start(){plainEnd();
   const have=(MAN.counties||[]).filter(hasData);
   if(!have.length){say('No land map data right now. Try again later.');$('retry').hidden=false;plainMap();return}
   // Saved counties. Never set before: the old map saved every county it opened, so keep the ones still on this device.
-  let sv=savedSet(),first=false;try{first=localStorage.getItem('wiMapSaved')===null}catch(e){}
-  if(DB&&first)try{const keys=new Set(await tx(DB,'readonly',s=>s.getAllKeys()));sv=new Set(have.filter(c=>keys.has(c.base)).map(c=>c.fips));setSaved(sv)}catch(e){}
-  // Drop saved files the manifest no longer lists, and map files of counties that aren't saved.
+  let sv=savedSet(),first=false,listed=true;try{first=localStorage.getItem('wiMapSaved')===null}catch(e){}
+  if(DB&&first)try{const keys=new Set(await tx(DB,'readonly',s=>s.getAllKeys()));sv=new Set(have.filter(c=>keys.has(c.base)).map(c=>c.fips));setSaved(sv)}catch(e){listed=false}
+  // Drop saved files the manifest no longer lists, and map files of counties that aren't saved (not when that first list couldn't be made: nothing says which are saved).
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   // LY4: saved Topo files (layers/…) are never swept here, Topo on or off; demSetup keeps or removes them (docs/land-map.md).
-  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!/^layers\//.test(k)&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))}catch(e){console.warn('Start-up sweep: saved files not listed:',e&&e.name)}
+  if(DB&&listed)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!/^layers\//.test(k)&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))}catch(e){console.warn('Start-up sweep: saved files not listed:',e&&e.name)}
   // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
@@ -48,7 +48,8 @@ async function start(){plainEnd();
   const demReady=demSetup(sv);
   // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
   // or one that couldn't be opened marks the county not up to date (NEEDUP: #saved, #mstat, the Save button updates it).
-  for(const c of have)if(sv.has(c.fips)){const kp={stale:true};try{await openPacks(c,null,0,kp)}catch(e){if(!kp.err)kp.err=e||new Error('open')}
+  const late=[];
+  for(const c of have)if(sv.has(c.fips)){const kp={stale:true};try{await openPacks(c,null,0,kp)}catch(e){if(e&&e.message==='idb unread'){late.push(c.name);console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
     if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
     if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
   RANGE=await probeRange();
@@ -63,13 +64,14 @@ async function start(){plainEnd();
   // its outline's center) is never counted either, so zooming in place on a first visit sends nothing.
   else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}
   // No range requests here (or offline): whole files, like the first land map. The county in view is downloaded if none is saved.
-  if(!RANGE&&!PACKS.size){if(!MAN.fresh){say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
+  if(!RANGE&&!PACKS.size){if(!MAN.fresh){say(late.length?slowMsg(late):'You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
     const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
     if(!await saveCounty(c0,true)){$('retry').hidden=false;plainMap();return}}
   else if(RANGE)say('');
   else say(savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh));
   // OFF1: the saved line is this page's to replace (offNote) only when it is what the status line says now.
   {const m=savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh);OFFLEAD=!RANGE&&PACKS.size&&$('mstat').textContent===m?m:''}
+  if(late.length)say(($('mstat').textContent?$('mstat').textContent+' ':'')+slowMsg(late));
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
   maplibregl.addProtocol('wi',lostTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),

@@ -29,17 +29,19 @@ const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',2);r.onupgrad
     if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'file'});if(!d.objectStoreNames.contains('sections'))d.createObjectStore('sections',{keyPath:'sec'})};
   r.onblocked=()=>no(new Error('blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
 // MP2: the phone's storage can stay silent (a full or busy device, a known iPhone fault), and a Save, a Remove or the map's start would wait for good. Every
-// read and write has a limit; one that ran out is taken back and fails as "idb stuck", and until something answers again the next ones wait less.
+// read and write has a limit; one that ran out is taken back and fails as "idb stuck", and until something answers again the next
+// ones wait less; full: a downloaded file's write and the saved owner names (whose storage counts as unreadable, and is emptied, when a read fails) always get the long wait.
 const WAIT={read:3e4,write:12e4,again:5e3,est:5e3};let STUCK=false;
 // f after ms, unless called off. A phone that slept runs its timers late and all at once: then the whole wait starts again.
 const limit=(f,ms)=>{let h=0;const go=()=>{const at=Date.now()+ms;h=setTimeout(()=>{if(Date.now()-at>5e3)go();else f()},ms)};go();return ()=>clearTimeout(h)};
 const within=(p,ms)=>new Promise((ok,no)=>{const off=limit(()=>no(new Error('late')),ms);p.then(v=>{off();ok(v)},e=>{off();no(e)})});
 // A request's error (e.g. a QuotaExceededError on put in WebKit / Firefox) bubbles to onerror while t.error is still null:
 // reject with the request's error, never with null (SV1).
-const tx=(db,mode,fn,st='files')=>new Promise((yes,nay)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));let off=()=>{};const ok=v=>{off();STUCK=false;yes(v)},no=e=>{off();nay(e)};
-  off=limit(()=>{STUCK=true;nay(new Error('idb stuck'));try{t.abort()}catch(x){}},STUCK?WAIT.again:mode==='readonly'?WAIT.read:WAIT.write);
+const slowDb=e=>!!e&&/^idb (stuck|unread)$/.test(e.message);
+const tx=(db,mode,fn,st='files',full)=>new Promise((yes,nay)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));let off=()=>{};const ok=v=>{off();STUCK=false;yes(v)},no=e=>{off();nay(e)};
+  off=limit(()=>{STUCK=true;nay(new Error('idb stuck'));try{t.abort()}catch(x){}},full?WAIT.write:STUCK?WAIT.again:mode==='readonly'?WAIT.read:WAIT.write);
   t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=e=>no((e&&e.target&&e.target.error)||t.error||new Error('idb'));t.onabort=()=>no(t.error||new Error('idb abort'))});
-const stx=(db,mode,fn)=>tx(db,mode,fn,'sections');
+const stx=(db,mode,fn)=>tx(db,mode,fn,'sections',true);
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const MB=n=>(n/1e6).toFixed(1)+' MB';
 async function manifest(db){
@@ -62,7 +64,8 @@ async function manifest(db){
 // An older record is used only if it still starts like a PMTiles v3 archive (cheap: its first 7 bytes).
 const pmMagic=async b=>{try{return new TextDecoder().decode(await b.slice(0,7).arrayBuffer())==='PMTiles'}catch(e){return false}};
 async function getFile(db,name,info,onp,url,stall,keep){
-  const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
+  // The start-up refresh never downloads a county again because the phone was slow to hand it over ("idb unread").
+  let slow=false;const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(e=>{slow=slowDb(e);return null});if(slow&&keep&&keep.stale)throw new Error('idb unread');
   const own=()=>{(keep.db||(keep.db=new Set())).add(name);return have.blob};
   // OFF1 keep.redo (Save / Update only): a file whose saved copy couldn't be read this open is downloaded again, even
   // though its record has the right version and size.
@@ -84,7 +87,7 @@ async function getFile(db,name,info,onp,url,stall,keep){
   finally{tm()}
   const rec={file:name,version:info.sha256,blob,fetched:Date.now()};
   if(!keep){if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}
-  try{if(!db)throw new Error('nodb');await tx(db,'readwrite',s=>s.put(rec));const back=await tx(db,'readonly',s=>s.get(name));
+  try{if(!db)throw new Error('nodb');await tx(db,'readwrite',s=>s.put(rec),'files',true);const back=await tx(db,'readonly',s=>s.get(name));
     if(!back||back.version!==info.sha256||!back.blob||back.blob.size!==info.bytes)throw new Error('readback')}
   catch(e){if(!keep.err)keep.err=e||new Error('write')}
   return blob;
@@ -134,6 +137,8 @@ function offNote(){if(RANGE||!map||!MAN)return;const m=$('mstat').textContent,mi
   else if(un&&moved&&!SAVING){OFFLEAD=offMsg(n,names,MAN.fresh);say(OFFLEAD)}}
 const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date on this device. Update it from Save offline in Tools.`
   :`${n.length} of your saved county maps aren’t up to date on this device. Update them from Save offline in Tools.`;
+// A saved county the phone was too slow to hand over at this open: it is still saved, and says so.
+const slowMsg=n=>`${n.length===1?`Your saved ${n[0]} County map`:`${n.length} of your saved county maps`} couldn’t be opened on this device: it was slow to answer. Reload the page to try again.`;
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
@@ -362,8 +367,8 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),sp=auto?null:sat
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
   if(!nk&&nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
-  if(!nk)for(const f of filesOf(c)){const i=MAN.files[f],r=await tx(DB,'readonly',s=>s.get(f)).catch(()=>null);
-    if(!r||r.version!==i.sha256||!r.blob||r.blob.size!==i.bytes){nk=new Error('readback');break}}
+  if(!nk)for(const f of filesOf(c)){const i=MAN.files[f],r=await tx(DB,'readonly',s=>s.get(f)).catch(e=>{if(slowDb(e))nk=e;return null});
+    if(!r||r.version!==i.sha256||!r.blob||r.blob.size!==i.bytes){nk=nk||new Error('readback');break}}
   if(!nk){const s=savedSet();s.add(c.fips);lsErr=setSaved(s);if(savedSet().has(c.fips))kept=true;else nk=lsErr||new Error('notlisted')}
   if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk,nk!==lsErr);await dropUnkept(c,show,had,kp);if(was)NEEDUP.add(c.fips);
     say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);

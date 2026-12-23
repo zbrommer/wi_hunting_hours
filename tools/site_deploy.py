@@ -38,6 +38,7 @@ RULES = [
     ("manifest.webmanifest", "application/manifest+json", "public, max-age=300"),
     ("robots.txt", "text/plain; charset=utf-8", "public, max-age=300"),
     ("sitemap.xml", "application/xml", "public, max-age=300"),
+    ("zones/towns.json", "application/json", "public, max-age=300"),  # the town list of /zones/' search
     ("*.html", "text/html; charset=utf-8", HTML_CC),
     ("icons/*.png", "image/png", "public, max-age=86400"),
     ("map/vendor/*.js", "text/javascript; charset=utf-8", "public, max-age=86400"),

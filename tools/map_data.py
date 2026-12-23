@@ -97,8 +97,13 @@ LAYERS = [
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 4   # bump when LAYERS changes, so a cached copy isn't reused
+# DNR1: bumping this makes all 72 counties download every layer at once (the cache key has it), and on Dec 23 2026 eight of
+# them got no answer. So bump it only when the copy's own format changes. When one layer's row in LAYERS changes, raise
+# that layer's number in LAYER_REV instead (none = 0): only that layer is read again and the rest comes from the copy.
+DNR_CACHE_VERSION = 4
+LAYER_REV = {}
 DNR_MAX_AGE_DAYS = 30
+DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_base): Dec 1 to Jan 31 is 61 days
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). A
 # layer that fails keeps the cached copy, whose date is the county's as-of date. Each with two statewide shape counts
@@ -115,6 +120,17 @@ FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FW
 # tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
 LAND_ZOOMS = (7, 15)
 PARCEL_ZOOMS = (10, 15)
+# mbC2t: a parcel or ownership shape is in the tiles of these zooms only from this many hectares of true area; from
+# FULL_Z on every one is. A 512 px tile shows 56 m a pixel at z10 and 28 m at z11 (43 N), so a shape under about 3.6 px
+# square was a grey smear nobody could read or tap, and a Milwaukee z10 tile held 3.6 MB of them (parcel + own, Dec 23).
+# An open MFL parcel stays at any size: its access rule is read from the parcel. Label points (ownpt) start at FULL_Z
+# (the page reads them from map zoom 12.5). By area only, so nothing here follows a name or the removal list. The land
+# map page must say "Zoom in closer", not "No parcel here", where a tap below FULL_Z meets no parcel.
+# How: one filtered input and one tippecanoe run per zoom, tile-joined (zoom_runs), not a per-feature minzoom (above)
+# and not --drop-*-as-needed, which thins only dense tiles, so what a tap finds would vary by tile.
+LOW_KEEP = ((10, 4.0), (11, 1.0))   # (tile zoom, least hectares)
+FULL_Z = LOW_KEEP[-1][0] + 1
+LOW_TILE_MAX = 350_000   # bytes: a county's largest z10 / z11 tile, parcel + own together, stays under this (warned)
 # Land layers merged by property before tiling (QA M6/M10): the DNR, county forest and BCPL layers come as 40-acre pieces
 # (Black River State Forest = 2,028), which drew a grid and made the tap highlight a grid too. Pieces are merged only when
 # EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
@@ -2463,14 +2479,184 @@ OWN_META_MAX = 1 << 20   # bytes of (compressed) PMTiles metadata read at most
 OWNV = {True: 2, False: 3}   # manifest county ownv: 2 = no owner points, merged; 3 = no owner points, unmerged
 
 
-def own_tile_cmd(dst, src, pts, keep):
-    """Pure: the tippecanoe call that tiles the own file. Keeps only OWN_TILE_KEYS, writes no tilestats, -r1 keeps every
-    label point at every zoom (so the lowest zoom's tiles hold every point: verify_own_tiles reads them). The ownpt layer
-    only when there is a point (a county without public land has none since S126A)."""
+def low_keep(area, cls, ha, near=False):
+    """Pure (mbC2t): does a shape of this many square metres and tax-roll class (None: an ownership shape) stay in the
+    tiles of a zoom that keeps shapes from ha hectares? near: fill_near's answer: a tap there must still find it."""
+    return area >= ha * 10000 or cls == "mfl-open" or near
+
+
+# mbC2t review: the page judges public land by the parcels under the tap and within its NEAR_M (45 m):
+# a private lot turns the card into "treat it as private", a road placeholder into a road line. iOS 1.1.5 has the page
+# without the "Zoom in closer" answer, so every small parcel in or by such land stays in the z10 and z11 tiles, whatever
+# its class: a tap there reads as with all the parcels. LOW_NEAR: how near, 15 m for how far a z10 tile rounds the two
+# shapes, plus NEAR_M where the page looks at the neighbors too. Under a DNR easement or lease only a road or water
+# placeholder changes the card (dnrVerdict), so only those stay there. Tested against the DNR's shapes as read, before the merge, the clip and the cut (PL4g): those only take
+# land away, so nothing the page can show is missed. A lot reaching past every county outline stays too (the state's edge,
+# ~100 m simplified): the page takes a parcel under the tap as proof that the spot is in Wisconsin.
+# By class or ID, anywhere (low_own): the lots with a warning of their own on the page: federal and tribal ones (the tribal
+# card needs the parcel; an exempt one only in Menominee) and closed MFL.
+LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15}   # metres
+LOW_CLS = ("fed", "tribal", "mfl-closed")
+LOW_ROUND_M, LOW_CELL_M = 15, 200
+
+
+def _seg_near(a, b, c, d, r2):
+    """Pure: do the segments a-b and c-d (metres) cross or come within sqrt(r2) of each other?"""
+    def pt(p, q, s):
+        dx, dy = s[0] - q[0], s[1] - q[1]
+        n = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / n)) if n else 0.0
+        return (p[0] - q[0] - t * dx) ** 2 + (p[1] - q[1] - t * dy) ** 2 <= r2
+    if pt(a, c, d) or pt(b, c, d) or pt(c, a, b) or pt(d, a, b):
+        return True
+    side = lambda p, q, s: (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def low_own(pid, cls):
+    """Pure (mbC2t): has this parcel a warning of its own on the page (LOW_CLS, the page's tribalLand), wherever it is?"""
+    return cls in LOW_CLS or no_fips(pid) or bool(TRIBAL_PID.fullmatch(str(pid or "").strip())) or (
+        cls == "exempt" and str(pid or "").strip()[:3] == "078")   # Menominee County is the reservation (TRIBAL_WHOLE)
+
+
+def fill_near(layers, county=()):
+    """mbC2t: near(polys, road): is a parcel (polygon coordinates; road: a road or water placeholder) in, over or near (LOW_NEAR) public land, or past
+    every county outline? layers: {layer: GeoJSON lines file}. county: the outline rings of the county and its neighbors."""
+    polys = []   # (metres, or None: a DNR easement or lease, rings)
+    for name in LOW_NEAR:
+        src = layers.get(name)
+        if src and src.stat().st_size:
+            with open(src, encoding="utf-8") as lines:
+                for line in lines:
+                    ft = json.loads(line) if line.strip() else {}
+                    g, far = ft.get("geometry") or {}, LOW_NEAR[name] if name != "dnr" or dnr_owned(ft.get("properties")) else None
+                    pts = g.get("coordinates") or []
+                    polys += [(far, q) for q in ([[[pts, pts]]] if g.get("type") == "Point" else [[[q, q]] for q in pts]
+                                                 if g.get("type") == "MultiPoint" else polygons(g))]   # a point: a "shape" of one spot
+    polys = [(far, q) for far, q in ((far, [ring for ring in poly if ring]) for far, poly in polys) if q]
+    county = [ring for ring in county if ring]
+    first = polys[0][1][0][0] if polys else county[0][0] if county else (0, 44.5)
+    kx, ky = 111320 * math.cos(math.radians(first[1])), 110574
+    r, big = max(LOW_NEAR.values()), LOW_CELL_M * 10
+    metres = lambda rings: [[(p[0] * kx, p[1] * ky) for p in ring] for ring in rings]
+
+    def add_edges(ring, to, far=0):   # cell -> the edges whose box meets it
+        for i in range(1, len(ring)):
+            a, b = ring[i - 1], ring[i]
+            for cx in range(math.floor(min(a[0], b[0]) / LOW_CELL_M), math.floor(max(a[0], b[0]) / LOW_CELL_M) + 1):
+                for cy in range(math.floor(min(a[1], b[1]) / LOW_CELL_M), math.floor(max(a[1], b[1]) / LOW_CELL_M) + 1):
+                    to.setdefault((cx, cy), []).append((a, b, far))
+    edges, boxes, line, inside = {}, {}, {}, {}
+    for far, poly in polys:
+        poly = metres(poly)
+        for ring in poly:
+            add_edges(ring, edges, far)
+        b = _box([poly])
+        for cx in range(math.floor(b[0] / big), math.floor(b[2] / big) + 1):
+            for cy in range(math.floor(b[1] / big), math.floor(b[3] / big) + 1):
+                boxes.setdefault((cx, cy), []).append((b, poly, far))
+    county = metres(county)
+    for ring in county:
+        add_edges(ring, line)
+
+    def out(p):   # past every county outline? One answer per cell that no outline crosses
+        k = (math.floor(p[0] / LOW_CELL_M), math.floor(p[1] / LOW_CELL_M))
+        if k in line:
+            return not any(_in_rings(p[0], p[1], [ring]) for ring in county)
+        if k not in inside:
+            inside[k] = any(_in_rings(p[0], p[1], [ring]) for ring in county)
+        return not inside[k]
+
+    def near(polys, road=False):
+        lot = metres([ring for poly in polys for ring in poly if ring])
+        for ring in lot:
+            x, y = ring[0]   # one corner inside a unit, or an edge near a unit's edge
+            for b, poly, far in boxes.get((math.floor(x / big), math.floor(y / big)), ()):
+                if (road or far is not None) and b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_rings(x, y, poly):
+                    return True
+            for i in range(len(ring)):
+                a, b = ring[i - 1], ring[i]
+                x0, x1, y0, y1 = min(a[0], b[0]) - r, max(a[0], b[0]) + r, min(a[1], b[1]) - r, max(a[1], b[1]) + r
+                for cx in range(math.floor(x0 / LOW_CELL_M), math.floor(x1 / LOW_CELL_M) + 1):
+                    for cy in range(math.floor(y0 / LOW_CELL_M), math.floor(y1 / LOW_CELL_M) + 1):
+                        for c, d, far in edges.get((cx, cy), ()):
+                            if far is None:
+                                if not road:
+                                    continue
+                                far = LOW_ROUND_M
+                            if (min(c[0], d[0]) <= x1 and max(c[0], d[0]) >= x0 and min(c[1], d[1]) <= y1
+                                    and max(c[1], d[1]) >= y0 and _seg_near(a, b, c, d, far * far)):
+                                return True
+        if not lot:
+            return False
+        xs, ys = [p[0] for ring in lot for p in ring], [p[1] for ring in lot for p in ring]
+        for cx in range(math.floor(min(xs) / LOW_CELL_M), math.floor(max(xs) / LOW_CELL_M) + 1):   # a unit inside the lot
+            for cy in range(math.floor(min(ys) / LOW_CELL_M), math.floor(max(ys) / LOW_CELL_M) + 1):
+                if any((road or far is not None) and _in_rings(c[0], c[1], lot) for c, _, far in edges.get((cx, cy), ())):
+                    return True
+        return bool(county) and any(out(p) for ring in lot for p in ring)
+
+    return near
+
+
+def zoom_runs(src, work, tag, near=None):
+    """mbC2t: the tippecanoe runs of a parcel or ownership input (GeoJSON lines): [(first zoom, last zoom, input file)],
+    one per LOW_KEEP zoom with its own filtered copy of src (whole lines, nothing added; a zoom that keeps no shape has
+    no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres. near:
+    fill_near's test, for the parcels; the ownership shapes go by area alone."""
+    files, small = [], dict.fromkeys((z for z, _ in LOW_KEEP), 0)
+    try:
+        for z, ha in LOW_KEEP:
+            f = work / f"{tag}-z{z}.geojson"
+            files.append([open(f, "w", encoding="utf-8"), f, z, ha, 0])
+        with open(src, encoding="utf-8") as lines:
+            for line in lines:
+                line = line.strip().lstrip("\x1e")
+                if not line:
+                    continue
+                ft = json.loads(line)
+                polys, pr = polygons(ft.get("geometry")), ft.get("properties") or {}
+                cls = pr.get("cls")
+                area, by = area_m2(polys), False
+                if near and not all(low_keep(area, cls, x[3]) for x in files):
+                    by = low_own(pr.get("pid"), cls) or near(polys, ph_kind(pr.get("pid")) in ("row", "water"))
+                for x in files:
+                    if low_keep(area, cls, x[3], by):
+                        x[0].write(line + "\n")
+                        x[4] += 1
+                        small[x[2]] += not low_keep(area, cls, x[3])
+    finally:
+        for x in files:
+            x[0].close()
+    if near:   # from the raw roll and the DNR's shapes only, so it says nothing about removals
+        print("parcel tiles: small lots kept in or by public land, with a warning of their own or at the state's edge: "
+              + ", ".join(f"z{z} {n}" for z, n in small.items()))
+    return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
+
+
+OWN_TILE_NAME = ("-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12")
+
+
+def own_tile_cmd(dst, src, pts, keep, z0=FULL_Z, z1=PARCEL_ZOOMS[1]):
+    """Pure: one tippecanoe call for the own file (own_tiles joins them). Keeps only OWN_TILE_KEYS, writes no tilestats,
+    -r1 keeps every label point at every zoom of the run (so the FULL_Z tiles hold every point: verify_own_tiles reads
+    them). The ownpt layer only in a run that starts at FULL_Z, and only when there is a point (a county without public
+    land has none since S126A)."""
     return (["tippecanoe", "-o", str(dst), *keep, "--no-tile-stats", *[x for k in OWN_TILE_KEYS for x in ("-y", k)],
-             f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
-             "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
-             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if pts.stat().st_size else []))
+             f"-Z{z0}", f"-z{z1}", *OWN_TILE_NAME,
+             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if z0 >= FULL_Z and pts.stat().st_size else []))
+
+
+def own_tiles(dst, src, pts, keep, work):
+    """Tiles the own file (mbC2t): zoom_runs' tippecanoe runs, then one tile-join into dst, without tilestats (which
+    tile-join would add back: C3). Returns the runs' .mbtiles (their sizes are logged)."""
+    parts = []
+    for z0, z1, f in zoom_runs(src, work, "own"):
+        parts.append(work / f"own-z{z0}.mbtiles")
+        run(own_tile_cmd(parts[-1], f, pts, keep, z0, z1))
+    run(["tile-join", "-o", str(dst), "--force", "--quiet", "--no-tile-size-limit", "--no-tile-stats", *OWN_TILE_NAME,
+         *map(str, parts)])
+    return parts
 
 
 def pm_each(path, tid_end=None):
@@ -2510,8 +2696,9 @@ def verify_own_tiles(path, deep=False):
     """S126A (C3, C4): the check on a built own-<fips>.pmtiles ITSELF, before it is tiled into a fragment, before the
     assemble job moves it into the map data and stamps ownv, and before a restore keeps a deployed copy. The PMTiles
     metadata lists only the layers own (fields exactly {o}) and ownpt (fields within {c, f, g, d, b}) and has no
-    tilestats; and the tiles themselves carry no other layer or property key: every tile of the file's lowest zoom
-    (with -r1 those hold every label point), or with deep=True every tile of the file (the county job). So a file with
+    tilestats; and the tiles themselves carry no other layer or property key: every tile up to FULL_Z, where the label
+    points start (mbC2t; with -r1 its tiles hold every one; a listed ownpt layer not met by then is refused), or with
+    deep=True every tile of the file (the county job). So a file with
     a parcel ID p on a point (one built before the cut, or by a wrong keep list) never passes, whatever a manifest says
     about it. Raises Fail (fixed words); returns how many tiles it read."""
     try:
@@ -2529,7 +2716,7 @@ def verify_own_tiles(path, deep=False):
         raw = gzip.decompress(raw) if head[97] == 2 else raw
         meta = json.loads(raw.decode("utf-8"))
         seen, n = {}, 0
-        for _, tile in pm_each(path, None if deep else pm_tileid(head[100] + 1, 0, 0)):
+        for _, tile in pm_each(path, None if deep else pm_tileid(max(head[100], FULL_Z) + 1, 0, 0)):
             n += 1
             for name, keys in mvt_layer_keys(tile).items():
                 seen.setdefault(name, set()).update(keys)
@@ -2552,6 +2739,8 @@ def verify_own_tiles(path, deep=False):
         raise Fail("ownership tiles: the own file has no ownership tile at its lowest zoom")
     if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):
         raise Fail("ownership tiles: a tile carries a layer or property other than own {o} and ownpt {c, f, g, d, b}")
+    if "ownpt" in listed and "ownpt" not in seen:   # points this read never met can't be vouched for
+        raise Fail("ownership tiles: the own file lists label points that none of the tiles read hold")
     return n
 
 
@@ -2766,8 +2955,8 @@ def rows_gate(lbls, work, say, label=""):
 def own_selftest(work, keep):
     """S126A (A2), with the real GDAL and tippecanoe, where the own files are built: in unmerged mode nothing in the
     built own FILE comes from names, the removal list or an owner group. A tiny fake county (six square parcels: one
-    owner's touching pair, a second owner, a state pair) is built to its own.pmtiles three times through build_own +
-    own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
+    owner's touching pair, a second owner, a state pair; each about 3.5 ha, so only the state pair is in the z10 run) is
+    built to its own.pmtiles three times through build_own + own_tiles, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
     hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
     files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
     reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
@@ -2798,7 +2987,7 @@ def own_selftest(work, keep):
                                     key="selftest", info=info)
             if info.get("merged") is not False:
                 raise Fail("the self-test built in merged mode")
-            run(own_tile_cmd(d / "own.pmtiles", src, pts, keep))
+            own_tiles(d / "own.pmtiles", src, pts, keep, d)
             verify_own_tiles(d / "own.pmtiles", deep=True)
             got.append((d / "own.pmtiles").read_bytes())
             lab.append(sorted(rows_l))
@@ -3238,6 +3427,7 @@ def get(url, tries=None, timeout=120):
                 return r.read(), r.headers
         except Exception as e:
             if i == tries - 1 or not transient(e):
+                e.host = urllib.parse.urlsplit(url).hostname   # for where(): the host only, never the path or query
                 raise
             wait = min(cap, first * factor ** i)
             _sleep(wait * (1 + random.random() * 0.2))
@@ -3278,25 +3468,58 @@ def run(cmd, quiet=False, timeout=None):
         raise Fail(f"{Path(cmd[0]).name} failed (exit {r.returncode})")
 
 
+# DNR2: a 200 answer that holds an error. On Dec 23 2026 the DNR's public land service refused about 6 in 10 of the same
+# good query, at random and in 0.1 s, with "400 Invalid or missing input parameters", and a layer that isn't there says 500:
+# its codes don't tell a busy moment from a dead layer. So every such answer gets BODY_TRIES tries with waits of 5, 15, 15 ...
+# s, under 4 minutes in all like get()'s; only codes for "gone" or "not allowed" stop after BODY_NEVER_TRIES.
+BODY_TRIES, BODY_WAIT = 12, (5, 3, 15)   # first wait, factor, cap (seconds), plus up to 20% jitter
+BODY_NEVER, BODY_NEVER_TRIES = {401, 403, 404, 498, 499}, 2
+BODY_SECS = 600   # one question's time limit: with get()'s own tries inside, a slow and busy service could take an hour
+
+
+def ask(url, key=None, tries=None, timeout=120):
+    """One JSON answer from an ArcGIS service, with a list under `key` if one is named. An error body, something that isn't
+    JSON or a missing list is asked again (BODY_TRIES, or `tries`), then raises Fail with the service's own code and
+    message, never the address: it is never an empty answer. Network errors have get()'s own tries; no new try starts
+    after BODY_SECS."""
+    (first, factor, cap), start = BODY_WAIT, time.monotonic()
+    for i in range(tries or BODY_TRIES):
+        code, body = None, get(url, tries, timeout)[0]
+        try:
+            d = json.loads(body)
+        except ValueError:
+            d = None
+        if isinstance(d, dict) and "error" not in d and (key is None or isinstance(d.get(key), list)):
+            return d
+        if isinstance(d, dict) and "error" in d:
+            e = d["error"] if isinstance(d["error"], dict) else {}
+            code = e.get("code") if type(e.get("code")) is int else None
+            msg = " ".join(re.sub(r"[^\w .,'()-]", "", w) for w in str(e.get("message") or "").split() if "/" not in w and "::" not in w)
+            why = f"map service error {'without a code' if code is None else code}" + (f' "{msg[:80]}"' if msg else "")
+        else:   # a 200 answer without the list isn't an empty layer (LA2 review)
+            why = "no list of shapes from the map service" if isinstance(d, dict) else "the map service's answer isn't JSON we can read"
+        if time.monotonic() - start > BODY_SECS or i + 1 >= min(tries or BODY_TRIES, BODY_NEVER_TRIES if code in BODY_NEVER else BODY_TRIES):
+            f = Fail(f"{why}, {i + 1} tries")
+            f.host = urllib.parse.urlsplit(url).hostname
+            raise f
+        _sleep(min(cap, first * factor ** i) * (1 + random.random() * 0.2))
+
+
 def arcgis(url, where, fields, bbox, tries=None, timeout=120):
-    meta = json.loads(get(url + "?f=json", tries, timeout)[0])
+    meta = ask(url + "?f=json", None, tries, timeout)
     oid, page = meta.get("objectIdField") or "OBJECTID", min(int(meta.get("maxRecordCount") or 1000), 1000)
     out, off = [], 0
     while True:
         q = {"where": where, "geometry": ",".join(map(str, bbox)), "geometryType": "esriGeometryEnvelope", "inSR": 4326,
              "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(fields) or oid, "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
-        d = json.loads(get(url + "/query?" + urllib.parse.urlencode(q), tries, timeout)[0])
-        if "error" in d:
-            raise Fail(f"DNR service error from {url.split('/services/')[-1]}")
-        feats = d.get("features")
-        if not isinstance(feats, list):   # a 200 answer without the list isn't an empty layer (LA2 review)
-            raise Fail(f"no list of shapes from {url.split('/services/')[-1]}")
+        d = ask(url + "/query?" + urllib.parse.urlencode(q), "features", tries, timeout)
+        feats = d["features"]
         out += feats
         if len(feats) < page and not d.get("exceededTransferLimit") and not d.get("properties", {}).get("exceededTransferLimit"):
             return out
-        if not feats:
-            return out
+        if not feats:   # it says there are more but sends none: an unfinished read, never the whole layer
+            raise Fail("the map service says it has more shapes but sent none")
         off += len(feats)
 
 
@@ -3332,8 +3555,8 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
     the county has a copy to fall back on. Two short tries unless told otherwise, so a service that is down costs a county
     about a minute."""
     _, url, where_, _, _ = next(x for x in LAYERS if x[0] == name)
-    n = json.loads(get(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
-                       tries, timeout)[0]).get("count")
+    n = ask(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
+            None, tries, timeout).get("count")
     least, usual = FRESH[name]
     if type(n) is not int or n < (usual if kept else least):
         raise Fail("the service answered with too few shapes statewide")
@@ -3345,7 +3568,7 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
 
 def dnr_layers(cfg, cache):
     """The county's non-name public land layers: (as-of date, {layer: file}). The cached copy (dnr_base), with every FRESH
-    layer read again unless that copy was read in this run, and the JOIN layers added to theirs. The as-of date stays the
+    layer read again unless it was read in this run, and the JOIN layers added to theirs. The as-of date stays the
     cached copy's: the oldest thing drawn, so it never claims more than it should."""
     asof, files, new = dnr_base(cfg, cache)
     files, dst = dict(files), cache / "dnr-now" / cfg["fips"]   # not in the cached folder
@@ -3355,7 +3578,7 @@ def dnr_layers(cfg, cache):
     for name in FRESH:
         kept, word = files.pop(name, None), "read now"
         try:
-            lines = None if new and kept else fresh_lines(name, cfg["bbox"], kept)
+            lines = None if name in new and kept else fresh_lines(name, cfg["bbox"], kept)
         except Exception as e:   # noqa: BLE001
             lines, word = None, f"copy from {asof}"
             print(f"::warning::map data: couldn't read the {FRESH_NAMES[name]} fresh ({where(e)}); " + (
@@ -3371,34 +3594,74 @@ def dnr_layers(cfg, cache):
     return asof, files
 
 
+def dnr_copy(d, days):
+    """A DNR copy's folder: (date read, {layer: file}) of the layers still current (LAYER_REV), or None if there is none, it
+    has another format or it is more than `days` old."""
+    if not (d / "meta.json").exists():
+        return None
+    m = json.loads((d / "meta.json").read_text())
+    if m.get("v") != DNR_CACHE_VERSION or (dt.date.today() - dt.date.fromisoformat(m["fetched"])).days > days:
+        return None
+    rev = m.get("rev", {})
+    return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"] if n in {x[0] for x in LAYERS} and rev.get(n, 0) == LAYER_REV.get(n, 0)}
+
+
 def dnr_base(cfg, cache):
-    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, read in this run)."""
-    d = cache / "dnr" / cfg["fips"]
-    meta = d / "meta.json"
-    today = dt.date.today()
-    if meta.exists():
-        m = json.loads(meta.read_text())
-        if m.get("v") == DNR_CACHE_VERSION and (today - dt.date.fromisoformat(m["fetched"])).days <= DNR_MAX_AGE_DAYS:
-            print(f"DNR layers: cached copy from {m['fetched']}")
-            return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"]}, False
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    files, counts = {}, {}
-    for name in dict.fromkeys(x[0] for x in LAYERS):
+    """The county's DNR layers: (date read, {layer: file}, layers read in this run), see dnr_read. The first build of a
+    month has no copy under its key, and about one GitHub machine in nine can't reach the DNR's map server at all (Dec 23
+    2026), which cost those counties their build. If the workflow put last month's copy in dnr-old (never in the cached
+    folder: GitHub would save it under this month's key for good), it is used when the fresh read fails, with its own date."""
+    old = cache / "dnr-old" / cfg["fips"]
+    try:
+        return dnr_read(cfg, cache)
+    except Exception as e:   # noqa: BLE001
+        asof, files = dnr_copy(old, DNR_OLD_DAYS) or (None, {})
+        if not all(x[0] in files or x[0] in JOIN for x in LAYERS):   # none, too old, or a changed layer isn't in it
+            raise
+        print(f"::warning::map data: couldn't read the DNR layers ({where(e)}); using last month's copy from {asof}")
+        return asof, files, set()
+
+
+def dnr_read(cfg, cache):
+    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, layers read in this
+    run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
+    copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
+    appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy."""
+    d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
+    names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), dt.date.today().isoformat(), {}, {}
+    copy = dnr_copy(d, DNR_MAX_AGE_DAYS)
+    if copy:
+        asof, files = copy
+        print(f"DNR layers: cached copy from {asof}")
+        if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
+            return asof, files, set()
+    whole = not files
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True)
+    new = set()
+    for name in [n for n in names if n not in files]:
         try:
             lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in JOIN
                      else fresh_lines(name, cfg["bbox"], None, None, 120))   # needed, so all the tries
-        except Exception:
+        except Exception as e:
             if name in JOIN:   # LA2: it only adds closed areas; without it the county still builds (dnr_layers warns)
                 continue
+            e.layer = name
             raise
-        (d / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
+        (part / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
         if lines:
             counts[name] = len(lines)
-        files[name] = d / f"{name}.geojson"
-    meta.write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": today.isoformat(), "layers": sorted(files)}))
+        files[name] = part / f"{name}.geojson"
+        new.add(name)
+    if whole:
+        (part / "meta.json").write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": asof, "layers": sorted(files),
+                                                    "rev": {n: LAYER_REV[n] for n in files if n in LAYER_REV}}))
+        shutil.rmtree(d, ignore_errors=True)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        part.replace(d)
+        files = {n: d / f"{n}.geojson" for n in files}
     print("DNR layers fetched: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return today.isoformat(), files, True
+    return asof, files, new
 
 
 # ---------- CWD sampling and carcass-disposal stations (card IN2) ----------
@@ -3814,9 +4077,9 @@ def cwd_fetch(deadline):
              "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(CWD_FIELDS), "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
         d = _cwd_json(cwd_get(CWD_URL + "/query?" + urllib.parse.urlencode(q), deadline))
-        feats = d.get("features") or []
-        if not isinstance(feats, list):
-            raise CwdSource("CWD stations: DNR service error")
+        feats = d.get("features")
+        if not isinstance(feats, list):   # a 200 answer without the list isn't "no stations" (page 2: a short list)
+            raise CwdSource("CWD stations: the DNR service sent no station list")
         out += feats
         more = d.get("exceededTransferLimit") or (d.get("properties") or {}).get("exceededTransferLimit")
         if not feats or (len(feats) < page and not more):
@@ -4057,6 +4320,55 @@ def _rings_of(c, arcs):
 # from the file, not traced by eye. Its roads are 1.8 m (median) from the Census roads; the line has a 5 m margin outward
 # for that error and the rounding here. All of it is county forest, no private land. 616 ha, 624 ha with the margin. The
 # county printed the same map again in its hunting handout of Nov 17 2026.
+# The five county parks (LA5): pages 5 to 8 of that handout. Those pages are pictures without coordinates. Each was placed by
+# its own scale bar and by its roads on the Census roads, then checked on the 2024 aerial photo. East and West Arbutus: the
+# county's line runs along tax parcel lines and the shore, so the parcel lines are used, 5 m outward (West Arbutus' southwest
+# corner is over the road from the parcel, so the picture's corner is used there). Merlin Lambert, Crawford
+# Hills and Spaulding Pond: the picture's line, 10 m outward (roads within 3 m; clearings and buildings mostly within 10 m).
+JACKSON_PARK = {
+    "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
+    "page": "https://www.co.jackson.wi.us/index.asp?SEC=317397BA-D40B-4950-A5BF-57F3797B2C77",
+    "source": "https://www.co.jackson.wi.us/vertical/sites/%7B4C09F8F2-A8A2-4929-9E2A-A836851B00CC%7D/uploads/"
+              "Hunting_in_the_Jackson_County_Forest.pdf",
+    "map_date": "2026-11-09", "checked": "2026-12-23",
+}
+# Eau Claire, Juneau, Marinette, Oneida and Wood (LA6): each county's own rule closes these parks, and the DNR's county forest
+# layer draws most of them as open forest. The lines are the counties' own park shapes (GIS layers, georeferenced PDFs), within
+# about 1 m of the tax parcel lines nearly everywhere, simplified to 1-3 m and moved 5 m outward (8 to 10 m where the
+# county's map is a PDF). Perch Lake is a picture, placed on the parcel corner, road and shore it shows.
+# Dexter's PDF has no coordinates: placed by its roads (median 3.4 m); its lake lies inside the county's park shape. The land
+# north of the bend in Park Rd is the part the ordinance leaves open. Two are closed in part and the county doesn't draw which
+# part (Big Falls, Wilderness), so their text says so and the page reads "restricted". Camp Bird: permit only, no weapons; the
+# county's shape leaves part of it out, so its line is the code's own description (16.02(4)(d)) on the tax parcel corners.
+# Beaver Creek Reserve: a county facility run with the Friends of the reserve, whose rules allow no hunting or trapping.
+# Those three have no margin outward: a neighbour's land must not read "restricted" when it is private
+# (Big Falls' north edge is moved about 20 m south to the tax parcel line for the same reason).
+# `map_date`: Eau Claire the code's date, Juneau the day its live layer was read, a map dated by month or year the first day.
+EAU_CLAIRE_PARK = {
+    "rest": "No hunting or trapping (Eau Claire County Code 16.30.210)",
+    "page": "https://www.eauclairecounty.gov/government/transparency/county_code",
+    "source": "https://gis.co.eau-claire.wi.us/agsserver/rest/services/BaseLayers/Park_Boundary/FeatureServer/0",
+    "map_date": "2026-10-26", "checked": "2026-12-23",
+}
+JUNEAU_PARK = {
+    "rest": "No hunting (Juneau County Forestry)",
+    "page": "https://www.co.juneau.wi.gov/departments/land,_forestry,___parks/forestry/index.php",
+    "source": "https://gismap.co.juneau.wi.us/server/rest/services/JuneauCo_PublicGIS/MapServer/47",
+    "map_date": "2026-12-23", "checked": "2026-12-23",
+}
+MARINETTE_PARK = {
+    "rest": "No hunting or trapping (Marinette County Code 16.09)",
+    "page": "https://www.marinettecountywi.gov/departments/parks/outdoor-recreation/forestry-and-parks-ordinance/",
+    "source": "https://web.s3.wisc.edu/rml-gisdata/MARINETTE_PARKS_2025.zip", "map_date": "2025-03-03",
+    "checked": "2026-12-23",
+}
+ONEIDA_PARK = {
+    "rest": "No hunting (Oneida County Forestry)", "page": "https://www.oneidacountywi.gov/departments/fr/hunting/",
+    "checked": "2026-12-23",
+}
+# Chippewa, Clark and Price (LA6, second part): Kemper's Woods and Price's Big Falls have the county's own line. Clark's
+# campgrounds and Smith Lake have only a campsite map, so the county land on that map says part of it is closed. Winx
+# Flowage is the code's own description (the east half of a section). Only Big Falls leans out (5 m).
 HAND_CLOSED = {"053": [{
     "name": "Wazee Lake Recreation Area",
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4081,6 +4393,439 @@ HAND_CLOSED = {"053": [{
             (-90.72391, 44.28500), (-90.72541, 44.28373), (-90.72314, 44.28234), (-90.72095, 44.28057), (-90.72076, 44.27928),
             (-90.72164, 44.27787), (-90.72328, 44.27716), (-90.72378, 44.27720), (-90.72362, 44.27631), (-90.72649, 44.27645),
             (-90.73156, 44.27642)],
+}, {
+    "name": "East Arbutus County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.70299, 44.42227), (-90.70058, 44.42227), (-90.70062, 44.41856), (-90.70064, 44.40764), (-90.71086, 44.40761),
+            (-90.71052, 44.40896), (-90.70995, 44.41023), (-90.70952, 44.41125), (-90.71085, 44.41189), (-90.71084, 44.41440),
+            (-90.71049, 44.41470), (-90.70999, 44.41492), (-90.70933, 44.41578), (-90.70911, 44.41649), (-90.70915, 44.41701),
+            (-90.70882, 44.41745), (-90.70809, 44.41791), (-90.70712, 44.41851), (-90.70649, 44.41942), (-90.70581, 44.42007),
+            (-90.70545, 44.42104), (-90.70406, 44.42161), (-90.70349, 44.42192), (-90.70299, 44.42227)],
+}, {
+    "name": "West Arbutus County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.72792, 44.41686), (-90.72652, 44.41693), (-90.72441, 44.41710), (-90.72389, 44.41689), (-90.72389, 44.41682),
+            (-90.72424, 44.41665), (-90.72464, 44.41626), (-90.72488, 44.41609), (-90.72527, 44.41590), (-90.72562, 44.41575),
+            (-90.72599, 44.41567), (-90.72633, 44.41558), (-90.72651, 44.41544), (-90.72666, 44.41527), (-90.72675, 44.41494),
+            (-90.72681, 44.41449), (-90.72731, 44.41456), (-90.72753, 44.41467), (-90.72857, 44.41492), (-90.72826, 44.41539),
+            (-90.72808, 44.41566), (-90.72792, 44.41605), (-90.72790, 44.41638), (-90.72792, 44.41686)],
+}, {
+    "name": "Merlin Lambert County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.50239, 44.30546), (-90.50117, 44.30546), (-90.50072, 44.30499), (-90.50073, 44.30440), (-90.50192, 44.30380),
+            (-90.50322, 44.30335), (-90.50385, 44.30312), (-90.50466, 44.30285), (-90.50693, 44.30249), (-90.50708, 44.30260),
+            (-90.50694, 44.30303), (-90.50630, 44.30364), (-90.50595, 44.30432), (-90.50372, 44.30429), (-90.50337, 44.30426),
+            (-90.50310, 44.30435), (-90.50257, 44.30478), (-90.50241, 44.30493), (-90.50239, 44.30546)],
+}, {
+    "name": "Crawford Hills County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.57155, 44.34494), (-90.57123, 44.34483), (-90.57082, 44.34472), (-90.57011, 44.34425), (-90.57000, 44.34356),
+            (-90.56986, 44.34275), (-90.56986, 44.34188), (-90.57060, 44.34173), (-90.57125, 44.34156), (-90.57180, 44.34142),
+            (-90.57244, 44.34121), (-90.57378, 44.34183), (-90.57466, 44.34229), (-90.57401, 44.34333), (-90.57285, 44.34419),
+            (-90.57215, 44.34467), (-90.57155, 44.34494)],
+}, {
+    "name": "Spaulding Pond County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.42083, 44.34523), (-90.42011, 44.34501), (-90.41985, 44.34482), (-90.42007, 44.34446), (-90.42040, 44.34425),
+            (-90.42166, 44.34336), (-90.42210, 44.34296), (-90.42265, 44.34265), (-90.42324, 44.34224), (-90.42336, 44.34198),
+            (-90.42360, 44.34143), (-90.42445, 44.34178), (-90.42452, 44.34298), (-90.42437, 44.34437), (-90.42337, 44.34444),
+            (-90.42264, 44.34462), (-90.42157, 44.34480), (-90.42083, 44.34523)],
+}], "035": [{
+    "name": "Coon Fork County Park", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.00816, 44.69072), (-91.00810, 44.70144), (-91.01612, 44.70170), (-91.01664, 44.70167),
+            (-91.01715, 44.70158), (-91.01748, 44.70149), (-91.01795, 44.70131), (-91.01834, 44.70110),
+            (-91.01867, 44.70085), (-91.02025, 44.69933), (-91.02084, 44.69870), (-91.02134, 44.69804),
+            (-91.02194, 44.69714), (-91.02247, 44.69629), (-91.02327, 44.69483), (-91.02361, 44.69441),
+            (-91.02355, 44.68721), (-91.00814, 44.68705), (-91.00816, 44.69072),
+    ],
+}, {
+    "name": "L.L. Phillips County Park", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.37286, 44.81528), (-91.37296, 44.82113), (-91.37495, 44.82134), (-91.37547, 44.82136),
+            (-91.37599, 44.82133), (-91.37654, 44.82127), (-91.37716, 44.82114), (-91.37778, 44.82095),
+            (-91.37835, 44.82070), (-91.37844, 44.81747), (-91.37839, 44.81554), (-91.37841, 44.81543),
+            (-91.37850, 44.81530), (-91.37851, 44.81517), (-91.37286, 44.81528),
+    ],
+}, {
+    "name": "Lake Eau Claire County Park", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.14369, 44.75465), (-91.14365, 44.75309), (-91.14355, 44.75305), (-91.14202, 44.75374),
+            (-91.13962, 44.75473), (-91.13903, 44.75510), (-91.13864, 44.75542), (-91.13769, 44.75647),
+            (-91.13692, 44.75796), (-91.13665, 44.75817), (-91.13671, 44.75824), (-91.13710, 44.75818),
+            (-91.13722, 44.75833), (-91.13844, 44.75893), (-91.13860, 44.75912), (-91.13871, 44.75918),
+            (-91.13888, 44.75911), (-91.13930, 44.75887), (-91.13969, 44.75859), (-91.13993, 44.75833),
+            (-91.13999, 44.75815), (-91.14020, 44.75792), (-91.14111, 44.75703), (-91.14135, 44.75675),
+            (-91.14172, 44.75646), (-91.14228, 44.75576), (-91.14245, 44.75558), (-91.14279, 44.75543),
+            (-91.14298, 44.75531), (-91.14322, 44.75503), (-91.14369, 44.75465),
+    ],
+}, {
+    "name": "Harstad County Park", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.16870, 44.74191), (-91.17046, 44.74191), (-91.17040, 44.73731), (-91.16518, 44.73718),
+            (-91.16517, 44.74003), (-91.16530, 44.74004), (-91.16532, 44.73997), (-91.16555, 44.73979),
+            (-91.16572, 44.73970), (-91.16593, 44.73964), (-91.16628, 44.73964), (-91.16659, 44.73972),
+            (-91.16713, 44.73977), (-91.16733, 44.73981), (-91.16752, 44.73989), (-91.16774, 44.74017),
+            (-91.16799, 44.74066), (-91.16846, 44.74143), (-91.16832, 44.74153), (-91.16848, 44.74166),
+            (-91.16864, 44.74162), (-91.16871, 44.74177), (-91.16870, 44.74191),
+    ],
+}, {
+    "name": "Lowes Creek County Park", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.46868, 44.76111), (-91.46888, 44.76136), (-91.46914, 44.76145), (-91.46961, 44.76150),
+            (-91.47009, 44.76145), (-91.47020, 44.76148), (-91.47039, 44.76164), (-91.47050, 44.76166),
+            (-91.47079, 44.76166), (-91.47116, 44.76139), (-91.47117, 44.76139), (-91.47114, 44.76155),
+            (-91.47131, 44.76167), (-91.47155, 44.76165), (-91.47175, 44.76146), (-91.47197, 44.76137),
+            (-91.47217, 44.76140), (-91.47222, 44.76162), (-91.47240, 44.76173), (-91.47257, 44.76173),
+            (-91.47279, 44.76160), (-91.47281, 44.76160), (-91.47284, 44.76163), (-91.47284, 44.76175),
+            (-91.47259, 44.76219), (-91.47260, 44.76232), (-91.47281, 44.76262), (-91.47313, 44.76263),
+            (-91.47334, 44.76245), (-91.47347, 44.76217), (-91.47352, 44.76214), (-91.47363, 44.76215),
+            (-91.47358, 44.76373), (-91.48119, 44.76360), (-91.48126, 44.76115), (-91.47983, 44.76028),
+            (-91.47915, 44.76007), (-91.47852, 44.75999), (-91.47363, 44.76007), (-91.47302, 44.75838),
+            (-91.47210, 44.75515), (-91.47087, 44.75532), (-91.47059, 44.75433), (-91.47182, 44.75416),
+            (-91.47151, 44.75295), (-91.46902, 44.75300), (-91.46902, 44.75294), (-91.46711, 44.75288),
+            (-91.46699, 44.75293), (-91.46683, 44.75288), (-91.45502, 44.75254), (-91.45461, 44.75268),
+            (-91.45567, 44.75499), (-91.45644, 44.75483), (-91.45841, 44.75517), (-91.45843, 44.75564),
+            (-91.45890, 44.75635), (-91.45890, 44.76003), (-91.46871, 44.76022), (-91.46868, 44.76111),
+    ],
+}, {
+    "name": "Lake Eau Claire County Beach", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.11593, 44.76639), (-91.11706, 44.76606), (-91.11661, 44.76530), (-91.11650, 44.76528),
+            (-91.11634, 44.76543), (-91.11618, 44.76550), (-91.11611, 44.76552), (-91.11589, 44.76554),
+            (-91.11583, 44.76553), (-91.11571, 44.76555), (-91.11593, 44.76639),
+    ],
+}, {
+    "name": "Beaver Creek Reserve", **EAU_CLAIRE_PARK,
+    "rest": "No hunting or trapping (Beaver Creek Reserve rules)",
+    "page": "https://beavercreekreserve.org/about/hours-fees-and-rules/", "map_date": "2026-12-23",
+    "ring": [
+            (-91.27732, 44.81421), (-91.27733, 44.81407), (-91.27821, 44.81393), (-91.27896, 44.81373),
+            (-91.27981, 44.81337), (-91.28040, 44.81298), (-91.28110, 44.81229), (-91.28134, 44.81194),
+            (-91.28158, 44.81140), (-91.28169, 44.81074), (-91.27729, 44.81064), (-91.27724, 44.80644),
+            (-91.27680, 44.80642), (-91.27561, 44.80672), (-91.27537, 44.80683), (-91.27521, 44.80698),
+            (-91.27509, 44.80715), (-91.27489, 44.80777), (-91.27483, 44.80861), (-91.27485, 44.80880),
+            (-91.27502, 44.80891), (-91.27515, 44.80935), (-91.27481, 44.81006), (-91.27463, 44.81019),
+            (-91.27450, 44.81023), (-91.27404, 44.81025), (-91.27292, 44.80987), (-91.27229, 44.80954),
+            (-91.27059, 44.80819), (-91.27015, 44.80758), (-91.26969, 44.80716), (-91.26869, 44.80668),
+            (-91.26716, 44.80572), (-91.26705, 44.80576), (-91.26703, 44.81062), (-91.26196, 44.81062),
+            (-91.26188, 44.81424), (-91.26701, 44.81428), (-91.26710, 44.81602), (-91.26722, 44.81603),
+            (-91.26751, 44.81544), (-91.26797, 44.81496), (-91.26858, 44.81458), (-91.26932, 44.81429),
+            (-91.26944, 44.81654), (-91.27055, 44.81654), (-91.27062, 44.81790), (-91.27219, 44.81791),
+            (-91.27227, 44.82157), (-91.28593, 44.82173), (-91.28596, 44.82034), (-91.28527, 44.82011),
+            (-91.28404, 44.81925), (-91.28349, 44.81851), (-91.28329, 44.81775), (-91.28318, 44.81702),
+            (-91.28323, 44.81657), (-91.28333, 44.81626), (-91.28323, 44.81594), (-91.28291, 44.81546),
+            (-91.28274, 44.81466), (-91.28277, 44.81433), (-91.27779, 44.81414), (-91.27732, 44.81421),
+    ],
+}, {
+    "name": "Big Falls County Park", **EAU_CLAIRE_PARK,
+    "rest": "Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area "
+            "(Eau Claire County Code 16.30.210)",
+    "ring": [
+            (-91.28985, 44.82271), (-91.29602, 44.82291), (-91.29604, 44.82205), (-91.30080, 44.82223),
+            (-91.30121, 44.81497), (-91.29530, 44.81477), (-91.29528, 44.81607), (-91.29342, 44.81601),
+            (-91.29336, 44.81956), (-91.28991, 44.81945), (-91.28985, 44.82271),
+    ],
+}], "057": [{
+    "name": "Castle Rock County Park", **JUNEAU_PARK,
+    "ring": [
+            (-89.97551, 43.88189), (-89.97555, 43.88348), (-89.98478, 43.88351), (-89.98478, 43.88402),
+            (-89.98504, 43.88402), (-89.98504, 43.88351), (-89.98557, 43.88352), (-89.98558, 43.89089),
+            (-89.98115, 43.89090), (-89.98114, 43.89007), (-89.97899, 43.89008), (-89.97900, 43.89090),
+            (-89.97549, 43.89090), (-89.97544, 43.89224), (-89.97301, 43.89320), (-89.97268, 43.89291),
+            (-89.97233, 43.89255), (-89.97216, 43.89242), (-89.97186, 43.89179), (-89.97173, 43.89161),
+            (-89.97169, 43.89140), (-89.97172, 43.89081), (-89.97177, 43.89061), (-89.97280, 43.88919),
+            (-89.97295, 43.88894), (-89.97300, 43.88873), (-89.97296, 43.88836), (-89.97287, 43.88824),
+            (-89.97229, 43.88767), (-89.97215, 43.88744), (-89.97205, 43.88698), (-89.97201, 43.88612),
+            (-89.97224, 43.88550), (-89.97249, 43.88517), (-89.97252, 43.88489), (-89.97284, 43.88417),
+            (-89.97315, 43.88371), (-89.97349, 43.88337), (-89.97396, 43.88305), (-89.97413, 43.88289),
+            (-89.97416, 43.88267), (-89.97408, 43.88248), (-89.97473, 43.88224), (-89.97525, 43.88225),
+            (-89.97526, 43.88189), (-89.97551, 43.88189),
+    ],
+}, {
+    "name": "Kennedy County Park", **JUNEAU_PARK,
+    "ring": [
+            (-90.17230, 43.90871), (-90.17757, 43.90872), (-90.17770, 43.91968), (-90.16744, 43.91963),
+            (-90.16742, 43.91233), (-90.17237, 43.91232), (-90.17230, 43.90871),
+    ],
+}, {
+    "name": "Wilderness County Park", **JUNEAU_PARK,
+    "rest": "Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)",
+    "ring": [
+            (-89.98525, 44.15527), (-89.98535, 44.15798), (-89.98537, 44.16251), (-89.97612, 44.16251),
+            (-89.97574, 44.16189), (-89.97550, 44.16160), (-89.97528, 44.16137), (-89.97520, 44.16122),
+            (-89.97512, 44.16088), (-89.97509, 44.16021), (-89.97505, 44.15992), (-89.97472, 44.15915),
+            (-89.97470, 44.15896), (-89.97476, 44.15882), (-89.97498, 44.15862), (-89.97535, 44.15838),
+            (-89.97572, 44.15822), (-89.97635, 44.15789), (-89.97702, 44.15756), (-89.97787, 44.15697),
+            (-89.97824, 44.15661), (-89.97852, 44.15625), (-89.97874, 44.15586), (-89.97903, 44.15557),
+            (-89.97950, 44.15524), (-89.97993, 44.15507), (-89.98018, 44.15502), (-89.98205, 44.15379),
+            (-89.98252, 44.15362), (-89.98310, 44.15325), (-89.98325, 44.15313), (-89.98362, 44.15299),
+            (-89.98408, 44.15274), (-89.98451, 44.15245), (-89.98484, 44.15216), (-89.98520, 44.15181),
+            (-89.98542, 44.15152), (-89.98583, 44.15078), (-89.98599, 44.15022), (-89.98600, 44.14944),
+            (-89.98597, 44.14899), (-89.98579, 44.14806), (-89.99540, 44.14804), (-89.99531, 44.15526),
+            (-89.98525, 44.15527),
+    ],
+}], "075": [{
+    "name": "Veterans Memorial County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.21589, 45.27176), (-88.20551, 45.27137), (-88.20501, 45.26406), (-88.21584, 45.26452),
+            (-88.21589, 45.27176),
+    ],
+}, {
+    "name": "Goodman County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.34546, 45.52011), (-88.34533, 45.52380), (-88.32958, 45.52353), (-88.32962, 45.51986),
+            (-88.32956, 45.51620), (-88.34533, 45.51645), (-88.34546, 45.52011),
+    ],
+}, {
+    "name": "McClintock County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.32433, 45.48381), (-88.32417, 45.47664), (-88.32426, 45.46955), (-88.33449, 45.46954),
+            (-88.33475, 45.47680), (-88.33490, 45.48391), (-88.32433, 45.48381),
+    ],
+}, {
+    "name": "Morgan County Park", **MARINETTE_PARK,
+    "ring": [
+            (-87.89502, 45.66745), (-87.89510, 45.67111), (-87.89510, 45.67477), (-87.88472, 45.67479),
+            (-87.88464, 45.66774), (-87.89502, 45.66745),
+    ],
+}, {
+    "name": "Menominee River County Park", **MARINETTE_PARK,
+    "ring": [
+            (-87.70669, 45.28328), (-87.70049, 45.28316), (-87.70015, 45.28325), (-87.69807, 45.28321),
+            (-87.69801, 45.28315), (-87.69810, 45.28298), (-87.69837, 45.28262), (-87.69882, 45.28219),
+            (-87.69889, 45.28204), (-87.69916, 45.28126), (-87.69928, 45.28107), (-87.69942, 45.28073),
+            (-87.69959, 45.27983), (-87.69959, 45.27949), (-87.70050, 45.27951), (-87.70048, 45.27965),
+            (-87.70690, 45.27982), (-87.70669, 45.28328),
+    ],
+}, {
+    "name": "Twelve Foot Falls County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.14013, 45.58350), (-88.12984, 45.58290), (-88.12983, 45.57599), (-88.14021, 45.57622),
+            (-88.14026, 45.57982), (-88.14013, 45.58350),
+    ],
+}, {
+    "name": "Twin Bridge County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.19961, 45.31538), (-88.19948, 45.31889), (-88.19449, 45.31867), (-88.18687, 45.31788),
+            (-88.18683, 45.31780), (-88.18702, 45.31765), (-88.18725, 45.31762), (-88.18750, 45.31762),
+            (-88.18800, 45.31772), (-88.18834, 45.31763), (-88.18921, 45.31749), (-88.19023, 45.31738),
+            (-88.19209, 45.31698), (-88.19234, 45.31695), (-88.19255, 45.31714), (-88.19272, 45.31752),
+            (-88.19293, 45.31784), (-88.19327, 45.31804), (-88.19347, 45.31812), (-88.19367, 45.31830),
+            (-88.19364, 45.31813), (-88.19350, 45.31800), (-88.19338, 45.31781), (-88.19295, 45.31754),
+            (-88.19281, 45.31736), (-88.19273, 45.31701), (-88.19250, 45.31680), (-88.19153, 45.31662),
+            (-88.19139, 45.31652), (-88.19136, 45.31639), (-88.19146, 45.31611), (-88.19141, 45.31593),
+            (-88.19150, 45.31583), (-88.19206, 45.31568), (-88.19220, 45.31559), (-88.19236, 45.31535),
+            (-88.19234, 45.31519), (-88.19214, 45.31511), (-88.19208, 45.31502), (-88.19224, 45.31480),
+            (-88.19272, 45.31461), (-88.19327, 45.31456), (-88.19385, 45.31464), (-88.19421, 45.31461),
+            (-88.19457, 45.31452), (-88.19492, 45.31434), (-88.19502, 45.31413), (-88.19504, 45.31389),
+            (-88.19516, 45.31375), (-88.19543, 45.31364), (-88.19555, 45.31350), (-88.19565, 45.31319),
+            (-88.19563, 45.31307), (-88.19567, 45.31291), (-88.19639, 45.31253), (-88.19683, 45.31259),
+            (-88.19745, 45.31278), (-88.19769, 45.31282), (-88.19781, 45.31279), (-88.19781, 45.31278),
+            (-88.19738, 45.31274), (-88.19703, 45.31251), (-88.19686, 45.31250), (-88.19677, 45.31255),
+            (-88.19662, 45.31250), (-88.19657, 45.31237), (-88.19658, 45.31199), (-88.19654, 45.31177),
+            (-88.19633, 45.31148), (-88.19624, 45.31147), (-88.19603, 45.31149), (-88.19582, 45.31157),
+            (-88.19555, 45.31158), (-88.19538, 45.31146), (-88.19529, 45.31126), (-88.19540, 45.31108),
+            (-88.19568, 45.31094), (-88.19573, 45.31084), (-88.19572, 45.31083), (-88.19542, 45.31081),
+            (-88.19522, 45.31063), (-88.19512, 45.31038), (-88.19497, 45.31028), (-88.19502, 45.31020),
+            (-88.19662, 45.31031), (-88.19729, 45.31033), (-88.19776, 45.31045), (-88.19801, 45.31064),
+            (-88.19758, 45.31086), (-88.19741, 45.31103), (-88.19729, 45.31126), (-88.19731, 45.31151),
+            (-88.19746, 45.31176), (-88.19903, 45.31315), (-88.19940, 45.31361), (-88.19957, 45.31397),
+            (-88.19964, 45.31427), (-88.19961, 45.31538),
+    ],
+}, {
+    "name": "Thunder Mountain County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.28685, 45.30955), (-88.28702, 45.30210), (-88.29750, 45.30203), (-88.29729, 45.30567),
+            (-88.29729, 45.30569), (-88.29745, 45.30569), (-88.29740, 45.30943), (-88.28685, 45.30955),
+    ],
+}, {
+    "name": "Lake Noquebay County Park", **MARINETTE_PARK,
+    "ring": [
+            (-87.90467, 45.24321), (-87.90471, 45.24258), (-87.90721, 45.24261), (-87.90764, 45.24529),
+            (-87.90665, 45.24556), (-87.90684, 45.24603), (-87.90547, 45.24607), (-87.90514, 45.24611),
+            (-87.90457, 45.24634), (-87.90448, 45.24630), (-87.90467, 45.24321),
+    ],
+}, {
+    "name": "Lake Noquebay County Park, west lot", **MARINETTE_PARK,
+    "ring": [
+            (-87.90823, 45.24458), (-87.90816, 45.24410), (-87.90740, 45.24421), (-87.90727, 45.24329),
+            (-87.90809, 45.24331), (-87.90799, 45.24264), (-87.90901, 45.24267), (-87.90926, 45.24444),
+            (-87.90823, 45.24458),
+    ],
+}, {
+    "name": "Dave's Falls County Park", **MARINETTE_PARK,
+    "ring": [
+            (-87.99379, 45.49330), (-87.99385, 45.49336), (-87.99279, 45.49532), (-87.99219, 45.49695),
+            (-87.98668, 45.49696), (-87.98664, 45.49336), (-87.98690, 45.49330), (-87.99379, 45.49330),
+    ],
+}, {
+    "name": "Dolan Lake County Park", **MARINETTE_PARK,
+    "ring": [
+            (-88.11340, 45.51351), (-88.11310, 45.51183), (-88.11839, 45.51201), (-88.11890, 45.51391),
+            (-88.11853, 45.51393), (-88.11344, 45.51374), (-88.11340, 45.51351),
+    ],
+}, {
+    "name": "Long Slide Falls County Park", **MARINETTE_PARK,
+    "ring": [
+            (-87.93092, 45.68644), (-87.93097, 45.68271), (-87.93621, 45.68287), (-87.93610, 45.68662),
+            (-87.93092, 45.68644),
+    ],
+}, {
+    "name": "Camp Bird Youth Center", **MARINETTE_PARK,
+    "rest": "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)",
+    "source": "https://www.marinettecountywi.gov/i_marinette/d/Administration/ordinances/chapter_16_-_4.17.18.pdf", "map_date": "2018-04-17",
+    "ring": [
+            (-88.27249, 45.27372), (-88.26732, 45.27364), (-88.25724, 45.27340), (-88.25726, 45.27223),
+            (-88.25719, 45.27150), (-88.25709, 45.27123), (-88.25694, 45.27098), (-88.25671, 45.27074),
+            (-88.25530, 45.26971), (-88.25714, 45.26976), (-88.25720, 45.26244), (-88.26759, 45.26264),
+            (-88.26749, 45.26631), (-88.27266, 45.26639), (-88.27249, 45.27372),
+    ],
+}], "085": [{
+    "name": "Almon County Park", **ONEIDA_PARK,
+    "source": "https://www.oneidacountywi.gov/wp-content/uploads/Almon-Park-Brochure-1.pdf", "map_date": "2021-04-01",
+    "ring": [
+            (-89.41874, 45.59240), (-89.41897, 45.58508), (-89.40841, 45.58509), (-89.40818, 45.59238),
+            (-89.41874, 45.59240),
+    ],
+}, {
+    "name": "Perch Lake County Park", **ONEIDA_PARK,
+    "source": "https://www.oneidacountywi.gov/wp-content/uploads/perch_lake_map.pdf", "map_date": "2012-01-01",
+    "ring": [
+            (-89.57418, 45.63432), (-89.57403, 45.63438), (-89.57357, 45.63420), (-89.57318, 45.63384),
+            (-89.57297, 45.63337), (-89.57285, 45.63321), (-89.57244, 45.63313), (-89.57218, 45.63294),
+            (-89.57169, 45.63282), (-89.57169, 45.63128), (-89.57409, 45.63128), (-89.57396, 45.63208),
+            (-89.57418, 45.63239), (-89.57451, 45.63279), (-89.57477, 45.63282), (-89.57493, 45.63272),
+            (-89.57511, 45.63255), (-89.57540, 45.63282), (-89.57525, 45.63302), (-89.57419, 45.63298),
+            (-89.57418, 45.63432),
+    ],
+}, {
+    "name": "Enterprise County Forest Campground", **ONEIDA_PARK,
+    "rest": "No hunting or trapping (Oneida County Code 14.18)", "page": "https://ecode360.com/33797051",
+    "source": "https://www.oneidacountywi.gov/wp-content/uploads/Campground2025.pdf", "map_date": "2025-04-01",
+    "ring": [
+            (-89.39660, 45.48839), (-89.39695, 45.48839), (-89.39744, 45.48843), (-89.39827, 45.48834),
+            (-89.39897, 45.48822), (-89.39925, 45.48820), (-89.39979, 45.48819), (-89.40061, 45.48810),
+            (-89.40102, 45.48810), (-89.40091, 45.49027), (-89.39998, 45.49026), (-89.39997, 45.49153),
+            (-89.39540, 45.49155), (-89.39543, 45.48896), (-89.39561, 45.48875), (-89.39590, 45.48856),
+            (-89.39619, 45.48846), (-89.39660, 45.48839),
+    ],
+}], "141": [{
+    "name": "Dexter County Park",
+    "rest": "No hunting or trapping (Wood County Ordinance 600)",
+    "page": "https://www.woodcountywi.gov/Departments/Parks/Dexter.aspx",
+    "source": "https://www.woodcountywi.gov/Departments/Parks/Doc/Dexter%20Park%20Hunting%20Areas.pdf",
+    "map_date": "2019-01-15", "checked": "2026-12-23",
+    "ring": [
+            (-90.12483, 44.39821), (-90.12483, 44.39864), (-90.12461, 44.39870), (-90.12368, 44.39793),
+            (-90.12326, 44.39749), (-90.12244, 44.39691), (-90.11927, 44.39422), (-90.11885, 44.39311),
+            (-90.11838, 44.39340), (-90.11465, 44.39003), (-90.11357, 44.38884), (-90.11292, 44.38784),
+            (-90.11262, 44.38729), (-90.11298, 44.38719), (-90.11229, 44.38666), (-90.11197, 44.38559),
+            (-90.11180, 44.38459), (-90.11180, 44.38429), (-90.11241, 44.38375), (-90.11175, 44.38375),
+            (-90.11159, 44.38155), (-90.11259, 44.38118), (-90.11236, 44.38086), (-90.11172, 44.38110),
+            (-90.11153, 44.38103), (-90.11150, 44.38069), (-90.11222, 44.38040), (-90.11144, 44.37919),
+            (-90.11144, 44.37837), (-90.11300, 44.37776), (-90.11517, 44.37792), (-90.12115, 44.37853),
+            (-90.12230, 44.37853), (-90.12905, 44.37921), (-90.12996, 44.37998), (-90.13004, 44.40165),
+            (-90.12982, 44.40171), (-90.12871, 44.40082), (-90.12841, 44.40070), (-90.12756, 44.40014),
+            (-90.12711, 44.39958), (-90.12658, 44.39922), (-90.12626, 44.39881), (-90.12596, 44.39860),
+            (-90.12562, 44.39822), (-90.12483, 44.39821),
+    ],
+}], "017": [{
+    "name": "Kemper's Woods",
+    "rest": "Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)",
+    "page": "https://www.chippewacountywi.gov/648", "source": "https://www.chippewacountywi.gov/DocumentCenter/View/696",
+    "map_date": "2026-12-23", "checked": "2026-12-23",
+    "ring": [
+            (-91.36034, 44.91528), (-91.35778, 44.91529), (-91.35787, 44.91174), (-91.35274, 44.91171),
+            (-91.35283, 44.90807), (-91.36046, 44.90810), (-91.36034, 44.91528),
+    ],
+}], "019": [{
+    "name": "Rock Dam County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_094fcf57beed40c9b1a38d2d10f41153.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.85505, 44.73506), (-90.85505, 44.73365), (-90.85331, 44.73344), (-90.85265, 44.73329),
+            (-90.85135, 44.73278), (-90.84898, 44.73173), (-90.84810, 44.73249), (-90.84797, 44.73266),
+            (-90.84797, 44.73249), (-90.84790, 44.73256), (-90.84775, 44.73285), (-90.84771, 44.73310),
+            (-90.84779, 44.73368), (-90.84882, 44.73360), (-90.84982, 44.73391), (-90.85010, 44.73413),
+            (-90.85022, 44.73430), (-90.85024, 44.73463), (-90.85067, 44.73469), (-90.85127, 44.73503),
+            (-90.85505, 44.73506),
+    ],
+}, {
+    "name": "Sherwood County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_3f344e15b18246b0b62e3097d841e5bf.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.37612, 44.42770), (-90.36844, 44.42768), (-90.36842, 44.43193), (-90.37609, 44.43195),
+            (-90.37612, 44.42770),
+    ],
+}, {
+    "name": "Snyder County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/a9bd51_05b51331217f4e16ade7863f42136c63.pdf",
+    "map_date": "2019-01-01",
+    "ring": [
+            (-90.71853, 44.57642), (-90.71854, 44.57595), (-90.71825, 44.57550), (-90.71826, 44.57533),
+            (-90.71899, 44.57456), (-90.71870, 44.57456), (-90.71841, 44.57483), (-90.71731, 44.57483),
+            (-90.71731, 44.57590), (-90.71712, 44.57590), (-90.71712, 44.58174), (-90.72090, 44.58170),
+            (-90.72090, 44.57987), (-90.72021, 44.57907), (-90.72001, 44.57864), (-90.71974, 44.57887),
+            (-90.71966, 44.57888), (-90.71962, 44.57878), (-90.71988, 44.57850), (-90.71982, 44.57836),
+            (-90.71954, 44.57828), (-90.71934, 44.57834), (-90.71924, 44.57832), (-90.71920, 44.57827),
+            (-90.71941, 44.57814), (-90.71941, 44.57799), (-90.71913, 44.57781), (-90.71901, 44.57766),
+            (-90.71872, 44.57672), (-90.71853, 44.57642),
+    ],
+}, {
+    "name": "Winx Flowage", "rest": "No hunting of migratory birds (Clark County Code 28-81)",
+    "page": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf", "checked": "2026-12-23",
+    "source": "https://www.clarkcountywi.gov/_files/ugd/fc6b42_2d555345d6b94e4fbe5715dcabc2e3cf.pdf",
+    "map_date": "2026-12-23",
+    "ring": [
+            (-90.69045, 44.55301), (-90.68017, 44.55293), (-90.68022, 44.53832), (-90.69044, 44.53842),
+            (-90.69045, 44.55301),
+    ],
+}], "099": [{
+    "name": "Big Falls County Park", "rest": "No hunting or trapping (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/104", "map_date": "2024-09-17",
+    "ring": [
+            (-90.63405, 45.40352), (-90.63399, 45.40317), (-90.63365, 45.40282), (-90.63260, 45.40210),
+            (-90.63227, 45.40195), (-90.63188, 45.40147), (-90.63192, 45.40099), (-90.63285, 45.40052),
+            (-90.63311, 45.40069), (-90.63351, 45.40081), (-90.63442, 45.40142), (-90.63492, 45.40223),
+            (-90.63502, 45.40227), (-90.63519, 45.40281), (-90.63562, 45.40320), (-90.63629, 45.40341),
+            (-90.63708, 45.40341), (-90.63772, 45.40315), (-90.63814, 45.40323), (-90.63868, 45.40392),
+            (-90.63912, 45.40436), (-90.63909, 45.40468), (-90.63878, 45.40521), (-90.63880, 45.40556),
+            (-90.63966, 45.40672), (-90.64035, 45.40729), (-90.64078, 45.40782), (-90.64084, 45.40798),
+            (-90.64071, 45.40804), (-90.64067, 45.40817), (-90.64032, 45.40820), (-90.63975, 45.40776),
+            (-90.63967, 45.40766), (-90.63970, 45.40727), (-90.63962, 45.40726), (-90.63939, 45.40704),
+            (-90.63939, 45.40699), (-90.63929, 45.40699), (-90.63925, 45.40688), (-90.63910, 45.40686),
+            (-90.63906, 45.40676), (-90.63896, 45.40676), (-90.63884, 45.40664), (-90.63855, 45.40664),
+            (-90.63851, 45.40675), (-90.63840, 45.40678), (-90.63829, 45.40670), (-90.63768, 45.40672),
+            (-90.63767, 45.40665), (-90.63754, 45.40665), (-90.63745, 45.40652), (-90.63652, 45.40594),
+            (-90.63530, 45.40558), (-90.63479, 45.40500), (-90.63440, 45.40473), (-90.63472, 45.40445),
+            (-90.63472, 45.40438), (-90.63411, 45.40397), (-90.63405, 45.40352),
+    ],
+}, {
+    "name": "Smith Lake County Park",
+    "rest": "Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)",
+    "page": "https://ecode360.com/11898473", "checked": "2026-12-23",
+    "source": "https://www.co.price.wi.us/DocumentCenter/View/12107", "map_date": "2025-01-01",
+    "ring": [
+            (-90.50369, 45.90569), (-90.50369, 45.90038), (-90.50126, 45.90038), (-90.50124, 45.90061),
+            (-90.50113, 45.90071), (-90.50098, 45.90070), (-90.50088, 45.90094), (-90.50088, 45.90110),
+            (-90.50071, 45.90124), (-90.50067, 45.90149), (-90.50049, 45.90156), (-90.50029, 45.90149),
+            (-90.50013, 45.90159), (-90.49937, 45.90230), (-90.49903, 45.90251), (-90.49893, 45.90266),
+            (-90.49895, 45.90281), (-90.49888, 45.90299), (-90.49862, 45.90304), (-90.49858, 45.90316),
+            (-90.49846, 45.90321), (-90.49823, 45.90322), (-90.49801, 45.90344), (-90.49800, 45.90350),
+            (-90.49793, 45.90352), (-90.49807, 45.90382), (-90.49793, 45.90416), (-90.49777, 45.90431),
+            (-90.49778, 45.90440), (-90.49809, 45.90472), (-90.49820, 45.90496), (-90.49866, 45.90524),
+            (-90.49896, 45.90552), (-90.49835, 45.90550), (-90.49811, 45.90559), (-90.49799, 45.90569),
+            (-90.50369, 45.90569),
+    ],
 }]}
 
 
@@ -5021,20 +5766,37 @@ def parcel_count(mbtiles, probe=PARCEL_PROBE):
     return sum(len(L.get("features") or []) for L in d.get("features") or [] if L.get("type") == "FeatureCollection")
 
 
-def biggest_tiles(mbtiles, zooms=(10, 11, 12)):
-    """{zoom: largest tile in bytes} of an .mbtiles file (sqlite, stdlib), or {} if it can't be read. Count-only log:
+def biggest_tiles(*mbtiles, zooms=(10, 11, 12)):
+    """{zoom: largest tile in bytes} over .mbtiles files (sqlite, stdlib), a tile in several files counted as one (what a
+    phone loads for that spot: the parcel runs and the own runs together), or {} if one can't be read. Count-only log:
     Milwaukee and Dane hold ~10x Jackson's parcels, and their z10-12 city tiles are what a phone has to draw."""
     import sqlite3
+    sizes = {}
     try:
-        con = sqlite3.connect(f"file:{mbtiles}?mode=ro", uri=True)
-        try:
-            q = (f"SELECT zoom_level, MAX(LENGTH(tile_data)) FROM tiles WHERE zoom_level IN "
-                 f"({','.join('?' * len(zooms))}) GROUP BY zoom_level")
-            return {int(z): int(b) for z, b in con.execute(q, list(zooms)) if b is not None}
-        finally:
-            con.close()
+        for m in mbtiles:
+            con = sqlite3.connect(f"file:{m}?mode=ro", uri=True)
+            try:
+                for z, x, y, b in con.execute(f"SELECT zoom_level, tile_column, tile_row, LENGTH(tile_data) FROM tiles WHERE "
+                                              f"zoom_level IN ({','.join('?' * len(zooms))})", list(zooms)):
+                    sizes[(z, x, y)] = sizes.get((z, x, y), 0) + (b or 0)
+            finally:
+                con.close()
     except Exception:
         return {}
+    big = {}
+    for (z, _, _), b in sizes.items():
+        big[int(z)] = max(big.get(int(z), 0), int(b))
+    return big
+
+
+def big_line(big):
+    """The logged sizes of biggest_tiles' answer: "largest z10 0.13 MB, z11 ..."; plain words when nothing was measured."""
+    return "largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())) if big else "sizes not measured"
+
+
+def low_over(big):
+    """Pure (mbC2t): is a tile under FULL_Z bigger than LOW_TILE_MAX?"""
+    return any(z < FULL_Z and b > LOW_TILE_MAX for z, b in big.items())
 
 
 def county_key(name):
@@ -5256,11 +6018,14 @@ def write_json(path, obj):
 
 
 def where(e):
-    """A printable description of an exception: a Fail's message (written to be safe), else only type and line."""
+    """A printable description of an exception: a Fail's message (written to be safe), else only type and line; then the
+    DNR layer (dnr_base) and the host (get) of a failed download (DNR1)."""
+    asked = [w for w in (getattr(e, "layer", None) and f"layer {e.layer}", getattr(e, "host", None)) if w]
+    asked = f" [{', '.join(asked)}]" if asked else ""
     if isinstance(e, Fail):
-        return str(e)
+        return str(e) + asked
     tb = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
-    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "")
+    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "") + asked
 
 
 FILE_KEYS = ("base", "overlays", "ids", "names", "own")
@@ -5864,10 +6629,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         basemap(cfg, cache, a.protomaps_build, out / r_base)
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
-    land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
-    parts = [parcel_mb]
-    cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
-    run(cmd)
+    land_mb, parcel_parts = work / "land.mbtiles", []
+    outlines = county_rings(cfg["name"]) + [ring for rs in neighbor_rings(cfg["name"]) for ring in rs]
+    for z0, z1, f in zoom_runs(parcel, work, "parcel", fill_near(layers, outlines)):   # mbC2t: z10 / z11 without lots too small to see
+        parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
+        run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])
+    parts, parcel_mb = list(parcel_parts), parcel_parts[-1]   # the last run has every parcel (the check tile is in it)
     probe = PARCEL_PROBES.get(fips)
     n = parcel_count(parcel_mb, probe) if probe else None
     if probe is None:
@@ -5876,9 +6643,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         print(f"parcel tiles: {n} parcels in the check tile (need {probe[3]})")
         if n < probe[3]:
             raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
-    big = biggest_tiles(parcel_mb)
-    if big:
-        print("parcel tiles: largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())))
+    print(f"parcel tiles: {big_line(biggest_tiles(*parcel_parts))}")
     # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
     layers = dict(layers)
     # MFL1: open MFL parcels merged into one area per tract (mfla), filled by the page instead of per tax parcel.
@@ -5944,9 +6709,16 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             ok = own_selftest(work, keep)
             if ok is not True:
                 raise Fail(f"the ownership self-test didn't pass: {ok}")
-            run(own_tile_cmd(own_mb, own_src, own_pt, keep))
+            own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)
             verify_own_tiles(own_mb, deep=True)
             r["own"], r["ownm"] = own_mb, 1 if own_mode else 0
+            # mbC2t: the tile sizes, for the assemble job's log (print_lines: a line here would follow the removal list)
+            sz = {f"own{z}": b for z, b in biggest_tiles(*own_parts).items()}
+            sz.update({f"all{z}": b for z, b in biggest_tiles(*parcel_parts, *own_parts).items()})
+            if multi:
+                lines.append({"k": "own-tiles", **sz})
+            else:
+                print(own_sizes([(cfg["name"], sz)]))
         except Exception as e:
             own_mb.unlink(missing_ok=True)
             say(f"::warning::map data:{label} couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
@@ -6256,12 +7028,28 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     return st
 
 
-LINE_KINDS = {"dry", "own-dry", "own"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
+LINE_KINDS = {"dry", "own-dry", "own", "own-tiles"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
 def counties(n):
     return f"{n} count{'y' if n == 1 else 'ies'}"
+
+
+def own_sizes(sizes):
+    """The log lines of the own files' largest tiles (mbC2t), over counties [(name, {"own10": bytes, "all10": ...})]:
+    own = the ownership file, all = with the county's parcel tiles at the same spot. The largest at each zoom with its
+    county, and a warning naming the counties over LOW_TILE_MAX under FULL_Z. Sizes of public files: per tax parcel they
+    don't follow the removal list at all, and shapes are merged by owner only while that list is empty (S126A)."""
+    def top(k):
+        big = [max(((d[f"{k}{z}"], n) for n, d in sizes if f"{k}{z}" in d), default=None) for z in (10, 11, 12)]
+        return ", ".join(f"z{z} {x[0] / 1e6:.2f} MB ({x[1]})" for z, x in zip((10, 11, 12), big) if x) or "not measured"
+    none = [n for n, d in sizes if not d]
+    over = [n for n, d in sizes if low_over({int(k[3:]): v for k, v in d.items() if k.startswith("all")})]
+    return (f"ownership tiles ({counties(len(sizes))}): largest {top('own')}; with the parcels: {top('all')}"
+            + (f"\n::warning::ownership tiles: not measured in {counties(len(none))}" if none else "")
+            + (f"\n::warning::map tiles: over {LOW_TILE_MAX / 1e6:.2f} MB under z{FULL_Z} (parcels + ownership in one tile) in "
+               f"{', '.join(sorted(over))}: slow on a phone; raise LOW_KEEP" if over else ""))
 
 
 def print_lines(results, all_pass=False, totals=True):
@@ -6270,7 +7058,7 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot, mv, trim = {}, [0, 0], {}
+    tot, mv, trim, sizes = {}, [0, 0], {}, []
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
@@ -6290,6 +7078,9 @@ def print_lines(results, all_pass=False, totals=True):
                 continue
             if not totals:
                 continue
+            if ln["k"] == "own-tiles":
+                sizes.append(((r.get("cfg") or {}).get("name") or "?", {k: v for k, v in ln.items() if k != "k"}))
+                continue
             t = tot.setdefault(ln["k"], {"counties": 0})
             t["counties"] += 1
             for k, v in ln.items():
@@ -6306,6 +7097,8 @@ def print_lines(results, all_pass=False, totals=True):
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
+    if sizes:
+        print(own_sizes(sizes))
     for name in TRIM:
         if name in trim:
             print(f"land trim (totals): {trim_line(name, trim[name])}")

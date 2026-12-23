@@ -154,10 +154,16 @@ async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastSho
 // focus: the keyboard goes to the box (a tap on Saved).
 // A spot saved in one tap has no name of its own yet: "Spot saved", not "Other saved".
 const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
-function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
+// SVB: where the card stood when the box opened (top), whether the box opened it in full, and where it left it (at): Undo puts it back, unless the hunter
+// has moved the card since. Kept when the same spot is drawn again (Try again, Zoom in here), where a shorter card can't be scrolled as far.
+function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden,p=$('panel'),s0=p.scrollTop,t0=b.getBoundingClientRect().top;if(SVB&&(on||SVB.id===SVID)&&Math.abs(s0-SVB.at)>2&&(on||s0<p.scrollHeight-p.clientHeight-2)){SVB.top=s0;SVB.full=false}if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';const B=SVB;SVB=null;if(on&&B){if(B.full&&$('spot').classList.contains('full'))spotFull(false);p.scrollTop=B.top}return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
-  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(focus)$('svnm').focus({preventScroll:true})}
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;if(!SVB||SVB.id!==SVID)SVB={id:SVID,top:s0,full:false,at:s0};svPlace(true);
+    // The buttons at the card's end: the box goes in over them, and they stay under the finger.
+    if(s0&&$('spot').classList.contains('golow'))p.scrollTop+=b.getBoundingClientRect().top-t0}if(!focus){svAt();return}$('svnm').focus({preventScroll:true});
+  // Up with it when Saved is tapped or a keyboard is used; a weak place's warning always.
+  svShow(on||VIRT);svAt()}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
   if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
   MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}

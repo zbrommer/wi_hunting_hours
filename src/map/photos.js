@@ -155,7 +155,7 @@ const satNeed=c=>STYLES&&SAT&&SATFRESH&&c&&SAT.packs[c.fips]&&(!SATP.has(c.fips)
 const satHave=c=>SATP.has(c.fips)?SATP.get(c.fips).size:0;
 async function satSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers/'+p.file;
   const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);
-  await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}));
+  await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}),'files',true);
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
   const on=photoOn(),old=SATP.get(c.fips);SATP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Photos: old pack not removed:',e&&e.name));

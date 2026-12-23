@@ -85,6 +85,11 @@ summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rota
 details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
 .lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+/* Paper: dark text on white, the header's name too, whatever the screen shows (browsers leave the dark backgrounds out). chart.css has its own layout. */
+@media print{
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#bbb;--edge:#666;--sel:#eee;--north:#ddd;--hero:#fff;--on:#000;--soft:#333;--rail:#ddd;--tint:#eee;--org:#000;--go:#eee;--oi:#000}
+.ib{display:none}
+}
 @media(min-width:900px){
 :root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
 .hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
@@ -101,13 +106,14 @@ main p+p{margin-top:8px}
 .key{list-style:none;padding:0}.key li{margin-top:8px}
 .ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
 .half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
-/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time. */
-table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
+/* The same columns in every month. With large text AM and PM go under the time; a time itself never breaks. A month still too wide for the
+   screen scrolls in its own box (.wide, chart.js; not always, because its headings would stop sticking to the screen). */
+table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
 caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
-th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
-tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}
+th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
+tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}.wide{overflow-x:auto}
 /* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
-thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
+thead th{width:26%;position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
 .mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
 .po{display:none}
 /* Paper: the area and zone picked, two pages (Letter with margins up to 15 mm too), black on white whatever the screen shows; each page says what it is */
@@ -130,7 +136,7 @@ th,td,tbody th{font-size:7.5pt;line-height:1.05;padding:.1pt 0;border-bottom-wid
 <main>
 <div class="top"><h1>Wisconsin shooting hours chart, <span class="yr">2027</span></h1><p class="lead">Every <span class="yr">2027</span> shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p><noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: B 4, C 8, D 12, E 16, F 20.</p></noscript></div>
 <div id="pick" hidden><div class="g" role="group" aria-label="Area"><button type="button" data-area="N" aria-pressed="true">Northern area</button><button type="button" data-area="S" aria-pressed="false">Southern area</button></div><div class="g" role="group" aria-label="Zone"><button type="button" data-zone="A" aria-pressed="true">A <small>+0 min</small></button><button type="button" data-zone="B" aria-pressed="false">B <small>+4 min</small></button><button type="button" data-zone="C" aria-pressed="false">C <small>+8 min</small></button><button type="button" data-zone="D" aria-pressed="false">D <small>+12 min</small></button><button type="button" data-zone="E" aria-pressed="false">E <small>+16 min</small></button><button type="button" data-zone="F" aria-pressed="false">F <small>+20 min</small></button></div><div class="g" role="group" aria-label="Year"><button type="button" data-year="2027" aria-pressed="true">2027</button><button type="button" data-year="2026" aria-pressed="false">2026</button><p class="nt" id="yt" hidden></p></div><p id="now" role="status"></p><button type="button" id="pr">Print</button></div>
-<details class="zn"><summary><h2>Which area and zone am I in?</h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 minutes</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 minutes</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 minutes</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 minutes</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 minutes</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 minutes</td></tr></tbody></table><p><a href="../">Find your zone by town</a> on the hours page.</p></details>
+<details class="zn"><summary><h2>Which area and zone am I in?</h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 min</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 min</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 min</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 min</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 min</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 min</td></tr></tbody></table><p><a href="../zones/">Find your zone by town</a> on the zone map page.</p></details>
 <section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li><li><b>Deer closes:</b> 20 minutes after sunset. Also bear, small game and fall turkey.</li><li><b>Waterfowl closes:</b> at sunset. Ducks, geese and spring turkey.</li></ul></section>
 <section class="ar" id="areaN"><h2>Northern area, <span class="yr">2027</span></h2>
 <nav class="ms" aria-label="Months, Northern area"><a href="#n1">Jan</a><a href="#n2">Feb</a><a href="#n3">Mar</a><a href="#n4">Apr</a><a href="#n5">May</a><a href="#n6">Jun</a><a href="#n7">Jul</a><a href="#n8">Aug</a><a href="#n9">Sept</a><a href="#n10">Oct</a><a href="#n11">Nov</a><a href="#n12">Dec</a></nav>
@@ -928,6 +934,8 @@ th,td,tbody th{font-size:7.5pt;line-height:1.05;padding:.1pt 0;border-bottom-wid
 </main>
 <footer>
 <a class="r" href="../"><span>Today’s shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../zones/"><span>Shooting hours zone map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<a class="r" href="../deer/"><span>Deer hunting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
 <a class="r" href="../questions/"><span>Questions about shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
 <a class="r" href="../map/"><span>Hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
 <a class="r" href="../privacy.html"><span>Privacy</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
@@ -989,6 +997,8 @@ addEventListener('hashchange',read);
 // The iPhone app can't print
 if(location.protocol==='capacitor:'||!window.print)$('pr').hidden=true;$('pr').addEventListener('click',()=>print());
 $('pick').hidden=false;read();
+// Very large text: a month whose table is wider than the screen scrolls in its own box.
+if(typeof ResizeObserver!=='undefined'){const mo=[...document.querySelectorAll('.mo')],o=new ResizeObserver(()=>mo.forEach(m=>m.classList.toggle('wide',m.scrollWidth>m.clientWidth+1)));mo.forEach(m=>o.observe(m))}
 }
 </script>
 </body></html>
