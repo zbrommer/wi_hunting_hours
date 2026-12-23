@@ -4,6 +4,8 @@
 const Y=__DATA__,EST=__EST__,ADD=__ADD__,CLOSED='__CLOSED__',METRO='__METRO__',$=i=>document.getElementById(i),AREA={N:'Northern',S:'Southern'};
 // Deer seasons in data/season-dates.json: [name, units or "", first day, last day, 1 = published by the DNR]. The list isn't complete.
 const S=__SEASONS__;
+// The towns really across a line from where their hours are for: name, area and zone -> [the zone line's degree or 0, 1 = across the area line].
+const EDGE=__EDGE__;
 const time=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
 const chicago=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
 const noon=iso=>new Date(iso+'T12:00:00Z'),next=iso=>new Date(+noon(iso)+864e5).toISOString().slice(0,10);
@@ -26,6 +28,8 @@ function show(){
   $('setspot').querySelector('span').textContent=`${own?'Change':'Set'} your spot on the hours page`;
   $('spot').textContent=own?`${place?place+': ':''}${AREA[a]} area, Zone ${z}`:`Example: ${AREA[a]} area, Zone ${z} (Eau Claire area). Set your spot on the hours page to see your own times.`;
   $('rows').innerHTML=days.map(([w,d,[o,c]])=>`<tr><th scope="row">${w.replace('morrow','mor&shy;row')}<small>${name(d)}${over&&w==='Today'?'. Over for today':''}</small></th><td>${time(o)}</td><td>${time(c)}</td></tr>`).join('');
-  const e=days.find(x=>EST.includes(x[1].slice(0,4)));$('est').hidden=!e;if(e)$('est').textContent=`Estimated. The DNR hasn’t published its ${e[1].slice(0,4)} chart yet.`}
+  const e=days.find(x=>EST.includes(x[1].slice(0,4)));$('est').hidden=!e;if(e)$('est').textContent=`Estimated. The DNR hasn’t published its ${e[1].slice(0,4)} chart yet.`;
+  const [l,x]=EDGE[place+a+z]||[0,0];$('edge').hidden=!l&&!x;
+  $('edge').textContent=[l&&`${place} is by a zone line (${l}° W). On its other side, times are 4 minutes different.`,x&&`${place} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`].filter(Boolean).join(' ')}
 show();setInterval(show,30000);document.addEventListener('visibilitychange',show);addEventListener('pageshow',show);
 }

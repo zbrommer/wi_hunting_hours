@@ -2055,7 +2055,7 @@ const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'
     if(s.pass){pass(s.pass);await tick();await tick()}if(s.again){E.list.on.click({target:{closest:()=>({dataset:{again:''}})}});await tick();await tick()}
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({told:E.say?E.say.textContent:'',list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
-  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -2227,6 +2227,23 @@ def check_zones_deer():
     bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomor&shy;row", d + timedelta(1))) if str(e.year) in years]
            or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["set"] != "Change your spot on the hours page" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
     check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
+    # A saved town really across a line from where its hours are for says so, each of HOURS_MOVE; no other town does, nor one of them saved with another zone or "Near" it.
+    moved = {} if build.HOURS_AT_CENTRES else {m[1]: (m[2], m[3]) for m in re.finditer(r"([^,]+?) ([NS][A-F]) ([NS][A-F])(?:,\s+|$)", HOURS_MOVE)}
+    far = max(abs(a - b) for y in years for M, N in zip(D[y]["big"]["N"], D[y]["big"]["S"]) for p, q in zip(M, N) for a, b in zip(p, q))
+    def edge_problems(page):
+        ask = [(p[0], ("N" if p[1] in NORTH else "S") + sp.zone_of(p[3])) for p in places]
+        ask += [("Near " + n, a) for n, (a, _) in moved.items()] + [(n, b) for n, (_, b) in moved.items()] + [("", "SB"), ("constructor", "NE")]
+        out = []
+        for (n, at_), x in zip(ask, play(page, [{"now": f"{day}T18:00Z", "saved": {"wiPlace": n, "wiZone": s[1], "wiRegion": s[0]}} for n, s in ask]) or [{}] * len(ask)):
+            was, to = moved.get(n, ("", ""))
+            line = 87 + max("ABCDEF".index(was[1]), "ABCDEF".index(to[1])) if was == at_ and was[1] != to[1] else 0
+            want_ = [f"{n} is by a zone line ({line}° W). On its other side, times are 4 minutes different."] * bool(line) + [f"{n} is by the Northern/Southern area line. On its other side, times are up to {far} minutes different."] * (was == at_ and was[0] != to[0])
+            if x.get("edge") != " ".join(want_):
+                out.append((n, at_, x.get("edge")))
+        return out
+    check(all(abs("ABCDEF".index(a[1]) - "ABCDEF".index(b[1])) < 2 for a, b in moved.values()) and not (got_ := edge_problems(dt_)), f"/deer/: a town across a line: {got_[:3]}")
+    for a_, b_ in (("$('edge').hidden=!l&&!x", "$('edge').hidden=true"), ("EDGE[place+a+z]||[0,0]", "EDGE[place+a+z]||[88,0]"), ("EDGE[place+a+z]", "EDGE[place.replace('Near ','')+a+z]")):
+        check(not moved or dt_.count(a_) == 1 and bool(edge_problems(dt_.replace(a_, b_))), f"/deer/: a broken copy of the line warning wasn't told: {b_}")
     d0 = f"{day}"
     ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
