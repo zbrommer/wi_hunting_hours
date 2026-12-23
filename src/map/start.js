@@ -22,7 +22,7 @@ async function start(){plainEnd();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
-  NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
+  NAPI.slow=!DB&&DBSLOW;NAPI.gone=false;NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
   // Names API memory rules (once per page): answers expire after an hour (checked every minute), are dropped after 10 min in
   // the background, and names on / off is re-checked when the tab comes back and every 30 min (kill switch in an open tab).
   if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}
@@ -53,8 +53,9 @@ async function start(){plainEnd();
   // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
   // or one that couldn't be opened marks the county not up to date (NEEDUP: #saved, #mstat, the Save button updates it).
   // A saved county the phone doesn't hand over in time is named, not downloaded again (SLOWC); part: only its property lines didn't open.
-  const late=[],part=[];
-  for(const c of have)if(sv.has(c.fips)){if(!DB&&DBSLOW){late.push(c.name);SLOWC.add(c.fips);continue}const kp={stale:true,open:true};try{await openPacks(c,null,0,kp)}catch(e){if(e&&e.message==='idb unread'){if(PACKS.has(c.base)&&PACKS.has(c.overlays))part.push(c.name);else{late.push(c.name);SLOWC.add(c.fips)}console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
+  // The updates have a limit (OPEN); then the copies that are here are shown.
+  const late=[],part=[],until=Date.now()+OPEN.all;let up=false;const upd=()=>{if(!up){up=true;say('Updating your saved county maps…')}};
+  for(const c of have)if(sv.has(c.fips)){if(!DB&&DBSLOW){late.push(c.name);SLOWC.add(c.fips);continue}const kp={stale:true,open:true,until};try{await openPacks(c,upd,OPEN.file,kp)}catch(e){if(e&&e.message==='idb unread'){if(PACKS.has(c.base)&&PACKS.has(c.overlays))part.push(c.name);else{late.push(c.name);SLOWC.add(c.fips)}console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
     if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
     if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
   RANGE=await probeRange();
@@ -80,7 +81,7 @@ async function start(){plainEnd();
   {const m=shown();OFFLEAD=!RANGE&&PACKS.size&&m&&$('mstat').textContent===m?m:''}
   for(const t of [late.length||SLOWALL?slowMsg(late):'',part.length?slowMsg(part,true):''])if(t)say(($('mstat').textContent?$('mstat').textContent+' ':'')+t);
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
-  maplibregl.addProtocol('wi',wiTile);
+  maplibregl.addProtocol('wi',lostTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
@@ -96,7 +97,7 @@ async function start(){plainEnd();
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
   map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!e.town&&!VGPS)countCounty()});
-  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();credMap();
+  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});lostHooks();liveHooks();credMap();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
@@ -130,8 +131,12 @@ function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})
 function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
   c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;
   CSEEN.add(c.fips);countEv('map-county-'+c.fips,'Map county '+c.fips)}
-$('retry').addEventListener('click',start);
-if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
+// MP2: a start that takes long says so, and one that breaks before there is a map ends in words and Try again, never in a blank page.
+async function startMap(){const off=limit(()=>{if($('mstat').textContent==='Opening the land map…')say('Still opening the land map. Your signal may be weak.')},OPEN.say);
+  try{await start()}catch(e){console.error('Land map not opened:',e);if(!map||PLAIN){say('Couldn’t open the land map. Try again, or reload the page.');$('retry').hidden=false;try{plainMap()}catch(x){console.warn('Plain map not drawn:',x)}}}
+  finally{off()}}
+$('retry').addEventListener('click',startMap);
+if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else startMap();
 // FT1b: a first visit loads this page and MapLibre before the service worker has it, so nothing of them would be there with no
 // signal. Once a worker runs (and again when a new one takes over) it is asked to keep them (sw.js keepMap; no request of its
 // own when it has them; keep-map-new: this visit's address isn't the plain one, so the browser's copy of that may be old). The fonts are asked for apart, on the website only. Not in the iPhone app: its page is in the app, not on https.
