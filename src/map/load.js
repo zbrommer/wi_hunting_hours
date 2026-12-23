@@ -5,6 +5,8 @@ const AREALINE=__AREALINE__;
 const WIMAP=__OUTLINE__;
 const COUNTIES=__COUNTIES__;
 const TRIBAL=__TRIBAL__;
+// LA3a: land trusts with a hunting page of their own (data/grant-owners.json): [how the owner name starts, page, last day the link shows].
+const GRANTORS=__GRANT_OWNERS__;
 let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
 // The hunt type saved now: the hours page may have changed it in another tab since this page opened. Every link to the hours page
 // uses it; kind itself changes only in show(), which draws the rows again (liveTick writes them by place in that order).

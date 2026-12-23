@@ -119,6 +119,17 @@ Silent-failure review: an open tab re-reads the manifest (no-store, `recheckName
 
 Merger nits: the label tiles a position from the phone touches are never asked (`NAPI.gh`, below; recorded before the map moves, since the map can go idle and ask labels before `show()` runs; tested through the real button handler with two mutants); a manifest body that can't be read (timeout, abort) counts as a network failure; a recheck also turns the API path on and adds counties (labels re-asked, names files dropped); one `secRefreshAll` run at a time (`SECRF`); "Looking up the owner…" while a tap's lookup is pending; a tap's answer bumps the labels. `napiOff` retries the delete; if it still fails (or there's no database) localStorage `wiSecDead` marks every saved area dead: `secSweep` loads none (offline too) and clears them at the next chance, and `secSave` refuses. Saving with no database (upgrade blocked) answers `nodb` ("Couldn’t save owner names on this device…"; after a slow open "… this device’s storage didn’t open; reload the page and try again."). "Use my location" inside a saved area is answered from the area (never sent). Test review: the visibility listener is `napiWatch(document, recheckNames)` (tested through the listener); names files on the API path are dropped by `namesFilesDrop()` from `start()`; the real `idb()` is tested on a fake IndexedDB (v1 → v2 keeps `files`, a blocked upgrade rejects); one county off deletes the areas holding its parcels; a 413 refresh deletes like a 410; `NA5_MUTANTS` reports killed / survived / crashed / didn't apply (code drift) separately: a mutant is killed only when Node exits 0 and prints a list of failed test names with no `threw ` entry (`na5_verdict`); a SyntaxError or harness throw is crashed and fails the check like drift (the NA6 mutants likewise: an exception other than the expected `Fail` is crashed). Open: at most 16 label tiles per view (a big desktop view at z14 labels only its middle).
 
+## Client: the state grant card (LA3a)
+
+The card for land bought with state grant money (`docs/land-map.md`) links to a land trust's hunting page when the owner name already given for the tapped parcel is on our list (`grantOwner`, which reads `nameOf` and nothing else).
+
+- **No lookup:** the card never causes a request. It reads what the tap's own lookup, or a saved area, already answered.
+- **One card for every parcel without a listed name:** removed, blank, redacted, decoy, not looked up, failed, over the limit, names off for the open, the county or everywhere, and any owner not on the list. The text is the same, letter for letter, so a missing link says nothing about a removal.
+- **Nothing in the public files:** the tiles say only that a grant shape is there. No customer, grant or record number, no address of a page, and the shape never follows the removal list.
+- **The list** (`data/grant-owners.json`) holds organisations with a public hunting page, never people. A trust's name isn't on the card; the owner line shows it as for any parcel.
+
+`check_la3a` runs each of these cases through the page's own code and compares the cards.
+
 ## Client: the phone's location (FT1, FT2)
 
 **A GPS fix never causes an owner-name request; only something the hunter does can, for one view each time.** With no position from the phone, and no exact place in a link from the hours page or a sent spot's link, the label tiles asked for are exactly those of before.

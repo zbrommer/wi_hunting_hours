@@ -292,7 +292,7 @@ def zones_page(ctx: dict) -> Page:
     main = "\n".join([
         '<div><h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p></div>',
         '<section id="find" hidden><label for="q">Find your zone by town</label><input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">'
-        '<div id="list" aria-live="polite"></div><div id="ans" tabindex="-1"></div></section>',
+        '<div id="list"></div><p class="vh" id="say" role="status"></p><div id="ans" tabindex="-1"></div></section>',
         f'<figure>{zone_map(ctx["places"])}<figcaption class="nt" id="mapd">The shaded part is the Northern area: {NORTHERN}. The rest is the Southern area. The thick line between them follows county lines. '
         "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>",
         f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
