@@ -1,0 +1,29 @@
+main p+p{margin-top:8px}
+.g{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.g button,#pr{flex:1 1 84px;min-height:48px;padding:6px 8px;border:0;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.2}
+.g small{display:block;font-size:13px;font-weight:400}.g button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+#now{font-weight:600}#pr{margin-top:16px;padding:6px 16px}
+.key{list-style:none;padding:0}.key li{margin-top:8px}
+.ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
+.half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
+/* Fixed columns: a table is never wider than the screen. With large text AM and PM go under the time. */
+table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
+caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
+th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
+tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%}
+/* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
+thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
+.mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
+.po{display:none}
+/* Paper: the area and zone picked, two pages, black on white whatever the screen shows; each page says what it is */
+@media print{
+@page{margin:10mm}
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#000;--mute:#000;--line:#bbb}
+.hd,footer,.ms,#pick,.key,.zn,.src,.top,.app body::before{display:none!important}
+main{display:block;max-width:none;padding:0}
+.po{display:block;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
+.ar>h2{display:none}.half{display:block}.half::after{content:"";display:block;clear:both}
+.half+.half,.ar:not([hidden])~.ar{break-before:page;margin:0}
+.mo{float:left;width:31.5%;margin:0 0 2mm 2.7%;break-inside:avoid}.mo:nth-of-type(3n+1){margin-left:0;clear:left}
+.mo h3{font-size:10pt}caption{font-size:7pt;padding:0}.mo .nt{display:none}
+th,td,tbody th{font-size:7.5pt;line-height:1.1;padding:.2pt 0;border-bottom-width:.5pt}thead th{position:static;font-size:7.5pt}
+}

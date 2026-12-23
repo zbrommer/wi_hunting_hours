@@ -1013,8 +1013,9 @@ faq_all = list({q["name"]: q for o in map(json.loads, re.findall(r'<script type=
                 if o["@type"] == "FAQPage" for q in faq + o["mainEntity"]}.values())
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
+unlink = lambda t: re.sub(r"</?a\b[^>]*>", "", t)   # an answer's words without its links (site_pages.answer)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
-    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
+    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in htmllib.unescape(unlink(html)), f"FAQ question not shown on the page: {q['name']!r}")
 about = re.search(r'<section class="about".*?</section>', html, re.S)
 check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
 
@@ -1025,6 +1026,7 @@ def faq9_problems(section, want):
     of the FAQ sits outside the rows; the summary says "Questions (N)". Returns the problems (the mutants run it too)."""
     bad = []
     row_re = r'<details class="q"><summary><h3>(.*?)</h3></summary><p>(.*?)</p></details>'
+    section = unlink(section)
     rows = [(htmllib.unescape(a), htmllib.unescape(b)) for a, b in re.findall(row_re, section, re.S)]
     if rows != want:
         bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
@@ -1298,7 +1300,7 @@ def check_pages():
                       "estimated": [int(y) for y in EST]}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
-    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', t, re.S)]
+    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
     data = lambda t: [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S)]
     asked = lambda t: [(q["name"], q["acceptedAnswer"]["text"]) for o in data(t) if o["@type"] == "FAQPage" for q in o["mainEntity"]]
     sm = {e.find("{*}loc").text: e.findtext("{*}lastmod") for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot()}
@@ -1308,6 +1310,11 @@ def check_pages():
     code = re.sub(r"(?m)^\s*//.*$", "", gate)
     check("var wiApp=location.protocol==='capacitor:'" in code and code.count("if(!wiApp)") == 1 and "@font-face" not in code.split("if(!wiApp)")[0]
           and "http" not in code, "src/site/head.html: the app check comes before the website's own lettering, and it asks no other site for anything")
+    # Another site's address (with or without https:) or a counter; and every key a page stores ("?" = one this can't read).
+    outside = lambda s: re.findall(r"""https?://(?!www\.w3\.org)[^"'\s]*|["'`(=]\s*//[\w-]+(?:\.[\w-]+)+|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon""", s)
+    stored = lambda s: [m or "?" for m in re.findall(r"""Storage(?:\.setItem\(\s*(?:["'`](\w+)["'`])?|\[|\.\w+\s*=(?!=))""", s)]
+    check(outside('<img src="//example.com/a.png">') and stored('localStorage.setItem("wiOther",1)') == ["wiOther"],
+          "check_pages misses an address written //host/ or a stored key in double quotes")
     for path, t in H.items():
         up, url, w = sp.root(path), sp.SITE + path, f"/{path}"
         title, desc = unesc(one(r"<title>(.*?)</title>", t)), unesc(one(r'<meta name="description" content="([^"]*)">', t))
@@ -1321,14 +1328,21 @@ def check_pages():
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
         check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
-        check(not re.search(r"https?://(?!www\.w3\.org)|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon", own)
-              and re.findall(r"(?:local|session)Storage\.setItem\('(\w+)'", own.replace(gate.replace("__ROOT__", up), "")) == ["wiNight"],
-              f"{w}: asks no other site for anything, counts nothing and stores only night mode")
+        check(not outside(own), f"{w}: asks another site for something or counts something: {outside(own)}")
+        kept = stored(own.replace(gate.replace("__ROOT__", up), ""))
+        check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
         for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
-            if not re.match(r"https://|mailto:", h):
+            if h and not re.match(r"https://|mailto:", h):
                 f = (ROOT / "dist" / path / h).resolve()
                 check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
-        check(rows(t) == asked(t) and t.count("<details") == t.count('<details class="q">'), f"{w}: its question data isn't word for word the closed rows it shows")
+        gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
+        check(not gone, f"{w}: links inside the page go to nothing: {gone}")
+        check(rows(t) == asked(t) and t.count('class="q"') == len(rows(t)), f"{w}: its question data isn't word for word the closed rows it shows")
+    # Links in the answers (src/seo.json "faq_links"): every phrase is in an answer, and the ones that name a page of ours or the DNR's are links.
+    qp, fl = H["questions/"], build.site_pages.seo_copy(int(max(y for y in years if y not in EST)))["faq_links"]
+    check(all(any(k in f["a"] for f in sp.seo_copy(int(max(y for y in years if y not in EST)))["faq"]) for k in fl)
+          and all(f'<a href="{x}"' in qp for x in ["../", "../chart/", *(v for v in fl.values() if v[0] != "/")]) and '<a href="chart/">' in html and '<a href="./">hours page' not in html,
+          "the answers' links: a faq_links phrase no answer has, or a place that isn't linked")
     # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
     copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
@@ -1336,8 +1350,6 @@ def check_pages():
     for off in (False, True):
         a = build.fill_seo(tp, {**copy, "home_drops_both": off})
         check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
-    check(".then(c => c.add('questions/')).catch(() => {})" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
-          "sw.js keeps /questions/ for no signal, apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
     css = sp.src("site.css")
     root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
     night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
@@ -1352,6 +1364,144 @@ def check_pages():
 
 
 timed(check_pages)
+
+
+CHART_JS = r"""
+const fs=require('fs'),[src,runs,years,page]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+// The built page's own words: its HTML cut at the spans and links the script writes in, put together again after every step.
+const cut=(html,mk)=>{const S=[],T=html.split(/(<span class="(?:yr|z|ad)">[^<]*<\/span>|<a href="#[ns]\d+">)/).map(x=>{const m=/^<span class="(\w+)">([^<]*)/.exec(x),h=/^<a href="([^"]*)"/.exec(x);if(!m&&!h)return x;
+  const e=mk(m?{cls:'.'+m[1],textContent:m[2]}:{cls:'.ms a',set:{href:h[1]}});S.push(e);return e});return {of:q=>S.filter(e=>e.cls===q),text:()=>T.map(e=>typeof e==='string'?e:e.cls==='.ms a'?`<a href="${e.set.href}">`:e.textContent).join('')}};
+const part=a=>page.slice(page.indexOf(`<section class="ar" id="area${a}">`)).split('</section>')[0],top=page.slice(page.indexOf('<main>')).split('<section class="ar"')[0];
+for(const [hash,saved,clicks] of runs){
+  const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
+  let at='',writes=0,printed=0,hashed;const get=i=>els[i]??=mk({id:i});
+  const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
+  for(const a of 'ns')for(let m=1;m<=12;m++){const body=mk(),dst=mk();els[a+m]=mk({id:a+m,body,dst,closest:()=>({querySelector:q=>q==='tbody'?body:dst})})}
+  const A={N:cut(part('N'),mk),S:cut(part('S'),mk)},P={T:cut(top,mk),...A},every=q=>Object.values(P).flatMap(x=>x.of(q));
+  const document={title:'Chart '+years.at(-1),getElementById:get,querySelectorAll:q=>q==='#pick .g button'?B:q[0]==='['?B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q):every(q)};
+  for(const a of 'NS')get('area'+a).querySelectorAll=A[a].of;
+  const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
+  const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
+  const net=()=>{throw new Error('a request')};
+  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net});
+  const on=k=>B.filter(b=>b.dataset[k]&&b.set['aria-pressed']==='true').map(b=>b.dataset[k]).join();
+  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
+    on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
+  const s=[snap()];for(const c of clicks){at='';const m=/^m(\d+)$/.exec(c);  // a button's value, a month link of the area shown, a changed address, or Print
+    if(m)P[snap().area].of('.ms a')[m[1]-1].on.click({preventDefault(){}});else if(c[0]==='#'){location.hash=c;hashed()}else if(c==='print')get('pr').on.click();else B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def check_chart():
+    """SEO2a, /chart/: every time in the built tables and every time the buttons show (2 years, 2 areas, 6 zones) against the DNR's PDFs,
+    parsed here again; waterfowl opens with deer and closes exactly 20 minutes before it every day; the clock-change notes; no estimated
+    year; the teal and spring turkey words; the source; what the script reads and what it never does."""
+    import contextlib
+    import io
+    import site_pages as sp
+    from datetime import date
+    t = (ROOT / "dist" / "chart" / "index.html").read_text(encoding="utf-8")
+    ys = [y for y in years if y not in EST][-sp.CHART_YEARS:]
+    P = {}
+    for y in ys:
+        build.MDAYS[1] = 29 if int(y) % 4 == 0 else 28
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):   # its two notes about the clock changes
+            P[y] = {k: {a: build.parse_chart(ROOT / "data" / f"{y}-{n}-{part}.pdf") for a, n in (("N", "northern"), ("S", "southern"))} for k, part in build.KINDS.items()}
+    days = [(y, a, m, d) for y in ys for a in "NS" for m in range(12) for d in range(len(P[y]["big"][a][m]))]
+    bad = [x for x in days for o, c in [P[x[0]]["big"][x[1]][x[2]][x[3]]] if P[x[0]]["bird"][x[1]][x[2]][x[3]] != [o, c - 20]]
+    check(len(days) == sum(730 + 2 * (int(y) % 4 == 0) for y in ys) and not bad, f"DNR charts: waterfowl doesn't open with deer and close exactly 20 minutes before it on {bad[:3]}")
+    WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    row_re = r"<tr><th scope=row>(\w{3}) (\d+)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)(?:\n|$)"
+    mins = lambda h, m, ap: int(h) % 12 * 60 + int(m) + 720 * (ap == "PM")
+
+    def table(body):
+        r = re.findall(row_re, body)
+        return [(w, int(d), mins(*x[:3]), mins(*x[3:6]), mins(*x[6:])) for w, d, *x in r] if body.count("<tr>") == len(r) else body[:80]
+
+    def want(y, a, m, add):
+        return [(WD[date(int(y), m + 1, d + 1).weekday()], d + 1, o + add, c + add, P[y]["bird"][a][m][d][1] + add) for d, (o, c) in enumerate(P[y]["big"][a][m])]
+    new, built = ys[-1], {}
+    for a, m, body in re.findall(r'<h3 id="([ns])(\d+)".*?<tbody>(.*?)</tbody>', t, re.S):
+        built[a.upper(), int(m) - 1] = body.strip()
+    check(len(built) == 24 and all(table(b) == want(new, a, m, 0) for (a, m), b in built.items()), f"/chart/: the built {new} Zone A tables aren't the DNR PDFs' times")
+    jump = {(y, a): [[d + 1 for d, (o, _) in enumerate(P[y]["big"][a][m]) if abs(o - (P[y]["big"][a][m][d - 1] if d else P[y]["big"][a][m - 1][-1])[0]) > 30] for m in (2, 10)] for y in ys for a in "NS"}
+    check(all(len(j) == 1 and date(int(y), m, j[0]).weekday() == 6 for (y, a), js in jump.items() for m, j in zip((3, 11), js)), f"the DNR charts change clocks on one Sunday in March and in November: {jump}")
+    check([int(x) for x in re.findall(r'<span class="dst">(\d+)</span>', t)] == [jump[new, a][i][0] for a in "NS" for i in (0, 1)], "/chart/: the clock-change notes name the charts' own days")
+    z = sp.zones()
+    check(z == [(q, n * 4, w) for n, (q, w) in enumerate(zip("ABCDEF", ("East of 88° W", "88°–89° W", "89°–90° W", "90°–91° W", "91°–92° W", "West of 92° W")))]
+          and "add its minutes to every time: B 4, C 8, D 12, E 16, F 20." in t, "/chart/: the zones, their minutes and the line for a browser without script")
+    words = re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<table.*?</table>|<[^>]+>", " ", t.split("<main>")[1].split("</main>")[0], flags=re.S)))
+    said = [x for x in re.split(r"(?<=[.])\s", words) if "before sunrise" in x]
+    check(said and all("eal" in x and "at sunrise" in x for x in said) and "Ducks, geese and spring turkey" in words and "This isn’t a DNR page" in words
+          and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
+    check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
+    check("table-layout:fixed" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: fixed columns, captions, row headers, print style")
+    check(f'<a href="chart/" id="chartlink">{new} shooting hours chart</a>' in html, "the hours page links to the chart under the 14-day table")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
+    js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
+
+    def labels(ar, y, a, zone, add):
+        """What is wrong with the words an area shows (its HTML after the script): heading, 12 captions, 2 print lines, 12 month links."""
+        bare = lambda x: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?span\b[^>]*>", "", x)))).strip()
+        name = {"N": "Northern", "S": "Southern"}[a]
+        head, caps, papers, hrefs = [[bare(x) for x in re.findall(rx, ar, re.S)] for rx in
+                                     (r"<h2>(.*?)</h2>", r"<caption>(.*?)(?:<p class=\"nt\">[^<]*</p>)?</caption>", r'<p class="po">(.*?) charts, which', r'<a href="([^"]*)">')]
+        said = f"{add} minutes added to" if add else "The same as"
+        return [f"{k}: {g}" for k, g, e in (
+            ("heading", head, [f"{name} area, {y}"]), ("captions", caps, [f"{m} {y} {name} area, Zone {zone}" for m in sp.MONTHS]),
+            ("print lines", papers, [f"Wisconsin shooting hours {y}, {name} area, Zone {zone} {said} the Wisconsin DNR’s {y}"] * 2),
+            ("month links", hrefs, [f"#{name[:5].lower()}-{zone.lower()}-{y}-{m}" for m in range(1, 13)])) if g != e]
+    part = lambda a: t.split(f'<section class="ar" id="area{a}">')[1].split("</section>")[0]
+    for a in "NS":
+        wrong = labels(re.sub(rf'href="#{a.lower()}(\d+)"', rf'href="#{ {"N": "north", "S": "south"}[a] }-a-{new}-\1"', part(a)), new, a, "A", 0)   # the built links go to #n1..#s12
+        check(not wrong, f"/chart/, as built, area {a}: a wrong label: {wrong}"[:400])
+        check("teal opens at sunrise, 30 minutes after the time here" in part(a).split(f'id="{a.lower()}9"')[1].split("<tbody>")[0], "/chart/: the early teal note is above September's rows")
+    clicks = [c for y in ys for a in "NS" for c in (y, a, *"ABCDEF")]
+    runs = [["", {}, clicks], ["", {"wiZone": "E", "wiRegion": "S"}, ["B"]], ["#south-c-2026-11", {"wiZone": "E", "wiRegion": "N"}, []], ["#s7", {}, []],
+            ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []],
+            ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", f"#south-b-{ys[0]}-7", "print"]]]
+
+    def play(page, runs):
+        r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys, page]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
+    if not (played := play(t, runs)):
+        return
+    full, saved, link, month, junk, est, odd = played
+    check([x.strip() for x in full[0]["rows"]] == [built["N", m] for m in range(12)], "/chart/: the script's first tables are the built page's, letter for letter")
+    n, seen = 0, set()
+    for s in full[1:]:
+        add = dict((q, k) for q, k, _ in z)[s["zone"]]
+        got, exp = [table(b) for b in s["rows"]], [want(s["year"], s["area"], m, add) for m in range(12)]
+        ok = got == exp and s["dst"] == [j[0] for j in jump[s["year"], s["area"]]] and s["both"] is False and s["on"] == s["area"] + s["zone"] + s["year"]
+        check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the pressed buttons are wrong")
+        name = {"N": "North", "S": "South"}[s["area"]]
+        check(f"{name}ern area, Zone {s['zone']}, {s['year']}: " in s["now"] and (f"{add} minutes added" in s["now"] if add else "own times" in s["now"])
+              and s["title"] == f"Chart {s['year']}" and s["hash"] == f"#{name.lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['hash']!r}")
+        wrong = labels(s["ar"], s["year"], s["area"], s["zone"], add)
+        check(not wrong and f"chart, {s['year']}<" in s["top"] and s["pr"] == f"Print {name}ern area, Zone {s['zone']}", f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong or [s['pr']]}"[:400])
+        if ok and (k := (s["year"], s["area"], s["zone"])) not in seen:
+            seen.add(k)
+            n += 3 * sum(map(len, got))
+    check(len(seen) == 12 * len(ys), f"/chart/: {len(seen)} of {12 * len(ys)} year, area and zone sets were shown")
+    st = lambda s: (s["area"], s["zone"], s["year"])
+    check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["at"], st(month[0]), month[0]["at"], st(junk[0]), st(est[0])]
+          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), "s11", ("S", "A", new), "s7", ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
+          "/chart/: the saved area and zone, a link with a picked one, a month link, a bad link and one with an estimated year")
+    # A saved value the hours page never writes; a month link, a changed address and Print.
+    o0, o1, o2, o3, o4 = odd
+    check(st(o0) == ("N", "A", new) and "saved spot" not in o0["now"] and st(o1) == ("N", "D", new) and (o2["at"], o2["hash"]) == ("n5", f"#north-d-{new}-5")
+          and (st(o3), o3["at"]) == (("S", "B", ys[0]), "s7") and [table(b) for b in o3["rows"]] == [want(ys[0], "S", m, 4) for m in range(12)] and not labels(o3["ar"], ys[0], "S", "B", 4)
+          and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month link, a changed address or the Print button")
+    # Deliberately broken: one caption whose zone is plain text.
+    head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
+    broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])
+    check(head.count('<span class="z">A</span>') == 1 and broken and [x[:8] for x in labels(broken[0][1]["ar"], new, "N", "E", 16)] == ["captions"], "/chart/: a caption stuck on Zone A wasn't reported")
+    print(f"/chart/: {n} times in {len(seen)} year, area and zone sets match the DNR PDFs; {len(days)} days of waterfowl = deer - 20")
+
+
+timed(check_chart)
 
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
@@ -1409,7 +1559,7 @@ def check_faq7_late_season():
           "FAQ7: the late-hunts entry names muzzleloader, the December antlerless hunt and the holiday hunt, the deer hours, "
           "the 'Deer & small game' button and the DNR's deer season structure map")
     n, a = one("sunrise app")
-    check(all(s in a for s in ("The times here are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
+    check(all(s in a for s in ("The times on the hours page are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
           "a few minutes off the chart", "30 minutes before sunrise to 20 minutes after sunset", "waterfowl hours end at sunset",
           "For the official charts, see the DNR's hunting regulations.")),
           "FAQ7: the sunrise-app entry says the times are from the DNR charts (Zone A + 4 minutes a zone), why a spot's sunrise "
@@ -1485,7 +1635,7 @@ def faq8_paragraphs(page, words):
 
 FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public land on the land map mean I can hunt there?",
                   "Does the land map work without a signal?", "Why does the land map show my name, and how do I remove it?")
-# privacy.html's sentences on what a saved map keeps (its exact characters); the no-signal answer carries all three.
+# privacy.html's sentences on what a saved map keeps (its exact characters); the no-signal answer (FAQ8_SIGNAL) says all three.
 FAQ8_SAVED = ("Saved county maps don’t keep owner names.",
               "If you save an area of the land map for offline use, the owner names inside it are kept on your device only.",
               "Map areas saved with owner names get the update the next time they’re online, and are deleted if they haven’t been updated for 14 days.")
@@ -1497,6 +1647,14 @@ FAQ8_PUBLIC = ("Not by itself. Tap a spot to see what kind of land it is, but po
                "decide (the DNR, a county or a federal agency): closed areas, refuges and property rules can apply on public land. "
                "Private land needs the owner's permission. On tribal land, tribal rules apply and non-members need the tribe's "
                "permission. Check the DNR's public access lands maps and the hunting regulations.")
+# The no-signal answer, whole (Dec 23): FAQ8_SAVED's three promises in plainer words, because "don't keep owner names" next to "the owner
+# names inside it are kept" read as a contradiction. src/map/names.js: a refresh online brings the current names (removals gone),
+# and an area not refreshed for SECTION_DAYS is dropped.
+FAQ8_SIGNAL = ('For counties you saved ahead of time, yes. While you have a signal, tap Tools on the land map, go to "Save offline and map info" and save your county. '
+               "A saved county shows its land and property lines, but not owner names. A saved area keeps the owner names inside it, on your device only. "
+               "The next time it’s online, a saved area with names picks up any name removals, and it is deleted if it hasn’t been updated for 14 days. "
+               "Some browsers clear saved maps after about a week without a visit, so open the land map once before you go. "
+               "The shooting hours work without a signal once the hours page has been opened.")
 FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
                         r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
 
@@ -1510,7 +1668,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         return [f"the FAQ is missing the land map question(s) {missing}"]
     lines_q, public_q, signal_q, removal_q = FAQ8_QUESTIONS
     pv_sent = faq8_privacy_sentences(privacy_page)
-    ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC))
+    ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC) + faq8_sentences(FAQ8_SIGNAL))
     if len(pv_sent) < 40:
         bad.append(f"read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
     if any(x.endswith(("“Private”", "“Private,”")) for x in pv_sent):
@@ -1522,7 +1680,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         if hits:
             bad.append(f"{n!r} has {hits}: no store app or device names (say 'land map')")
         # privacy.html's own sentences are exempt here: they are copied whole, and "only" there is no claim about rivals.
-        hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent)), re.I)
+        hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent | ours)), re.I)
         if hits:
             bad.append(f"{n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
         # In these four answers every sentence about names or owners is privacy.html's own, or part of the two pinned answers.
@@ -1535,7 +1693,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         for x in faq8_sentences(a):
             if FAQ8_TOPIC.search(x):
                 seen += 1
-                if x not in pv_sent:
+                if x not in pv_sent and not (n == signal_q and x in ours):
                     bad.append(f"{n!r} talks about removal or kept owner names in its own words: {x!r} (use a whole src/privacy.html sentence)")
     if seen < 5:
         bad.append(f"found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
@@ -1559,13 +1717,13 @@ def faq8_problems(by_q, privacy_page, map_page):
     gone = [x for x in disclosure if x not in rem]
     if gone:
         bad.append(f"the removal answer lacks sentence(s) of privacy.html's county-records paragraph: {gone}")
-    # No-signal answer: the three saved-map sentences, and the menu named as the map titles it.
-    sig = faq8_sentences(by_q[signal_q])
+    # No-signal answer: the pinned text, with privacy.html's three saved-map promises, and the menu named as the map titles it.
     for x in FAQ8_SAVED:
         if x not in pv_sent:
-            bad.append(f"src/privacy.html no longer has the sentence {x!r}: update FAQ8_SAVED and the no-signal answer together")
-        if x not in sig:
-            bad.append(f"the no-signal answer lacks privacy.html's sentence {x!r}")
+            bad.append(f"src/privacy.html no longer has the sentence {x!r}: update FAQ8_SAVED, FAQ8_SIGNAL and the no-signal answer together")
+    if by_q[signal_q] != FAQ8_SIGNAL:
+        bad.append("the no-signal answer changed (FAQ8_SIGNAL: what a saved county and a saved area keep, name removals, 14 days); "
+                   "hold it against privacy.html and src/map/names.js, then change both")
     menu = "Save offline and map info"
     if f'"{menu}"' not in by_q[signal_q] or f">{menu}</h2>" not in map_page:
         bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map/ gives that sheet")
@@ -1613,10 +1771,10 @@ def check_faq8_land_map():
             return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp_src)
         return run
     mutants = (
-        ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names or owners in its own words"),
-        ("saved-area names said to stay on the phone", swap(signal_q, "are kept on your device only.", "stay on your phone."), "talks about names or owners in its own words"),
-        ("saved-county sentence deleted", swap(signal_q, " Saved county maps don’t keep owner names.", ""), "the no-signal answer lacks"),
-        ("14-day sentence deleted from the no-signal answer", swap(signal_q, " " + FAQ8_SAVED[2], ""), "the no-signal answer lacks"),
+        ("saved counties said to include names", swap(signal_q, "but not owner names", "and owner names"), "the no-signal answer changed"),
+        ("saved-area names said to stay on the phone", swap(signal_q, ", on your device only.", "."), "the no-signal answer changed"),
+        ("saved-county sentence deleted", swap(signal_q, ", but not owner names", ""), "the no-signal answer changed"),
+        ("14-day sentence deleted from the no-signal answer", swap(signal_q, ", and it is deleted if it hasn’t been updated for 14 days", ""), "the no-signal answer changed"),
         ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
         ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
         ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
@@ -1628,7 +1786,7 @@ def check_faq8_land_map():
         ("a kept phrase in a reversed sentence", swap(lines_q, "and can be off by many feet", "so it is rare that they can be off by many feet"), "the lines answer changed"),
         ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
         ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
-        ("an owner claim in our own words", swap(signal_q, "its land and property lines.", "its land and property lines. It also shows who owns each parcel."), "talks about names or owners in its own words"),
+        ("an owner claim in our own words", swap(signal_q, "Some browsers clear", "It also shows who owns each parcel. Some browsers clear"), "talks about names or owners in its own words"),
         ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", "”."), "aren't whole src/privacy.html sentences"),
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
@@ -9958,7 +10116,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "questions/index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "chart/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
@@ -24496,8 +24654,8 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 2 and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
-          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files")
+          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 2 and "const EXTRA = ['questions/', 'chart/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files, /questions/ and /chart/")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -24523,7 +24681,7 @@ const H={},WAIT=[];globalThis.self={registration:{scope:O+'/'},skipWaiting(){},c
 const settle=async()=>{await tick();while(WAIT.length)await Promise.race([WAIT.shift().catch(()=>{}),(async()=>{for(let i=0;i<9;i++)await tick()})()]);await tick()};
 const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()};
 // The worker's time limit runs out when expire() is called.
-const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
+const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4&&ms!==1e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
 const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
 const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
 const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
@@ -24564,6 +24722,16 @@ await fresh('');HOLD='/map/vendor/gl-1.js';get('/map/vendor/gl-1.js').catch(()=>
 // An older worker's cache has the same name: taking over drops other caches only.
 await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
+// /questions/ and /chart/ (HP3a, SEO2a): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
+await fresh('');NET.set('/','home');NET.set('/questions/','stall');NET.set('/chart/','chart');{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
+t('a page that never answers does not hold up the install',done&&has('/','/chart/')&&!has('/questions/'));
+const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()==='home');
+const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
+ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);
+// A day later the kept copies are asked for again; a page that fails keeps the copy that was there, and with no signal nothing is asked.
+const now=Date.now;NET.set('/chart/','corrected');Date.now=()=>now()+9e7;UP=false;ASK.length=0;await get('/');await settle();const quiet=ASK.length===1&&await text('/chart/')==='chart';UP=true;NET.set('/questions/',503);
+await get('/');await settle();t('a corrected page gets here within a day',quiet&&await text('/chart/')==='corrected'&&await text('/questions/')==='questions');
+Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()==='home')}await tick();await expire();await settle();Date.now=now}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -24587,6 +24755,8 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
+        "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
+        "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
         "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
@@ -24594,7 +24764,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 21, f"FT1b: {len(res)} of 21 worker runs")
+    check(len(res) == 23, f"FT1b: {len(res)} of 23 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
