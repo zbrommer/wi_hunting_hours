@@ -390,10 +390,10 @@ def season_list() -> list:
 
 
 def bow_gap(rows: list, year: int) -> str:
-    """The first day of a chart year, from the bear opener (the first Wednesday after Labor Day, NR 10.01(3)(g)) to Dec 31, that no statewide row with
-    bow_hours covers, or "". On such a day /seasons/ would say "No set hours" without the deer hours a bow or crossbow has."""
+    """The first day of a chart year, from the bear opener (the first Wednesday after Labor Day, NR 10.01(3)(g)) to Dec 31, that no bear or statewide row with
+    bow_hours covers, or "". A row for some units never counts, also while it has no `zone` yet. On such a day /seasons/ would say "No set hours" without the deer hours a bow or crossbow has."""
     labor = next(d for d in (dt.date(year, 9, n) for n in range(1, 8)) if d.weekday() == 0)
-    on = [(r["open"], r["close"]) for r in rows if r.get("bow_hours") and not r.get("zone")]
+    on = [(r["open"], r["close"]) for r in rows if r.get("bow_hours") and (r["season"] == "Bear" or r["area"] == "statewide")]
     days = (str(labor + dt.timedelta(n)) for n in range(2, (dt.date(year, 12, 31) - labor).days + 1))
     return next((d for d in days if not any(a <= d <= b for a, b in on)), "")
 

@@ -2411,14 +2411,15 @@ def check_open1():
           "/seasons/: the built page doesn't have every season's dates, or it says what is open without the script")
     # The build stops when the rows that give a bow or crossbow the deer hours run out before the newest chart does (from bear's opener to Dec 31).
     top = int(max(y for y in years if y not in EST))
-    gap = lambda f: sp.bow_gap([q for r in ALL_SEASONS if (q := f(r))], top)
-    is_ = lambda r, w: r["season"].startswith(w) and r.get("open", "").startswith(str(top)) and not r.get("zone")
+    units = {"season": "Archery and crossbow deer (extended)", "area": "some units", "bow_hours": True, "open": f"{top}-09-01", "close": f"{top + 1}-01-31"}   # as it is entered each summer, before it has a zone
+    gap = lambda f: sp.bow_gap([units, *(q for r in ALL_SEASONS if (q := f(r)))], top)
+    is_ = lambda r, w: r["season"].startswith(w) and r.get("open", "").startswith(str(top)) and (w == "Bear" or r["area"] == "statewide")
     bear, bow_ = (next((r for r in ALL_SEASONS if is_(r, w)), {"open": "", "close": ""}) for w in ("Bear", "Archery"))
     after = lambda iso: str(on(iso) + timedelta(1))
     check(gap(lambda r: r) == "", f"OPEN1: no bow_hours row on {gap(lambda r: r)}")
     if bear["open"] and bow_["open"]:
         for word, f, day_ in (("no bear row", lambda r: None if r is bear else r, bear["open"]), ("no archery row", lambda r: None if r is bow_ else r, after(bear["close"])), ("archery without bow_hours", lambda r: {**r, "bow_hours": False} if r is bow_ else r, after(bear["close"])),
-                              ("archery only in some units", lambda r: {**r, "zone": "deer:m"} if r is bow_ else r, after(bear["close"])), ("archery ends in November", lambda r: {**r, "close": f"{top}-11-30"} if r is bow_ else r, f"{top}-12-01")):
+                              ("archery only in some units", lambda r: {**r, "area": "Metro sub-units only"} if r is bow_ else r, after(bear["close"])), ("archery ends in November", lambda r: {**r, "close": f"{top}-11-30"} if r is bow_ else r, f"{top}-12-01")):
             check(gap(f) == day_, f"OPEN1: the build doesn't stop for a season table with {word}: {gap(f)!r}, want {day_}")
     check("if gap := bow_gap(" in (ROOT / "site_pages.py").read_text(encoding="utf-8"), "OPEN1: the build no longer asks bow_gap()")
     title = re.search(r"<title>(.*?)</title>", t)[1].lower()
