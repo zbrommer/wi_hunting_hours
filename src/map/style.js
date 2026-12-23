@@ -1,11 +1,11 @@
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
-  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
+  text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#18211d',hlc:'#ffffff',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
+  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66',wtext:'#124f73'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860'}};
+  text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#b02a08',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlc:'#120100',waterEdge:'#b8321e',cwd:'#e8553f',
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860',wtext:'#d06a5c'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
@@ -20,8 +20,8 @@ const COLORS={
 // on a black edge (satStyle), so they read on dark woods and on pale fields alike. Property lines are yellow, so they
 // never read as Hybrid's white roads. Night: reds only, brighter than the red-dimmed photo (PH_RED).
 const PHOTO={
- day:{text:'#ffffff',mute:'#f1eee2',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
-  dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8',hl:'#ff5f00',hlp:'#ff6fd0'},
+ day:{text:'#ffffff',mute:'#f1eee2',wtext:'#9fdcff',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
+  dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8'},
  night:{parcel:'#f27860',road:'#a03824',path:'#a03824',street:'#d04632',county:'#e8553f'}};
 const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:topoOn()?{...COLORS[n],parcel:COLORS[n].lot}:COLORS[n]};
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
@@ -29,16 +29,18 @@ const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...P
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
 // W5/W7 (cls mfl-open), filled from the build's merged mfla areas (one shape per tract, MFL1), plus the DNR's open MFL/FCL points (one drawn per tract, h hides the rest). DNR land includes BCPL (state trust) land.
 // The aerial photos are map styles (Satellite, Hybrid: LY6, satStyle), not a layer in this list: every switch here works the same over them.
+// label: the count's title and the name in the docs, never changed; name and d: what the Layers panel says (g: its group). d never says more than the
+// tap card does about who may hunt there.
 const LAYERS=[
- {key:'closed',label:'Closed / restricted',ids:['closed-fill']},
- {key:'dnr',label:'DNR land',ids:['dnr-fill','bcpl-fill']},
- {key:'cfl',label:'County forest',ids:['cfl-fill']},
- {key:'fed',label:'Federal',ids:['fed-fill']},
- {key:'vpa',label:'VPA / THAP',ids:['vpa-fill']},
- {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
- {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
- {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
- {key:'cwd',label:'CWD stations',ids:['cwd-pt']}];
+ {key:'dnr',label:'DNR land',g:'Public land and open land',name:'DNR land',d:'State land and easements; some closed',ids:['dnr-fill','bcpl-fill']},
+ {key:'cfl',label:'County forest',g:'Public land and open land',name:'County forest',d:'Each county has its own rules',ids:['cfl-fill']},
+ {key:'fed',label:'Federal',g:'Public land and open land',name:'Federal land',d:'Forests and more; federal rules apply',ids:['fed-fill']},
+ {key:'mfl',label:'MFL likely open',g:'Public land and open land',name:'MFL land, likely open',d:'Private forest listed as open; on foot only',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
+ {key:'vpa',label:'VPA / THAP',g:'Public land and open land',name:'VPA and THAP land',d:'Private, by program; THAP is turkey only',ids:['vpa-fill']},
+ {key:'closed',label:'Closed / restricted',g:'Limits and lines',name:'Closed or restricted areas',d:'Hunting or entry closed or limited',ids:['closed-fill']},
+ {key:'parcel',label:'Property lines',g:'Limits and lines',name:'Property lines',d:'From county tax maps; not a survey',ids:['own-line','parcel-line','parcel-tax-line','own-label','own-label-axis']},
+ {key:'dmu',label:'Deer units (DMU)',g:'Deer',name:'Deer units',d:'The DNR’s deer management units',ids:['dmu-line','dmu-label']},
+ {key:'cwd',label:'CWD stations',g:'Deer',name:'CWD stations',d:'Sampling kiosks and carcass drop-off',ids:['cwd-pt']}];
 // CWD sampling and carcass-disposal stations (card IN2): the DNR's station list, statewide, in the manifest's "cwd"
 // {v: 1, asof, s: [{t, x, y, n?, c?, h?, don?}]} (tools/map_data.py cwd_layer; privacy review 2026-12-05). Shown only
 // while the list is at most CWD_DAYS old by this device's date (else no layer, never a stale one; the build drops it
@@ -87,11 +89,11 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
   // UX-TP2: the nearest pair as compact rows; the whole row is its "Show it on the map" button (named in full for screen readers).
   if(!hit.length)body='<ul class="cwd">'+['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
     if(b<0)return '';const q=S[b],mi=bd*.621371,n=mi<10?mi.toFixed(1):Math.round(mi),
-      ty=k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',nm=esc(cwdLabel(q)),
+      ty=k==='s'?'Nearest CWD sampling':'Nearest deer disposal',nm=esc(cwdLabel(q)),
       far=mi<.1?'less than 0.1 miles away':`about ${n} miles ${cwdDir(lat,lng,q.y,q.x)}`,sh=mi<.1?'here':`${n} mi ${cwdDir(lat,lng,q.y,q.x,true)}`;
-    return `<li><button type="button" data-cwd="${b}" aria-label="${ty}: ${nm}, ${far}. Show it on the map"><span><span class="ty">${ty}</span><span class="nm">${nm}</span></span>`+
-      `<span class="ds">${sh}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></button></li>`}).join('')+'</ul>';
-  return `<h3>CWD stations</h3>${body}<p class="sub fine">From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go. `+
+    return `<li><button type="button" data-cwd="${b}"><span><span class="ty">${ty}<span class="vh">: </span></span><span class="nm">${nm}</span></span>`+
+      `<span class="ds"><span aria-hidden="true">${sh}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span><span class="vh">, ${far}. Show it on the map</span></button></li>`}).join('')+'</ul>';
+  return `<h3>CWD stations</h3>${body}<p class="sub fine">DNR list, ${cwdAsof()}. Sites change, so check before you go. `+
     `<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a> · `+
     `<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a></p>`}
 // Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z10, PARCEL_ZOOMS in tools/map_data.py).
@@ -107,6 +109,7 @@ const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','h
 // Land is merged by property before tiling (map_data.py DISSOLVE), so a property outline is one shape, not a 40-acre grid;
 // BCPL has no fields, so its merged pieces are numbered (n).
 let HL={own:['own','o',null],parcel:['parcel','pid',null],closed:['closed','name',null],dnr:['dnr','code',null],bcpl:['bcpl','n',null],cfl:['cfl','name',null],fed:['fed','name',null],vpa:['vpa','rec',null]};
+const hlPair=(l,C)=>[{...l,id:l.id+'-case',paint:{'line-color':C.hlc,'line-width':5.5,'line-opacity':.85}},l];
 const hlFilter=h=>h[2]==null?['boolean',false]:['==',['get',h[1]],['literal',h[2]]];
 let off=new Set(['dmu']);try{const s=localStorage.getItem('wiMapLayers2');if(s)off=new Set(JSON.parse(s));localStorage.removeItem('wiMapLayers')}catch(e){}
 const night=()=>document.documentElement.classList.contains('night');
@@ -185,11 +188,14 @@ function style(){
     noEdge={'fill-antialias':false,'fill-outline-color':'rgba(0,0,0,0)'},
     land=(id,src,key,col)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24,...noEdge}}],
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
+    // WL1: how early a water is named (the base map's own min_zoom: 7 the Great Lakes, 10 Lake Winnebago, 16 a pond).
+    wmz=['coalesce',['get','min_zoom'],16],
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6},
+    riv=(g,x)=>({type:'symbol',source:'riv',minzoom:9,filter:['==',['geometry-type'],g],layout:{...lbl(['get','s']),'text-field':['get','t'],'text-letter-spacing':['case',['==',['get','c'],1],.01,.04],'text-padding':4,'symbol-sort-key':['get','c'],...x},paint:{...txt,'text-color':C.wtext}}),
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
   return zoomed(satStyle({version:8,glyphs:GLYPHS,
-    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
+    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},riv:{type:'geojson',data:RIV,buffer:256},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:lblTurned(),buffer:256}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
@@ -226,11 +232,13 @@ function style(){
       {id:'area-line',type:'line',source:'lines',filter:['==',['get','k'],'area'],paint:{'line-color':C.text,'line-width':2.5,'line-opacity':.8}},
       {id:'zone-line',type:'line',source:'lines',filter:['==',['get','k'],'zone'],paint:{'line-color':C.mute,'line-width':1.5,'line-dasharray':[6,4]}},
       {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
-      ...Object.entries(HL).filter(([k])=>k!=='own').map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:k==='parcel'?{'line-color':C.hl,'line-width':3.5}:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}})),
+      // The tapped block's outline (MP1): a dark line on a light edge (hlc), so it reads on the map and on the photos; orange is the pin's and the main button's.
+      // Dashed for a unit (a DNR property, a county forest), outlined only where there is no parcel.
+      ...Object.entries(HL).filter(([k])=>k!=='own').flatMap(([k,h])=>hlPair({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':2.4,...(k==='parcel'?{}:{'line-dasharray':[3,1.5]})}},C)),
       // The tapped property (mb21): one solid outline around the whole ownership shape, drawn from the own tiles filtered by
       // its shape number o, so every tile piece of it joins up (a line layer: tile clip edges sit outside the tile and don't
       // show). It replaces the tax-parcel outline (tapHL); its hit layer finds the shape number.
-      ...(OWN?[{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':3.5}},
+      ...(OWN?[...hlPair({id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':2.4}},C),
         {id:'hit-own',type:'fill',source:'own','source-layer':'own',paint:{'fill-opacity':0}}]:[]),
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
@@ -242,7 +250,13 @@ function style(){
       ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}},
-      {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
+      // WL1: names on the water, all from the base map's tiles. Rivers and creeks once per screen, at the places water.js picks (rivNames): along a smoothed line of the river (turning
+      // with it, never upside down), or level beside it where the river bends too much; lakes, flowages and ponds in the water, the largest first and in larger letters. Under every
+      // other name but the streets': town, owner and deer unit names and the hunter's spots are placed first.
+      {id:'river-label',...riv('LineString',{'symbol-placement':'line-center','text-max-angle':60})},
+      {id:'river-side',...riv('Point',{'text-max-width':20,'text-anchor':['get','a'],'text-offset':['match',['get','a'],'left',['literal',[.7,0]],'right',['literal',[-.7,0]],['literal',[0,-.5]]]})},
+      {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:7,filter:['all',['==',['geometry-type'],'Point'],['!',kindIs('swimming_pool','fountain')]],
+        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':name,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
       // off), below the town names. Text only through a text field (no HTML). OL1 (owner Dec 6, onX-like): one readable size

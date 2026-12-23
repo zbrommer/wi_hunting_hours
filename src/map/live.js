@@ -80,7 +80,7 @@ const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
 // How far the dot may leave the middle (y) of the clear map before a step: LV_PX, less where a tall sheet leaves only a strip,
 // so it is brought back before it goes under the top row (the dot's own 14 px counted). Never less than 8 px.
-const folPx=y=>Math.min(LV_PX,Math.max(8,y-$('toprow').getBoundingClientRect().bottom-14));
+const folPx=y=>Math.min(LV_PX,Math.max(8,y-topY()-14));
 // What GPS noise alone can move the dot, in px: 2.5 times the fix's accuracy, 40 at most; 0 for a fix that says we walk. A step
 // that short waits LV_STILL, so standing still in such a strip at zoom 17 doesn't step the map every 2 seconds; not when the dot's middle is behind the top row.
 const folNoise=f=>f.s!==null&&f.s>=GO_SPEED?0:Math.min(40,2.5*f.acc/(40075016.7*Math.cos(f.lat*Math.PI/180)/(512*2**map.getZoom())));
@@ -91,7 +91,7 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
   if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y),d=Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y);
-  if(d<=far||now-FOLT<LV_STILL&&d<=folNoise(f)&&q.y>=$('toprow').getBoundingClientRect().bottom)return;
+  if(d<=far||now-FOLT<LV_STILL&&d<=folNoise(f)&&q.y>=topY())return;
   const m=map.getCenter(),z=map.getZoom(),l=FOLB;if(l&&l.z===z&&Math.hypot(m.lng-l.lng,m.lat-l.lat)<1e-7&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB={lng:m.lng,lat:m.lat,z,x:q.x,y:q.y};
   FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
@@ -104,7 +104,7 @@ function handPan(e){const c=map.getCenter(),z=map.getZoom(),l=VAT,o=e.originalEv
   if(!l||!VGPS||VGPS===true||!o||handZoom(o)||Math.abs(z-l.z)>1e-6)return;
   const k=111320*YD,s=512*2**z/360/k,n=(c.lat-l.lat)*k,w=(c.lng-l.lng)*k,q=Math.cos(c.lat*Math.PI/180),v=VGPS;v.e+=w*q;v.n+=n;v.x+=w*s;v.y+=n*s/q;
   if(Math.hypot(v.x,v.y)>LV_PX&&Math.hypot(v.e,v.n)>LV_FAR)VGPS=false}
-// The hunter chose another place (county list, CWD station, Zoom in here): VGPS ends when that move has come as far as handPan
+// The hunter chose another place (a search, CWD station, Zoom in here): VGPS ends when that move has come as far as handPan
 // asks (seen at its moveend, viewSave), not when it starts: cut short by a finger or Here, the map is still at the phone.
 function viewAway(){if(!VGPS)return;if(map.isMoving())map.stop();VGPS={e:0,n:0,x:0,y:0,from:map.getCenter()}}
 function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.project(c);delete VGPS.from;
@@ -115,9 +115,9 @@ function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZ
   map.on('move',()=>{meSize();goLine();meaDraw()});map.on('idle',folSay);cmpHooks()}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
-// nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
-// can be someone's position too (panned away and back).
-function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();if([FIX,HASHV&&{lat:HASHV[1],lng:HASHV[0]}].some(p=>p&&cwdKm(p.lat,p.lng,c.lat,c.lng)*1e3*YD<=LV_FAR))return;try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
+// nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV) or typed
+// numbers (FINDAT), which can be someone's position too (panned away and back).
+function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();if([FIX,HASHV&&{lat:HASHV[1],lng:HASHV[0]},FINDAT].some(p=>p&&cwdKm(p.lat,p.lng,c.lat,c.lng)*1e3*YD<=LV_FAR))return;try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
 // Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
 // way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
 function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),(GOT||Date.now())+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}

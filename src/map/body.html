@@ -1,11 +1,13 @@
 </style></head><body>
-<div class="scrim" aria-hidden="true"></div>
+<header class="hd" id="hd"><div><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 23h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
+<div class="hr"><nav aria-label="Site"><a href="../">Hours</a><a aria-current="page">Land map</a></nav>
+<button type="button" class="moon" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></div></header>
 <main class="app">
 <h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>
-<div class="toprow" id="toprow"><a class="fab back" href="../">‹ Hours</a><label class="vh" for="county">Go to a county</label><select id="county"><option value="">Go to a county…</option></select><button type="button" class="fab" id="gopill" hidden><span id="gopilt"></span></button></div>
-<div class="col up">
-  <button type="button" class="fab round" id="laybtn" aria-label="Layers and legend" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></svg><span class="lbadge" id="topobadge" aria-hidden="true" hidden>Topo</span></button>
-  <button type="button" class="fab round" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
+<div class="toprow" id="toprow">
+  <div class="find" id="find" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg><input id="findq" type="text" role="combobox" aria-label="Search for a town, county or coordinates" aria-autocomplete="list" aria-expanded="false" aria-controls="findlist" placeholder="Town, county or coordinates" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button type="button" class="x" id="findx" aria-label="Clear the search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <button type="button" id="gopill" hidden><span id="gopilt"></span></button>
+  <div class="flist" id="findbox" hidden><ul id="findlist" role="listbox" aria-label="Places found"></ul><p id="findno" role="status"></p></div>
 </div>
 <section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Wisconsin" aria-describedby="maphelp">
   <div id="map"></div>
@@ -13,16 +15,15 @@
 </section>
 <div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
 <div class="col low">
-  <button type="button" class="fab tools" id="menubtn" aria-label="Tools: measure, my spots, save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8M12.2 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0M6.2 17a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0"/></svg>Tools</button>
   <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
-  <button type="button" class="fab round" id="check" aria-pressed="false" aria-label="Check a spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg></button>
-  <button type="button" class="fab mark" id="mark" aria-label="Mark a spot" aria-haspopup="dialog" aria-controls="marksheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Mark</button>
-  <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg><svg class="cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5 15 15l-3-1.8L9 15z" fill="currentColor"/></svg>Here</button>
+  <button type="button" class="fab sty" id="stybtn" aria-label="Map style: Map" aria-haspopup="dialog" aria-controls="stysheet" aria-expanded="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use id="stypic" href="#sp-map"/></svg><span id="stylbl">Map</span></button>
+  <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg><svg class="cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5 15 15l-3-1.8L9 15z" fill="currentColor"/></svg>Here</button>
 </div>
-<div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
-<div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span> · <a href="../privacy.html">Privacy</a></p></div>
+<div class="lbot"><div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its land and hours</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot in Tools, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
+<div class="cbar open" id="cbar"><button type="button" class="inf" id="credbtn" aria-label="Map credits and notices" aria-expanded="true" aria-controls="cbar"><i aria-hidden="true">i</i></button><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span> · <a href="../privacy.html">Privacy</a></p><p class="credits notes">Not an official Wisconsin DNR tool. Not a survey; signs on the ground override this map.</p></div></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
-  <div class="shead"><div class="sph" id="sph"></div><button type="button" class="fab round" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="More about this spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <button type="button" class="grab" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="Show more"></button>
+  <div class="shead"><div class="sph" id="sph"></div><button type="button" class="x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
 </section>
 <section class="sheet tbar" id="tbar" aria-label="Map tool" hidden></section>
@@ -31,41 +32,31 @@
   <p class="goi" id="goi"></p>
 </section>
 <p class="vh" id="mksay" role="status"></p>
+<div class="bar" id="lowbar" role="group" aria-label="Map tools">
+  <button type="button" id="laybtn" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5zM2 12.5l10 5 10-5M2 17l10 5 10-5"/></svg>Layers</button>
+  <button type="button" id="mark" aria-haspopup="dialog" aria-controls="marksheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.4 7-11.5a7 7 0 0 0-14 0C5 14.6 12 21 12 21zM12 7v5M9.5 9.5h5"/></svg>Mark</button>
+  <button type="button" id="spotsbtn" aria-haspopup="dialog" aria-controls="spotsheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17l-7-5-7 5z"/></svg>My spots</button>
+  <button type="button" id="menubtn" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8M15 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M9 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5"/></svg>Tools</button>
+</div>
 <div class="backdrop" id="backdrop" hidden></div>
 <section class="sheet dlg" id="laysheet" role="dialog" aria-modal="true" aria-labelledby="layh" hidden>
-  <div class="shead"><h2 id="layh" tabindex="-1">Layers and legend</h2><button type="button" class="fab round x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="shead"><div><h2 id="layh" tabindex="-1">Layers</h2></div><button type="button" class="x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
-    <div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden><span id="stylelbl">Map style</span><span class="seg"><button type="button" class="btn" data-style="map" aria-pressed="true">Map</button><button type="button" class="btn" data-style="topo" aria-pressed="false">Topo</button><button type="button" class="btn" data-style="satellite" aria-pressed="false" hidden>Satellite</button><button type="button" class="btn" data-style="hybrid" aria-pressed="false" hidden>Hybrid</button></span></div>
+    <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
+    <p class="fine">Rules differ from place to place. Tap a spot to see what the map knows about it.</p>
+  </div>
+</section>
+<section class="sheet dlg" id="stysheet" role="dialog" aria-modal="true" aria-labelledby="styh" hidden>
+  <div class="shead"><div><h2 id="styh" tabindex="-1">Map style</h2></div><button type="button" class="x" data-close aria-label="Close map styles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <div class="sts" id="stylepick" role="group" aria-labelledby="styh" hidden><button type="button" data-style="map" aria-pressed="true"><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#sp-map"/></svg>Map</button><button type="button" data-style="topo" aria-pressed="false"><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#sp-topo"/></svg>Topo</button><button type="button" data-style="satellite" aria-pressed="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#sp-satellite"/></svg>Satellite</button><button type="button" data-style="hybrid" aria-pressed="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#sp-hybrid"/></svg>Hybrid</button></div>
     <p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>
     <p class="fine" id="stylenote" role="status" hidden></p>
     <p class="fine" id="styleoff" hidden>Topo and aerial photos are off for this browser · <a href="?styles=1">turn on</a></p>
-    <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
-    <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
-  </div>
-</section>
-<section class="sheet dlg" id="menusheet" role="dialog" aria-modal="true" aria-labelledby="menuh" hidden>
-  <div class="shead"><h2 id="menuh" tabindex="-1">Tools</h2><button type="button" class="fab round x" data-close aria-label="Close tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div class="body">
-    <div class="acts" style="margin-top:4px"><button type="button" class="btn" id="measure"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16 16 2.5 21.5 8 8 21.5zM7 11.5l2.5 2.5M10.5 8l2 2M14 4.5l2.5 2.5"/></svg> Measure</button></div>
-    <h2 id="mkh">My spots</h2>
-    <div id="mklist"></div>
-    <div class="acts"><button type="button" class="btn" id="bksave" hidden>Save a backup</button><button type="button" class="btn" id="bkopen">Open a backup</button><input type="file" id="bkfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,text/plain,application/octet-stream" hidden></div>
-    <p class="fine bknote" id="bknote" role="status"></p>
-    <div class="acts"><button type="button" class="btn" id="bkundo" hidden></button></div>
-    <p class="fine">A backup is a file with all your spots: their names, places and when you saved them. Anyone who has the file can see them. You can also open a GPX file from another hunting map.</p>
-    <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="livehrs" hidden>Hours here</button> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
-    <h2>Save offline and map info</h2>
-    <div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
-    <p class="fine" id="satsave" hidden>Saving a county includes its aerial photos. Saved photos are less sharp up close than with a signal.</p>
-    <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
-    <div id="saved"></div>
-    <p class="fine" id="covm"></p>
-    <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot or a backup you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
   </div>
 </section>
 <section class="sheet dlg" id="marksheet" role="dialog" aria-modal="true" aria-labelledby="markh" hidden>
-  <div class="shead"><h2 id="markh" tabindex="-1">Mark a spot</h2><button type="button" class="fab round x" data-close aria-label="Close without marking"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="shead"><div><h2 id="markh" tabindex="-1">Mark a spot</h2></div><button type="button" class="x" data-close aria-label="Close without marking"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body" id="markbody">
     <p class="mksub" id="marksub"></p>
     <div class="seg two" id="markseg" role="group" aria-label="Where to mark" style="margin-top:8px"><button type="button" class="btn" data-at="here" aria-pressed="true">Where I am</button><button type="button" class="btn" data-at="cross" aria-pressed="false">Cross-hair</button></div>
@@ -74,24 +65,60 @@
     <div class="kinds" id="markkinds" role="group" aria-label="What it is"></div>
   </div>
 </section>
-<section class="sheet dlg" id="namesheet" role="dialog" aria-modal="true" aria-labelledby="nameh" hidden>
-  <div class="shead"><h2 id="nameh" tabindex="-1">Name this spot</h2><button type="button" class="fab round x" data-close aria-label="Close without renaming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<section class="sheet dlg" id="spotsheet" role="dialog" aria-modal="true" aria-labelledby="mkh" hidden>
+  <div class="shead"><div><h2 id="mkh" tabindex="-1">My spots</h2></div><button type="button" class="x" data-close aria-label="Close my spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
-    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you send the spot or a backup.</label>
+    <div id="mklist"></div>
+    <div class="acts"><button type="button" class="btn" id="bksave" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Save a backup</button><button type="button" class="btn" id="bkopen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h6l2 3h10v11H3z"/></svg>Open a backup</button><input type="file" id="bkfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,text/plain,application/octet-stream" hidden></div>
+    <p class="fine bknote" id="bknote" role="status"></p>
+    <div class="acts"><button type="button" class="btn" id="bkundo" hidden></button></div>
+    <p class="fine">A backup file holds all your spots. Anyone with the file can see them. You can also open a GPX file from another hunting map.</p>
+  </div>
+</section>
+<section class="sheet dlg" id="menusheet" role="dialog" aria-modal="true" aria-labelledby="menuh" hidden>
+  <div class="shead"><div><h2 id="menuh" tabindex="-1">Tools</h2></div><button type="button" class="x" data-close aria-label="Close tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <div id="livebox" hidden><p><b>Your location is on.</b></p><p class="fine" id="livelbl"></p><div class="acts"><button type="button" class="btn" id="livehrs" hidden>Hours here</button><button type="button" class="btn" id="liveend">Turn off</button></div></div>
+    <button type="button" class="rw" id="measure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></svg><span>Measure<small>A distance, or a ring around a spot</small></span></button>
+    <button type="button" class="rw" id="check" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Check a spot<small>Aim with a cross-hair</small></span></button>
+    <h2 class="gp">Save offline and map info</h2>
+    <div class="rwi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><button type="button" class="rw" id="save" hidden>Save this county offline</button></div>
+    <div class="rwi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><button type="button" class="rw" id="savesec" hidden>Save owner names here</button></div>
+    <p class="fine" id="satsave" hidden>Saved photos are less sharp up close than with a signal.</p>
+    <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
+    <div id="saved"></div>
+    <details class="about" id="about"><summary class="rw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1"/></svg><span>About this map<small>Data dates, sources and notices</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <p class="fine" id="covm"></p>
+    <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
+    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+    </details>
+    <p class="fine end">Not an official Wisconsin DNR tool. Not a survey. Signs on the ground override this map.</p>
+  </div>
+</section>
+<section class="sheet dlg" id="namesheet" role="dialog" aria-modal="true" aria-labelledby="nameh" hidden>
+  <div class="shead"><div><h2 id="nameh" tabindex="-1">Name this spot</h2></div><button type="button" class="x" data-close aria-label="Close without renaming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you share the spot or a backup.</label>
     <input class="namein" id="namein" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <p class="mkacc weak" id="nameerr" role="alert"></p>
     <div class="acts"><button type="button" class="btn go" id="namesave">Save name</button></div>
   </div>
 </section>
 <section class="sheet dlg" id="sendsheet" role="dialog" aria-modal="true" aria-labelledby="sendh" hidden>
-  <div class="shead"><h2 id="sendh" tabindex="-1">Send this spot</h2><button type="button" class="fab round x" data-close aria-label="Close without sending"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="shead"><div><h2 id="sendh" tabindex="-1">Share this spot</h2></div><button type="button" class="x" data-close aria-label="Close without sharing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
     <p class="mkacc" id="sendnote"></p>
     <p class="sendtxt" id="sendtxt"></p>
-    <div class="acts"><button type="button" class="btn go" id="sendgo">Send</button></div>
+    <div class="acts"><button type="button" class="btn go" id="sendgo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>Share</button></div>
   </div>
 </section>
 </main>
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs>
+<symbol id="sp-map" viewBox="0 0 64 64"><path fill="var(--p1)" d="M0 0h64v64H0z"/><path fill="var(--p2)" d="M0 8 22 0h26l-4 22-18 10L0 28zM40 40l24-8v32H36z"/><path fill="none" stroke="var(--p3)" stroke-width="4" d="M-2 44c12-6 18 4 28 0S40 26 66 24"/><path fill="none" stroke="var(--p4)" stroke-width="2.5" d="M20-2v68M-2 34h68M48-2l-6 68"/></symbol>
+<symbol id="sp-topo" viewBox="0 0 64 64"><path fill="var(--p1)" d="M0 0h64v64H0z"/><path fill="var(--p2)" d="M0 8 22 0h26l-4 22-18 10L0 28z"/><path fill="var(--p5)" opacity=".35" d="M30 14c14-6 28 4 26 18S40 54 30 48c8-4 14-10 12-18S38 18 30 14z"/><path fill="none" stroke="var(--p5)" stroke-width="1.4" d="M34 26c6-3 13 0 13 7s-7 12-13 9-6-13 0-16zM31 18c12-5 25 3 24 16S42 54 30 49 18 24 31 18zM27 9C44 1 64 12 63 32S44 64 26 58 8 18 27 9zM0 40c6 2 8 14 16 26M0 22C4 12 12 6 16-2"/></symbol>
+<symbol id="sp-satellite" viewBox="0 0 64 64"><path fill="var(--s1)" d="M0 0h64v64H0z"/><path fill="var(--s2)" d="M0 34h22v30H0zM44 0h20v20H44z"/><path fill="var(--s3)" d="M24 44h18v20H24zM44 22h20v14H44z"/><path fill="var(--s4)" d="M6 6c8-6 20-2 22 6s-6 14-14 12S-2 12 6 6z"/><path fill="none" stroke="var(--s5)" stroke-width="1.5" d="M43-2v68M-2 38h45"/></symbol>
+<symbol id="sp-hybrid" viewBox="0 0 64 64"><use href="#sp-satellite"/><path fill="none" stroke="var(--s6)" stroke-width="3" d="M43-2v68M-2 38h45"/><path fill="none" stroke="var(--s7)" stroke-width="2" stroke-dasharray="4 2" d="M8 46h26v26H8zM50 6h22v22H50z"/></symbol>
+</defs></svg>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
 <script>
