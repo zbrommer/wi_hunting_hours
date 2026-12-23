@@ -133,14 +133,16 @@ PARCEL_ZOOMS = (10, 15)
 # mbC2t: a parcel or ownership shape is in the tiles of these zooms only from this many hectares of true area; from
 # FULL_Z on every one is. A 512 px tile shows 56 m a pixel at z10 and 28 m at z11 (43 N), so a shape under about 3.6 px
 # square was a grey smear nobody could read or tap, and a Milwaukee z10 tile held 3.6 MB of them (parcel + own, Dec 23).
-# An open MFL parcel stays at any size: its access rule is read from the parcel. Label points (ownpt) start at FULL_Z
-# (the page reads them from map zoom 12.5). By area only, so nothing here follows a name or the removal list. The land
-# map page must say "Zoom in closer", not "No parcel here", where a tap below FULL_Z meets no parcel.
+# MW1: at z12 the same goes for a quarter hectare (14 m a pixel): city house lots were 70% of its bytes (Milwaukee 1 MB a tile).
+# An open MFL parcel stays at any size: its access rule is read from the parcel. Label points (ownpt) start at PT_Z
+# (the page reads them from map zoom 12.5). By area and place only, so nothing here follows a name or the removal list.
+# The land map page must say "Zoom in closer", not "No parcel here", where a tap below FULL_Z (its LOTZ) meets no parcel.
 # How: one filtered input and one tippecanoe run per zoom, tile-joined (zoom_runs), not a per-feature minzoom (above)
 # and not --drop-*-as-needed, which thins only dense tiles, so what a tap finds would vary by tile.
-LOW_KEEP = ((10, 4.0), (11, 1.0))   # (tile zoom, least hectares)
+LOW_KEEP = ((10, 4.0), (11, 1.0), (12, 0.25))   # (tile zoom, least hectares)
 FULL_Z = LOW_KEEP[-1][0] + 1
-LOW_TILE_MAX = 350_000   # bytes: a county's largest z10 / z11 tile, parcel + own together, stays under this (warned)
+PT_Z = 12   # the own file's label points start here, whatever LOW_KEEP says
+LOW_TILE_MAX = 350_000   # bytes: a county's largest z10 to z12 tile, parcel + own together, stays under this (warned)
 # Land layers merged by property before tiling (QA M6/M10): the DNR, county forest and BCPL layers come as 40-acre pieces
 # (Black River State Forest = 2,028), which drew a grid and made the tap highlight a grid too. Pieces are merged only when
 # EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
@@ -2505,8 +2507,15 @@ def low_keep(area, cls, ha, near=False):
 # ~100 m simplified): the page takes a parcel under the tap as proof that the spot is in Wisconsin.
 # By class or ID, anywhere (low_own): the lots with a warning of their own on the page: federal and tribal ones (the tribal
 # card needs the parcel; an exempt one only in Menominee) and closed MFL.
-LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15}   # metres
+# "mflopen" (MW1): the tax roll's open MFL parcels (open_near), which stay at any size: without a house lot lying on one, that parcel
+# answered the tap ("Likely open MFL land").
+LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15, "mflopen": 15}   # metres
 LOW_CLS = ("fed", "tribal", "mfl-closed")
+# MW1, at z12 only: every small lot on or within 15 m of a publicly owned tax parcel (PUBLIC_MERGE) stays too, itself
+# included. Tax parcels overlap: with a house lot left out, the county's parcel under it answered the tap ("County-owned
+# land"). And the ownership file keeps the small shapes near either, so the line between public land and a house lot is
+# always drawn (own_tiles).
+LOW_TAX_M = {"tax": 15}   # metres
 LOW_ROUND_M, LOW_CELL_M = 15, 200
 
 
@@ -2529,17 +2538,18 @@ def low_own(pid, cls):
         cls == "exempt" and str(pid or "").strip()[:3] == "078")   # Menominee County is the reservation (TRIBAL_WHOLE)
 
 
-def fill_near(layers, county=()):
+def fill_near(layers, county=(), metres_of=None):
     """mbC2t: near(polys, road): is a parcel (polygon coordinates; road: a road or water placeholder) in, over or near (LOW_NEAR) public land, or past
-    every county outline? layers: {layer: GeoJSON lines file}. county: the outline rings of the county and its neighbors."""
-    polys = []   # (metres, or None: a DNR easement or lease, rings)
-    for name in LOW_NEAR:
+    every county outline? layers: {layer: GeoJSON lines file}. county: the outline rings of the county and its neighbors.
+    metres_of: other layers and distances than LOW_NEAR (tax_near)."""
+    polys, dist = [], metres_of or LOW_NEAR   # (metres, or None: a DNR easement or lease, rings)
+    for name in dist:
         src = layers.get(name)
         if src and src.stat().st_size:
             with open(src, encoding="utf-8") as lines:
                 for line in lines:
                     ft = json.loads(line) if line.strip() else {}
-                    g, far = ft.get("geometry") or {}, LOW_NEAR[name] if name != "dnr" or dnr_owned(ft.get("properties")) else None
+                    g, far = ft.get("geometry") or {}, dist[name] if name != "dnr" or dnr_owned(ft.get("properties")) else None
                     pts = g.get("coordinates") or []
                     polys += [(far, q) for q in ([[[pts, pts]]] if g.get("type") == "Point" else [[[q, q]] for q in pts]
                                                  if g.get("type") == "MultiPoint" else polygons(g))]   # a point: a "shape" of one spot
@@ -2547,7 +2557,7 @@ def fill_near(layers, county=()):
     county = [ring for ring in county if ring]
     first = polys[0][1][0][0] if polys else county[0][0] if county else (0, 44.5)
     kx, ky = 111320 * math.cos(math.radians(first[1])), 110574
-    r, big = max(LOW_NEAR.values()), LOW_CELL_M * 10
+    r, big = max(dist.values()), LOW_CELL_M * 10
     metres = lambda rings: [[(p[0] * kx, p[1] * ky) for p in ring] for ring in rings]
 
     def add_edges(ring, to, far=0):   # cell -> the edges whose box meets it
@@ -2609,11 +2619,32 @@ def fill_near(layers, county=()):
     return near
 
 
-def zoom_runs(src, work, tag, near=None):
+def cls_parcels(parcel, f, classes):
+    """The lines of a county's parcel input whose tax-roll class is one of these, copied to f."""
+    with open(parcel, encoding="utf-8") as lines, open(f, "w", encoding="utf-8") as out:
+        for line in lines:
+            line = line.strip().lstrip("\x1e")
+            if line and (json.loads(line).get("properties") or {}).get("cls") in classes:
+                out.write(line + "\n")
+    return f
+
+
+def open_near(layers, parcel, work, county=()):
+    """fill_near with the open MFL parcels of the county's parcel input beside the DNR's layers (LOW_NEAR "mflopen")."""
+    return fill_near({**layers, "mflopen": cls_parcels(parcel, work / "parcel-mflopen.geojson", ("mfl-open",))}, county)
+
+
+def tax_near(parcel, work):
+    """MW1: fill_near's test against the publicly owned tax parcels of a county's parcel input (LOW_TAX_M)."""
+    return fill_near({"tax": cls_parcels(parcel, work / "parcel-public.geojson", PUBLIC_MERGE)}, metres_of=LOW_TAX_M)
+
+
+def zoom_runs(src, work, tag, near=None, near12=None):
     """mbC2t: the tippecanoe runs of a parcel or ownership input (GeoJSON lines): [(first zoom, last zoom, input file)],
     one per LOW_KEEP zoom with its own filtered copy of src (whole lines, nothing added; a zoom that keeps no shape has
     no run), then FULL_Z to the top zoom with src itself. The shape's area is its own geometry's, in true metres. near:
-    fill_near's test, for the parcels; the ownership shapes go by area alone."""
+    fill_near's test, for the parcels; near12 (MW1): a small shape it finds stays at the last of these zooms, z12. The
+    ownership shapes go by area and near12."""
     files, small = [], dict.fromkeys((z for z, _ in LOW_KEEP), 0)
     try:
         for z, ha in LOW_KEEP:
@@ -2630,16 +2661,18 @@ def zoom_runs(src, work, tag, near=None):
                 area, by = area_m2(polys), False
                 if near and not all(low_keep(area, cls, x[3]) for x in files):
                     by = low_own(pr.get("pid"), cls) or near(polys, ph_kind(pr.get("pid")) in ("row", "water"))
+                at12 = by or bool(near12) and not low_keep(area, cls, files[-1][3]) and near12(polys)
                 for x in files:
-                    if low_keep(area, cls, x[3], by):
+                    if low_keep(area, cls, x[3], at12 if x is files[-1] else by):
                         x[0].write(line + "\n")
                         x[4] += 1
                         small[x[2]] += not low_keep(area, cls, x[3])
     finally:
         for x in files:
             x[0].close()
-    if near:   # from the raw roll and the DNR's shapes only, so it says nothing about removals
-        print("parcel tiles: small lots kept in or by public land, with a warning of their own or at the state's edge: "
+    if near:   # the parcels: from the raw roll and the DNR's shapes only, so it says nothing about removals. Never for the
+        # ownership shapes: in a merged file their number follows the removal list (S92)
+        print("parcel tiles: small lots kept in or by public land or open MFL, with a warning of their own or at the state's edge: "
               + ", ".join(f"z{z} {n}" for z, n in small.items()))
     return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
 
@@ -2647,21 +2680,22 @@ def zoom_runs(src, work, tag, near=None):
 OWN_TILE_NAME = ("-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12")
 
 
-def own_tile_cmd(dst, src, pts, keep, z0=FULL_Z, z1=PARCEL_ZOOMS[1]):
+def own_tile_cmd(dst, src, pts, keep, z0=PT_Z, z1=PARCEL_ZOOMS[1]):
     """Pure: one tippecanoe call for the own file (own_tiles joins them). Keeps only OWN_TILE_KEYS, writes no tilestats,
-    -r1 keeps every label point at every zoom of the run (so the FULL_Z tiles hold every point: verify_own_tiles reads
-    them). The ownpt layer only in a run that starts at FULL_Z, and only when there is a point (a county without public
+    -r1 keeps every label point at every zoom of the run (so the PT_Z tiles hold every point: verify_own_tiles reads
+    them). The ownpt layer only in the runs from PT_Z, and only when there is a point (a county without public
     land has none since S126A)."""
     return (["tippecanoe", "-o", str(dst), *keep, "--no-tile-stats", *[x for k in OWN_TILE_KEYS for x in ("-y", k)],
              f"-Z{z0}", f"-z{z1}", *OWN_TILE_NAME,
-             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if z0 >= FULL_Z and pts.stat().st_size else []))
+             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if z0 >= PT_Z and pts.stat().st_size else []))
 
 
-def own_tiles(dst, src, pts, keep, work):
+def own_tiles(dst, src, pts, keep, work, near12=None):
     """Tiles the own file (mbC2t): zoom_runs' tippecanoe runs, then one tile-join into dst, without tilestats (which
-    tile-join would add back: C3). Returns the runs' .mbtiles (their sizes are logged)."""
+    tile-join would add back: C3). near12 (MW1): the small shapes that stay at z12, by place alone. Returns the runs'
+    .mbtiles (their sizes are logged)."""
     parts = []
-    for z0, z1, f in zoom_runs(src, work, "own"):
+    for z0, z1, f in zoom_runs(src, work, "own", near12=near12):
         parts.append(work / f"own-z{z0}.mbtiles")
         run(own_tile_cmd(parts[-1], f, pts, keep, z0, z1))
     run(["tile-join", "-o", str(dst), "--force", "--quiet", "--no-tile-size-limit", "--no-tile-stats", *OWN_TILE_NAME,
@@ -2706,7 +2740,7 @@ def verify_own_tiles(path, deep=False):
     """S126A (C3, C4): the check on a built own-<fips>.pmtiles ITSELF, before it is tiled into a fragment, before the
     assemble job moves it into the map data and stamps ownv, and before a restore keeps a deployed copy. The PMTiles
     metadata lists only the layers own (fields exactly {o}) and ownpt (fields within {c, f, g, d, b}) and has no
-    tilestats; and the tiles themselves carry no other layer or property key: every tile up to FULL_Z, where the label
+    tilestats; and the tiles themselves carry no other layer or property key: every tile up to PT_Z, where the label
     points start (mbC2t; with -r1 its tiles hold every one; a listed ownpt layer not met by then is refused), or with
     deep=True every tile of the file (the county job). So a file with
     a parcel ID p on a point (one built before the cut, or by a wrong keep list) never passes, whatever a manifest says
@@ -2726,7 +2760,7 @@ def verify_own_tiles(path, deep=False):
         raw = gzip.decompress(raw) if head[97] == 2 else raw
         meta = json.loads(raw.decode("utf-8"))
         seen, n = {}, 0
-        for _, tile in pm_each(path, None if deep else pm_tileid(max(head[100], FULL_Z) + 1, 0, 0)):
+        for _, tile in pm_each(path, None if deep else pm_tileid(max(head[100], PT_Z) + 1, 0, 0)):
             n += 1
             for name, keys in mvt_layer_keys(tile).items():
                 seen.setdefault(name, set()).update(keys)
@@ -6756,7 +6790,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_parts = work / "land.mbtiles", []
     outlines = county_rings(cfg["name"]) + [ring for rs in neighbor_rings(cfg["name"]) for ring in rs]
-    for z0, z1, f in zoom_runs(parcel, work, "parcel", fill_near(layers, outlines)):   # mbC2t: z10 / z11 without lots too small to see
+    near, by_tax = open_near(layers, parcel, work, outlines), tax_near(parcel, work)
+    for z0, z1, f in zoom_runs(parcel, work, "parcel", near, by_tax):   # mbC2t, MW1: z10 to z12 without lots too small to see
         parcel_parts.append(work / f"parcel-z{z0}.mbtiles")
         run(["tippecanoe", "-o", str(parcel_parts[-1]), *keep, f"-Z{z0}", f"-z{z1}", "-L", f"parcel:{f}"])
     parts, parcel_mb = list(parcel_parts), parcel_parts[-1]   # the last run has every parcel (the check tile is in it)
@@ -6846,7 +6881,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             ok = own_selftest(work, keep)
             if ok is not True:
                 raise Fail(f"the ownership self-test didn't pass: {ok}")
-            own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)
+            own_parts = own_tiles(own_mb, own_src, own_pt, keep, work, lambda polys: near(polys) or by_tax(polys))
             verify_own_tiles(own_mb, deep=True)
             r["own"], r["ownm"] = own_mb, 1 if own_mode else 0
             # mbC2t: the tile sizes, for the assemble job's log (print_lines: a line here would follow the removal list)
