@@ -4091,11 +4091,13 @@ JACKSON_PARK = {
 }
 # Eau Claire, Juneau, Marinette, Oneida and Wood (LA6): each county's own rule closes these parks, and the DNR's county forest
 # layer draws most of them as open forest. The lines are the counties' own park shapes (GIS layers, georeferenced PDFs), within
-# about 1 m of the tax parcel lines nearly everywhere, simplified to 1-3 m and moved 5 m outward (8 to 10 m where the county's
-# map is a PDF or its line is off the parcels). Perch Lake is a picture, placed on the parcel corner, road and shore it shows.
+# about 1 m of the tax parcel lines nearly everywhere, simplified to 1-3 m and moved 5 m outward (8 to 10 m where the
+# county's map is a PDF). Perch Lake is a picture, placed on the parcel corner, road and shore it shows.
 # Dexter's PDF has no coordinates: placed by its roads (median 3.4 m); its lake lies inside the county's park shape. The land
 # north of the bend in Park Rd is the part the ordinance leaves open. Two are closed in part and the county doesn't draw which
 # part (Big Falls, Wilderness), so their text says so and the page reads "restricted". Camp Bird: permit only, no weapons.
+# Those three have no margin outward: a neighbour's land must not read "restricted" when it is private
+# (Big Falls' north edge is moved about 20 m south to the tax parcel line for the same reason).
 # `map_date`: Eau Claire the code's date, Juneau the day its live layer was read, a map dated by month or year the first day.
 EAU_CLAIRE_PARK = {
     "rest": "No hunting or trapping (Eau Claire County Code 16.30.210)",
@@ -4243,9 +4245,9 @@ HAND_CLOSED = {"053": [{
     "rest": "Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area "
             "(Eau Claire County Code 16.30.210)",
     "ring": [
-            (-91.28972, 44.82300), (-91.29615, 44.82324), (-91.29616, 44.82215), (-91.30092, 44.82232),
-            (-91.30134, 44.81488), (-91.29517, 44.81467), (-91.29515, 44.81597), (-91.29330, 44.81592),
-            (-91.29323, 44.81947), (-91.28979, 44.81936), (-91.28972, 44.82300),
+            (-91.28985, 44.82271), (-91.29602, 44.82291), (-91.29604, 44.82205), (-91.30080, 44.82223),
+            (-91.30121, 44.81497), (-91.29530, 44.81477), (-91.29528, 44.81607), (-91.29342, 44.81601),
+            (-91.29336, 44.81956), (-91.28991, 44.81945), (-91.28985, 44.82271),
     ],
 }], "057": [{
     "name": "Castle Rock County Park", **JUNEAU_PARK,
@@ -4273,17 +4275,18 @@ HAND_CLOSED = {"053": [{
     "name": "Wilderness County Park", **JUNEAU_PARK,
     "rest": "Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)",
     "ring": [
-            (-89.98532, 44.15531), (-89.98541, 44.15798), (-89.98543, 44.16255), (-89.97608, 44.16256),
-            (-89.97568, 44.16191), (-89.97522, 44.16139), (-89.97514, 44.16123), (-89.97506, 44.16088),
-            (-89.97499, 44.15993), (-89.97466, 44.15916), (-89.97464, 44.15896), (-89.97471, 44.15880),
-            (-89.97493, 44.15859), (-89.97531, 44.15834), (-89.97569, 44.15819), (-89.97698, 44.15753),
-            (-89.97782, 44.15694), (-89.97818, 44.15659), (-89.97847, 44.15623), (-89.97869, 44.15583),
-            (-89.97899, 44.15555), (-89.97946, 44.15520), (-89.97991, 44.15503), (-89.98014, 44.15498),
-            (-89.98202, 44.15375), (-89.98249, 44.15358), (-89.98321, 44.15310), (-89.98359, 44.15295),
-            (-89.98404, 44.15270), (-89.98446, 44.15242), (-89.98479, 44.15213), (-89.98514, 44.15179),
-            (-89.98537, 44.15150), (-89.98577, 44.15076), (-89.98592, 44.15021), (-89.98594, 44.14944),
-            (-89.98591, 44.14900), (-89.98572, 44.14802), (-89.99546, 44.14799), (-89.99537, 44.15531),
-            (-89.98532, 44.15531),
+            (-89.98525, 44.15527), (-89.98535, 44.15798), (-89.98537, 44.16251), (-89.97612, 44.16251),
+            (-89.97574, 44.16189), (-89.97550, 44.16160), (-89.97528, 44.16137), (-89.97520, 44.16122),
+            (-89.97512, 44.16088), (-89.97509, 44.16021), (-89.97505, 44.15992), (-89.97472, 44.15915),
+            (-89.97470, 44.15896), (-89.97476, 44.15882), (-89.97498, 44.15862), (-89.97535, 44.15838),
+            (-89.97572, 44.15822), (-89.97635, 44.15789), (-89.97702, 44.15756), (-89.97787, 44.15697),
+            (-89.97824, 44.15661), (-89.97852, 44.15625), (-89.97874, 44.15586), (-89.97903, 44.15557),
+            (-89.97950, 44.15524), (-89.97993, 44.15507), (-89.98018, 44.15502), (-89.98205, 44.15379),
+            (-89.98252, 44.15362), (-89.98310, 44.15325), (-89.98325, 44.15313), (-89.98362, 44.15299),
+            (-89.98408, 44.15274), (-89.98451, 44.15245), (-89.98484, 44.15216), (-89.98520, 44.15181),
+            (-89.98542, 44.15152), (-89.98583, 44.15078), (-89.98599, 44.15022), (-89.98600, 44.14944),
+            (-89.98597, 44.14899), (-89.98579, 44.14806), (-89.99540, 44.14804), (-89.99531, 44.15526),
+            (-89.98525, 44.15527),
     ],
 }], "075": [{
     "name": "Veterans Memorial County Park", **MARINETTE_PARK,
@@ -4395,8 +4398,8 @@ HAND_CLOSED = {"053": [{
     "name": "Camp Bird Youth Center", **MARINETTE_PARK,
     "rest": "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)",
     "ring": [
-            (-88.26738, 45.27368), (-88.25717, 45.27343), (-88.25719, 45.27223), (-88.25712, 45.27150),
-            (-88.25706, 45.27134), (-88.25713, 45.26239), (-88.26765, 45.26259), (-88.26738, 45.27368),
+            (-88.26732, 45.27363), (-88.25723, 45.27339), (-88.25726, 45.27223), (-88.25718, 45.27149),
+            (-88.25712, 45.27134), (-88.25719, 45.26243), (-88.26758, 45.26264), (-88.26732, 45.27363),
     ],
 }], "085": [{
     "name": "Almon County Park", **ONEIDA_PARK,
