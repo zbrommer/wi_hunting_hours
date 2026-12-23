@@ -13,6 +13,7 @@ Read this when you change the land map page's source in `src/map/`: map loading,
 | `load.js` | hours data placeholders, manifest, range reads and tiles, saved copies, Save and Remove |
 | `style.js` | colors, layer list, CWD stations, county and tribal shapes, the map style (`style()`) |
 | `hours.js` | `show()`: the tapped spot, its hours, the live line |
+| `wind.js` | the wind at the spot: the statewide file, its one kept copy, the line, the hours, the map arrow |
 | `names.js` | owner names API, saved owner names, owner labels, the owner block and removal link, the tribal card |
 | `land.js` | land answers: the DNR, county forest, federal, MFL and closed-area cards, `landHtml()`, `landAt()` |
 | `controls.js` | zoom hint, Check a spot, Here's first position, layer switches, night mode |
@@ -147,6 +148,23 @@ Second of the field tools (spec as above; design read: private `store/company/ar
 - **Nothing is stored**: the position, course and running Go are in memory; after a reload all of it is off.
 
 Checks: `check_ft2` (`docs/checks.md`).
+
+## Tap panel: wind at the spot (card WX1)
+
+`src/map/wind.js`. Under the spot's hours: "Now: Wind from the NW, 9 mph, gusts 16", an arrow, "Arrow shows where your scent goes." and the forecast's age. A tap opens each hour from one hour before opening to one hour after closing, for today, tomorrow and the day after, in the spot's zone and the chosen hunt. An arrow also stands on the map at the spot.
+
+- **From and to.** The file, and every word, say where the wind comes **from**. Every arrow points where it is **going** (`wxTo`, from + 180), so where scent goes. Showing it backwards is the worst mistake this feature can make: `check_wx1` holds words and arrows to 16 real airport reports.
+- **Nothing about the spot leaves the phone.** One file for the whole state, `/map/wx/wi.bin`, made every 3 hours by a job in AWS (`wind.yaml` in `wi-hours-removals`; layout in its `wind/FORMAT.md`). Every phone asks for the same address with no `?`, header or body. The phone reads the four grid points around the spot itself. No tap is counted.
+- **When it is asked for:** only once a spot is open, never at page start; when the kept copy is over 3 hours old; at most every 5 minutes; again when the signal comes back. The request bypasses the browser's cache, and `sw.js` passes it through.
+- **One kept copy**, in its own IndexedDB `wiWind` (key `cur`), replaced only after the new file was read back whole (`new`). localStorage `wiWindEnd` holds the time it runs out, so the next open of the page deletes an old copy without opening a spot (`windSweep`); it is 0 while a deletion is still owed, and such a copy is never shown. A damaged, older or missing file never replaces it.
+- **Age** counts from when the forecast was made, never from the download: up to 12 hours "Forecast from 2 AM today"; to 24 hours "Forecast is 15 hours old. Open the map with signal to update."; then "Old forecast, from Friday 2 AM.", with the hour in place of "Now", no orange edge and a faded map arrow; past its last hour (at most 72) "No current forecast. Open the map with signal to get one." and the copy is deleted. An hour the file doesn't have is never shown and never called "Now". A forecast from the future means the phone's clock is wrong: it says so and shows no wind.
+- **Under 5 mph:** a hollow circle, "Light wind. Direction can't be trusted.", and no direction anywhere.
+- **Off:** the job can publish an "off" file. The page then deletes its copy and hides wind.
+- **Hidden, never broken:** with no file and no copy there is no line at all, except that a copy which ran out before this open is said ("No current forecast…") once a newer file couldn't be had. Only a browser that says it has no signal gets "No current forecast…". An error in here hides the wind and leaves the hours alone.
+- **iPhone app:** it reads the file from the live site. Until `site.yaml`'s `/map/wx/*` rule is in (wi-hours-removals PR 20), that download works only some of the time; when it fails, wind is hidden or shows the kept copy.
+- **Layout:** `windLine()` puts the line above the buttons, or under them on a phone 740 px high or less, where the peek is already full. The hours always go under the buttons.
+- Not built: a drawn downwind area and winds saved for a stand. The first waits for a patent search, and its common name is a registered trademark, so the page never uses it.
+- To see it on a local server, put an unpacked copy in `dist/map/wx/` (gitignored): `curl -s --compressed https://wishootinghours.com/map/wx/wi.bin -o dist/map/wx/wi.bin`.
 
 ## Tap panel: hit layers and coverage
 

@@ -5,3 +5,4 @@ data/api-contract-names-v1.json -text
 data/api-contract-names-v1-tap-header.json -text
 data/api-contract-names-v1-points.json -text
 tools/fixtures/ios-1.1.4-map-labels.js -text
+tools/fixtures/wind/*.bin -text
