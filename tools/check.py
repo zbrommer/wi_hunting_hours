@@ -3798,6 +3798,7 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'Hunting prohibited without permission'},'restricted',GEN],[{entry:'Y',rest:'Hunting prohibited near buildings'},'restricted',GEN],
   [{entry:'Y',rest:'No hunting Nov 1-30'},'restricted',TL],[{entry:'Y',rest:'No hunting effective Sept 1 through Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting through Nov 30'},'restricted',TL],
+  [{rest:'No hunting or trapping (Jackson County Forestry & Parks map)'},'no','No hunting here. Closed to hunting.'],   // LA4, HAND_CLOSED
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
   [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],
   // PR 31 review 4: access limits for vehicles / boats / a structure aren't no-entry bans; abbreviations don't split a
@@ -28284,6 +28285,51 @@ def check_pl4g():
 
 
 timed(check_pl4g)
+
+
+def check_la4():
+    """LA4: closed areas listed by hand (HAND_CLOSED, docs/map-data.md): a source, date and link for each, a sound shape
+    inside its county, joined to the closed layer without touching the cached copy. The page test above reads the text."""
+    m, me = map_data, (ROOT / "tools" / "check.py").read_text(encoding="utf-8")
+    cos = {c["fips"]: c for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))["counties"]}
+    for fips, areas in m.HAND_CLOSED.items():
+        rings = m.county_rings(cos[fips]["name"])
+        for h in areas:
+            r = h["ring"]
+            cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            e = list(zip(r, r[1:]))
+            hit = any(cross(*e[i], e[j][0]) * cross(*e[i], e[j][1]) < 0 and cross(*e[j], e[i][0]) * cross(*e[j], e[i][1]) < 0
+                      for i in range(len(e)) for j in range(i + 2, len(e)))
+            check(set(h) == {"name", "rest", "page", "source", "map_date", "checked", "ring"} and len(r) > 3 and r[0] == r[-1]
+                  and not hit and all(m._in_rings(x, y, rings) for x, y in r) and f"rest:'{h['rest']}'" in me
+                  and h["page"].startswith("https://") and h["source"].startswith("https://")
+                  and all(re.fullmatch(r"20\d\d-\d\d-\d\d", h[k]) for k in ("map_date", "checked")),
+                  f"LA4: {h['name']}: needs a source, link and dates, a closed shape that doesn't cross itself inside its county, "
+                  "and its text in the page test")
+    w = m.HAND_CLOSED["053"][0]["ring"]
+    # Inside: both lakes, the north-west corner by Brockway Rd. Outside: across Brockway Rd, the two DNR grant squares, the
+    # trails east of the lake.
+    check(all(m._in_rings(x, y, [w]) for y, x in ((44.2885, -90.7220), (44.3050, -90.7145), (44.3010, -90.7405)))
+          and not any(m._in_rings(x, y, [w]) for y, x in ((44.2900, -90.7440), (44.26725, -90.74458), (44.30735, -90.73840), (44.2850, -90.7060)))
+          and 600 < m.area_m2([[[list(p) for p in w]]]) / 1e4 < 650, "LA4: the Wazee Lake area is the county's (624 ha, both lakes in)")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        old = tmp / "closed.geojson"
+        old.write_text('{"a":1}\n', encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            f = m.with_hand_closed({"closed": old, "dnr": old}, "053", tmp)
+            ln = f["closed"].read_text(encoding="utf-8").splitlines()
+            none = m.with_hand_closed({}, "053", tmp)["closed"].read_text(encoding="utf-8")
+        check(ln[0] == '{"a":1}' and len(ln) == 2 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
+                  ("name", "name"), ("rest", "rest"), ("url", "page"))} and old.read_text(encoding="utf-8") == '{"a":1}\n'
+              and f["dnr"] == old and none.count("\n") == 1 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
+              and "    layers = with_hand_closed(layers, fips, work)\n" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+              "LA4: the hand-listed area joins the county's closed layer, the cached copy stays as it was, other counties are unchanged")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+timed(check_la4)
 
 
 def pl4g_mutants(todo):   # DX40: PL4G_MUTANTS in two halves, which run side by side

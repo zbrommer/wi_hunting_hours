@@ -58,10 +58,11 @@ h1,h2,h3{font:700 22px/1.2 var(--cond)}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 .nt{font-size:15px;line-height:1.45;color:var(--mute)}
-/* Header: 56 px on a phone, 64 on a computer, the name on one line. It wraps rather than run off the screen with large text. */
+/* Header: 56 px on a phone, 64 on a computer, the name on one line. With a wide stand-in font the name gives way, never a link; with large text the header wraps. */
 .hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
-.logo{display:flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
-.hd nav{display:flex}
+.logo{flex:1 1 80px;display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
+.logo span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.hr{display:flex;flex-wrap:wrap;align-items:center}.hd nav{flex:none;display:flex}
 .hd nav a{display:flex;align-items:center;min-height:56px;padding:0 10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
 .hd nav a[aria-current]{color:var(--on);box-shadow:inset 0 -3px currentColor}
 .hd nav a:focus-visible{outline-offset:-3px}
@@ -75,13 +76,13 @@ h1,h2,h3{font:700 22px/1.2 var(--cond)}
 /* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
 .r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
 .r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
-.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+.r>.tog,.r>svg{flex:none}.r>svg{color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
 .rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
 details{border-top:1px solid var(--line)}
 summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
 summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
-details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left:20px}details li{margin-bottom:12px}
+details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
 .lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
 @media(min-width:900px){
@@ -91,12 +92,12 @@ details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left
 main,footer{max-width:760px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
 main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-top:32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
-h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}details>p{overflow-wrap:anywhere}
+h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}
 @media(min-width:900px){main{padding-top:40px}}
 main p+p{margin-top:8px}
 .g{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.g button,#pr{flex:1 1 84px;min-height:48px;padding:6px 8px;border:0;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.2}
 .g small{display:block;font-size:13px;font-weight:400}.g button[aria-pressed=true]{background:var(--ink);color:var(--card)}
-#now{font-weight:600}#pr{margin-top:16px;padding:6px 16px}
+#yt{flex:1 0 100%}#now{font-weight:600}#pr{margin-top:16px;padding:6px 16px}
 .key{list-style:none;padding:0}.key li{margin-top:8px}
 .ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
 .half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
@@ -104,12 +105,12 @@ main p+p{margin-top:8px}
 table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
 caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
 th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
-tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%}
+tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}
 /* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
 thead th{position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
 .mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
 .po{display:none}
-/* Paper: the area and zone picked, two pages, black on white whatever the screen shows; each page says what it is */
+/* Paper: the area and zone picked, two pages (Letter with margins up to 15 mm too), black on white whatever the screen shows; each page says what it is */
 @media print{
 @page{margin:10mm}
 :root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#000;--mute:#000;--line:#bbb}
@@ -120,16 +121,16 @@ main{display:block;max-width:none;padding:0}
 .half+.half,.ar:not([hidden])~.ar{break-before:page;margin:0}
 .mo{float:left;width:31.5%;margin:0 0 2mm 2.7%;break-inside:avoid}.mo:nth-of-type(3n+1){margin-left:0;clear:left}
 .mo h3{font-size:10pt}caption{font-size:7pt;padding:0}.mo .nt{display:none}
-th,td,tbody th{font-size:7.5pt;line-height:1.1;padding:.2pt 0;border-bottom-width:.5pt}thead th{position:static;font-size:7.5pt}
+th,td,tbody th{font-size:7.5pt;line-height:1.05;padding:.1pt 0;border-bottom-width:.5pt}thead th{position:static;font-size:7.5pt}
 }
 </style></head><body>
-<header class="hd"><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg>WI Shooting Hours</a>
-  <nav aria-label="Site"><a href="../">Hours</a><a id="navmap" href="../map/">Land map</a></nav>
-  <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></header>
+<header class="hd"><a class="logo" href="../"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
+  <div class="hr"><nav aria-label="Site"><a href="../">Hours</a><a id="navmap" href="../map/">Land map</a></nav>
+  <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></header>
 <main>
-<div class="top"><h1>Wisconsin shooting hours chart, <span class="yr">2027</span></h1><p class="lead">Every <span class="yr">2027</span> shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Pick your zone and the minutes are added for you.</p><noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: B 4, C 8, D 12, E 16, F 20.</p></noscript></div>
-<div id="pick" hidden><div class="g" role="group" aria-label="Area"><button type="button" data-area="N" aria-pressed="true">Northern area</button><button type="button" data-area="S" aria-pressed="false">Southern area</button></div><div class="g" role="group" aria-label="Zone"><button type="button" data-zone="A" aria-pressed="true">A <small>+0 min</small></button><button type="button" data-zone="B" aria-pressed="false">B <small>+4 min</small></button><button type="button" data-zone="C" aria-pressed="false">C <small>+8 min</small></button><button type="button" data-zone="D" aria-pressed="false">D <small>+12 min</small></button><button type="button" data-zone="E" aria-pressed="false">E <small>+16 min</small></button><button type="button" data-zone="F" aria-pressed="false">F <small>+20 min</small></button></div><div class="g" role="group" aria-label="Year"><button type="button" data-year="2027" aria-pressed="true">2027</button><button type="button" data-year="2026" aria-pressed="false">2026</button></div><p id="now" role="status"></p><button type="button" id="pr">Print</button></div>
-<details class="zn"><summary><h2>Which area and zone am I in?</h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to both times</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 minutes</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 minutes</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 minutes</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 minutes</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 minutes</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 minutes</td></tr></tbody></table><p><a href="../">Find your zone by town</a> on the hours page.</p></details>
+<div class="top"><h1>Wisconsin shooting hours chart, <span class="yr">2027</span></h1><p class="lead">Every <span class="yr">2027</span> shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p><noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: B 4, C 8, D 12, E 16, F 20.</p></noscript></div>
+<div id="pick" hidden><div class="g" role="group" aria-label="Area"><button type="button" data-area="N" aria-pressed="true">Northern area</button><button type="button" data-area="S" aria-pressed="false">Southern area</button></div><div class="g" role="group" aria-label="Zone"><button type="button" data-zone="A" aria-pressed="true">A <small>+0 min</small></button><button type="button" data-zone="B" aria-pressed="false">B <small>+4 min</small></button><button type="button" data-zone="C" aria-pressed="false">C <small>+8 min</small></button><button type="button" data-zone="D" aria-pressed="false">D <small>+12 min</small></button><button type="button" data-zone="E" aria-pressed="false">E <small>+16 min</small></button><button type="button" data-zone="F" aria-pressed="false">F <small>+20 min</small></button></div><div class="g" role="group" aria-label="Year"><button type="button" data-year="2027" aria-pressed="true">2027</button><button type="button" data-year="2026" aria-pressed="false">2026</button><p class="nt" id="yt" hidden></p></div><p id="now" role="status"></p><button type="button" id="pr">Print</button></div>
+<details class="zn"><summary><h2>Which area and zone am I in?</h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p><table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody><tr><th scope="row">A</th><td>East of 88° W</td><td>0 minutes</td></tr><tr><th scope="row">B</th><td>88°–89° W</td><td>4 minutes</td></tr><tr><th scope="row">C</th><td>89°–90° W</td><td>8 minutes</td></tr><tr><th scope="row">D</th><td>90°–91° W</td><td>12 minutes</td></tr><tr><th scope="row">E</th><td>91°–92° W</td><td>16 minutes</td></tr><tr><th scope="row">F</th><td>West of 92° W</td><td>20 minutes</td></tr></tbody></table><p><a href="../">Find your zone by town</a> on the hours page.</p></details>
 <section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li><li><b>Deer closes:</b> 20 minutes after sunset. Also bear, small game and fall turkey.</li><li><b>Waterfowl closes:</b> at sunset. Ducks, geese and spring turkey.</li></ul></section>
 <section class="ar" id="areaN"><h2>Northern area, <span class="yr">2027</span></h2>
 <nav class="ms" aria-label="Months, Northern area"><a href="#n1">Jan</a><a href="#n2">Feb</a><a href="#n3">Mar</a><a href="#n4">Apr</a><a href="#n5">May</a><a href="#n6">Jun</a><a href="#n7">Jul</a><a href="#n8">Aug</a><a href="#n9">Sept</a><a href="#n10">Oct</a><a href="#n11">Nov</a><a href="#n12">Dec</a></nav>
@@ -969,6 +970,8 @@ function render(){
   for(const [k,v] of [['area',area],['zone',zone],['year',year]])for(const b of all(`[data-${k}]`))b.setAttribute('aria-pressed',b.dataset[k]===v);
   $('now').textContent=`${NAME[area]} area, Zone ${zone}, ${year}: ${add?`${add} minutes added to the DNR’s Zone A times.`:'the DNR’s own times.'}${from}`;
   $('pr').textContent=`Print ${NAME[area]} area, Zone ${zone}`;
+  // Until the newest chart's year starts, a line by the year buttons says where today is
+  const y=new Date().toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'}),t=$('yt');if(t){t.hidden=!Y[y]||y===NEW||y===year;t.textContent=`For today’s times, pick ${y}.`}
   document.title=title.replace(NEW,year)}
 // The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11 (or #s11, the built page's own month links)
 function read(){
