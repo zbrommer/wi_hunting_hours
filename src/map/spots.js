@@ -154,10 +154,12 @@ async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastSho
 // focus: the keyboard goes to the box (a tap on Saved).
 // A spot saved in one tap has no name of its own yet: "Spot saved", not "Other saved".
 const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
-function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
+function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden;if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
-  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(focus)$('svnm').focus({preventScroll:true})}
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;svPlace(true)}if(!focus)return;$('svnm').focus({preventScroll:true});
+  // Up with it when Saved is tapped or a keyboard is used; a weak place's warning always.
+  svShow(on||VIRT)}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
   if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
   MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}
