@@ -385,11 +385,11 @@ def seasons_page(ctx: dict) -> Page:
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
         f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
-        f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1)}<div id="list"></div><div id="notes"></div></div>',
+        f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1).replace("</span>", '</span><i id="change" hidden>Change</i>', 1)}<p id="hrs" hidden></p><div id="list"></div><div id="notes"></div></div>',
         f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>',
-        f'<div><p class="nt">Some state parks, wildlife areas and federal land set their own hours or close earlier. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
+        f'<div><p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
         f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p>'
-        f'<p class="nt">“No set hours” comes from the {out(night.pop(), "DNR’s night hunting rules")}.</p></div>'])
+        f'<p class="nt">“No set hours”: see the {out(night.pop(), "DNR’s night hunting rules")}.</p></div>'])
     part = lambda f: (ROOT / "src" / f).read_text(encoding="utf-8")
     js, co = src("seasons.js"), geo("wi-counties.json")
     fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),

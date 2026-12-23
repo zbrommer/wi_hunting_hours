@@ -84,9 +84,9 @@ function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];cons
 // The table's rows for the hunt type, for this spot: a row whose zone isn't here is left out, one that surely applies says "Your ... zone",
 // one that may (near a line) stays as it is, with near = what the line is between. A longer season for some deer units takes the place
 // of the statewide one where it applies. hid: "Your duck zone: North. No more duck dates ..." when only another zone still has dates.
-let hid=[];
+let hid=[],gone=[];   // gone: the same, by season: ['duck', 'goose']
 function hereRows(iso,which=mine){
-  const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];if(!s)return rows;
+  const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];gone=[];if(!s)return rows;
   for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
@@ -99,7 +99,7 @@ function hereRows(iso,which=mine){
     out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
   // Said of every zone here without a date left, once another zone has one: ducks over everywhere are told beside geese over only here.
   const over={};for(const k of Object.keys(mineZ).sort())if(!(left[k]||[]).includes(true))(over[mineZ[k]]=over[mineZ[k]]||[]).push(k);
-  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;
+  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;gone.push(...K);
     hid.push(`Your ${K.join(' and ')} zone${one?'':'s'}: ${z}. No more ${K.join(' or ')} dates for ${one?'it':'them'} in our list.`)}
   return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
 // Under the lists: that both sides of a line are shown (rows = those on screen), or every zone (a rough spot, opened again; only an area and a zone set), and a zone with no dates left.

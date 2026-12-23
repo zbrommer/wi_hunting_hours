@@ -15,23 +15,26 @@ const day=(iso,now)=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.slice
 function till(r,now){if(r.close>'9')return 'All year';
   const d=Math.round((Date.parse(r.close)-Date.parse(now.iso))/864e5),end=hoursOf(r,now.iso),n=d+(end&&now.min>=end[1]?0:1);
   return d>6?`to ${day(r.close,now.iso)}`:`<span class="soon">${d===0?'Last day today':d===1?'Last day tomorrow':n+' days left'}</span>${d>1?`, to ${day(r.close,now.iso)}`:''}`}
-// Today's hours of a row that is open; '' without a spot. A 9:00 AM opener starts at 9 on its first day.
-const hours=(r,now)=>{if(r.hours==='none')return 'No set hours';const h=!first&&hoursOf(r,now.iso);return h?span(r.nine.length===r.label.length?540:h[0],h[1]):''};
-function season({name,rows},now,bow){
-  const H=rows.map(r=>hours(r,now)),one=H.every(x=>x===H[0]),many=rows.length>1,top=one&&H[0]||!many&&till(rows[0],now);   // without hours, a season's one last day stands beside its name
-  return `<li class="s"><div><b>${esc(name)}</b>${top?`<i>${top}</i>`:''}</div>${rows[0].hours==='none'&&bow?`<p>${bow}</p>`:''}${rows.map((r,i)=>{
+// Today's hours of a row that is open: [from, to], or null without a spot or without set hours. A 9:00 AM opener starts at 9 on its first day.
+const hours=(r,now)=>{const h=!first&&r.hours!=='none'&&hoursOf(r,now.iso);return h?[r.nine.length===r.label.length?540:h[0],h[1]]:null};
+// The hours most of the open rows have today, told once above the list; a tie goes to the ones that end first. A row with any other hours tells its own.
+function common(on,now){const by=new Map();for(const r of on){const h=hours(r,now);if(h){const k=h.join(),o=by.get(k);o?o.n++:by.set(k,{h,n:1})}}
+  const b=[...by.values()].sort((a,b)=>b.n-a.n||a.h[1]-b.h[1]||b.h[0]-a.h[0])[0];return b?span(...b.h):''}
+function season({name,rows},now,bow,usual){
+  const H=rows.map(r=>{if(r.hours==='none')return 'No set hours';const h=hours(r,now),t=h?span(...h):'';return t===usual?'':t}),one=H.every(x=>x===H[0]),many=rows.length>1,top=one&&H[0]||!many&&till(rows[0],now);   // without hours of its own, a season's one last day stands beside its name
+  return `<li class="s"><div><b>${esc(name)}</b>${top?`<i>${top}</i>`:''}</div>${rows[0].hours==='none'&&bow?`<div><span class="bow">${bow}</span>${many?'':`<i>${till(rows[0],now)}</i>`}</div>`:''}${rows.map((r,i)=>{
     const w=[r.where?many?r.where.replace(/^DNR’s /,'').replace(/ only\b/,''):r.where:many?'Statewide':'',r.permit&&!/permit/.test(r.where)&&'Permit needed',r.buck,r.nine.length&&r.nine.length<r.label.length&&`${r.nine.join(' and ').replace(/ only$/,'')}: from 9:00 AM today`].filter(Boolean);
-    const at=many||H[0]?`<i>${one?'':H[i]+', '}${till(r,now)}</i>`:'';return w.length||at?`<div><span>${w.map(esc).join('. ')}</span>${at}</div>`:''}).join('')}</li>`}
+    const at=many||H[0]&&!(bow&&r.hours==='none')?`<i>${one||!H[i]?'':H[i]+', '}${till(r,now)}</i>`:'';return w.length||at?`<div><span>${w.map(esc).join('. ')}</span>${at}</div>`:''}).join('')}</li>`}
 // The one limit on animals with no set hours: hunting them with a bow or crossbow keeps the deer hours while a season with bow_hours in the table is on
 // (archery deer; bear and elk too: NR 10.06(8)), to that row's own last day, all of it, and for a date that is only expected as well.
 function bowLine(now){
   const L=hereRows(now.iso,r=>every(r)&&r.bow_hours&&r.open<=now.iso&&now.iso<=r.close),h=!first&&hoursAt(now.iso,region,zone);
-  return L.length?`With a bow or crossbow${L.every(r=>r.zone&&!r.yours)?' where archery deer is open':''}: ${h?span(...h):'deer hours'}`:''}
+  return L.length?`Bow or crossbow${L.every(r=>r.zone&&!r.yours)?' where archery deer is open':''}: ${h?span(...h):'deer hours'}`:''}
 // Why more than the hunter's own zone is listed, and a zone with no dates left.
 function note(rows){
   const s=spotFor(),k=[...new Set(rows.map(r=>r.near).filter(Boolean))].map(x=>x==='deer'?'deer unit':x+' zone');
   return [first||s?'':/^Around /.test(place)?'Your saved spot is a rough one, so every zone is listed.':place?'':'No town or spot is set, so every zone is listed.',
-    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${k.join(' and ')} line, so both sides are listed.`,...hid].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
+    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${k.join(' and ')} line, so both sides are listed.`,gone.length&&`No more ${gone.length>2?gone.slice(0,-1).join(', ')+' or '+gone[gone.length-1]:gone.join(' or ')} dates in our list for your zone${gone.length>1?'s':''}.`].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
 const plainRow=(name,small,at)=>`<li class="s"><div><b>${esc(name)}</b><i>${at}</i></div>${small.filter(Boolean).map(x=>`<div><span>${esc(x)}</span></div>`).join('')}</li>`;
 let was='';
 function show(){
@@ -41,12 +44,13 @@ function show(){
   const bow=bowLine(now),L=openList(now),on=L.flatMap(x=>x.rows),next=nextUp(now,on,every).filter((r,i)=>i<3||r.open===now.iso),
     exp=hereRows(now.iso,every).filter(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),notes=note([...on,...next,...exp]);
   $('day').textContent=`${new Date(now.iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}. ${L.length||'No'} season${L.length===1?'':'s'} open${first||!spotFor()?' in Wisconsin':' at your spot'}.`;
-  $('spot').querySelector('span').innerHTML=first?'Set your spot<small>For today’s hours and your own zones</small>':`${esc(place||'Your zone')}<small>${region==='N'?'Northern':'Southern'} area, Zone ${zone}. Change it on the hours page</small>`;
-  $('list').innerHTML=GROUPS.map((g,i)=>{const G=L.filter(x=>x.rows[0].g===i);return G.length?`<section><h2>${g}</h2><ul class="rows">${G.map(x=>season(x,now,bow)).join('')}</ul></section>`:''}).join('')+
+  $('spot').querySelector('span').innerHTML=first?'Set your spot<small>For today’s hours and your own zones</small>':`${esc(place||'Your zone')}<small>${region==='N'?'Northern':'Southern'} area, Zone ${zone}</small>`;$('change').hidden=first;
+  const usual=common(on,now);$('hrs').hidden=!usual;$('hrs').innerHTML=`<b>Today’s hours: ${usual}</b><small>A season with other hours shows its own.</small>`;
+  $('list').innerHTML=GROUPS.map((g,i)=>{const G=L.filter(x=>x.rows[0].g===i);return G.length?`<section><h2>${g}</h2><ul class="rows">${G.map(x=>season(x,now,bow,usual)).join('')}</ul></section>`:''}).join('')+
     (exp.length?`<section><h2>Expected today, not yet published</h2><ul class="rows">${exp.map(r=>plainRow(r.season,[r.label],`to ${day(r.close,now.iso)}`)).join('')}</ul></section>`:'')+
     (next.length?`<section><h2>Opens next</h2><ul class="rows">${next.map(r=>{const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r);
       return plainRow(r.season,[r.label,r.permit&&!/permit/.test(r.label)&&'Permit needed',r.opens_9am&&'From 9:00 AM on opening day',r.status!=='published'&&'Expected, not yet published'],
-        d===0?'today'+(t&&(!first||r.opens_9am)?', '+plain(t):''):d===1?'tomorrow':day(r.open,now.iso))}).join('')}</ul></section>`:'');
+        d===0?'Today'+(t&&(!first||r.opens_9am)?', '+plain(t):''):d===1?'Tomorrow':day(r.open,now.iso))}).join('')}</ul></section>`:'');
   $('notes').innerHTML=notes+(!first&&EST.includes(now.iso.slice(0,4))?`<p class="nt">Hours are estimated. The DNR hasn’t published its ${now.iso.slice(0,4)} chart yet.</p>`:'');
   for(const e of document.querySelectorAll('#dates [data-to]'))e.hidden=e.dataset.to<now.iso;
   for(const g of document.querySelectorAll('#dates div'))g.hidden=[...g.querySelectorAll('li')].every(e=>e.hidden)}

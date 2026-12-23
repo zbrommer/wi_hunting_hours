@@ -2320,7 +2320,7 @@ timed(check_zones_deer)
 OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
 p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent:''},was=[...p.store.keys()].length;
 for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();
- out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'p'),d.map(x=>[text(x,'span'),text(x,'i')])]})]),p.$('spot').textContent,p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length])}
+ out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'.bow'),d.map(x=>[x.querySelector('.bow')?'':text(x,'span'),text(x,'i')])]})]),p.$('hrs').hidden?'':p.$('hrs').querySelector('b').textContent,p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length])}
 process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
 LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the Open Water duck zone is off their shore
 
@@ -2333,10 +2333,10 @@ def open1_problems(node, page, sets, want):
     got, stored, opened, hidden = json.loads(r.stdout)
     out = [] if not stored and opened is False and hidden is False else ["the page stored something, its list isn't shown, or the dates aren't folded away"]
     late, ahead = "Expected today, not yet published", "Opens next"
-    for (_, name), (line, groups, _spot, notes, dates, bare), w in zip(sets, got, want):
+    for (_, name), (line, groups, usual, notes, dates, bare), w in zip(sets, got, want):
         tail = {k: next((x for g, x in groups if g == k), []) for k in (late, ahead)}
         said = {g: {x[0]: [x[1], x[2], sorted(d[1] for d in x[3] if d[1]), " ".join(d[0] for d in x[3])] for x in L} for g, L in groups if g not in tail}
-        for part, a, b in (("line", line, w["line"]), ("groups", list(said), list(w["groups"])), ("next", [x[:2] for x in tail[ahead]], w["next"]), ("expected", sorted(x[0] for x in tail[late]), w["expected"]),
+        for part, a, b in (("line", line, w["line"]), ("the hours told once", usual, w["usual"]), ("groups", list(said), list(w["groups"])), ("next", [x[:2] for x in tail[ahead]], w["next"]), ("expected", sorted(x[0] for x in tail[late]), w["expected"]),
                            ("dates", dates, w["dates"]), ("groups of dates with nothing in them", bare, w["bare"]), ("estimated", "Hours are estimated" in notes, w["est"])):
             if a != b:
                 out.append(f"{name}: {part}: {a!r}, want {b!r}")
@@ -2368,7 +2368,7 @@ def check_open1():
     check(sorted((htmllib.unescape(n), w, "Expected, not yet published" in x) for _, n, x, w in dates) == full and all(k in t for k in ('<details id="dates" open>', '<div id="today" hidden>', '<div id="list"></div>')),
           "/seasons/: the built page doesn't have every season's dates, or it says what is open without the script")
     title = re.search(r"<title>(.*?)</title>", t)[1].lower()
-    check("hours" not in title and "https://dnr.wisconsin.gov/topic/hunt/dates.html" in t and "Some state parks, wildlife areas and federal land set their own hours or close earlier." in t and "Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t." in t
+    check("hours" not in title and "https://dnr.wisconsin.gov/topic/hunt/dates.html" in t and "Some state parks, wildlife areas and federal land have their own hours." in t and "Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t." in t
           and all(r["hours_url"] in t for r in ALL_SEASONS if r.get("hours") == "none"), "/seasons/: its title, the places with their own hours, the DNR's dates or the DNR's page on night hunting")
     check(len(t) < 160_000, f"/seasons/ is {len(t)} characters (160,000 at most: it has to open on a weak signal)")
     if not (node := shutil.which("node")):
@@ -2431,6 +2431,10 @@ def check_open1():
         by, groups = {}, {}
         for r in live:
             by.setdefault(base(r["season"]), []).append(r)
+        # The hours told once: those of most open rows (one a zone, unit or period), a tie the ones that end first.
+        lines = {n: {(r["season"], r["close"], None if r["label"].endswith(" only") or n == "Raccoon" else r["label"]) for r in R} for n, R in by.items()}
+        own = {n: (540 if all(r["open"] == iso and r.get("opens_9am") for r in R) else hours(iso, R[0]["kind"], s)[0], hours(iso, R[0]["kind"], s)[1]) for n, R in by.items() if s and not no(R[0])}
+        usual = min(own.values(), key=lambda h: (-sum(len(lines[n]) for n in own if own[n] == h), h[1], -h[0]), default=None)
         bow = [a for r, a in rows if r.get("bow_hours") and r["open"] <= iso <= r["close"]]
         for g, rx in sp.SEASON_GROUPS:
             for name, R in by.items():
@@ -2438,21 +2442,21 @@ def check_open1():
                     continue
                 o, c = (0, 1440) if no(R[0]) else hours(iso, R[0]["kind"], s)
                 tills = []
-                for _s, end, _l in {(r["season"], r["close"], None if r["label"].endswith(" only") or name == "Raccoon" else r["label"]) for r in R}:
+                for _s, end, _l in lines[name]:
                     d = (on(end) - on(iso)).days
                     to = f"to {say(end, end[:4] != iso[:4] and d > 60)}"
                     tills.append("All year" if end > "9" else to if d > 6 else "Last day today" if d == 0 else "Last day tomorrow" if d == 1 else f"{d + (mn < c)} days left, {to}")
-                h = "No set hours" if no(R[0]) else f"{clock(540 if all(r['open'] == iso and r.get('opens_9am') for r in R) else o)} to {clock(c)}" if s else ""
+                h = "No set hours" if no(R[0]) else " to ".join(map(clock, own[name])) if s and own[name] != usual else ""
                 words = ["ermit needed" for r in R if r.get("permit")] + ([] if s or name in ("Cottontail rabbit", "Raccoon") and len(R) > 1 else [re.sub(r"^DNR’s | only\b", "", r["label"]) for r in R])
-                line = f"With a bow or crossbow{'' if any(bow) else ' where archery deer is open'}: {' to '.join(map(clock, hours(iso, 'big', s))) if s else 'deer hours'}" if no(R[0]) and bow else ""
+                line = f"Bow or crossbow{'' if any(bow) else ' where archery deer is open'}: {' to '.join(map(clock, hours(iso, 'big', s))) if s else 'deer hours'}" if no(R[0]) and bow else ""
                 groups.setdefault(g, {})[name] = (tills[0], line, [], words) if not h and len(tills) == 1 else (h, line, sorted(tills), words)
         up = sorted(((r, a) for r, a in rows if r["open"] >= iso and not (r["status"] == "published" and begun(r))), key=lambda x: (x[0]["open"], x[0]["season"]))
         if live:
             up = [x for x in up if x[0]["open"] <= str(on(iso) + timedelta(30)) or x[0]["open"] == up[0][0]["open"]]
         name = lambda r, a: base(r["season"]) if s and a else r["season"]
-        when = lambda r: "today" + f", {clock(start(r))}" * bool(start(r) and (s or r.get("opens_9am"))) if r["open"] == iso else "tomorrow" if (d := (on(r["open"]) - on(iso)).days) == 1 else say(r["open"], r["open"][:4] != iso[:4] and d > 60)
+        when = lambda r: "Today" + f", {clock(start(r))}" * bool(start(r) and (s or r.get("opens_9am"))) if r["open"] == iso else "Tomorrow" if (d := (on(r["open"]) - on(iso)).days) == 1 else say(r["open"], r["open"][:4] != iso[:4] and d > 60)
         n = len(by)
-        return {"line": f"{on(iso):%A, %B} {int(iso[8:])}. {n or 'No'} season{'s' * (n != 1)} open {'at your spot' if s else 'in Wisconsin'}.", "groups": groups, "next": [[name(*x), when(x[0])] for i, x in enumerate(up) if i < 3 or x[0]["open"] == iso],
+        return {"line": f"{on(iso):%A, %B} {int(iso[8:])}. {n or 'No'} season{'s' * (n != 1)} open {'at your spot' if s else 'in Wisconsin'}.", "usual": f"Today’s hours: {' to '.join(map(clock, usual))}" if usual else "", "groups": groups, "next": [[name(*x), when(x[0])] for i, x in enumerate(up) if i < 3 or x[0]["open"] == iso],
                 "expected": sorted(name(r, a) for r, a in rows if r["status"] != "published" and r["open"] < iso <= r["close"]), "bare": 0, "dates": sum(r.get("close", "9") >= iso for r in ALL_SEASONS), "est": bool(s) and iso[:4] in EST}
 
     def utc(iso, mn, again):
@@ -2486,7 +2490,8 @@ def check_open1():
     check(said == [True, True, False], f"/seasons/: partridge near Hamburg (by the county line), in Hamburg and in Medford: {said}")
     # Broken copies, each on the days it is about.
     muts = (("open after its last day's hours", "&&(c==null||now.min<c)", "", " 23:59"), ("open before its first hours", "if(!begun(r,now))continue;", "", " 8:59"), ("an expected season called open", "if(r.status==='published'&&", "if(", "2027-10-"),
-            ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("no bow line", "rows[0].hours==='none'&&bow?", "false?", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
+            ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("a season with other hours that doesn't say so", "return t===usual?'':t}", "return ''}", "2026-10-20"), ("a 9 AM opener that doesn't say so", "return t===usual?'':t}", "return t===usual||r.kind==='big'?'':t}", "2026-10-17 9:00"),
+            ("deer hours told once when most seasons have others", "return b?span(...b.h):''}", "return b?span(...hoursAt(now.iso,region,zone)):''}", "2027-05-02"), ("no bow line", "rows[0].hours==='none'&&bow?", "false?", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
             ("a bow line for every unit after Jan 3", "' where archery deer is open'", "''", "2027-01-20"), ("the bow line only for a sure unit", "r=>every(r)&&r.bow_hours&&", "r=>every(r)&&r.bow_hours&&!r.zone&&", "2027-01-20"), ("birds with deer hours", "[o,c-20]", "[o,c]", "2026-10-20"),
             ("partridge in a closed county", "if(r.closed_counties&&", "if(false&&", "Clark"), ("a zone that isn't here", "if(!hit.length)continue;", "", "2026-12-20"), ("a 9 AM opener from first light", "r.nine.length===r.label.length?540:h[0]", "h[0]", "2026-10-17"),
             ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "if(r==='S')region='S';", "", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))
