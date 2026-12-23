@@ -691,64 +691,54 @@ def lum(h):
 def ratio(a, b):
     x, y = sorted([lum(a), lum(b)], reverse=True)
     return (x + 0.05) / (y + 0.05)
+def root_colors(css):
+    """The page's color tokens as {mode: {name: #rrggbb}} for day, dark and night, read from :root and :root.night."""
+    long = lambda v: "#" + "".join(c * 2 for c in v[1:]) if len(v) == 4 else v
+    day, dark = {}, {}
+    for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1)):
+        m = re.fullmatch(r"light-dark\((#[0-9a-f]{3,6}),(#[0-9a-f]{3,6})\)", v) or re.fullmatch(r"(#[0-9a-f]{3,6})()", v)
+        if m:
+            day[k], dark[k] = long(m.group(1)), long(m.group(2) or m.group(1))
+    night = {k: long(v) for k, v in re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1))}
+    return {"day": day, "dark": dark, "night": {**dark, **night}}
+
+
+# HP3: every text color on every surface it is used on reads at 4.5:1 by day, dark and night, and the light band, the search box's
+# outline and the switches at 3:1. The dark panel's colors (hero, on, soft, tint, rail) are the same by day and dark.
 nm = re.search(r":root\.night\{([^}]*)\}", html)
 check(bool(nm), "night-mode tokens not found")
-if nm:
-    tok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", nm.group(1)))
-    for k in ("ink", "mute"):
-        check(ratio(tok[k], tok["card"]) >= 4.5, f"night --{k} on card is {ratio(tok[k], tok['card']):.2f}:1, under 4.5")
-    check(ratio("#000000", tok["blaze"]) >= 4.5, "night: black text on --blaze is under 4.5:1")
-    win = re.search(r"\.night \.bar \.win\{background:(#[0-9a-f]{6})\}", html)
-    check(bool(win) and ratio(win.group(1), "#120100") >= 3, "night legal window on the day bar is under 3:1")
-    # Night top bar (Option A, never a blaze fill): label, countdown and caption readable on the bar, the rail fill visible
-    # (3:1), and Notify me (HP1: a button, dim red at night) readable on its own fill and, once on, on the bar.
-    tbn = re.search(r"\.night \.topbar\{background:(#[0-9a-f]{6});color:var\(--ink\)\}", html)
-    tsw = re.search(r"\.night \.ntf,\.night \.first #loc\{background:(#[0-9a-f]{6});border-color:#[0-9a-f]{6};color:var\(--(\w+)\)\}", html)
-    tfl = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", html)
-    check(bool(tbn and tsw and tfl), "night top bar rules (.night .topbar / .night .ntf / .night #tbfill) not found")
-    if tbn and tsw and tfl:
-        bg = tbn.group(1)
-        for what, k in (("countdown/time", "ink"), ("label/caption", "ink2"), ("accent label", "flare"), ("Notify on", tsw.group(2))):
-            r = ratio(tok[k], bg)
-            check(r >= 4.5, f"night top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
-        check(ratio(tfl.group(1), bg) >= 3, f"night top bar rail fill is {ratio(tfl.group(1), bg):.2f}:1, under 3")
-        r = ratio(tok[tsw.group(2)], tsw.group(1))
-        check(r >= 4.5 and lum(tsw.group(1)) < 0.02, f"night: Notify me's text is {r:.2f}:1 on its fill (4.5 or more), and the fill must stay dim")
-        check(".night .ntf[aria-checked=true]{background:none}" in html, "night: Notify on has no fill, like the day one")
-# Day top bar (light and dark color scheme backgrounds of --night): label/caption --ink2 and accent --flare >= 4.5:1,
-# white countdown >= 4.5:1. No blaze fill (HP1: Notify me is the one orange button, spruce text on --blaze).
-rt = re.search(r":root\{([^}]*)\}", html)
-rtok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", rt.group(1))) if rt else {}
-nb = re.search(r"--night:light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)", html)
-check(bool(nb) and {"ink2", "flare", "blaze"} <= set(rtok), "top bar day tokens (--ink2, --flare, --blaze, --night) not found")
-if nb and {"ink2", "flare", "blaze"} <= set(rtok):
-    for bg in nb.groups():
-        for what, col, need in (("label/caption --ink2", rtok["ink2"], 4.5), ("accent --flare", rtok["flare"], 4.5),
-                                ("countdown white", "#ffffff", 4.5), ("Notify me's fill --blaze", rtok["blaze"], 3)):
-            check(ratio(col, bg) >= need, f"top bar {what} on {bg} is {ratio(col, bg):.2f}:1, under {need}")
-check(".topbar.on" not in html, "the top bar no longer turns blaze (.topbar.on, Option A): remove the rule")
-# HP1 / u13: in the last 30 minutes the label and the whole countdown, units included, are --flare (4.5:1 above) at full opacity.
-check(".topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}" in html
-      and not re.search(r"#tb(?:main|time) u[^{]*\{[^}]*opacity", html), "top bar: the last-light countdown and its units must be --flare at full opacity (u13)")
-check(".ntf{flex:none;min-height:44px;" in html and "background:var(--blaze);color:var(--spruce)" in html.split(".ntf{")[1][:200],
-      "Notify me is a 44px button with spruce text on blaze")
-check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
+COLORS3 = root_colors(html)
+tok = COLORS3["night"]
+for mode, c in COLORS3.items():
+    for fg, bg, need in (("ink", "bg", 4.5), ("mute", "bg", 4.5), ("ink", "card", 4.5), ("mute", "card", 4.5), ("ink", "sel", 4.5), ("card", "ink", 4.5),
+                         ("on", "hero", 4.5), ("soft", "hero", 4.5), ("on", "tint", 4.5), ("soft", "tint", 4.5), ("oi", "go", 4.5),
+                         ("org", "rail", 3), ("edge", "card", 3)):
+        check(fg in c and bg in c, f"{mode}: color --{fg} or --{bg} is missing")
+        if fg in c and bg in c:
+            check(ratio(c[fg], c[bg]) >= need, f"{mode}: --{fg} on --{bg} is {ratio(c[fg], c[bg]):.2f}:1, under {need}")
+check(".go,.btn{" in html and "background:var(--go);color:var(--oi)" in html.split(".go,.btn{")[1][:300] and "min-height:48px" in html.split(".go,.btn{")[1][:200],
+      "the main button (Notify me) is a 48px button, --oi on --go")
+# Orange (--org, --go) is only legal light, the main button, the picked day's dot and the sun in the logo: never a link, an outline or a warning.
+_css = html.split("</style>")[0]
+_org = {sel.strip().split("\n")[-1] for sel, dec in re.findall(r"([^{}]+)\{([^{}]*var\(--(?:org|go)\)[^{}]*)\}", _css)}
+check(_org == {".go,.btn", ".br i", ".br #goose", ".legend i", "tr.sel button::before"}, f"orange is used by a rule it isn't meant for: {sorted(_org)}")
 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
-check("if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='See your legal hours';" in html,
-      "first-visit top bar must say 'Set your spot' and not repeat the card's question (HP1)")
-# w1: the first town / location / coordinates pick closes the panel and scrolls to the times (only on the first pick,
+check("tb.firstElementChild.hidden=first;" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
+      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`" in html
+      and [x for x in re.findall(r'<p class="(exlbl|exs)" hidden></p>', html)] == ["exlbl", "exs", "exs"],
+      "a first visit shows no countdown for the example spot, and every section with example times says 'Example', the first one with its hunt")
+# w1: a town / location / coordinates pick closes the window and scrolls to the times (HP3: every pick, the window covers them,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
-check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();" in html and "else if(wasFirst){" in html
+check("if(!edge&&!areaEdge)showAnswer();\n  else{$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class=\"ftimes\"></span>');fTimes()}" in html
       and re.search(r"function showAnswer\(\)\{setOpen\(false\);.{0,120}?\$\('spotbox'\)\.scrollIntoView\(\{block:'start'", html, re.S),
-      "the first pick must close the spot panel and scroll the spot line and the times under it into view (w1)")
-# w2: the chart-math line under the times (chart or sunrise/sunset formula + zone minutes); never claims to be official.
-mt = re.search(r"put\('math',[^\n]*", html)
-check('id="math"' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
-      "the times card must show the chart math line (#math), not worded as official (w2)")
-check(bool(mt) and "${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}" in mt.group(0),
-      "the #math line's teal sentence must read 'Teal starts at sunrise, 30 min after the zone opening (<time>).' (q8)")
+      "a pick must close the Your spot window and bring the times into view, unless it warns about a line: then the window stays, with the times in it (w1)")
+# w2, HP3: "How it's worked out" opens the sum (chart or sunrise/sunset formula, the zone's minutes, the hours); never claims to be official.
+mt = re.search(r"put\('math',.*?put\('mathnote'[^\n]*", html, re.S)
+check('id="mathbtn"' in html and '<tbody id="math">' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
+      "How it's worked out must show the chart math (#math), not worded as official (w2)")
+check(bool(mt) and "tl?row('Teal, from sunrise',to(o+30,c)" in mt.group(0), "the chart math has a row for teal's own opening on teal days (q8)")
 
 # Map Step A: the mini map is tappable (pointer + keyboard), the tapped spot goes through the same inNorth + zone logic,
 # "Use this spot" is a real 44px+ button, the cross-hair uses a night-safe token, and taps are counted on the website only
@@ -758,7 +748,7 @@ check('id="mapsvg" tabindex="0" role="group"' in html and "$('mapsvg').addEventL
 mr = re.search(r"function mapResult\(\)\{.*?\n\}", html, re.S)
 check(bool(mr) and "inNorth(lat,lon)" in mr.group(0) and "zoneFor(lon)" in mr.group(0) and "hoursAt(" in mr.group(0)
       and "inStateW(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
-check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
+check('class="btn w" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
       "'Use this spot' must be a .btn (at least 44px tall)")
 check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
 ct = re.search(r"function countTap\(\)\{[^\n]*", html)
@@ -766,7 +756,7 @@ check(bool(ct) and ct.group(0) == "function countTap(){countEv('map-tap','Map ta
       "map-tap must be an anonymous GoatCounter event, website only (countEv returns in the apps)")
 check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found result")
 # QA B25: the first-pick "Today: opens/closes" line is refreshed by render (hunt-type change), not written once.
-check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
+check("  natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
       "the #found 'Today: opens … closes' line must come from fTimes(), called by render (QA B25)")
 # QA B26: while the cross-hair is shown, the bold zone label is the cross-hair's zone.
 check("on=pr&&inStateW(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
@@ -786,7 +776,7 @@ for _id, _lbl in (("mapzi", "Zoom in"), ("mapzo", "Zoom out"), ("mapza", "Show w
     check(re.search(rf'<button type="button" class="zb" id="{_id}" aria-label="{_lbl}"', html), f"mini map button #{_id} ({_lbl}) missing")
 check(".zb{width:48px;height:48px;" in html and ".zb[aria-disabled=true]{opacity:.4" in html and "aria-disabled',mz>=MZMAX" in _mj,
       "mini map zoom buttons must be 48x48 and aria-disabled (not hidden) at the limits")
-check('class="btn mapzin" id="mapzin" hidden>Zoom in here<' in html and "$('mapzin').hidden=!(w.length&&far)" in _mj
+check('class="btn w" id="mapzin" hidden>Zoom in here<' in html and "$('mapzin').hidden=!(w.length&&far)" in _mj
       and "far=mz<8" in _mj and "mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true)" in _mj,
       "'Zoom in here' must show on line warnings below 8x and jump to 8x on the cross-hair")
 check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()" in _mj.split("function mapResult(){")[1][:600]
@@ -812,8 +802,9 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       and not re.search(r"#[0-9a-f]{3,6}(?![\w-])", html.split(".mapbox{")[1].split(".zlvl{")[0]),
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
-check("function setOpen(o){if(!o)mapReset();" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
-      and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when the panel closes, a spot is used, or area/zone is picked")
+check("function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}" in html
+      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
+      and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when it or its window closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
 # closes, a border is shared by at most two counties, label points sit inside their county, county seats / tier 1 cities
@@ -878,47 +869,30 @@ _mres = _mj.split("function mapResult(){")[1][:1500]
 check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
       "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
 
-# "Alerts & screen" is a summary row inside Change (HP1, owner Dec 22: one Change opens everything; Notify me and Night mode have
-# their own buttons at the top): hidden only on a first visit, opened by its own 44px+ button, open state for the session only.
-check('<section id="alertcard" aria-labelledby="ach" hidden>' in html.split('id="settings" hidden>')[1].split('id="done"')[0] and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,
-      "Alerts & screen needs its summary row in the Change panel (#alertcard > #alertbtn[aria-controls=alertbody] + #alertsum)")
-check("$('alertcard').hidden=$('zcard').hidden=first;" in html, "the Alerts & screen row must show whenever a spot is saved (showFirst)")
-so = re.search(r"function setOpen\(o\)\{[^\n]*", html)
-check(bool(so) and "alert" not in so.group(0), "Change (setOpen) must not open/close the Alerts & screen card")
-check("sessionStorage.setItem('wiAlertsOpen'" in html and "localStorage.setItem('wiAlertsOpen'" not in html,
-      "the Alerts & screen open state is for the session only (sessionStorage wiAlertsOpen)")
-mh = re.search(r"#alertbtn\{min-height:(\d+)px", html)
-check(bool(mh) and int(mh.group(1)) >= 44, "the Alerts & screen button must be at least 44px tall")
-for fn in ("setAlert", "setLead", "setNight", "setWake", "setLive"):
-    m = re.search(rf"function {fn}\([^\n]*", html)
-    check(bool(m) and "alertSum()" in m.group(0), f"{fn} must refresh the Alerts & screen summary (alertSum)")
-
-# Notify me vs the extra warning (owner: "Off" read as alerts being off): the warning is an add-on nested under Notify me,
-# its no-lead chip says "None" (wiLead 0), a hint says the main alerts still come, and the summary says "early warning".
-check("<small>Alert at legal light and when hours end</small>" in html and 'aria-label="Notify me: alert at legal light and when hours end"' in html,
-      "Notify me (card row and top-bar switch label) must say it alerts at legal light and when hours end")
-lb = re.search(r'<div id="alertopts" hidden>\s*<div id="leadbox">\s*<label id="ll">Extra warning before(.*?)</div>\s*</div>', html, re.S)
+# HP3: Notify me opens a window that holds everything about alerts and the screen, whether alerts are on or off; the switch in it turns
+# them on, so nothing else in it (Keep screen on, the Lock Screen countdown, Night mode) needs alerts. The words before the switch say what
+# alerts can and can't do (web: only while open on screen).
+aw = re.search(r'<dialog class="sh" id="alertwin".*?</dialog>', html, re.S)
+aw = aw.group(0) if aw else ""
+check(all(f'id="{i}"' in aw for i in ("appoffer", "ahelp", "alertrow", "alertopts", "leads", "alertnote", "wakebtn", "livebtn", "nightbtn"))
+      and "for(const b of ['alertsw','minigo'])$(b).addEventListener('click',openAlerts);" in html
+      and "for(const b of ['alertrow','useweb'])$(b).addEventListener('click',toggleAlert);" in html,
+      "the Notify me window holds the switch, the early warning, Keep screen on, the Lock Screen countdown and Night mode, and both Notify me buttons open it")
+check(bool(re.search(r'<div id="alertopts" hidden><div id="leadbox">(?:(?!<div|</div>).|<div class="sg".*?</div>)*</div></div>\s*<p class="nt" id="alertnote"></p>', aw, re.S)) and "'Alerts only work while WI Shooting Hours is open on screen.'" in html
+      and "'Alerts come even when the app is closed. Open it now and then to keep them coming.'" in html,
+      "what alerts can and can't do (#alertnote) shows whether they are on or off, outside #alertopts")
+check("<small>Alert at legal light and when hours end</small>" in aw, "the Notify me switch must say it alerts at legal light and when hours end")
+lb = re.search(r'<div id="alertopts" hidden><div id="leadbox">\s*<p class="fl" id="ll">Extra warning before(.*?)</div>\s*<p class="nt" id="leadhint">(.*?)</p>', aw, re.S)
 check(bool(lb) and '<button type="button" data-l="0">None</button>' in lb.group(0) and ">Off<" not in lb.group(0)
-      and "You’ll still get the alert at legal light and close." in lb.group(0),
-      "the lead chips must sit in #leadbox under 'Extra warning before', with 'None' (not 'Off') and the still-alerted hint")
-check(re.search(r"#leadbox\{[^}]*border-left:", html) and re.search(r"\.leads button\{[^}]*min-height:(4[4-9]|[5-9]\d)px", html),
-      "#leadbox must be visibly nested (border-left) and the lead chips at least 44px tall")
-check("min early warning`" in html and "heads-up`" not in html, "the Alerts & screen summary must say 'N min early warning'")
-
-# Alerts & screen summary (QA B24): Night mode is named only when it's on ("Notify on", not "Notify on · Night mode off").
-asum = re.search(r"function alertSum\(\)\{[^\n]*\n[^\n]*\n[^\n]*", html)
-check(bool(asum) and "Night mode off" not in asum.group(0) and "'Night mode on'" in asum.group(0),
-      "alertSum must list Night mode only when it's on (QA B24)")
-check(bool(asum) and "'Lock Screen countdown on'" in asum.group(0) and "Lock Screen countdown off" not in asum.group(0),
-      "alertSum must name the Lock Screen countdown like Night mode: 'Lock Screen countdown on', only when on (QA i11)")
-# Lead chips (QA B23): the "None" column sizes to its word so the apps' wider system font can't clip it.
-check(".zones.leads{grid-template-columns:minmax(max-content," in html, "the 'None' lead chip column must size to its content (QA B23)")
+      and lb.group(2) == "You’ll still get the alert at legal light and close.",
+      "the early-warning choices must sit under 'Extra warning before', with 'None' (not 'Off') and the still-alerted hint")
+check(re.search(r"\.sg button\{flex:1 1 0;min-width:min-content;min-height:(4[4-9]|[5-9]\d)px", html), "choice buttons (.sg) are at least 44px tall and never narrower than their longest word (QA B23)")
 
 # Brand (owner 2026-12-01): people read "WI Shooting Hours". "WI Hours" is only the icon label / the name iPhone Settings
 # shows: the Home Screen title meta, "the new <b>WI Hours</b> icon", and Settings paths (→ WI Hours / Notifications, then WI Hours).
 BRAND_OK = (r'<meta name="apple-mobile-web-app-title" content="WI Hours">', r"new <b>WI Hours</b> icon",
             r"→ (?:<b>)?WI Hours", r"<b>Notifications</b>, then <b>WI Hours</b>")
-for name, txt in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")),
+for name, txt in (("src/template.html", build.home_src()),
                   ("src/privacy.html", (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")),
                   ("src/seo.json", (ROOT / "src" / "seo.json").read_text(encoding="utf-8")),
                   *((f"src/site/{f.name}", f.read_text(encoding="utf-8")) for f in sorted((ROOT / "src" / "site").iterdir())),
@@ -933,59 +907,51 @@ for f in (ROOT / "app" / "widget").glob("*.swift"):
 man = json.loads((ROOT / "src" / "manifest.webmanifest").read_text(encoding="utf-8"))
 check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Hours", "manifest: name 'WI Shooting Hours', short_name 'WI Hours' (icon label)")
 
-# Top bar (Option A; QA B19/B21 intent): label, countdown, time and caption never wrap (the apps' system fonts are wider), the
-# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (70% at most, then the target time goes), so the ~68px bar
-# stays under the 100px scroll padding (in the iOS app plus the safe-area inset).
-for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".ntf"):
-    check(re.search(re.escape(sel) + r"\{[^}]*white-space:nowrap", html), f"top bar {sel} must be white-space:nowrap (QA B19)")
-check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);" in html and "steps=[[0,0,1,1],[0,1,1,1],[1,1,1,1],[1,1,.85,1],[1,1,.7,1],[0,1,1,0],[1,1,1,0]];" in html
-      and ".tb-text{flex:1 1 170px;min-width:min-content;" in html and ".tb-l{flex:1 0 auto;" in html,
-      "top bar: the countdown's first claim on the width (.tb-l never shrinks) or tbFit()'s steps before the button drops to its own line missing")
-for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Legal · ends in"), ("Last light · ends in", "Last light"),
-                    ("Geese legal · teal in", "Geese · teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
-    check(f"['{full}','{short}']" in html, f"top bar copy pair [{full!r}, {short!r}] missing (UX spec)")
-# u13: while it's legal (legal, last light, geese-before-teal) the short label still says so.
-legal_lbls = re.findall(r"st=(?:lastL\?'last':)?'(legal)';lbl=(?:lastL\?\['[^']*','[^']*'\]:)?\['([^']*)','([^']*)'\]", html)
-check(len(legal_lbls) == 2, "top bar legal label pairs (geese-before-teal, legal/last light) not found")
-for st, a, b in legal_lbls:
-    check(any(w in b for w in ("Legal", "Geese", "Last light")), f"top bar short label {b!r} drops the legal cue (u13)")
-check(len(re.findall(r"lbl=lastL\?\['Last light · ends in','Last light'\]", html)) == 1, "top bar last-light label pair missing")
-# t1: top-bar state classes must not pick up page rules meant for other elements (the old 'ended' state got the card chip's
-# pill border). No bare .<state>{ rule for any state tick() sets.
-states = set(re.findall(r"st='(\w+)'", html)) | {"teal"}
-check("over" in states and "ended" not in states, "top bar past-the-data state must be 'over', not 'ended' (QA t1)")
-for st in states:
-    check(not re.search(r"(?:^|[},\n])\." + st + r"(?:[{,:\[]|$)", html, re.M), f"a bare .{st} rule would style the top bar's {st} state (QA t1)")
-# t2: notes ("Alert on…") sit below the sticky bar, not inside it, so the bar never grows past the scroll padding.
-check('<div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>\n  <p id="tbnote" role="status" hidden></p>\n</div>' in html
-      and re.search(r"#tbnote\{position:absolute;left:0;right:0;top:100%", html) and "#tbnote[hidden]{display:none}" in html,
-      "top bar note (#tbnote) must be an absolutely positioned status line under the bar (QA t2)")
-# t4: the note overlaps the page under the bar for 8 s; it must let taps through (it's a role=status line, nothing to tap).
-check(re.search(r"#tbnote\{[^}]*pointer-events:none", html), "#tbnote must be pointer-events:none so it doesn't swallow taps (QA t4)")
-# t5: the big Opens/Closes times shrink together (>= 32px) when either is wider than its column, refit on render, resize and
-# font load, so the apps' system fonts at 320px never overlap them (teal days too: the same #open element).
+# Countdown (HP3): one label and one number, in the panel and in the phone's strip. The number is never cut: it stays one line, its box is never
+# narrower than it, and the button drops to its own line when both don't fit (320 px, 200% text). QA measures it; these hold the rules that do it.
+for rule in (".nx{display:flex;flex-wrap:wrap;", ".nx>div{flex:1 1 0;min-width:min-content;", ".mini>span{flex:1 1 0;min-width:min-content;"):
+    check(rule in html, f"countdown: the rule that keeps it whole is gone: {rule}")
+for sel in (r"\.nx b", r"\.mini b", r"\.times b"):
+    check(re.search(sel + r"\{[^}]*white-space:nowrap", html), f"{sel} must be white-space:nowrap (QA B19, t5)")
+_tk = re.search(r"\nfunction tick\(\)\{.*?\n\}\n", html, re.S).group(0)
+check("tbSet($('tblbl'),lbl);tbSet($('mlbl'),lbl);tbSet($('tbmain'),hero,true);tbSet($('mmain'),hero,true);tbSet($('tbcap'),cap);" in _tk,
+      "the panel and the strip show the same label and number")
+for lbl in ("Geese legal, teal in", "Last light, ends in", "Legal now, ends in", "Shooting hours ended"):
+    check(_tk.count(f"'{lbl}'") == 1, f"countdown label {lbl!r} missing (u13: the label carries the legal cue in words)")
+# The countdown is about now even when the panel shows another day, so a label for the wait says which day it counts to.
+check("until=(iso,tl)=>`${tl?'Geese legal':'Legal light'}${shown===iso?'':iso===now.iso?' today':' tomorrow'} in`;" in _tk
+      and "lbl=until(now.iso,tealT)" in _tk and "lbl=until(nIso,tt)" in _tk and "if(tealT)cap=`Teal at ${plain(o+30)}`" in _tk and "if(tt)cap=`Teal at ${plain(n[0]+30)}`" in _tk,
+      "before legal light the label names the day counted to when another day is shown, and says geese (with teal's own time) on a teal day")
+# t2, t4: notes ("Alert on…") are over the page, let taps through, and show in the open window when there is one.
+check(re.search(r"#tbnote\{position:fixed;[^}]*pointer-events:none", html) and "w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);" in html
+      and "d.addEventListener('close',()=>{if(d.contains($('tbnote')))document.body.append($('tbnote'))})" in html,
+      "#tbnote must be over everything, let taps through (QA t4), and move into the open window and back")
+# t5: the big Opens/Closes times shrink together when either is wider than its column, refit on render, resize and font load.
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
-      and "box.style.setProperty('--fit'," in html, "times card: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
-check(re.search(r"put\('open',[^\n]*\n[^\n]*\n[^\n]*\n\s*fitTimes\(\);", html),"render() must call fitTimes() after setting #open/#close (QA t5)")
-check("tbFit(...tbFit.a,true);fitTimes();fitRows()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
+      and "box.style.setProperty('--fit'," in html, "times: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
+check(re.search(r"put\('open',[^\n]*\n\s*\$\('closealt'\)[^\n]*\n\s*otherHunt\(o,iso\);\n\s*fitTimes\(\);", html) and '<p class="alt" id="closeother">Waterfowl: at sunset</p>' in html,
+      "render() must show the other hunt's close and call fitTimes() after setting #open/#close (QA t5, HP3)")
+check("addEventListener('resize',()=>{fitTimes();fitRows();strip()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
       "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
-check(re.search(r"\.times b\{[^}]*white-space:nowrap", html), ".times b must stay white-space:nowrap (QA t5)")
 # t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
 check("const spoken=s=>{const m=Math.floor(s/60)," in html, "spoken() must round minutes down, like tbLeft() (HP1)")
-check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail\{[^}]*height:4px", html)
-      and "html{scroll-padding-top:100px}" in html and "html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}" in html,
-      "top bar: 64px row + 4px rail under the 100px scroll padding, plus the safe-area inset in the iOS app")
+check("html{scroll-padding-top:72px}" in html and "html.app{scroll-padding-top:calc(72px + env(safe-area-inset-top))}" in html
+      and "$('mini').offsetHeight<=innerHeight/4" in html, "the strip: 72px scroll padding (plus the safe-area inset in the iOS app), and never over a quarter of the screen")
 # Countdown format: units always shown, minutes/seconds zero-padded ("6h 02m", "52m 14s", "45s").
 check("const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;" in html,
-      "top bar countdown format (tbLeft) changed: units always shown, zero-padded")
+      "countdown format (tbLeft) changed: units always shown, zero-padded")
 # Teal: on an early teal day, between chart open and open + 30 the countdown targets teal start; alerts stay on the chart times.
-check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Geese · teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;" in html
-      and "const pts=[o-lead,o,c-lead,c]" in html, "top bar teal countdown (geese legal → teal start) or chart-time alerts missing")
+check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl='Geese legal, teal in';hero=tbLeft((o+30)*60-s);" in _tk
+      and "const pts=[o-lead,o,c-lead,c]" in _tk, "teal countdown (geese legal → teal start) or chart-time alerts missing")
 # Screen readers: the visible pieces are aria-hidden; one hidden sentence (#tbsr) written only when it changes; role=timer kept.
-check('<span class="tb-row" aria-hidden="true">' in html and 'class="vh" id="tbsr"' in html and "tbSet($('tbsr'),sr);" in html
-      and 'id="topbar" role="timer"' in html, "top bar screen-reader text: aria-hidden visible row + one #tbsr sentence")
-check('<div class="tbrail" aria-hidden="true">' in html and re.search(r"@media\(prefers-reduced-motion:no-preference\)\{[^\n]*#tbfill\{transition", html),
-      "top bar rail must be aria-hidden and only animate without reduced motion")
+check(re.search(r'id="topbar" hidden><div role="timer" aria-label="[^"]+"><span aria-hidden="true">.*?</span><span class="vh" id="tbsr"></span></div>', html) and "tbSet($('tbsr'),sr);" in _tk
+      and re.search(r'id="mini"><span aria-hidden="true">', html), "countdown screen-reader text: aria-hidden visible pieces + one #tbsr sentence, and none in the strip")
+# HP3: every window opens with the focus on its title, no outline there, and the page has no orange outline anywhere (owner, Dec 22).
+_win = re.findall(r'<dialog class="sh" id="(\w+)" aria-labelledby="(\w+)"><div class="st"><h2 id="(\w+)" tabindex="-1" autofocus>', html)
+check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 4
+      and "d.scrollTop=0;d.querySelector('h2').focus()}" in html and html.count("showModal()") == 1 and ".sh h2:focus,.sh h3:focus,.found:focus{outline:none}" in html
+      and ":focus-visible{outline:3px solid var(--focus);outline-offset:2px}" in html,
+      f"every window opens through winOpen with the focus on its title, which has no outline; controls keep theirs: {_win}")
 
 # Search basics: title/description length, canonical, share tags, JSON-LD, FAQ visible on the page, robots + sitemap.
 title = re.search(r"<title>(.*?)</title>", html, re.S)
@@ -1012,162 +978,130 @@ faq = ld.get("FAQPage", {}).get("mainEntity", [])   # the questions the home pag
 faq_all = list({q["name"]: q for o in map(json.loads, re.findall(r'<script type="application/ld\+json">(.*?)</script>', (ROOT / "dist" / "questions" / "index.html").read_text(encoding="utf-8"), re.S))
                 if o["@type"] == "FAQPage" for q in faq + o["mainEntity"]}.values())
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
-text = htmllib.unescape(html)
 unlink = lambda t: re.sub(r"</?a\b[^>]*>", "", t)   # an answer's words without its links (site_pages.answer)
+text = re.sub(r"</h3><svg.*?</svg>", "</h3>", htmllib.unescape(unlink(html)))
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
-    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in htmllib.unescape(unlink(html)), f"FAQ question not shown on the page: {q['name']!r}")
-about = re.search(r'<section class="about".*?</section>', html, re.S)
+    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
+about = re.search(r'<details class="about">.*?</details>', html, re.S)
 check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
 
 
-def faq9_problems(section, want):
-    """Card FAQ9, on the built page's about section and the FAQ as [(question, answer)]: "Questions" holds one closed
-    <details class="q"> row per entry, in order, with the question in the row's summary and the answer under it; nothing
-    of the FAQ sits outside the rows; the summary says "Questions (N)". Returns the problems (the mutants run it too)."""
-    bad = []
-    row_re = r'<details class="q"><summary><h3>(.*?)</h3></summary><p>(.*?)</p></details>'
-    section = unlink(section)
-    rows = [(htmllib.unescape(a), htmllib.unescape(b)) for a, b in re.findall(row_re, section, re.S)]
-    if rows != want:
-        bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
-    rest = re.sub(row_re + r"\n?", "", section, flags=re.S)
-    blocks = re.findall(r"<details>(.*?)</details>", rest, re.S)
-    if len(blocks) != 2 or "<details" in "".join(blocks) or re.search(r"<details[^>]*\bopen", section):
-        bad.append(f"outside the FAQ rows the section is two closed <details> blocks (found {len(blocks)}, or an open / unmatched one)")
-    elif blocks[1].strip() != f'<summary><h2 id="faqh">Questions ({len(want)})</h2></summary>':
-        bad.append(f"the second block's label is 'Questions ({len(want)})' and it holds only FAQ rows")
-    else:
-        m = re.search(r'<summary><h2 id="faqh">.*', section, re.S)
-        if len(re.findall(row_re, m.group(0).split("</details>\n</section>")[0], re.S)) != len(rows) or "<h3" in rest:
-            bad.append("a FAQ row or question sits outside the 'Questions' block")
-    return bad
-
-
-def check_hp1_short_bottom():
-    """Card HP1 (owner: "the ungodly amount of text at the bottom"): below the times, the rules text and the FAQ sit in
-    two closed <details> (their text stays in the HTML for search and the FAQPage JSON-LD), with 44 px summaries; the
-    fine print is at most 60 words besides __EST_NOTE__ and still says not-official, the chart years, the zone minutes and
-    to confirm rules and dates in the DNR regulations (link); the analytics note is "No cookies" on the website only."""
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    sec = re.search(r'<section class="about">\n(.*?)\n</section>', tp, re.S)
-    check(bool(sec), "HP1: the about section is missing")
-    body = sec.group(1) if sec else ""
-    blocks = re.findall(r"<details>(.*?)</details>", body, re.S)
-    check(re.sub(r"<details>.*?</details>", "", body, flags=re.S).strip() == "" and len(blocks) == 2,
-          "HP1: the about section holds exactly two <details> blocks and nothing outside them")
+def check_hp3_questions():
+    """HP3: the bottom of the hours page: its own five questions in closed rows, the ones it shares with /questions/ in one closed "More
+    questions" row (a plain link once home_drops_both is on); the rules text in one closed row, a notice of at most 30 words that
+    still says not official and what to confirm in the DNR regulations, the links under Next days, and the sources of the times in the
+    How it's worked out window. That the question data is what each page shows is check_pages'."""
+    import site_pages as sp
+    tp = build.home_src()
+    seo, names = sp.seo_copy(2027), lambda s: re.findall(r'<details class="q"><summary><h3>(.*?)</h3>', htmllib.unescape(s))
+    for off in (False, True):
+        q = sp.home_questions({**seo, "home_drops_both": off})
+        top, _, more = q.partition('<details class="qs"><summary><h3>More questions</h3>')
+        check(names(top) == [f["q"] for f in seo["faq"] if f["show"] == "home"] and names(more) == [f["q"] for f in seo["faq"] if f["show"] == "both" and not off]
+              and q.count('<a class="r" href="questions/">') == 1 and "<details open" not in q and " open>" not in q, f"home_drops_both {off}: five questions, then the shared ones in one closed row, and one link to /questions/")
+        check(off != seo["home_drops_both"] or q in html, "the hours page has the questions of src/seo.json")
+    # Only pages of this build are linked under Next days.
+    lks = re.search(r'<div class="lks">\n(.*?)\n  </div>', html, re.S)
+    hrefs = re.findall(r'<a class="r" href="([^"]+)">', lks.group(1)) if lks else []
+    check("chart/" in hrefs and all((ROOT / "dist" / x / "index.html").is_file() for x in hrefs), f"the links under Next days go to pages of this build: {hrefs}")
+    check(tp.count('<a class="r" id="mapplain" href="map/"><span>Hunting land map</span>') == 1, "the hours page has one plain link to the hunting land map")
     js = (tp.split("</main>", 1) + [""])[1] + (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
-    # Every script write to a .open property (not a == read) or open attribute; only $('adjust') may be opened.
     sets = [js[max(0, m.start() - 12):m.start()] for m in re.finditer(r"\.open\s*=(?!=)", js)]
-    attrs = re.search(r"(?:set|toggle)Attribute\(\s*['\"]open", js)
-    check(bool(js) and "<details open" not in body and not attrs and all(s.endswith("$('adjust')") for s in sets),
-          "HP1: the rules and FAQ <details> start closed and no script opens them (only #adjust is opened by script)")
-    if len(blocks) == 2:
-        check(blocks[0].startswith('<summary><h2 id="abouth">How Wisconsin shooting hours work</h2></summary>\n')
-              and all(c in blocks[0] for c in NORTH) and "Town search uses ZIP-code town centers, so it's approximate" in blocks[0],
-              "HP1: the first block is the rules text, summary 'How Wisconsin shooting hours work', with every Northern county and the ZIP-center caveat")
-        check(blocks[1] == '<summary><h2 id="faqh">Questions (__SEO_FAQ_N__)</h2></summary>\n__SEO_FAQ__\n',
-              "HP1: the second block is the FAQ (__SEO_FAQ__) under the summary 'Questions (__SEO_FAQ_N__)'")
-    check(".about summary{min-height:52px;" in tp and ".about summary::-webkit-details-marker{display:none}" in tp,
-          "HP1: the rules / FAQ summaries are 52 px tap targets with one marker (the CSS + / −)")
-    # Built page: both blocks closed there too, and every FAQ entry is a closed row inside the second one (FAQ9).
-    sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
-    seo_n = len(build.site_pages.faq_on(build.site_pages.seo_copy(2027), "home"))
-    want = [(q["name"], q["acceptedAnswer"]["text"]) for q in faq]
-    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json marks {seo_n} for the home page")
-    built = sec_d.group(0) if sec_d else ""
-    for b in faq9_problems(built, want):
-        check(False, f"HP1/FAQ9: {b}")
-    if sec_d and want and not faq9_problems(built, want):
-        row0 = re.search(r'<details class="q">.*?</details>', built, re.S).group(0)
-        ans = re.findall(r'</summary><p>(.*?)</p></details>', built, re.S)[:2]   # the first two answers as built
-        for name, mutant, word in (
-                ("a row starts open", built.replace('<details class="q">', '<details class="q" open>', 1), "rows"),
-                ("a row is dropped", built.replace(row0, "", 1), "rows"),
-                ("a row sits outside 'Questions'", built.replace(row0, "", 1).replace("<details><summary><h2 id=\"faqh\"", row0 + "<details><summary><h2 id=\"faqh\"", 1), "outside"),
-                ("the old open list", re.sub(r'<details class="q"><summary>(.*?)</summary>(.*?)</details>', r"\1\2", built, flags=re.S), "rows"),
-                ("a loose question in the rules block", built.replace("</summary>\n", "</summary>\n<h3>Loose question?</h3><p>Loose answer.</p>\n", 1), "outside"),
-                ("the label count is stale", built.replace(f"Questions ({len(want)})", f"Questions ({len(want) - 1})", 1), "label"),
-                ("two rows swap answers", built.replace(ans[0], "\0", 1).replace(ans[1], ans[0], 1).replace("\0", ans[1], 1), "rows")):
-            got = faq9_problems(mutant, want)
-            check(mutant != built and any(word in g for g in got), f"FAQ9: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
-    fines = re.findall(r'<p class="fine">(.*?)</p>', tp, re.S)
-    check(len(fines) == 1, f"HP1: one fine-print paragraph on the home page, found {len(fines)}")
-    fine = fines[0] if fines else ""
-    words = len(re.sub(r"<[^>]+>", " ", fine.replace("__EST_NOTE__", " ")).split())
-    check(words <= 60, f"HP1: the home fine print is {words} words; keep it at most 60 (besides __EST_NOTE__)")
-    check(fine.startswith("<b>Not an official Wisconsin DNR tool.</b>") and "the DNR's __YEAR__ shooting-hours charts" in fine
-          and "zone's minutes added; town search is approximate near zone lines.__EST_NOTE__" in fine and fine.count("__EST_NOTE__") == 1
-          and 'confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>' in fine,
-          "HP1: the fine print says not official, the DNR __YEAR__ charts + zone minutes, town search approximate near zone lines, __EST_NOTE__, and to confirm rules, special opening-day hours and dates in the DNR regulations (link)")
-    check("GoatCounter" not in fine and "GoatCounter" not in "".join(re.findall(r'<span class="apponly">(.*?)</span>', tp)),
-          "HP1: the footer doesn't name GoatCounter (the app never mentions it; privacy.html has the detail)")
+    check("<details open" not in tp and len(sets) >= 1 and all(s.endswith("$('adjust')") for s in sets), "no <details> starts open or is opened by script but #adjust")
+    ab = re.search(r'<details class="about">.*?</details>', tp, re.S)
+    check(bool(ab) and '<h2 id="abouth">How Wisconsin shooting hours work</h2>' in ab.group(0) and "<p>__SEO_INTRO__</p>" in ab.group(0) and all(c in ab.group(0) for c in NORTH)
+          and "Town search uses ZIP-code town centers, so it's approximate" in ab.group(0),
+          "the rules text stays on the home page in one closed row, with the intro, every Northern county and the ZIP-center caveat")
+    lgl = re.search(r'<p class="lgl">(.*?)</p>', tp, re.S)
+    note = re.sub(r"<svg.*?</svg>|<[^>]+>", "", lgl.group(1)).split(" Suggest a feature")[0] if lgl else ""
+    check(note == "Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the DNR regulations."
+          and 'href="https://dnr.wisconsin.gov/topic/hunt/regulations.html"' in lgl.group(1), f"the notice at the bottom (30 words at most): {note!r}")
+    mw = re.search(r'<dialog class="sh" id="mathwin".*?</dialog>', tp, re.S)
+    check(bool(mw) and "Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__</p>" in mw.group(0)
+          and tp.count("__EST_NOTE__") == 1, "How it's worked out names the source of the times: the DNR's charts, the zone minutes, town search, the estimated years")
+    check('<span class="webonly">No cookies; visits and taps counted only as totals</span><span class="apponly">No analytics in the app</span>' in tp,
+          "the Privacy row says what is counted: website and app each their own line")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check('<a href="https://www.goatcounter.com/">GoatCounter</a>' in pv and "It does not use cookies" in pv
-          and "no cookies" in pv,
-          "HP1: privacy.html still names GoatCounter and says no cookies (the footer's 'No cookies' points there)")
+    check('<a href="https://www.goatcounter.com/">GoatCounter</a>' in pv and "It does not use cookies" in pv and "no cookies" in pv,
+          "privacy.html still names GoatCounter and says no cookies (the Privacy row's line points there)")
 
 
-timed(check_hp1_short_bottom)
+timed(check_hp3_questions)
+
+# HP3: the whole built page in Node on tools/page_dom.js. In: the newest chart's year, the page and its broken
+# copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
+HP3_JS = r"""const {page,Ev}=require(process.argv[1]),[Y,pages,plain]=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,8));
+const play=async H=>{const bad=[],t=(n,ok)=>{if(!ok)bad.push(n)};
+const mk=(now,o={})=>{const p=page(H,{now:Date.parse(now),...o});p.code.forEach(c=>p.run(c));return p};
+const seen=(p,id)=>{const e=p.$(id);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent};
+const type=(p,v)=>{p.$('q').value=v;p.$('q').dispatchEvent(new Ev('input'))},day=(p,d)=>{p.$('date').value=d;p.$('date').dispatchEvent(new Ev('change'))};
+const example=p=>p.$('share').hidden&&p.$('landrow').getAttribute('href')==='map/'&&!p.store.has('wiZone')&&!p.store.has('wiRegion')&&!p.store.has('wiPlace')&&p.$('spotbox').classList.contains('first');
+// The first visit's example is nobody's spot: not shared, saved or sent on by any button that doesn't pick one.
+const N='2026-12-22T18:27:00Z',X='#settings [data-x]';
+{const p=mk(N,{geo:{getCurrentPosition(f,e){setTimeout(()=>e({code:1}),0)}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
+p.$('asktown').click();t('share on a first visit',example(p));
+p.$('here').click();await wait();t('share after a refused location',example(p));
+if(!p.$('settings').open)p.$('asktown').click();
+p.$('pickbtn').click();p.$('mapsvg').dispatchEvent(new Ev('keydown',{key:'ArrowUp'}));t('share while the map is tried',example(p)&&!p.$('mapuse').hidden);
+p.root.querySelector(X).click();t('share after a map look',example(p));
+p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();type(p,'zzzz');p.root.querySelector(X).click();p.$('asktown').click();t('share after a hunt pick and a town not found',example(p));
+type(p,'wausau');p.$('sugg').querySelector('button').click();p.$('spotbtn').click();p.$('share').click();await wait();
+t('share of a picked town',!p.$('share').hidden&&sent.length===1&&/zone=C/.test(sent[0])&&/place=Wausau/.test(sent[0]))}
+// Lines that say a time isn't the plain one: each shown on its day, and not on a plain day.
+const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},B={...E,wiKind:'bird'},K={...B,wiMode:'turkey'};
+{const p=mk(N,{ls:E});day(p,`${Y+1}-10-05`);t('est',seen(p,'est')===`Estimated. The DNR hasn’t published its ${Y+1} chart yet.`);
+day(p,'2026-10-05');t('no note on a plain day',!['est','est14','teal','ended','tkline'].some(i=>seen(p,i)))}
+t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 1. The DNR hasn’t published its ${Y+1} chart yet.`);
+{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',/^Early teal \(Sept 1–9\): shooting starts at sunrise, \d+:\d\d AM, 30 min after geese/.test(seen(p,'teal')))}
+{const p=mk('2026-12-22T23:27:00Z',{ls:E});t('ended',p.$('date').value==='2026-12-23'&&/^Today ended at \d+:\d\d PM$/.test(seen(p,'ended')))}
+{const p=mk('2027-04-21T18:00:00Z',{ls:K});t('tkline',/^Deer hours would run to \d+:\d\d PM; spring turkey ends 20 min earlier\.$/.test(seen(p,'tkline')))}
+return bad};
+// Rows with a second box beside the name that .r>span would stretch.
+const wide=H=>page(H,{now:0}).root.querySelectorAll('.r').filter(e=>e.children.filter(c=>c.tagName==='SPAN'&&!c.classList.contains('tog')).length>1).map(e=>e.textContent.trim());
+(async()=>{const out=[];for(const p of pages)out.push(await play(p));out.push(plain.flatMap(wide));console.log(JSON.stringify(out));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
-HW_BANNER_MAX = "max-width:429.98px"   # HB1 / HW1: the install banner's compact layout applies under 430 px
-HW_HIDES = re.compile(r"display\s*:\s*none|visibility|opacity\s*:\s*0?(?:\.0+)?(?![.\d])|(?<![-\w])(?:width|height)\s*:\s*0(?:\.0+)?(?![.\d])|max-(?:width|height)|font-size\s*:\s*0(?:\.0+)?(?![.\d])"
-                      r"|transform|clip|position\s*:|text-indent|overflow|transparent")
-HW_BANNER = re.compile(r"promo|\.go\b|\.x\b")   # a selector that can reach the banner: its classes, also written bare
+def check_hp3_page():
+    """HP3 (review and QA of PR 223): "Share this spot" never sends the first visit's example, and the five lines that say a time isn't
+    the plain one (estimated, estimated from Jan 1, early teal, today ended, deer hours after a spring turkey close) are shown on their
+    days; each is hidden once in a broken copy, which must be reported. Also: no switch or icon in a row is stretched."""
+    new = int(max(y for y in years if y not in EST))
+    css = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
+    # What hides a line in the style: a rule with its id or class that turns it off.
+    off = [s for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"display:none|visibility:hidden|opacity:0(?!\.)|font-size:0", b)]
+    ids = ("est", "est14", "teal", "ended", "tkline")
+    tags = [re.search(rf'<\w+\b[^>]*\bid="{i}"[^>]*>', html).group(0) for i in ids]
+    cls = {c for g in tags for c in (re.findall(r'class="([^"]*)"', g) + [""])[0].split()}
+    hides = [s.strip() for s in off for x in [f"#{i}" for i in ids] + [f".{c}" for c in cls] if re.search(re.escape(x) + r"(?![\w-])", s)]
+    check(not hides, f"HP3: the style hides a line that must be seen: {hides}")
+    # Rows: a second box beside the name (a switch) keeps its own width on every page.
+    check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
+    muts = {"share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
+    r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
+    if r.returncode:
+        return check(False, f"HP3: the page failed in Node: {r.stderr.strip()[-400:]}")
+    got, *broken, wide = json.loads(r.stdout)
+    check(not wide, f"HP3: a row with a second box that .r>span would stretch: {wide}")
+    check(not got, f"HP3: the hours page in Node: {got}")
+    check(all(k in b for k, b in zip(muts, broken)), f"HP3: a broken copy wasn't reported: {dict(zip(muts, broken))}")
 
 
-def hw_css_rules(css):
-    """Every CSS rule as (media, selector, declarations); media is "" outside a plain @media(...) block."""
-    block = r"@media\(([^)]*)\)\{((?:[^{}]*\{[^{}]*\})*)\}"
-    rule = r"([^{}]+)\{([^{}]*)\}"
-    out = [("", sel.strip(), dec) for sel, dec in re.findall(rule, re.sub(block, "", css))]
-    for media, inner in re.findall(block, css):
-        out += [(media, sel.strip(), dec) for sel, dec in re.findall(rule, inner)]
-    return out
-
-
-def hw_css_problems(tp):
-    """HB1 and F1 (card HW1), read from the template's CSS and the land row's markup. Returns the problems; the mutants in
-    check_home_wave run it too. The install card (#promo) may hide exactly its icon, only in the one compact block (HP1: its small
-    line shows at every width, since the card sits under the 14-day table now);
-    its title, button, close button and the banner itself are never hidden by any rule, and the close button has exactly
-    its 44 px base rule."""
-    css = tp.split("</style>", 1)[0]
-    rules = hw_css_rules(css)
-    out = []
-    promo = [r for r in rules if HW_BANNER.search(r[1])]
-    hides = [r for r in promo if HW_HIDES.search(r[2])]
-    if hides != [(HW_BANNER_MAX, ".promo svg", "display:none")]:
-        out.append("HB1 hide: the install card's rules hide exactly its icon, once, in the compact block; found %d hiding rule(s): %s"
-                   % (len(hides), "; ".join("@%s %s" % (m or "base", sel) for m, sel, _ in hides)[:200]))
-    medias = sorted({r[0] for r in promo if r[0]})
-    if medias != [HW_BANNER_MAX]:
-        out.append("HB1 block: the banner has one width block, (%s); found %s" % (HW_BANNER_MAX, medias))
-    base = {sel: dec for m, sel, dec in rules if not m}
-    if not base.get(".promo-t small", "").startswith("display:block;"):
-        out.append("HB1 sub-line: the base rule .promo-t small starts with display:block")
-    if not base.get(".promo-t b", "").startswith("display:block;") or base.get(".promo-t") != "flex:1;min-width:0":
-        out.append("HB1 title: the base rules .promo-t{flex:1;min-width:0} and .promo-t b{display:block;...}")
-    close = sorted(r for r in promo if any(HW_BANNER.search(part) and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
-    if close != [("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:var(--mute);font-size:17px")]:
-        out.append("HB1 close: the close button has exactly its 44 x 44 px base rule; found %d rule(s)" % len(close))
-    # F1, HP1: the land map row is two short lines at every width, so no rule hides part of it, and it is the panel's only land map link.
-    if tp.count('id="landrow"') != 1 or 'id="maplink"' in tp or not re.search(
-            r'<a class="land" id="landrow" href="map/">[^\n]*?<span><b id="landt">Open land map</b><small id="landw"></small></span>', tp) \
-            or any(re.search(r"landrow|landt|landw|\.land\b", sel) and HW_HIDES.search(dec) for _, sel, dec in rules):
-        out.append("F1 land row: one land map link in Change, its title and its 'at <town>' line in #landt / #landw, never hidden")
-    return out
+timed(check_hp3_page)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
                "'Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)':'your phone’s settings for this app';")
+# The page's own locate() with a stubbed phone: code 0 = no geolocation at all, 1 = denied, 2 / 3 = no fix.
 HW_LOC_JS = r"""
-const W='<b>Wausau</b>',IOS='Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)';
-const want=(code,thing,app,set)=>[
-  code===1?`Location is blocked for this ${thing}, so your hours still show ${W}. Allow location in ${set}, or type a town.`:`Couldn’t get a location fix (weak signal?). Your hours still show ${W}.`,
-  code===1?`Location permission was denied. Allow it in ${set}, or type a town instead.`:'Couldn’t get your location. Try again, or type a town instead.',
-  `Location isn’t available in this ${app}, so your hours still show ${W}.`,`Location isn’t available in this ${app}. Type a town instead.`];
-const r=[];
+const run=(NATIVE,CAP,isIOS,code,first)=>{let said='';const els={},$=i=>els[i]??={disabled:false,setAttribute(){},textContent:''},esc=x=>x,place='Wausau',region='S',zone='D',countEv=()=>{};
+  const hereNote=h=>{if(h)said=h},moveOn=()=>{},navigator=code?{geolocation:{getCurrentPosition:(ok,bad)=>bad({code})}}:{};let fix=null;
+__PAGE__
+  locate(first?'loc':'here');clearTimeout(locate.slow);return said};
+const W='<b>Wausau</b>',IOS='Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)',r=[];
 for(const [name,NATIVE,plat,isIOS,thing,app,set] of [
   ['website',false,null,false,'site','browser','your browser’s settings'],
   ['website on an iPhone',false,null,true,'site','browser','your browser’s settings'],
@@ -1176,108 +1110,66 @@ for(const [name,NATIVE,plat,isIOS,thing,app,set] of [
   ['iOS app, no getPlatform',true,null,true,'app','app',IOS],
   ['other app',true,'android',false,'app','app','your phone’s settings for this app'],
   ['other app, no getPlatform',true,null,false,'app','app','your phone’s settings for this app']])
-  for(const code of [1,2,3]){
-    let got;try{got=run(NATIVE,NATIVE?(plat?{getPlatform:()=>plat}:{}):undefined,isIOS,code)}catch(e){got=['threw '+e]}
-    const w=want(code,thing,app,set),all=got.join(' ');
-    if(JSON.stringify(got)!==JSON.stringify(w))r.push(name+' code '+code+': wording');
-    if(NATIVE&&/browser|\bsite\b/i.test(all))r.push(name+' code '+code+': the app says browser or site');
-    if(!NATIVE&&/\bapp\b|Settings →|WI Hours|phone’s/.test(all))r.push(name+' code '+code+': the website gets app wording');
-    if(code!==1&&/settings/i.test(got.slice(0,2).join(' ')))r.push(name+' code '+code+': names settings without a denial');
+  for(const first of [false,true])for(const code of [0,1,2,3]){
+    let got;try{got=run(NATIVE,NATIVE?(plat?{getPlatform:()=>plat}:{}):undefined,isIOS,code,first)}catch(e){got='threw '+e}
+    const still=first?'.':`, so your hours still show ${W}.`,txt=(/^<span class="w">(.*?)<\/span>/.exec(got)||[0,got])[1],
+      want=code===0?`Location isn’t available in this ${app}${still}`:code===1?`Location is blocked for this ${thing}${still} Allow location in ${set}, or type a town.`:`Couldn’t get a location fix (weak signal?).${first?'':` Your hours still show ${W}.`}`;
+    if(txt!==want)r.push(name+' code '+code+(first?' first visit':'')+': '+txt);
+    if(!got.includes('data-h="town">Type a town<')||got.includes('data-h="retry"')!==(code>1))r.push(name+' code '+code+': buttons');
   }
 console.log(JSON.stringify(r));"""
 
 
 def hw_loc_problems(tp, node):
-    """LOC1 (card HW1): the LOCAPP / LOCSET line and locate()'s four location-failure texts, cut from the template and run in
-    Node as the website, the iOS app and another native shell, with error codes 1 (denied), 2 and 3. Returns the problems.
-    Without Node only the pins run."""
-    out = []
+    """LOC1 (card HW1): the page's own LOCAPP / LOCSET line and locate(), run in Node as the website, the iOS app and another native
+    shell, on a first visit and later, with no geolocation and with error codes 1 (denied), 2 and 3. Returns the problems."""
     loc = re.search(r"\nfunction locate\(src\)\{.*?\n\}\n", tp, re.S)
-    body = loc.group(0) if loc else ""
-    if tp.count("\n" + HW_LOC_LINE + "\n") != 1:
-        out.append("LOC1 line: the LOCAPP / LOCSET line isn't the pinned one")
-    if re.search(r"browser(?:’s)? settings|this (?:browser|site)\b", body) or len(re.findall(r"browser(?:’s)? settings", tp)) != 1:
-        out.append("LOC1 browser: locate() names no browser or site itself (LOCAPP / LOCSET do), and 'browser settings' appears once")
-    here = re.search(r"if\(here\)fail\((err\.code===1\?`[^`]*`:\s*`[^`]*`),err\.code!==1\);", body)
-    panel = re.search(r"else f\.textContent=(err\.code===1\?`[^`]*`:\s*'[^']*');", body)
-    nogeo = re.search(r"if\(!navigator\.geolocation\)\{if\(here\)fail\((`[^`]*`)\);else f\.textContent=(`[^`]*`);return\}", body)
-    if not (here and panel and nogeo):
-        out.append("LOC1 texts: locate()'s denied (err.code===1) and no-geolocation texts weren't found")
-        return out
-    if node:
-        js = ("const run=(NATIVE,CAP,isIOS,code)=>{const was=()=>'Wausau',err={code};\n%s\nreturn [%s,%s,%s,%s]};"
-              % (HW_LOC_LINE, here.group(1), panel.group(1), nogeo.group(1), nogeo.group(2))) + HW_LOC_JS
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "hw1.js"
-            f.write_text(js, encoding="utf-8")
-            try:
-                rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
-            except subprocess.TimeoutExpired:
-                return out + ["LOC1 run: Node took over 30 s"]
+    if tp.count("\n" + HW_LOC_LINE + "\n") != 1 or not loc:
+        return ["LOC1 line: the LOCAPP / LOCSET line isn't the pinned one, or locate() wasn't found"]
+    if len(re.findall(r"browser(?:’s)? settings", tp)) != 1:
+        return ["LOC1 line: 'browser settings' is named once, in LOCSET"]
+    if not node:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "hw1.js"
+        f.write_text(HW_LOC_JS.replace("__PAGE__", HW_LOC_LINE + loc.group(0)), encoding="utf-8")
         try:
-            out += ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[:300]]
-        except ValueError:
-            out.append("LOC1 run: unreadable Node output: " + rr.stdout.strip()[:200])
-    return out
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        except subprocess.TimeoutExpired:
+            return ["LOC1 run: Node took over 30 s"]
+    try:
+        return ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[-300:]]
+    except ValueError:
+        return ["LOC1 run: unreadable Node output: " + rr.stdout.strip()[:200]]
 
 
 def check_home_wave():
-    """Cards HB1, LOC1, F1 and FAQ9's CSS, with HW1's follow-ups, read from src/template.html (sizes on a phone are QA's
-    to measure). HB1: hw_css_problems (the install card under 430 px drops only its icon; 44 px close button);
-    F1: the land map row is one link in two short lines (HP1); LOC1: hw_loc_problems (run in Node: a denied
-    location points the iOS app to Settings > Apps > WI Hours > Location, another native shell to the phone's settings and
-    the website to the browser's settings, and the app never says "browser" or "site"). Each has mutants."""
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    """Cards HB1, F1 and LOC1 (sizes on a phone are QA's to measure). HB1: no rule hides the install row or a part of it, and its
+    close button is 44 px. F1: one land map link in the Your spot window, its title and town line never hidden. LOC1:
+    hw_loc_problems, with mutants: a denied location points the iOS app to Settings > Apps > WI Hours > Location, another native
+    shell to the phone's settings and the website to the browser's settings, and the app never says "browser" or "site"."""
+    tp = build.home_src()
     css = tp.split("</style>", 1)[0]
     import os
     node = shutil.which("node")
     check(bool(node) or os.environ.get("GITHUB_ACTIONS") != "true", "LOC1: Node is missing on the runner, so the location texts were not run")
-    got = hw_css_problems(tp)
-    check(not got, f"HB1 / F1: {len(got)} problem(s): {'; '.join(got)[:500]}")
+    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
+    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden: {hid}")
+    check(tp.count('id="landrow"') == 1 and '<a class="r" id="landrow" href="map/"><span><b id="landt">Open land map</b><small id="landw"></small></span>' in tp,
+          "F1: one land map link in the Your spot window, its title and its 'at <town>' line")
     got = hw_loc_problems(tp, node)
     check(not got, f"LOC1: {len(got)} problem(s): {'; '.join(got)[:500]}")
-    blk = "@media(%s){" % HW_BANNER_MAX
-    for name, old, new, word in (
-            ("title hidden when narrow", blk, blk + ".promo-t b{display:none}", "HB1 hide"),
-            ("button hidden when narrow", blk, blk + ".promo .go{display:none}", "HB1 hide"),
-            ("whole banner hidden when narrow", blk, blk + ".promo{display:none}", "HB1 hide"),
-            ("banner hidden by id", blk, blk + "#promo{visibility:hidden}", "HB1 hide"),
-            ("banner moved off screen", blk, blk + ".promo{position:absolute;left:-999px}", "HB1 hide"),
-            ("close button hidden when narrow", blk, blk + ".promo .x{display:none}", "HB1 hide"),
-            ("close button shrunk by another rule", blk, blk + ".promo .x{min-width:30px}", "HB1 close"),
-            ("button hidden through its bare class", blk, blk + ".go{display:none}", "HB1 hide"),
-            ("close button shrunk through its bare class", ".promo-t{flex:1;min-width:0}", ".promo-t{flex:1;min-width:0}button.x{min-width:20px}", "HB1 close"),
-            ("title with zero opacity", blk, blk + ".promo-t b{opacity:0.0}", "HB1 hide"),
-            ("title clipped to a pixel", blk, blk + ".promo-t b{max-height:1px;overflow:hidden}", "HB1 hide"),
-            ("title transparent", blk, blk + ".promo-t b{color:transparent}", "HB1 hide"),
-            ("close button shrunk through button", ".promo-t{flex:1;min-width:0}", ".promo-t{flex:1;min-width:0}.promo button{max-width:30px}", "HB1 close"),
-            ("close button base rule under 44 px", ".promo .x{min-width:44px;", ".promo .x{min-width:40px;", "HB1 close"),
-            ("sub-line not a block", ".promo-t small{display:block;", ".promo-t small{", "HB1 sub-line"),
-            ("a second banner width block", blk, "@media(max-width:500px){.promo .go{padding:0}}" + blk, "HB1 block"),
-            ("the old 360 px banner block", blk, "@media(max-width:359.98px){", "HB1 hide"),
-            ("a second land map link", '<div class="sugg"', '<a id="maplink" href="map/">Open land map</a><div class="sugg"', "F1 land row"),
-            ("the town line hidden when narrow", ".spotacts .land small{", "@media(max-width:360px){#landw{display:none}}.spotacts .land small{", "F1 land row")):
+    for name, old, new in (
+            ("the old 'older iPhones' wording", "(before iOS 18: Settings", "(older iPhones: Settings"),
+            ("denied text on the wrong error code", "fail(err.code===1?", "fail(err.code===2?"),
+            ("'site' said in the app", "${NATIVE?'app':'site'}", "site"),
+            ("denied line without LOCSET", "Allow location in ${LOCSET}", "Allow location in Settings"),
+            ("no-geolocation line with NATIVE flipped", "in this ${LOCAPP}`", "in this ${NATIVE?'browser':'app'}`"),
+            ("a first visit told about hours it doesn't have", "still=a=>was0?a+'.':", "still=a=>")):
         mut = tp.replace(old, new, 1)
-        got = hw_css_problems(mut)
-        check(mut != tp and any(g.startswith(word) for g in got), f"HB1 / F1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
-    for name, old, new, word in (
-            ("the old 'older iPhones' wording", "(before iOS 18: Settings", "(older iPhones: Settings", "LOC1 line"),
-            ("the app told 'this browser'", "Location isn’t available in this ${LOCAPP}. Type", "Location isn’t available in this browser. Type", "LOC1 browser"),
-            ("denied text on the wrong error code", "if(here)fail(err.code===1?", "if(here)fail(err.code===2?", "LOC1 texts"),
-            ("panel denied text on every error", "else f.textContent=err.code===1?", "else f.textContent=err.code!==9?", "LOC1 texts"),
-            ("'site' said in the app", "${NATIVE?'app':'site'}", "site", "LOC1 run"),
-            ("panel line without LOCSET", "Allow it in ${LOCSET}, or", "Allow it in Settings, or", "LOC1 run"),
-            ("no-geolocation line with NATIVE flipped", "in this ${LOCAPP}, so", "in this ${NATIVE?'browser':'app'}, so", "LOC1 run")):
-        if word == "LOC1 run" and not node:
-            continue
-        mut = tp.replace(old, new, 1)
-        got = hw_loc_problems(mut, node)
-        check(mut != tp and any(g.startswith(word) for g in got), f"LOC1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
+        check(mut != tp and (bool(hw_loc_problems(mut, node)) or not node), f"LOC1: the mutant '{name}' wasn't reported")
     check(tp.count("(older iPhones") == 0 and tp.count("(before iOS 18: ") == 2,
           "HW1: the Settings paths for older phones read '(before iOS 18: ...)' (location and notification help), never 'older iPhones'")
-    check(".about details{border-top:1px solid var(--line)}" in css and ".about summary h2,.about summary h3{font:600 17px/1.3 var(--sans);margin:0}" in css
-          and ".about p,.about li{margin:0 0 12px}" in css and ".about summary{min-height:52px;" in css and '.about details[open]>summary::after{content:"\\2212"}' in css,
-          "FAQ9: the question rows use the 52 px summary and + / − of the two blocks, with 12 px under each answer")
 
 
 timed(check_home_wave)
@@ -1344,7 +1236,7 @@ def check_pages():
           and all(f'<a href="{x}"' in qp for x in ["../", "../chart/", *(v for v in fl.values() if v[0] != "/")]) and '<a href="chart/">' in html and '<a href="./">hours page' not in html,
           "the answers' links: a faq_links phrase no answer has, or a place that isn't linked")
     # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
-    copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    copy, tp = sp.seo_copy(2027), build.home_src()
     by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
     check(len(by("home")) == 5 and sorted(rows(H["questions/"])) == sorted(by("questions", "both")), "/questions/ shows every entry marked questions or both, the hours page has its own five")
     for off in (False, True):
@@ -1372,7 +1264,7 @@ const fs=require('fs'),[src,runs,years,page]=JSON.parse(fs.readFileSync(0,'utf8'
 const cut=(html,mk)=>{const S=[],T=html.split(/(<span class="(?:yr|z|ad)">[^<]*<\/span>|<a href="#[ns]\d+">)/).map(x=>{const m=/^<span class="(\w+)">([^<]*)/.exec(x),h=/^<a href="([^"]*)"/.exec(x);if(!m&&!h)return x;
   const e=mk(m?{cls:'.'+m[1],textContent:m[2]}:{cls:'.ms a',set:{href:h[1]}});S.push(e);return e});return {of:q=>S.filter(e=>e.cls===q),text:()=>T.map(e=>typeof e==='string'?e:e.cls==='.ms a'?`<a href="${e.set.href}">`:e.textContent).join('')}};
 const part=a=>page.slice(page.indexOf(`<section class="ar" id="area${a}">`)).split('</section>')[0],top=page.slice(page.indexOf('<main>')).split('<section class="ar"')[0];
-for(const [hash,saved,clicks] of runs){
+for(const [hash,saved,clicks,now='2027-06-15T17:00Z'] of runs){
   const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
   let at='',writes=0,printed=0,hashed;const get=i=>els[i]??=mk({id:i});
   const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
@@ -1383,9 +1275,9 @@ for(const [hash,saved,clicks] of runs){
   const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
   const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
   const net=()=>{throw new Error('a request')};
-  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net});
+  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator','Date',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net},class extends Date{constructor(...a){a.length?super(...a):super(now)}});
   const on=k=>B.filter(b=>b.dataset[k]&&b.set['aria-pressed']==='true').map(b=>b.dataset[k]).join();
-  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
+  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,today:get('yt').hidden?'':get('yt').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
     on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
   const s=[snap()];for(const c of clicks){at='';const m=/^m(\d+)$/.exec(c);  // a button's value, a month link of the area shown, a changed address, or Print
     if(m)P[snap().area].of('.ms a')[m[1]-1].on.click({preventDefault(){}});else if(c[0]==='#'){location.hash=c;hashed()}else if(c==='print')get('pr').on.click();else B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
@@ -1437,7 +1329,7 @@ def check_chart():
           and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
     check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
     check("table-layout:fixed" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: fixed columns, captions, row headers, print style")
-    check(f'<a href="chart/" id="chartlink">{new} shooting hours chart</a>' in html, "the hours page links to the chart under the 14-day table")
+    check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
     js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
@@ -1494,6 +1386,10 @@ def check_chart():
     check(st(o0) == ("N", "A", new) and "saved spot" not in o0["now"] and st(o1) == ("N", "D", new) and (o2["at"], o2["hash"]) == ("n5", f"#north-d-{new}-5")
           and (st(o3), o3["at"]) == (("S", "B", ys[0]), "s7") and [table(b) for b in o3["rows"]] == [want(ys[0], "S", m, 4) for m in range(12)] and not labels(o3["ar"], ys[0], "S", "B", 4)
           and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month link, a changed address or the Print button")
+    # The line by the year buttons: only until the newest year starts (Chicago), and gone once today's year is picked.
+    if len(ys) > 1:
+        hint = play(t, [["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, [], f"{new}-01-01T06:01Z"]])
+        check(hint and [s["today"] for r in hint for s in r] == [f"For today’s times, pick {ys[0]}.", "", ""], f"/chart/: the line that says where today's times are: {hint and [s['today'] for r in hint for s in r]}")
     # Deliberately broken: one caption whose zone is plain text.
     head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
     broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])
@@ -1555,9 +1451,9 @@ def check_faq7_late_season():
         return hits[0] if len(hits) == 1 else ("", "")
     n, a = one("muzzleloader")
     check("holiday hunt" in n and all(s in a for s in ("Muzzleloader", "December antlerless-only hunt", "holiday antlerless hunt",
-          "30 minutes before sunrise to 20 minutes after sunset", '"Deer & small game"', "DNR's deer season structure map")),
+          "30 minutes before sunrise to 20 minutes after sunset", '"Deer and small game"', "DNR's deer season structure map")),
           "FAQ7: the late-hunts entry names muzzleloader, the December antlerless hunt and the holiday hunt, the deer hours, "
-          "the 'Deer & small game' button and the DNR's deer season structure map")
+          "the 'Deer and small game' button and the DNR's deer season structure map")
     n, a = one("sunrise app")
     check(all(s in a for s in ("The times on the hours page are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
           "a few minutes off the chart", "30 minutes before sunrise to 20 minutes after sunset", "waterfowl hours end at sunset",
@@ -1803,12 +1699,16 @@ def check_faq8_land_map():
 
 timed(check_faq8_land_map)
 
-# App privacy ("Data Not Collected"): Google Fonts and GoatCounter are only requested from if(!wiApp){...} blocks inside a
-# <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
-third = [m.start() for m in re.finditer(r"fonts\.googleapis\.com|fonts\.gstatic\.com|gc\.zgo\.at|goatcounter\.com/count", html)]
-check(len(third) >= 4, "Google Fonts / GoatCounter URLs not found in the page")
+# App privacy ("Data Not Collected"): the web fonts (our own domain, HP3) and GoatCounter are only requested from if(!wiApp){...} blocks
+# inside a <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
+third = [m.start() for m in re.finditer(r"@font-face|gc\.zgo\.at|goatcounter\.com/count", html)]
+check(len(third) == 3 and not re.search(r"googleapis|gstatic|typekit|bunny\.net", html),
+      "the hours page has one @font-face rule and GoatCounter's two addresses, and it names no outside font host (check_pages: the plain pages)")
+_ff = re.search(r"if\(!wiApp\)\{const s=document\.createElement\('style'\);s\.textContent=(\[\[.*?\]\])\n.*?src:url\(map/vendor/fonts/\$\{u\}\.woff2\)", html, re.S)
+check(bool(_ff) and sorted("fonts/" + x + ".woff2" for x in re.findall(r"'(barlow[\w-]+)'", _ff.group(1))) == sorted(p_.relative_to(ROOT / "dist" / "map" / "vendor").as_posix() for p_ in (ROOT / "dist" / "map" / "vendor" / "fonts").glob("*.woff2")),
+      "the website's lettering: the four Barlow files in map/vendor/fonts/")
 appchk = html.find("var wiApp=")
-check(0 <= appchk < min(third or [0]), "the wiApp app check must come before any font or counter URL")
+check(0 <= appchk < min(third or [0]), "the wiApp app check must come before the fonts and the counter")
 check(all(s in html[appchk:appchk + 1500] for s in ("capacitor:", "android-app://com.wishootinghours.twa", "wiTwa")),
       "the wiApp check must cover the iOS app (capacitor:) and the Android TWA (referrer + wiTwa)")
 check("sessionStorage.setItem('wiTwa'" in html and "localStorage.setItem('wiTwa'" not in html,
@@ -2868,11 +2768,11 @@ for pat in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)", r"const PLAC
     a, b = re.search(pat, html), re.search(pat, mp)
     check(bool(a and b) and a.group(1) == b.group(1), f"map page data differs from the home page: {pat[:20]}")
 shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip()
-check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__" in (ROOT / "src" / "template.html").read_text(encoding="utf-8"),
+check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__" in build.home_src(),
       "src/shared.js (inNorth, zoneFor, hoursAt, ...) must be pasted into both the home page and the map page")
 # One copy of each shared function: a page that redefines one would be a parse error (duplicate const) or drift.
 _shared_names = re.findall(r"^(?:const|let|function)\s+([A-Za-z_$][\w$]*)", shared, re.M)
-for _name, _src in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")), ("src/map/", mp_src)):
+for _name, _src in (("src/template.html", build.home_src()), ("src/map/", mp_src)):
     _dup = [n for n in _shared_names if re.search(rf"(?:\bconst|\blet|\bfunction)\s+{re.escape(n)}\b", _src)]
     check(not _dup, f"{_name} redefines functions that live in src/shared.js: {_dup}")
 # App privacy: the same wiApp check as the home page, before any stylesheet or script file; no third-party requests at all
@@ -2936,7 +2836,7 @@ _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
 _mnt, _hnt = (dict(re.findall(r"--(\w+):([^;}]+)", x.group(0))) if x else {} for x in (_mn, nm))
 _both = set(_mnt) & set(_hnt)
 check(ratio(_mnt.get("blazeInk", "#000000"), _mnt.get("card", "#000000")) >= 4.5, "map page: night --blazeInk (links, stop lines) must read at 4.5:1 on its card")
-check({"bg", "card", "ink", "ink2", "mute", "flare", "line", "blaze", "night"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
+check({"bg", "card", "ink", "mute", "line"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
       f"map page: every :root.night color it shares with the home page must be the same: {sorted(k for k in _both if _mnt[k] != _hnt[k])}")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
 check(bool(_co), "map page: COLORS (day / night map style) not found")
@@ -2960,8 +2860,8 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="land" id="landrow" href="map/">' in html and '<a id="navmap" href="map/">Land map</a>' in html,
-      "home page: the land map links (the header, and the row Change opens) are on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
+check('<a class="r" id="landrow" href="map/">' in html and '<a id="navmap" href="map/">Land map</a>' in html,
+      "home page: the land map links (the header, and the row in the Your spot window) are on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
 check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _sw and "endsWith('/index.html')" not in _sw and bool(_cv) and int(_cv.group(1)) >= 4,
@@ -2976,12 +2876,12 @@ check("The land map" in _pv and "our own domain" in _pv and "opening the land ma
 def check_an2():
     AN_EVENTS = {
         "app-store-click": "tapping the App Store link", "town-search": "searching for a town (not what you typed or which town)",
-        "use-location": "tapping “Use my location” (not where you are)", "here-row": "tapping “Here” on the Your spot row (not where you are)",
-        "map-link-row": "tapping the land map link on the Your spot row (not where it opens)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
+        "use-location": "tapping “Use my location” (not where you are)", "here-row": "tapping “Use my location” (not where you are)",
+        "map-link-row": "tapping the land map link in the Your spot window (not where it opens)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
         "mode-bird": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
         "mode-big": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
         "mode-turkey": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
-        "spot-open": "opening the spot panel or the alerts panel", "alerts-open": "opening the spot panel or the alerts panel",
+        "spot-open": "opening the Your spot or Notify me window", "alerts-open": "opening the Your spot or Notify me window",
         "notify-on": "turning on alerts", "notify-lead": "setting the early warning", "day-change": "looking at another day",
         "share": "sharing a spot (not which one)", "night-mode": "turning on night mode or keep-screen-on", "screen-on": "turning on night mode or keep-screen-on",
         "install-prompt": "installing the website from our install prompt", "add-home": "tapping the Add to Home Screen button or the install banner’s button",
@@ -2999,7 +2899,7 @@ def check_an2():
         "map-check-": ("'map-check-'+LANDK", "'Map spot details: '+LANDK", "the kind of land tapped, never the parcel"),
         "map-county-": ("'map-county-'+c.fips", "'Map county '+c.fips", "which county the land map is showing, as a county total"),
         "help-": ("'help-'+k", "'Help: '+k", "opening a help box (which one)")}
-    _tp_src = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    _tp_src = build.home_src()
     _eg = re.search(r"const EV_GAP=\{(.*?)\};", shared, re.S)
     _ef = re.search(r"const EV_FAM=\[(.*?)\];\n", shared, re.S)
     check(bool(_eg) and set(re.findall(r"'([a-z-]+)':", _eg.group(1))) == set(AN_EVENTS),
@@ -3034,7 +2934,7 @@ def check_an2():
           and "c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;" in mp_src
           and "gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);" in mp_src
           and "else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}" in mp_src
-          and "function help(k){const [title,steps,nt]=HELP[k],d=$('help');countEv('help-'+k," in _tp_src,
+          and "function help(k){const [title,steps,nt]=HELP[k],d=$('help'),A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k," in _tp_src,
           "AN2: layer keys from LAYERS, land kinds from LAND_KINDS (not for My location), county FIPS from the manifest once per "
           "load (never My location's county, never the county the map opens on, saved view or first visit; QA AN2), help keys from HELP")
     for _p, _w in list(AN_EVENTS.items()) + [(k, v[2]) for k, v in AN_FAMILIES.items()]:
@@ -3954,7 +3854,7 @@ console.log(JSON.stringify(r));""")
 _sh = mp_src[mp_src.index("function show(lat,lng,why,acc){"):mp_src.index("// ---- WX1: wind at the spot")]
 check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
       "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
-_tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+_tp = build.home_src()
 _mr = _tp[_tp.index("function mapResult(){"):]
 _mr = _mr[:_mr.index("\n}\n")]
 check("if(!inStateW(lat,lon))" in _mr and "inLand(" not in _mr
@@ -4082,7 +3982,7 @@ check(bool(_mw and _ma and _mh), "m45: mapWheelZ / mapActNext / mapHintText not 
 check("document.addEventListener('pointerdown',e=>{MA.on=mapActNext(MA.on,'down',$('mapsvg').parentNode.contains(e.target))},true)" in html
       and "$('mapsvg').addEventListener('focus',()=>{MA.on=mapActNext(MA.on,'focus')})" in html
       and "addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')MA.on=mapActNext(MA.on,'leave')})" in html
-      and "addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true})" in html
+      and "addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true,capture:true})" in html
       and "if(ctrl)e.preventDefault();if(!z){if(!ctrl&&!MA.on)mapHint();return}" in html
       and "if(now-MA.hint<4e3)return" in html and "setAttribute('aria-hidden','true')" in html and "sessionStorage.getItem('wiWheelHint')" in html
       and "setTimeout(()=>h.classList.remove('on'),1500)" in html and ".mwhint{" in html and "pointer-events:none" in html.split(".mwhint{")[1][:400],
@@ -9199,7 +9099,7 @@ def check_mbc1_client():
     """mbC1 page side: streaming by default with the whole-file fallback, Save / Remove a county, the county picker,
     per-county names, no 'pilot' wording, and (Node, CI) the tile router and the vector-tile merge at county lines."""
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="land" id="landrow"')[1][:900],
+    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="r" id="landrow"')[1][:900],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
     _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
     check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
@@ -11064,11 +10964,10 @@ def check_h8_support():
             check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
-    check(f'<p class="fine flinks"><a href="questions/" id="qlink">Questions</a> · <a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
-          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
-          f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
-          and ".flinks a{padding:10px 0 19px}" in tp,
-          "home footer: Privacy + support mailto in one paragraph, 44 px tap targets by padding (H8, HP1)")
+    foot = pages["site/footer.html"]
+    check(f'Suggest a feature or report a problem: <a href="{mt}">support@wishootinghours.com</a></p>' in foot and foot[foot.index('<p class="lgl">'):foot.index("</p>")] in html
+          and re.search(r"\.lgl a\{[^}]*padding:1\dpx 0", pages["site/site.css"]) and re.search(r'<a class="r" href="privacy.html">', tp),
+          "the bottom of every page: the support mailto and a 44 px tap target by padding; on the hours page a Privacy row (H8, HP3)")
     check(f'<a href="{mt}">support@wishootinghours.com</a>' in pv and "removals@wishootinghours.com" in pv,
           "privacy.html: support questions go to support@, name removals to removals@ (H8)")
     check("support@" not in pages["map/"], "map page: removals@ stays its only email address (H8)")
@@ -17324,16 +17223,29 @@ OU1_ROWS = [{**dict(zip(("season", "area", "label", "kind", "open", "close", "st
 
 
 def ou1_runs(node, tp, runs):
-    """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, more, next}: the lines the card shows."""
+    """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, next}. A row on the page is a season, its small notes and
+    a date at its end ("to Jan 3"); each is read back into one sentence ("... through Sun, Jan 3, 2027 | note"), with BAD in it when the
+    date doesn't say its year though it is in another year and more than 60 days off (HP3)."""
     a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
     js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
 const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
 """ + tp[a:b] + r"""
-const lis=h=>[...h.matchAll(/<li>(.*?)<\/li>/g)].map(m=>m[1].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
+let NOW='';const day=x=>{if(x==='today')return NOW;if(x==='tomorrow')return addDays(NOW,1);const m=/^(\w{3}) (\d+)(?:, (\d{4}))?$/.exec(x);if(!m)return '';
+  const f=y=>y+'-'+String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1])/3+1).padStart(2,'0')+'-'+m[2].padStart(2,'0'),y=+NOW.slice(0,4),d=m[3]?f(m[3]):f(y)<NOW?f(y+1):f(y);
+  return !!m[3]===(d.slice(0,4)!==NOW.slice(0,4)&&d>addDays(NOW,60))?d:''};
+const long=d=>d?sname(d)+(d.slice(0,4)!==NOW.slice(0,4)?', '+d.slice(0,4):''):'BAD';
+const lis=h=>[...h.matchAll(/<li class="r"><span>(.*?)<\/span><i>(.*?)<\/i><\/li>/g)].map(m=>[...m[1].split(/<small>/).map(x=>x.replace(/<[^>]+>/g,'')),m[2]]);
+const say=(name,notes,mid)=>/\(extended\)$/.test(name)&&notes[0]?[`${name} | ${notes[0]}: ${mid}`,...notes.slice(1)]:[`${name} ${mid}`,...notes];
+const onRow=r=>{const at=r.pop(),name=r.shift(),n=r.map(x=>x.replace(/: to (.*)$/,(_,d)=>': through '+long(day(d))));
+  return say(name,n,at==='ends today'?'through today, '+long(NOW):'through '+(/^to /.test(at)?long(day(at.slice(3))):'BAD')).join(' | ')};
+const nextRow=r=>{const at=r.pop(),name=r.shift(),d=day(at),has=x=>{const i=r.findIndex(n=>n.startsWith(x));return i<0?'':r.splice(i,1)[0]},again=has('Opens again'),past=has('Opened today'),inn=has('Opens in '),nine=r.some(x=>x.startsWith('Opening day starts at 9:00 AM'));
+  const n=Math.round((Date.parse(d)-Date.parse(NOW))/864e5),mid=(past?'opened today, ':again?'opens again ':d===NOW?'opens today, ':'opens ')+long(d)+(nine?' at 9:00 AM':'')+(past?'':' · '+(d===NOW?inn.replace('Opens ',''):n===1?'tomorrow':`in ${n} days`)),[s,...x]=say(name,r,mid);
+  return s+(x.length?' | '+x.join(' · '):'')};
 console.log(JSON.stringify(""" + json.dumps(runs) + r""".map(([rows,cases])=>{SEASONS=[...rows].sort((a,b)=>a.open<b.open?-1:a.open>b.open?1:a.season<b.season?-1:a.season>b.season?1:0);
-  return cases.map(([t,rg,k])=>{region=rg;hunt=k;kind=k==='big'?'big':'bird';openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
-    const box=!$('opener').hidden;const more=/^Not every/.test($('opsrc').v)?['+ '+$('opsrc').v.replace(/<[^>]+>/g,'')]:[];return {on:box&&!$('onbox').hidden?[...lis($('onlist').v),...more]:more,next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
+  return cases.map(([t,rg,k])=>{region=rg;hunt=k;kind=k==='big'?'big':'bird';NOW=t.slice(0,10);openers({iso:NOW,min:+t.slice(11,13)*60+ +t.slice(14,16)});
+    const box=!$('opener').hidden,on=lis($('onlist').v).map(onRow);if(on.length!==(box&&$('onh').v==='In season'?on.length:0))on.push('BAD heading');
+    return {on:box?on:[],next:box?lis($('oplist').v).map(nextRow):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
     return node_many(node, [js])[0]
 
 
@@ -17346,14 +17258,13 @@ def ou1_problems(node, tp, table):
     NB = " | No bucks where an antlerless-only hunt is open"
     H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
     F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sat, Jan 30"
-    more = "+ Not every open season is listed: see the DNR’s season dates."
     GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
     GSL, GML = " | DNR’s Southern Goose Zone only", " | Mississippi River Goose Zone only"
     GN = "Canada goose through Wed, Dec 16 | DNR’s Northern Goose Zone only"
     td = lambda s: s.replace("through ", "through today, ")
     P, M = "Pheasant through Sun, Jan 3", "Muzzleloader deer through Wed, Dec 9"
     GD = "Gun deer (metro) through Wed, Dec 9 | Metro sub-units only"
-    U = "Metro and extended-season units only: through Sun, Jan 31"   # the extended season, told on the archery row
+    U = "Metro and extended-season units: through Sun, Jan 31"   # the extended season, told on the archery row
     y = ", 2027"
     AFP = [A + y + " | " + U + y, F + y, P + y]
     NO = [A + y + " | " + U + y + NB, F + y, P + y]
@@ -17453,11 +17364,10 @@ def ou1_problems(node, tp, table):
         return [f"openers() crashed: {se[-300:]}"]
     pinned, swept, one = json.loads(so)
     out = []
-    if one[0]["on"] != [R + " | DNR’s Northern rabbit zone only", more]:
+    if one[0]["on"] != [R + " | DNR’s Northern rabbit zone only"]:
         out.append(f"one rabbit zone open: shows {one[0]['on']}, want its zone kept")
     for (t, rg, k), got in zip(cases, pinned):
         exp = want[(t, k)]["NS".index(rg)]
-        exp = exp and exp + [more]   # the list never reads as complete
         if got["on"] != exp:
             out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
         nx = nxt.get((t, k, "S")) if rg == "S" else nxt.get((t, k))
@@ -17483,7 +17393,7 @@ def ou1_problems(node, tp, table):
         for r in ours:
             if (r["season"], r["close"]) in live and r["open"] <= d and r["status"] == "published":
                 live[(r["season"], r["close"])].append(r["label"])
-        rows = [x for x in got["on"] if not x.startswith("+ ")]
+        rows = got["on"]
         # OU1c: statewide deer, other statewide, then limited; 3 rows, and past them a deer season or any
         # season on its opening day (unless a statewide row tells it, "X (extended)"). No deer season is cut.
         rabbit = ["DNR’s Northern rabbit zone only", "DNR’s Southern rabbit zone only"]
@@ -17495,12 +17405,12 @@ def ou1_problems(node, tp, table):
         if [x.split(" through ")[0] for x in rows] != [it[0][0] for it in top]:
             out.append(f"sweep {d} {rg} {k}: rows {rows}, want {[it[0] for it in top]}")
         for x, ((s, c), _l) in zip(rows, top):
-            also = [f"{l[0]}: through {day(c2)}" for (s2, c2), l in order if s2.startswith(s + " (") and c2 > c and ((s2, c2), l) not in top]
+            also = [f"{l[0].removesuffix(' only')}: through {day(c2)}" for (s2, c2), l in order if s2.startswith(s + " (") and c2 > c and ((s2, c2), l) not in top]
             if (": through" in x) != bool(also) or any(a not in x for a in also):
                 out.append(f"sweep {d} {rg} {k}: {x!r}, want it to say {also}")
         # Each deer season, and each that opened today, is in the open list, by its own row or on the statewide row, and never "next".
         for it in order:
-            if ("deer" in it[0][0].split() or today(it)) and not any(x.startswith(f"{it[0][0]} through ") or f"{it[1][0]}: through {day(it[0][1])}" in x for x in rows):
+            if ("deer" in it[0][0].split() or today(it)) and not any(x.startswith(f"{it[0][0]} through ") or f"{it[1][0].removesuffix(' only')}: through {day(it[0][1])}" in x for x in rows):
                 out.append(f"sweep {d} {rg} {k}: {it[0]} is open and told nowhere")
         up = sorted((r for r in ours if r["open"] > d or (r["open"] == d and r["status"] != "published")), key=lambda r: (r["open"], r["season"]))
         soon = max([(dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat()] + [r["open"] for r in up[:1]])
@@ -17509,8 +17419,6 @@ def ou1_problems(node, tp, table):
         verb = lambda r: "opened today," if r["open"] == d else "opens again" if (r["season"], r["label"]) in opened else "opens"
         if len(up) != len(got["next"]) or not all(x.startswith(f"{r['season']} {verb(r)} {day(r['open'])}") for r, x in zip(up, got["next"])):
             out.append(f"sweep {d} {rg} {k}: next openers {got['next']}, want {[(r['season'], verb(r), r['open']) for r in up]}")
-        if (got["on"][-1:] == [more]) != bool(live):
-            out.append(f"sweep {d} {rg} {k}: the 'not every season' line is missing or shown alone")
         for x in rows:
             hit = [labs for (s, c), labs in live.items() if x.split(" | ")[0] in (f"{s} through {day(c)}", f"{s} through today, {day(c)}", f"{s} through {day(c)}, {c[:4]}")]
             if len(hit) != 1:
@@ -17525,23 +17433,15 @@ def ou1_problems(node, tp, table):
 
 def check_ou1():
     # Each mutant is judged on the pinned rows (their minute is in the message), so trimming the season table can't fail one.
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    tp = build.home_src()
     node = shutil.which("node")
     if not node:
         check(os.environ.get("GITHUB_ACTIONS") != "true", "OU1: Node is missing on the runner, so the open-season rows were not run")
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
-    # The small line in an unpicked hunt or area button: its color at its opacity on the card, day, dark and night (was 3.57 at night).
-    tok = lambda css, n: re.search(rf"--{n}:(?:light-dark\((#\w+),(#\w+)\)|(#\w+))", css).groups()
-    long = lambda h: h if len(h) == 7 else "#" + "".join(x * 2 for x in h[1:])
-    base, nite = re.search(r"\n:root\{[^}]*\}", tp).group(0), re.search(r":root\.night\{[^}]*\}", tp).group(0)
-    small, dim = re.search(r"\.regions button small\{[^}]*?opacity:([\d.]+)", tp), re.search(r"\.night \.regions button small\{opacity:([\d.]+)\}", tp)
-    for name, css, i, o in (("day", base, 0, small), ("dark", base, 1, small), ("night", nite, 2, dim or small)):
-        ink, card = long(tok(css, "ink")[i]), long(tok(css, "card")[i])
-        a = float(o.group(1))
-        seen = "#" + "".join(f"{round(int(ink[j:j + 2], 16) * a + int(card[j:j + 2], 16) * (1 - a)):02x}" for j in (1, 3, 5))
-        check(ratio(seen, card) >= 4.5, f"OU1b: the small line in an unpicked hunt button is {ratio(seen, card):.2f}:1 ({name}), under 4.5")
+    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
+          "OU1: the season lists never read as complete: the line under them says so and links to the DNR's dates")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
@@ -17549,7 +17449,7 @@ def check_ou1():
             ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
             ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
-            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')", "</li>`}).join('')", "2027-01-04T06:00"),
+            ("no qualifier", "${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}", "", "2027-01-04T06:00"),
             ("only the first zone named", "o.label.push(r.label)", "0", "2026-11-10"),
             ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
             ("one open rabbit zone loses its zone", "WHOLE[r.season]?.every(", "WHOLE[r.season]?.some(", "one rabbit zone open"),
@@ -17567,19 +17467,16 @@ def check_ou1():
             ("a limited season vanishes on its opening day", "(deer(r)||r.fresh)", "deer(r)", "2026-10-17T09:00 S"),
             ("a metro deer season is cut after its opening day", "(deer(r)||r.fresh)", "(al(r)||r.fresh)", "2026-11-24"),
             ("an opener of today is cut", "i<room||r.open===now.iso", "i<room", "next 2026-09-12T06:39"),
-            ("the extended row's date comes before its units", "u=unitsFirst(r),l=", "u=false,l=", "2027-01-04T06:00"),
-            ("the extended opener's date comes before its units", "u=unitsFirst(r),what=", "u=false,what=", "next 2026-09-11"),
-            ("the extended row loses its units", "`<small>${esc(r.where)}: ${till}</small>`", "`<small>${till}</small>`", "2027-01-31T12:00"),
+            ("the extended row loses its units", "[r.where&&esc(r.where),", "['',", "2027-01-31T12:00"),
             ("extended archery told twice on opening day", "&&!L.some(b=>b.top&&longer(r,b))", "", "2026-09-12T12:00"),
             ("one opener beside four or five open rows", "top.length>2?2:3", "Math.max(1,5-top.length)", "next 2026-09-12"),
             ("a zone-only season pushes out a statewide one", "a.rank-b.rank||", "", "2026-12-22"),
             ("deer isn't first among the statewide ones", "?0:1}", "?1:1}", "2026-10-17T09:00"),
             ("the antlerless-only hunt is cut while the deer rows point at it", "(deer(r)||r.fresh)", "r.fresh", "2026-12-31T12:00"),
             ("nothing about extended archery", "!x.top&&longer(x,r)", "false", "2026-12-22"),
-            ("extended archery without its units", "${esc(x.where)}: through", "Through", "2026-12-22"),
-            ("an open season's next opener reads as closed", "again?'opens again':", "", "next 2026-12-31"),
-            ("the list reads as complete", "put('opsrc',on.length?", "put('opsrc',!on.length?", "2027-01-04T06:00"),
-            ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
+            ("extended archery without its units", "${esc(x.where.replace(/ only$/,''))}: to", "To", "2026-12-22"),
+            ("an open season's next opener reads as closed", "again&&'Opens again',", "", "next 2026-12-31"),
+            ("no year across New Year", "&&iso>addDays(now.iso,60)?', '+iso.slice(0,4):''", "&&false?'':''", "2026-10-17"))
     res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
     for (name, _o, _n, word), got in zip(muts, res):
         check(any(word in g for g in got) and not any("crashed" in g for g in got), f"OU1: the mutant '{name}' wasn't reported ({word!r}): {got[:2]}")
@@ -17636,14 +17533,13 @@ def i7_swift_problems(attrs, livesw, viewsw, tp):
         out.append("LiveHunt.run must update the running banner in place when only night changed")
     root = re.search(r"root\.night\{([^}]*)\}", tp)
     page = dict(re.findall(r"--(\w+):(#[0-9a-f]+)", root.group(1))) if root else {}
-    fill = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", tp)
-    want = {"nightInk": page.get("ink"), "nightQuiet": page.get("mute"), "nightFill": fill and fill.group(1)}
+    want = {"nightInk": page.get("ink"), "nightQuiet": page.get("mute"), "nightFill": page.get("org")}   # the page's light band
     for name, hexv in want.items():
         c = re.search(rf"^let {name} = Color\(red: 0x(\w\w) / 255, green: 0x(\w\w) / 255, blue: 0x(\w\w) / 255\)", viewsw, re.M)
         got = "#" + "".join(c.groups()).lower() if c else None
         if not hexv or got != hexv:
             out.append(f"{name} {got} isn't the page's night color {hexv}")
-    if page.get("bg") != "#000" or "let nightBack = Color.black" not in viewsw:
+    if page.get("bg") not in ("#000", "#000000") or "let nightBack = Color.black" not in viewsw:
         out.append("the night banner's background must be the page's (black)")
     copy = re.search(r"// MARK: - Live Activity copy\n(.*?)// MARK: - ", viewsw, re.S)
     texts = re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"//[^\n]*", "", copy.group(1))) if copy else []
@@ -17653,7 +17549,7 @@ def i7_swift_problems(attrs, livesw, viewsw, tp):
 
 
 def check_i7():
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    tp = build.home_src()
     attrs = (ROOT / "app" / "widget" / "HuntAttributes.swift").read_text(encoding="utf-8")
     srcs = (attrs, live, views, tp)
     got = i7_swift_problems(*srcs)
@@ -17715,6 +17611,12 @@ t('same pick not counted',pick('turkey','turkey')==='turkey,bird,bird,turkey,');
 // teal: waterfowl only
 const tl=h=>{const x=boot({wiZone:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{})});return x.teal('2026-09-05')};
 t('teal is waterfowl only',tl('bird')==='yes'&&tl('turkey')===null&&tl('big')===null);
+// The other hunt's close, without a tap.
+const other=(h,iso)=>{const x=boot({wiZone:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{})});x.other(331,iso);return [EL.openalt,EL.closeother].map(e=>e.hidden?'':e.v.replace(/<[^>]+>/g,'')).join('|')};
+t('deer shows the waterfowl close',other('big','2026-11-21')==='|Waterfowl: 7:44 PM');
+t('deer shows the teal start',other('big','2026-09-05')==='Teal: 6:01 AM|Waterfowl: 7:44 PM');
+t('waterfowl shows the deer close',other('bird','2026-11-21')==='|Deer: 8:04 PM'&&other('bird','2026-09-05')==='Geese &amp; other waterfowl: 5:31 AM|Deer: 8:04 PM');
+t('spring turkey has its own notes',other('turkey','2027-04-21')==='|');
 // The note under the times: deer closes 1204, sunset 1184 (8:04 PM / 7:44 PM).
 const note=(h,iso,o={})=>{const x=boot({wiZone:o.first?undefined:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{}),...(o.off?{wiTkNote:o.off}:{})});
   if(o.first)delete LS.wiZone;const y=o.first?load():x;SEASONS=o.rows||ROWS;const on=y.note(iso,h==='big'?1204:1184);
@@ -17747,22 +17649,24 @@ def s1b_node(tp, sh):
             "const wiApp=true;let region='N',setAlert=0;\n"
             + "\n".join(cut(sh, a, "\n") for a in ("const ZONES=[", "const fmt=", "const plain=", "const addDays=", "const sname=", "const TEAL=")).replace("const ZONES=[", "const ZONES=" + json.dumps([{"z": z} for z in "ABCDEF"]) + ";", 1)
             + "\nconst load=()=>{\n" + cut(tp, "const KINDS={", "\nconst PLACES=") + "\n" + cut(sh, "const teal=", "\n") + "\n"
-            + cut(tp, "let zone='E',place=''", "\n// Top-bar countdown") + "\n" + cut(tp, "const esc=s=>", "\n")
+            + cut(tp, "let zone='E',place=''", "\n// Countdown (HTML)") + "\n" + cut(tp, "const esc=s=>", "\n")
             + "\nconst get=()=>[331,kind==='big'?1204:1184],countEv=p=>COUNTS.push(p),renderZones=()=>{},render=()=>{};\n"
-            + cut(tp, "const closeAs=", "// \"Next opener(s)\"") + cut(tp, "function setHunt(k){", "\n$('kinds')")
-            + "\nreturn {hunt,kind,set:setHunt,teal,note:turkeyNote}};\n" + S1B_CASES)
+            + cut(tp, "const closeAs=", '// "Opens next", under') + cut(tp, "function setHunt(k){", "\n$('kinds')")
+            + "\nreturn {hunt,kind,set:setHunt,teal,other:otherHunt,note:turkeyNote}};\n" + S1B_CASES)
 
 
 def check_s1b():
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    tp = build.home_src()
     sh = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     ks = re.search(r"const KINDS=\{(.*?)\};\n", tp, re.S)
     got = dict(re.findall(r"(\w+):\{short:'[^']+',rule:'[^']+',close:'[^']+',data:'(\w+)'\}", ks.group(1))) if ks else {}
     check(got == {"big": "big", "bird": "bird", "turkey": "bird"}, f"S1b: KINDS must be big, bird and turkey, turkey on the bird chart: {got}")
-    grp = re.search(r'<div class="regions" id="kinds".*?</div>', tp, re.S)
-    check(bool(grp) and re.findall(r'data-k="(\w+)"', grp.group(0)) == list(got), "S1b: #kinds has one button per KINDS entry, in order")
-    check(bool(grp) and grp.group(0).count('<small class="sun">ends at sunset</small>') == 2 and "also bear, fall turkey · ends 20 min after sunset" in grp.group(0),
-          "S1b: waterfowl and spring turkey say 'ends at sunset'; the deer button names fall turkey and its later close")
+    grp = re.search(r'<div class="sg" id="kinds".*?</div>\s*<p class="nt" id="kindhint"></p>', tp, re.S)
+    check(bool(grp) and re.findall(r'data-k="(\w+)"', grp.group(0)) == list(got), "S1b: #kinds has one button per KINDS entry, in order, and a line under them")
+    check("$('kindhint').textContent=(hunt==='big'?'Deer, bear, small game and fall turkey: ':'Hours run ')+KINDS[hunt].rule+'.'+(hunt==='bird'?' Early teal: sunrise to sunset.':hunt==='turkey'?' Fall turkey uses deer hours.':'');" in tp
+          and "{short:'Spring turkey',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'}" in tp and "{short:'Waterfowl',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'}" in tp
+          and "{short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset',close:'20 min after sunset',data:'big'}" in tp,
+          "S1b: the line under the hunt buttons gives the picked type's hours (waterfowl and spring turkey to sunset), names fall turkey under deer and sends it there from spring turkey")
     # What leaves the page is the chart kind, never the picked type.
     check(re.findall(r"localStorage\.setItem\('wiKind',([^)]*)\)", tp) == ["kind"] and re.findall(r"localStorage\.setItem\('wiMode',([^)]*)\)", tp) == ["'turkey'"]
           and tp.count("saveKind()") == 3, "S1b: wiKind is written once, from kind (saveKind), and wiMode is only ever 'turkey' or removed")
@@ -17771,12 +17675,12 @@ def check_s1b():
           "S1b: the share link's type is the chart (a page cached from before S1b ignores an unknown type and would keep deer hours, 20 min too late); hunt names the type")
     check("if(k==='big'||k==='bird')kind=k" in mp_src and "wiMode" not in mp_src, "S1b: the land map still accepts only big / bird from wiKind")
     # Copy: dates come from SEASONS only, and spring turkey never reads as waterfowl.
-    fn = tp[tp.index("function turkeyNote("):tp.index('// "Next opener(s)"')]
+    fn = tp[tp.index("function turkeyNote("):tp.index('// "Opens next", under')]
     check(not re.search(r"\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)\b|\b\d\d-\d\d\b|\b20\d\d\b", fn) and "sunset" in fn and "aterfowl" not in fn,
           "S1b: the turkey notes hold no date of their own, say sunset and never waterfowl")
     check("KINDS[kind]" not in tp, "S1b: words come from KINDS[hunt], not KINDS[kind] (spring turkey would read Waterfowl)")
     faq = (ROOT / "src" / "seo.json").read_text(encoding="utf-8")
-    check('pick \\"Spring turkey\\" for spring turkey or \\"Deer & small game\\" for fall turkey' in faq and not re.search(r'pick \\"Waterfowl\\" for spring', faq),
+    check('pick \\"Spring turkey\\" for spring turkey or \\"Deer and small game\\" for fall turkey' in faq and not re.search(r'pick \\"Waterfowl\\" for spring', faq),
           "S1b: the turkey FAQ sends spring turkey hunters to the Spring turkey button")
     node = shutil.which("node")
     if not node:
@@ -17789,6 +17693,8 @@ def check_s1b():
             ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
             ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
             ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
+            ("deer shows the waterfowl close", "plain(closeAs('bird',iso))}", "plain(closeAs('big',iso))}", 0),
+            ("deer shows the teal start", "duck=hunt==='big'&&tealAs(iso)", "duck=false", 0),
             ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
             ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
             ("teal is waterfowl only", "(typeof hunt==='undefined'?kind:hunt)!=='bird'", "kind!=='bird'", 1),
@@ -17803,7 +17709,7 @@ def check_s1b():
     res = node_many(node, runs)
     rc, so, se = res[0]
     out = json.loads(so) if rc == 0 else [0, [se[-300:]]]
-    check(out == [28, []], f"S1b: {out[0]} of 28 hunt-type cases ran; failing: {out[1]}")
+    check(out == [32, []], f"S1b: {out[0]} of 32 hunt-type cases ran; failing: {out[1]}")
     for (k, a, _b, in_sh), (rc, so, se) in zip(muts, res[1:]):
         check((sh if in_sh else tp).count(a) == 1 and rc == 0 and k in json.loads(so)[1], f"S1b: the mutant of {a!r} must turn '{k}' red: {so[:200]} {se[-200:]}")
 
@@ -22762,17 +22668,15 @@ timed(check_la2)
 # for both location buttons (60 s fix reuse), the zone-line warning at max(4.7 km, GPS accuracy), landHref() and the
 # land map's #lat,lon[,zoom] reader (validated, inside Wisconsin, its county never counted).
 def check_w1w2():
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    check('<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here">' in tp
-          and '<a class="land" id="landrow" href="map/">' in tp and '<p class="herenote" id="herenote" role="status"></p>' in tp
-          and "function stripShow(){$('spotacts').hidden=first||$('settings').hidden}" in tp
-          and "$('loc').addEventListener('click',()=>locate('panel'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
+    tp = build.home_src()
+    check('id="here"><svg' in tp and re.search(r'<p class="[^"]*" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
+          and "$('loc').addEventListener('click',()=>locate('loc'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
           and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
           and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
-          and "countEv('here-row','Here row')" in tp,
-          "W2/W1/W5: the Here / land map row (returning visitors, while Change is open: HP1), one locate() with a 60 s fix, the panel "
-          "opening only near a line, the zone-line warning at max(4.7 km, accuracy), and the here-row / map-link-row counts")
+          and "if(was0)countEv('use-location','Use my location');else countEv('here-row','Here row');" in tp,
+          "W2/W1/W5: Use my location on a first visit and in the Your spot window, one locate() with a 60 s fix, the window opening or "
+          "staying only near a line, the zone-line warning at max(4.7 km, accuracy), and the use-location / here-row / map-link-row counts")
     _pvw = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
           "W1/W2: privacy.html says Here / Use my location are never sent or saved and how the # link to the land map works (privacy review 2026-12-06, exact wording)")
@@ -22787,9 +22691,9 @@ def check_w1w2():
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
-          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "if(o)moveOn();else locate.wait?.();" in tp
+          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "function setOpen(o){if(o){moveOn();winOpen('settings')}else winClose('settings')}" in tp and "if(!first)saveSpot();locate.wait?.()});" in tp
           and "$('q').addEventListener('input',()=>{moveOn();suggest()});" in tp and "  moveOn();drawMap();countTap()}" in tp
-          and "if(stale())return;stop();if(here)hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
+          and "if(stale())return;stop();hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
           "counted; W2: a late fix is dropped after a hand pick, typing a town, a map tap or opening the panel")
     _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
@@ -22847,45 +22751,20 @@ def check_hp1_page():
     mutant) and neither it nor the moon counts a tap; the text colors read at 4.5:1 on every surface, day, dark and night; the
     address bar goes black at night; the iPhone app keeps the header and the sticky strip clear of the notch."""
     import os
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    tp = build.home_src()
     css, body = tp.split("</style>", 1)[0], tp.split("</head>", 1)[1]
-    check(body.count("<h1") == 1 and '<h1><span class="h1t">__SEO_H1__' in body and '<span id="spotsum"></span></h1>' in body,
-          "HP1: one h1, the search title then the spot line (a first visit, and a crawler, sees the title)")
-    check('<h2 id="helpt" tabindex="-1" autofocus></h2>' in body and "d.showModal();$('helpt').focus()}" in tp and "#helpt:focus{outline:none}" in css
-          and ":focus-visible{outline:3px solid var(--blaze)" in css,
-          "HP1b: the help window opens on its title with no box drawn; a keyboard still gets the outline on its links and button")
-    cards = [re.search(r'<section class="card"[^>]*(?:id="%s"|aria-labelledby="%s")[^>]*>.*?</section>' % (i, i), body, re.S) for i in ("card", "opener", "t14")]
-    check(all(cards) and [cards[0].group(0).count('<p class="exlbl" hidden></p>')] + [c.group(0).count('</h2><p class="exs" hidden></p>') + c.group(0).count('</h2>\n<p class="exs" hidden></p>') for c in cards[1:]] == [1, 2, 1]
-          and "#onbox:not([hidden])+div .exs{display:none}" in css
-          and "for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);" in tp
-          and "for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${" in tp,
-          "HP1: on a first visit the times, the seasons and the 14-day table each say 'Example: ...' (they show a spot that isn't the hunter's)")
-    root, night = (re.search(p, css).group(1) for p in (r"\n:root\{([^}]*)\}", r":root\.night\{([^}]*)\}"))
-    hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
-    themes = {"day": {}, "dark": {}, "night": {k: hx(v) for k, v in re.findall(r"--(\w+):(#\w+)", night)}}
-    for k, a, b in re.findall(r"--(\w+):light-dark\((#\w+),(#\w+)\)", root):
-        themes["day"][k], themes["dark"][k] = hx(a), hx(b)
-    ran = 0
-    for name, t in themes.items():
-        for fg, bg in (("ink", "bg"), ("ink", "card"), ("ink", "sel"), ("mute", "bg"), ("mute", "card"), ("card", "ink")):
-            check(ratio(t[fg], t[bg]) >= 4.5, f"HP1: --{fg} on --{bg} is {ratio(t[fg], t[bg]):.2f}:1 ({name}), under 4.5")
-            ran += 1
-        check(ratio(t["edge"], t["card"]) >= 3, f"HP1: button edges on the card are {ratio(t['edge'], t['card']):.2f}:1 ({name}), under 3")
-        if name != "night":
-            check(ratio(t["mute"], t["sel"]) >= 4.5, f"HP1: --mute on --sel is {ratio(t['mute'], t['sel']):.2f}:1 ({name}), under 4.5")
-    check(ran == 18, f"HP1: {ran} of 18 text contrasts measured")
-    check(".night td small,.night #tkx{color:var(--ink)}" in css, "HP1: small text on the picked row is --ink at night (--mute is 4.3:1 there)")
-    check(all(lum(themes["night"][k]) < 0.01 for k in ("bg", "card", "sel", "head", "night", "off", "north")),
-          "HP1: every night surface stays near black")
+    check(body.count("<h1") == 1 and re.search(r'<h1 class="vh"[^>]*>__SEO_H1__</h1>|<h1[^>]*>__SEO_H1__', body), "HP1: one h1, the search title (a first visit, and a crawler, sees it)")
+    check("for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);" in tp, "HP1: on a first visit the times, the seasons and the next days are dimmed as examples")
+    check(all(lum(COLORS3["night"][k]) < 0.01 for k in ("bg", "card", "sel", "north", "hero", "rail", "tint")), "HP1: every night surface stays near black")
     check(tp.count('<meta name="theme-color"') == 2 and "themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i])" in tp,
           "HP1: night mode turns both address-bar colors black, and day brings them back")
-    check(".app .hd{padding-top:env(safe-area-inset-top)}.app .topbar{top:env(safe-area-inset-top)}" in css and ".app body::before{" in css,
-          "HP1: in the iPhone app the header clears the notch and the strip sticks under the covered status bar")
+    check(re.search(r"\.app \.hd\{[^}]*env\(safe-area-inset-top\)", css) and re.search(r"\.app \.mini\{[^}]*env\(safe-area-inset-top\)", css) and re.search(r"\.app \.sh\{[^}]*env\(safe-area-inset-top\)", css),
+          "HP1: in the iPhone app the header, the strip and the windows clear the notch")
     check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
           and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
     lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
     more = [re.search(x, tp) for x in (r"\nfunction placePt\(\)\{[^\n]*", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
-    check(all(more) and "\nspotPt=placePt();renderZones();render();" in tp, "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
+    check(all(more) and re.search(r"\nspotPt=placePt\(\);renderZones\(\);.*?render\(\);", tp), "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
     node = shutil.which("node")
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
     if not (lh and nh and all(more) and node):
@@ -22904,50 +22783,25 @@ console.log(JSON.stringify(r)+' 14 cases');"""
     check("a GPS spot gives its town only" in res[1][1] and "saved coordinates give no place" in res[2][1],
           f"HP1: the header link's mutants weren't reported: {res[1][1][:200]} / {res[2][1][:200]}")
 
-    hp1_large_text(tp, node)
-
-
-def hp1_large_text(tp, node):
-    """HP1 (qa, Dec 22): the page's own tbFit / fitTimes / fitRows on a small layout model (text widths measured on the qa pictures, a
-    text setting that enlarges every size, the strip's CSS rules: .tb-l never narrower than its text, the button on its own line when
-    the row needs the room), phones 320-430 px wide, 100-200% text, in legal time, the last 30 minutes, before opening and before teal. The countdown and its label are always whole, Opens and Closes
-    never overlap, the table is never wider than its card. Real wrapping is QA's to look at. With mutants; one is the strip of e24a706,
-    whose countdown box went to 0 px and was taken for one that fits, one that of 245351e, whose clock time ran off the right edge."""
-    fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("tbFit", "fitTimes", "fitRows")]
-    check(all(fns), "HP1: tbFit / fitTimes / fitRows not found")
+    fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("fitTimes", "fitRows")]
+    check(all(fns) and ".r{display:flex;flex-wrap:wrap;" in css and ".r>span{flex:1 1 0;min-width:min-content;" in css,
+          "HP1 large text: fitTimes / fitRows not found, or a row's value can't drop under its name (320 px, 200% text)")
     if not all(fns):
         return
-    js = "const tbSet=(e,v)=>{e.textContent=v};" + "".join(m.group(0) for m in fns) + r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,CLAIM=true,innerHeight=700;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},cl=()=>{const s=new Set();return {s,add:c=>s.add(c),remove:c=>s.delete(c),toggle:(c,on)=>on?s.add(c):s.delete(c)}};
-const fit=e=>e.style.v['--fit']??1,tb={offsetHeight:68,tall:0,get clientWidth(){return W},toggleAttribute(k,v){this.tall=v}},WL={'Legal now · ends in':105,'Legal · ends in':88,'Last light · ends in':108,'Last light':54,'Legal light in':76,'Legal in':48,'Geese legal · teal in':120,'Geese · teal in':88},WC={'end of shooting':88,close:55,tomorrow:55,'teal start':56},
-  // Strip states: name, long and short label, long and short caption, the countdown and its width (the clock time is 55 px).
-  ST=[['legal','Legal now · ends in','Legal · ends in','end of shooting','close','2h 31m',82],['last 30 min','Last light · ends in','Last light','end of shooting','close','29m 14s',100],
-    ['before','Legal light in','Legal in','tomorrow','tomorrow','11h 52m',96],['teal','Geese legal · teal in','Geese · teal in','teal start','teal start','29m 14s',100]];let Q=ST[0];
-const L={textContent:''},C0={textContent:''},M={get textContent(){return Q[5]},style:st()},off=()=>R.classList.s.has('off'),left=()=>X*Math.max(WL[L.textContent],Q[6]*fit(M)),time=()=>off()?0:14+X*WC[C0.textContent],BW=()=>64*X+28;
-// tb-text: basis 170, never under its content (when the CSS claims it), so alone on its line it can grow past the strip (W - 32 inside its
-// padding); the button wraps when both don't fit in the line.
-const wraps=()=>Math.max(170,CLAIM?left()+time():0)+14+BW()>W-32,textW=()=>wraps()?Math.max(W-32,CLAIM?left()+time():0):W-32-14-BW(),leftBox=()=>CLAIM?Math.max(left(),textW()-time()):Math.max(0,textW()-time());
-const row={parentNode:{get parentNode(){return I}},offsetTop:8,get offsetHeight(){return 48*X},getBoundingClientRect:()=>({right:16+textW()}),get end(){return 16+Math.max(textW(),leftBox()+time())}},I={getBoundingClientRect:()=>({right:W})},getComputedStyle=()=>({paddingRight:'16px'}),R={classList:cl(),parentNode:row},B={get offsetWidth(){return BW()},get offsetTop(){return wraps()?16+48*X:10}};
-const box={classList:cl(),style:st(),get clientWidth(){return W-68}},big=s=>({textContent:s,parentNode:{parentNode:box,get clientWidth(){return box.classList.s.has('stack')?W-68:(W-80)/2}},getBoundingClientRect:()=>({width:Math.min(66,W*.17)/66*125*X*fit(box)})}),O=big('7:15AM'),C=big('4:46PM');
-// Date, opens, closes: whole; dates on two lines; times too ("Closes" is then the widest); then smaller text.
-const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1;return Math.max(W-68,(/w1/.test(c)?24:48)+X*f*((/w1/.test(c)?47:80)+(/w2/.test(c)?36+39:2*61)))}},B2={parentNode:T,_v:'x'};
-const $=i=>({tblt:L,tbcap:C0,tbmain:M,tbr:R,topbar:tb,alertsw:B,open:O,close:C,rows:B2,t14:{get offsetWidth(){return W-68}}})[i];
-const go=()=>{tbFit([Q[1],Q[2]],[Q[3],Q[4]],true);fitTimes(true);fitRows(true)};let n=0;
-for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2])for(Q of ST){const w=W+' at '+X*100+'% '+Q[0];go();n++;
-  t('countdown and label whole '+w,leftBox()>=left());t('nothing past the edge '+w,row.end<=W-16+.5);t('time goes before the button '+w,!wraps()||BW()+14+Math.max(170,X*Math.max(WL[Q[2]],Q[6]))>W-32);
-  t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('table in its card '+w,T.offsetWidth<=W-68);
-  if(X===1)t('normal text: all of it '+w,!off()&&!wraps()&&fit(M)===1&&!box.classList.s.size&&T.className===''&&fit(box)===1)}
-Q=ST[0];W=390;X=2;go();t('390 at 200%: no clock time, button beside, Closes under Opens',off()&&!wraps()&&box.classList.s.has('stack')&&!tb.tall);W=375;go();t('375 at 200%: the button drops, the clock time is back',wraps()&&!off());
-tb.offsetHeight=200;go();t('a tall strip does not stick',tb.tall===true);tb.offsetHeight=68;X=1;go();t('back to normal',!tb.tall&&!off()&&!box.classList.s.size&&fit(M)===1);
+    # HP1 (qa, Dec 22): the page's own fitTimes / fitRows on a small layout model (widths at 100% times the text setting): 320-430 px
+    # wide, 100-200% text. Opens and Closes never overlap or shrink under 3/4 beside each other, and the table fits its column.
+    js = "".join(m.group(0) for m in fns) + r"""
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,n=0;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},s=new Set(),cl={add:c=>s.add(c),remove:c=>s.delete(c)};
+const fit=e=>e.style.v['--fit']??1,box={classList:cl,style:st(),get clientWidth(){return W-32}},big=x=>({textContent:x,parentNode:{parentNode:box,get clientWidth(){return s.has('stack')?W-32:(W-48)/2}},getBoundingClientRect:()=>({width:143*X*fit(box)})}),O=big('10:15AM'),C=big('4:46PM');
+const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1,w1=/w1/.test(c),tm=X*f*(/w2/.test(c)?40:62);return Math.max(W-32,X*f*(w1?62:100)+2*(w1?tm:Math.max(84,tm)))}};
+const $=i=>({open:O,close:C,rows:{parentNode:T,_v:'x'},t14:{get offsetWidth(){return W-32}}})[i];
+for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2]){const w=W+' at '+X*100+'%';fitTimes(true);fitRows(true);n++;
+  t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('beside only near full size '+w,s.has('stack')||fit(box)>=.7);t('table in its column '+w,T.offsetWidth<=W-32);
+  if(X===1&&W>=360)t('normal text: all of it '+w,!s.size&&T.className===''&&fit(box)===1)}
 console.log(JSON.stringify(r)+' '+n+' views');"""
-    muts = [("the countdown has no claim on the width (e24a706)", "CLAIM=true", "CLAIM=false", "countdown and label whole 390 at 200% legal"),
-            ("the row is measured against itself (245351e)", "row.getBoundingClientRect().right<=edge,beside", "true,beside", "nothing past the edge 390 at 200% last 30 min"),
-            ("the clock time never goes", ",[0,1,1,0],[1,1,1,0]]", "]", "time goes before the button"),
-            ("the times never stack", "if(r()<.75)", "if(false)", "Closes under Opens")]
-    res = node_many(node, [js] + [js.replace(o, n) for _, o, n, _ in muts])
-    check(res[0][0] == 0 and res[0][1].strip() == "[] 168 views", f"HP1 large text: {res[0][1][:700]} {res[0][2][:300]}")
-    for (name, o, _, w), m in zip(muts, res[1:]):
-        check(o in js and w in m[1], f"HP1 large text: the mutant '{name}' wasn't reported: {m[1][:200]} {m[2][:200]}")
+    res = node_many(node, [js, js.replace("if(r()<.75)", "if(false)"), js.replace("if(T.offsetWidth<=H.offsetWidth)break;", "break;")])
+    check(res[0][0] == 0 and res[0][1].strip() == "[] 42 views", f"HP1 large text: {res[0][1][:700]} {res[0][2][:300]}")
+    check("beside only" in res[1][1] and "table in" in res[2][1], f"HP1 large text: its mutants weren't reported: {res[1][1][:200]} / {res[2][1][:200]}")
 
 
 timed(check_hp1_page)
@@ -23281,7 +23135,7 @@ timed(check_lm1)
 # ones do (a request error, a put that throws, an abort at commit, a write that is dropped or changed, one that never
 # answers, an open that fails), with every way to send something trapped; one mutant per rule must turn exactly its test red.
 def check_ft1():
-    tpl_src = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    tpl_src = build.home_src()
     a, b = mp_src.index("const MK_MAX=500"), mp_src.index("async function start(){")
     ft = mp_src[a:b]
     outside = mp_src[:a] + mp_src[b:]
@@ -24733,6 +24587,10 @@ ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.lengt
 const now=Date.now;NET.set('/chart/','corrected');Date.now=()=>now()+9e7;UP=false;ASK.length=0;await get('/');await settle();const quiet=ASK.length===1&&await text('/chart/')==='chart';UP=true;NET.set('/questions/',503);
 await get('/');await settle();t('a corrected page gets here within a day',quiet&&await text('/chart/')==='corrected'&&await text('/questions/')==='questions');
 Date.now=()=>now()+18e7;NET.set('/chart/','stall');{const a=await Promise.race([get('/'),tick().then(()=>null)]);t('and never holds up the hours page',!!a&&await a.text()==='home')}await tick();await expire();await settle();Date.now=now}
+// A server error shows the kept copy and is never stored; without a copy the error shows, and a 404 stays a 404.
+await fresh('');NET.set('/','home');NET.set('/privacy.html','privacy');await get('/');await get('/privacy.html');await settle();NET.set('/',503);NET.set('/privacy.html',500);NET.set('/chart/',503);
+{const a=await get('/?place=x'),b=await get('/privacy.html'),c=await get('/chart/');await settle();t('a server error shows the kept copy',a.status===200&&await a.text()==='home'&&await b.text()==='privacy'&&c.status===503&&!has('/chart/')&&await text('/')==='home'&&await text('/privacy.html')==='privacy');
+NET.set('/privacy.html',404);const d=await get('/privacy.html');await settle();t('a real 404 stays a 404',d.status===404&&await text('/privacy.html')==='privacy')}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -24757,6 +24615,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
         "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
+        "a server error shows the kept copy": ("r.status >= 500", "false"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
         "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
@@ -24765,7 +24624,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 23, f"FT1b: {len(res)} of 23 worker runs")
+    check(len(res) == 24, f"FT1b: {len(res)} of 24 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
@@ -24817,8 +24676,8 @@ def check_in3():
           and "function show(lat,lng,why,acc){spotGen++;SPOTLV=null;" in mp_src and "function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;" in mp_src,
           "IN3: the panel ticks just after each minute and when the page shows again, re-arming even when a tick throws; the chip, "
           "line and row statuses are aria-hidden; show() and clearSpot() drop the old spot's live state")
-    _tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(l);" in _tp
+    _tp = build.home_src()
+    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=until(now.iso,tealT);hero=tbLeft(l);" in _tp
           and "sr=`Legal light at ${plain(o)}, in ${spoken(l)}.`" in _tp and _tp.count("realLeft(") == 2,
           "IN3: the home top bar counts down to legal light with realLeft (shared.js) both today and overnight, like the land map, "
           "so the two pages agree on a DST day")

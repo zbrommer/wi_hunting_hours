@@ -23,6 +23,8 @@ function render(){
   for(const [k,v] of [['area',area],['zone',zone],['year',year]])for(const b of all(`[data-${k}]`))b.setAttribute('aria-pressed',b.dataset[k]===v);
   $('now').textContent=`${NAME[area]} area, Zone ${zone}, ${year}: ${add?`${add} minutes added to the DNR’s Zone A times.`:'the DNR’s own times.'}${from}`;
   $('pr').textContent=`Print ${NAME[area]} area, Zone ${zone}`;
+  // Until the newest chart's year starts, a line by the year buttons says where today is
+  const y=new Date().toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'}),t=$('yt');if(t){t.hidden=!Y[y]||y===NEW||y===year;t.textContent=`For today’s times, pick ${y}.`}
   document.title=title.replace(NEW,year)}
 // The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11 (or #s11, the built page's own month links)
 function read(){

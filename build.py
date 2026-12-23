@@ -18,8 +18,19 @@ STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-kn
 SITE = "https://wishootinghours.com/"
 
 
+def home_src() -> str:
+    """src/template.html with the parts it shares with the plain pages (src/site/): head script, style, header and the notice at the bottom."""
+    t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    for k, v in (("__SITE_HEAD__", site_pages.src("head.html").replace("__ROOT__", "")), ("__SITE_CSS__", site_pages.src("site.css")),
+                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice())):
+        if t.count(k) != 1:
+            sys.exit(f"src/template.html: {k} must be there once")
+        t = t.replace(k, v)
+    return t
+
+
 def fill_seo(t: str, s: dict) -> str:
-    """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy; s = site_pages.seo_copy).
+    """Title, meta description, share tags, JSON-LD and the questions, from src/seo.json (the one place to edit that copy; s = site_pages.seo_copy).
     The FAQ entries shown here: site_pages.faq_on."""
     faq = site_pages.faq_on(s, "home")
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
@@ -30,12 +41,8 @@ def fill_seo(t: str, s: dict) -> str:
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
-    t = t.replace("__CHART_LINK__", esc(s["chart"]["link"]))
     t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(site_pages.faq_ld(faq)))
-    # FAQ9: one closed <details> row per question (the text stays in the HTML for search and the FAQPage JSON-LD).
-    t = t.replace("__SEO_FAQ_N__", str(len(faq)))
-    return t.replace("__SEO_FAQ__", "\n".join(
-        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{site_pages.answer(f['a'], s['faq_links'])}</p></details>" for f in faq))
+    return t.replace("__QUESTIONS__", site_pages.home_questions(s))
 
 
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
@@ -296,11 +303,13 @@ def main():
         print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
     years = ", ".join(map(str, chart_years[:-1])) + " and " * (len(chart_years) > 1) + str(chart_years[-1])   # "2027" / "2026 and 2027"
     est = f"{est_years[0]}–{est_years[-1]}"
-    t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    t = home_src()
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
     t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
     copy = site_pages.seo_copy(last)
-    t = fill_seo(t, copy)
+    ctx = {"copy": copy, "data": data, "charts": chart_years, "estimated": est_years}
+    live = site_pages.pages(ctx)
+    t = fill_seo(t, copy).replace("__PAGE_LINKS__", site_pages.home_links(live))
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
                                   f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
@@ -324,8 +333,8 @@ def main():
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
-    pages = site_pages.build({"copy": copy, "data": data, "charts": chart_years, "estimated": est_years})
-    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join([p.path for p in pages] + STATIC))
+    site_pages.build(ctx, live)
+    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join([p.path for p in live] + STATIC))
     # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.
     widget = {y: {k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in kinds.items()} for y, kinds in data.items()}
     (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")
