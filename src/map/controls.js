@@ -9,7 +9,7 @@ function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textCon
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
 // kb: from the keyboard, the focus goes to the card's title, a few Tabs from Save spot; Esc there goes back to the map with the check still on (sheets.js).
 function checkCenter(kb){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair');if(!kb)return;const g=spotGen;
-  setTimeout(()=>{const h=$('sph').querySelector('h2');if(g===spotGen&&h){h.tabIndex=-1;h.focus({preventScroll:true})}},0)}
+  setTimeout(()=>{if(g===spotGen)headFocus()},0)}
 // In Tools: on closes the panel and puts the keyboard on the map; × on the card, Esc or this row again ends it.
 $('check').addEventListener('click',()=>{const on=!checking;if(on)countEv('map-crosshair','Map check a spot');if(dlg)closeDlg(!on);setChecking(on)});
 $('checkgo').addEventListener('click',()=>checkCenter(VIRT));

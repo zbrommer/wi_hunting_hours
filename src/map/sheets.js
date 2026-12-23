@@ -29,7 +29,8 @@ function lowFit(bar){const lo=document.querySelector('.col.low');if(!bar||!lo||!
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
-function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn()}
+const headFocus=()=>{const h=$('sph').querySelector('h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}};
+function spotHead(t,m){const s=$('sph'),on=s.querySelector('h2:focus');s.innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn();if(on)headFocus()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 // The tap card's height on a phone: 60 % of the screen (the design), less where that would leave no room for the search box, the pin and Here
 // over it; with Check a spot on, at most what keeps the cross-hair, in the clear map's middle, under the search box. The land comes first
@@ -178,13 +179,16 @@ $('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(
 
 // ---- the card, read aloud once ----
 // The card is written several times while its answer comes in, and again by Save, so it is no live region itself. #landsay says it once for every spot shown: a moment after the land's
-// answer is in (the last write). One that takes long is said as it stands. If the land's words change after that, only they are said again. A card without a land block (a message) is
-// said when its words change.
-let SAYT=0,SAYG=-1,SAYX='',SAYL=0;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
+// answer is in (the last write). One that takes long is said as it stands. After that only what changed is said: the land's words, or the hours' own sentence (#hsr: legal time
+// starts or ends). A card without a land block (a message) is said when its words or its place change.
+// SAYG: the card said last, by its first element (new for every spot; a note or a button put in the card later leaves it). SAYX, SAYH: its words; SAYP: a message's place.
+let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
 // The words of a piece of the card, without its buttons.
 function cardWords(e){if(!e)return '';const d=document.createElement('div');d.innerHTML=e.innerHTML.replace(/<(button|svg)[\s\S]*?<\/\1>/g,'').replace(/<\/(?:p|div|h\d|li|b|small|summary)>/g,'$& ');return d.textContent.replace(/\s+/g,' ').trim()}
-// SAYL: the spot whose land is still being read has its timer running; other writes (the countdown) don't put it off.
-function cardSay(){const p=$('panel'),l=$('land'),g=spotGen,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:0;if(!p.firstChild){SAYX='';$('landsay').textContent='';return}
-  SAYT=setTimeout(()=>{SAYL=0;if(g!==spotGen)return;const n=$('landsay'),t=cardWords(l?$('lead'):p),again=!!l&&SAYG===g;if(!t||t===CHECK_MSG||t===SAYX&&(again||!l))return;SAYG=l?g:-1;SAYX=t;
-    n.textContent='';setTimeout(()=>{if(g===spotGen)n.textContent=l&&!again?`${cardWords(p.querySelector('.vh'))} ${t}`:t},60)},w?SAY_LATE:SAY_IN)}
-new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true});
+// SAYL: the spot whose land is still being read has its timer running; other writes don't put it off.
+function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;
+  if(!g){SAYG=null;SAYX='';$('landsay').textContent='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
+  SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
+    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):`${cardWords(p.querySelector('.vh'))} ${t}`.trim();else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
+    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});

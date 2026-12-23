@@ -24317,7 +24317,7 @@ console.log(JSON.stringify(r));
     def _tp2(show_src):
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
                 "let KN='',LAND=null,TYPED='typed numbers',spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
-                "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[],addEventListener(){}});\n"
+                "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[],querySelector:()=>null,addEventListener(){}});\n"
                 "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=l=>l<88?'A':l<89?'B':l<90?'C':l<91?'D':l<92?'E':'F',lineKm=()=>.2,mkSvg=()=>'<svg></svg>',nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
                 "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},sendBtn=()=>{},meHead=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
@@ -25811,20 +25811,23 @@ MP2_SAY = r"""
 // The card read aloud once, and the keyboard's way into it: the page's own code on a made-up card, with a clock of its own.
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let NOW=0,Q=[],ID=0;const setTimeout=(f,ms)=>{Q.push({f,at:NOW+ms,id:++ID});return ID},clearTimeout=i=>{Q=Q.filter(q=>q.id!==i)};
 const run=ms=>{const e=NOW+ms;for(;;){const q=Q.filter(x=>x.at<=e).sort((a,b)=>a.at-b.at||a.id-b.id)[0];if(!q)break;Q=Q.filter(x=>x!==q);NOW=q.at;q.f()}NOW=e};
-const strip=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return strip(this._h)},set textContent(v){this._h=v},get firstChild(){return this._h||null}});
+const strip=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return strip(this._h)},set textContent(v){this._h=v}});
 let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};const document={createElement:node};
-const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],EL={panel:P,land:null,lead:null,sph:{querySelector:()=>H},landsay:{set textContent(v){if(v)SAID.push(v)}}},$=id=>EL[id];P.querySelector=()=>VH;
-let spotGen=0,LANDW=false,map={getCenter:()=>({lat:44,lng:-90})};const CHECK_MSG='Move the map.',show=()=>{spotGen++};
+const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],HS=node(),EL={panel:P,land:null,lead:null,hsr:null,sph:{querySelector:()=>H},landsay:{set textContent(v){if(v)SAID.push(v)}}},$=id=>EL[id];P.querySelector=()=>VH;P.firstChild=null;let lastShow=null,LAT=44;
+const samePlace=(a,b)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];let spotGen=0,LANDW=false,map={getCenter:()=>({lat:44,lng:-90})};const CHECK_MSG='Move the map.',show=()=>{spotGen++};
 /*CODE*/
-const land=(h,w)=>{LANDW=!!w;EL.land=node();EL.lead=node();EL.land.innerHTML=EL.lead.innerHTML=h;P.innerHTML='x'+h;MO()},open=()=>{spotGen++;SAID.length=0;VH.innerHTML='Near Hayward: Zone D. Legal now.'},PRI='<p><b>Private land</b></p><p>Ask the owner.</p>';
+const land=(h,w)=>{LANDW=!!w;EL.land=node();EL.lead=node();EL.land.innerHTML=EL.lead.innerHTML=h;P.innerHTML='x'+h;MO()},open=()=>{spotGen++;SAID.length=0;P.firstChild={};lastShow=[++LAT,-90];HS.innerHTML='Legal now.';EL.hsr=HS;VH.innerHTML='Near Hayward: Zone D. Legal now.'},msg=h=>{EL.land=EL.lead=EL.hsr=null;P.firstChild={};P.innerHTML='<p>'+h+'</p>';MO()},PRI='<p><b>Private land</b></p><p>Ask the owner.</p>';
 open();land('<p>Reading the land data for this spot…</p>');run(300);land('<p>Looking up the owner…</p>');run(300);land(PRI);run(500);t('one check, three writes: said once, with the answer ('+SAID.join('|')+')',SAID.length===1&&SAID[0]==='Near Hayward: Zone D. Legal now. Private land Ask the owner.');
-VH.innerHTML='Near Hayward: Zone D. Legal now. 3 min.';MO();run(500);land(PRI+'<button>Remove <b>it</b></button>');run(500);t('Save, the countdown, a new button: nothing said again ('+SAID.length+')',SAID.length===1);
+MO();run(500);spotGen++;P.innerHTML+='<p>Finding your location…</p>';MO();run(500);land(PRI+'<button>Remove <b>it</b></button>');run(500);t('Save, the countdown, Update: nothing said again ('+SAID.length+')',SAID.length===1);
 land('<p><b>Closed area</b></p>');run(500);t('land words that change are said, by themselves',SAID.length===2&&SAID[1]==='Closed area');
+HS.innerHTML='Closed now.';MO();run(500);t('legal time ends while the card is open: said, by itself ('+SAID[2]+')',SAID.length===3&&SAID[2]==='Closed now.');
+open();land('');run(500);t('no map to read the land from: the place and the hours are said',SAID.join()==='Near Hayward: Zone D. Legal now.');
 open();land(PRI);run(500);t('the same words at another spot are said',SAID.length===1&&SAID[0].endsWith('Ask the owner.'));
 open();land('<p>The parcel map is still loading.</p>',true);for(let i=0;i<9;i++){run(900);MO()}t('a slow answer: said as it stands, whatever else is written ('+SAID+')',SAID.length===1&&SAID[0].endsWith('still loading.'));land(PRI);run(500);t('... then the answer',SAID.length===2&&SAID[1]==='Private land Ask the owner.');
-open();land(PRI);spotGen++;run(500);t('a spot already left is not said',SAID.length===0);
-open();EL.land=EL.lead=null;P.innerHTML='<p>That spot is outside Wisconsin.</p>';MO();run(500);MO();run(500);t('a card without land: its words, once',SAID.join()==='That spot is outside Wisconsin.');P.innerHTML='';MO();P.innerHTML='<p>That spot is outside Wisconsin.</p>';MO();run(500);t('... and again after it was closed',SAID.length===2);
-P.innerHTML='<p>'+CHECK_MSG+'</p>';MO();run(500);t('the cross-hair line is not the card’s to say',SAID.length===2);
+open();land(PRI);P.firstChild={};run(500);t('a spot already left is not said',SAID.length===0);
+const OUT='That spot is outside Wisconsin.',NO='Couldn’t get your location.';open();msg(OUT);run(500);msg(OUT);run(500);t('a card without land: its words, once',SAID.join()===OUT);lastShow=[60,-90];msg(OUT);run(500);t('... again for another spot',SAID.length===2);
+P.firstChild=null;P.innerHTML='';MO();msg(OUT);run(500);t('... and after it was closed',SAID.length===3);
+SAID.length=0;lastShow=null;msg(NO);run(500);msg('Finding your location…');msg(NO);run(500);t('no location, twice: said twice',SAID.length===2);msg(CHECK_MSG);run(500);t('the cross-hair line is not the card’s to say',SAID.length===2);
 checkCenter();run(50);t('checked by tap: the focus stays',FOC.length===0);checkCenter(true);run(50);t('checked by keyboard: the focus is on the title',FOC.join()==='-1');checkCenter(true);spotGen++;run(50);t('... not once another spot is open',FOC.length===1);
 console.log(JSON.stringify(r));"""
 MP1_SMALL = r"""
@@ -25957,8 +25960,8 @@ def check_mp1():
     check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
-    say = mp_src[mp_src.index("let SAYT=0"):mp_src.index("\n", mp_src.index("new MutationObserver(cardSay)"))] + "\n" + mp_src[mp_src.index("function checkCenter(kb)"):mp_src.index("// In Tools: on closes the panel")]
-    ym = [("said at every write", "||t===SAYX&&(again||!l)", "", "Save, the countdown"), ("a changed answer kept quiet", "if(!t||", "if(again||!t||", "land words that change"), ("the countdown puts it off", "if(w&&SAYL===g)return;", "", "a slow answer")]
+    say = cutl("const headFocus=") + mp_src[mp_src.index("let SAYT=0"):mp_src.index("\n", mp_src.index("new MutationObserver(cardSay)"))] + "\n" + mp_src[mp_src.index("function checkCenter(kb)"):mp_src.index("// In Tools: on closes the panel")]
+    ym = [("said at every write", "s=again?[t!==SAYX&&t,", "s=again?[t,", "Save, the countdown"), ("a changed answer kept quiet", "s=again?[t!==SAYX&&t,", "s=again?[", "land words that change"), ("the end of legal time kept quiet", "h!==SAYH&&h", "", "legal time ends"), ("the countdown puts it off", "if(g&&w&&SAYL===g)return;", "", "a slow answer")]
     yr = node_many(node, [MP2_SAY.replace("/*CODE*/", x) for x in [say] + [say.replace(a, b) for _, a, b, _ in ym]])
     check(yr[0][1].strip() == "[]", f"MP2: the card said once, the keyboard's way into it: {yr[0][1][:600]} {yr[0][2][:300]}")
     for (k, a, _, w), x in zip(ym, yr[1:]):
