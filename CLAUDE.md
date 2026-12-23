@@ -25,8 +25,8 @@ This file is the index: what each part of the repo is, the rules every change ke
 ## Repo map
 
 - `data/`: the DNR 2026 and 2027 Northern / Southern Area PDFs (source of truth): `{year}-{northern|southern}-shooting-hours.pdf` (deer, bear, small game, fall turkey) and `{year}-{northern|southern}-waterfowl-shooting-hours.pdf` (waterfowl, spring turkey); `season-dates.json` (openers); geometry (`area-line.json`, `wi-outline.json`, `wi-counties.json`, `wi-tribal.json`); `map-counties.json` (land map counties); `layers-dem.json` (USGS 3DEP sources pinned for the Topo DEM, LY3); `layers-naip.json` (USDA NAIP 2024 photos pinned for the aerial photos, LY5); `api-contract-names-v1.json` (names API contract, pinned).
-- `build.py`: PDFs + town list (`pip install pypdf zipcodes`) → `dist/index.html`, `dist/questions/index.html`, `dist/map/index.html`, `app/widget/hours.json`; adds 2 computed (estimated) years after the newest chart.
-- `site_pages.py`: the plain pages (`/questions/`) in one shared frame, `src/site/`; build.py runs it. How to add a page: `docs/home-page.md` (Plain pages).
+- `build.py`: PDFs + town list (`pip install pypdf zipcodes`) → `dist/index.html`, `dist/chart/index.html`, `dist/questions/index.html`, `dist/map/index.html`, `app/widget/hours.json`; adds 2 computed (estimated) years after the newest chart.
+- `site_pages.py`: the plain pages (`/chart/`, `/questions/`) in one shared frame, `src/site/`; build.py runs it. How to add a page: `docs/home-page.md` (Plain pages).
 - `src/`: `template.html` (home page; CSS/JS inline), `site/` (the plain pages' frame, header, footer, style), `shared.js` (code shared by home page and land map), `seo.json`, `privacy.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `robots.txt`, `sitemap.xml`, `404.html`, `.well-known/assetlinks.json`, `map/` (land map `/map/`: its page source in several files that `build.py` joins in `MAP_PARTS` order, and `vendor/`).
 - `dist/`: the built site, committed; deploy the whole folder. `dist/map/data/` is gitignored and built in CI only.
 - `app/`: iOS app (Capacitor, `com.wishootinghours.app`), widget and Live Activity.

@@ -9,6 +9,11 @@
   "share_title": "WI Shooting Hours – legal shooting light today",
   "share_description": "Big, easy-to-read Wisconsin shooting hours for your zone, with a live countdown to legal light and close. Free.",
   "image_alt": "WI Shooting Hours logo: an orange sun rising over a dark horizon",
+  "chart": {
+    "title": "Wisconsin Shooting Hours Chart {year}: Every Day, Every Zone",
+    "description": "Every Wisconsin shooting time for {year} in one chart: opening and closing by date, area and zone, from the DNR’s charts. Print the page for your zone.",
+    "link": "{year} shooting hours chart"
+  },
   "questions": {
     "title": "Wisconsin Shooting Hours Questions: Zones, Rules, Charts",
     "description": "Short answers on Wisconsin shooting hours: zones, the 20-minute rule after sunset, early teal, late seasons, the DNR charts and the land map.",

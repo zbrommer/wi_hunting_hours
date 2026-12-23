@@ -1325,10 +1325,12 @@ def check_pages():
               and re.findall(r"(?:local|session)Storage\.setItem\('(\w+)'", own.replace(gate.replace("__ROOT__", up), "")) == ["wiNight"],
               f"{w}: asks no other site for anything, counts nothing and stores only night mode")
         for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
-            if not re.match(r"https://|mailto:", h):
+            if h and not re.match(r"https://|mailto:", h):
                 f = (ROOT / "dist" / path / h).resolve()
                 check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
-        check(rows(t) == asked(t) and t.count("<details") == t.count('<details class="q">'), f"{w}: its question data isn't word for word the closed rows it shows")
+        gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
+        check(not gone, f"{w}: links inside the page go to nothing: {gone}")
+        check(rows(t) == asked(t) and t.count('class="q"') == len(rows(t)), f"{w}: its question data isn't word for word the closed rows it shows")
     # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
     copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
@@ -1336,8 +1338,8 @@ def check_pages():
     for off in (False, True):
         a = build.fill_seo(tp, {**copy, "home_drops_both": off})
         check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
-    check(".then(c => c.add('questions/')).catch(() => {})" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
-          "sw.js keeps /questions/ for no signal, apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
+    check("for (const p of ['questions/', 'chart/']) e.waitUntil(caches.open(CACHE).then(c => c.add(p)).catch(() => {}));" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
+          "sw.js keeps /questions/ and /chart/ for no signal, each by itself and apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
     css = sp.src("site.css")
     root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
     night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
@@ -1352,6 +1354,106 @@ def check_pages():
 
 
 timed(check_pages)
+
+
+CHART_JS = r"""
+const fs=require('fs'),[src,runs]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+for(const [hash,saved,clicks] of runs){
+  const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
+  let at='',writes=0;const get=i=>els[i]??=mk({id:i});
+  const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),['year','2026'],['year','2027']].map(([k,v])=>mk({dataset:{[k]:v}}));
+  for(const a of 'ns')for(let m=1;m<=12;m++){const body=mk(),dst=mk();els[a+m]=mk({id:a+m,body,dst,closest:()=>({querySelector:q=>q==='tbody'?body:dst})})}
+  const ms={N:Array.from({length:12},()=>mk()),S:Array.from({length:12},()=>mk())},spans={'.yr':[mk()],'.z':[mk()],'.ad':[mk()]};
+  const document={title:'Chart 2027',getElementById:get,querySelectorAll:q=>q==='.ms a'?[...ms.N,...ms.S]:q==='#pick .g button'?B:spans[q]||B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q)};
+  get('areaN').querySelectorAll=q=>q==='.ms a'?ms.N:spans[q];get('areaS').querySelectorAll=q=>q==='.ms a'?ms.S:spans[q];
+  const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
+  const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
+  const net=()=>{throw new Error('a request')};
+  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator',src)(document,location,history,window,localStorage,()=>{},()=>{},net,net,{sendBeacon:net});
+  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,zone:spans['.z'][0].textContent,year:spans['.yr'][0].textContent,ad:spans['.ad'][0].textContent,now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
+    on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),link:ms[a][10].set.href,rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
+  const s=[snap()];for(const c of clicks){B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def check_chart():
+    """SEO2a, /chart/: every time in the built tables and every time the buttons show (2 years, 2 areas, 6 zones) against the DNR's PDFs,
+    parsed here again; waterfowl opens with deer and closes exactly 20 minutes before it every day; the clock-change notes; no estimated
+    year; the teal and spring turkey words; the source; what the script reads and what it never does."""
+    import contextlib
+    import io
+    import site_pages as sp
+    from datetime import date
+    t = (ROOT / "dist" / "chart" / "index.html").read_text(encoding="utf-8")
+    ys = [y for y in years if y not in EST][-2:]
+    P = {}
+    for y in ys:
+        build.MDAYS[1] = 29 if int(y) % 4 == 0 else 28
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):   # its two notes about the clock changes
+            P[y] = {k: {a: build.parse_chart(ROOT / "data" / f"{y}-{n}-{part}.pdf") for a, n in (("N", "northern"), ("S", "southern"))} for k, part in build.KINDS.items()}
+    days = [(y, a, m, d) for y in ys for a in "NS" for m in range(12) for d in range(len(P[y]["big"][a][m]))]
+    bad = [x for x in days for o, c in [P[x[0]]["big"][x[1]][x[2]][x[3]]] if P[x[0]]["bird"][x[1]][x[2]][x[3]] != [o, c - 20]]
+    check(len(days) == sum(730 + 2 * (int(y) % 4 == 0) for y in ys) and not bad, f"DNR charts: waterfowl doesn't open with deer and close exactly 20 minutes before it on {bad[:3]}")
+    WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    row_re = r"<tr><th scope=row>(\w{3}) (\d+)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)(?:\n|$)"
+    mins = lambda h, m, ap: int(h) % 12 * 60 + int(m) + 720 * (ap == "PM")
+
+    def table(body):
+        r = re.findall(row_re, body)
+        return [(w, int(d), mins(*x[:3]), mins(*x[3:6]), mins(*x[6:])) for w, d, *x in r] if body.count("<tr>") == len(r) else body[:80]
+
+    def want(y, a, m, add):
+        return [(WD[date(int(y), m + 1, d + 1).weekday()], d + 1, o + add, c + add, P[y]["bird"][a][m][d][1] + add) for d, (o, c) in enumerate(P[y]["big"][a][m])]
+    new, built = ys[-1], {}
+    for a, m, body in re.findall(r'<h3 id="([ns])(\d+)".*?<tbody>(.*?)</tbody>', t, re.S):
+        built[a.upper(), int(m) - 1] = body.strip()
+    check(len(built) == 24 and all(table(b) == want(new, a, m, 0) for (a, m), b in built.items()), f"/chart/: the built {new} Zone A tables aren't the DNR PDFs' times")
+    jump = {(y, a): [[d + 1 for d, (o, _) in enumerate(P[y]["big"][a][m]) if abs(o - (P[y]["big"][a][m][d - 1] if d else P[y]["big"][a][m - 1][-1])[0]) > 30] for m in (2, 10)] for y in ys for a in "NS"}
+    check(all(len(j) == 1 and date(int(y), m, j[0]).weekday() == 6 for (y, a), js in jump.items() for m, j in zip((3, 11), js)), f"the DNR charts change clocks on one Sunday in March and in November: {jump}")
+    check([int(x) for x in re.findall(r'<span class="dst">(\d+)</span>', t)] == [jump[new, a][i][0] for a in "NS" for i in (0, 1)], "/chart/: the clock-change notes name the charts' own days")
+    z = sp.zones()
+    check(z == [(q, n * 4, w) for n, (q, w) in enumerate(zip("ABCDEF", ("East of 88° W", "88°–89° W", "89°–90° W", "90°–91° W", "91°–92° W", "West of 92° W")))]
+          and "add its minutes to every time: B 4, C 8, D 12, E 16, F 20." in t, "/chart/: the zones, their minutes and the line for a browser without script")
+    words = re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<table.*?</table>|<[^>]+>", " ", t.split("<main>")[1].split("</main>")[0], flags=re.S)))
+    said = [x for x in re.split(r"(?<=[.])\s", words) if "before sunrise" in x]
+    check(said and all("eal" in x and "at sunrise" in x for x in said) and "Ducks, geese and spring turkey" in words and "This isn’t a DNR page" in words
+          and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
+    check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
+    check("table-layout:fixed" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: fixed columns, captions, row headers, print style")
+    check(f'<a href="chart/" id="chartlink">{new} shooting hours chart</a>' in html, "the hours page links to the chart under the 14-day table")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
+    js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
+    clicks = [c for y in ys for a in "NS" for c in (y, a, *"ABCDEF")]
+    runs = [["", {}, clicks], ["", {"wiZone": "E", "wiRegion": "S"}, ["B"]], ["#south-c-2026-11", {"wiZone": "E", "wiRegion": "N"}, []], ["#s7", {}, []],
+            ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []]]
+    r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if r.returncode:
+        return check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
+    full, saved, link, month, junk, est = json.loads(r.stdout)
+    check([x.strip() for x in full[0]["rows"]] == [built["N", m] for m in range(12)], "/chart/: the script's first tables are the built page's, letter for letter")
+    n, seen = 0, set()
+    for s in full[1:]:
+        add = dict((q, k) for q, k, _ in z)[s["zone"]]
+        got, exp = [table(b) for b in s["rows"]], [want(s["year"], s["area"], m, add) for m in range(12)]
+        ok = got == exp and s["dst"] == [j[0] for j in jump[s["year"], s["area"]]] and s["both"] is False and s["on"] == s["area"] + s["zone"] + s["year"]
+        check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the pressed buttons are wrong")
+        name = {"N": "North", "S": "South"}[s["area"]]
+        check(f"{name}ern area, Zone {s['zone']}, {s['year']}: " in s["now"] and (f"{add} minutes added" in s["now"] and s["ad"] == f"{add} minutes added to" if add else "own times" in s["now"] and s["ad"] == "The same as")
+              and s["title"] == f"Chart {s['year']}" and s["hash"] == f"#{name.lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the paper's line, the title or the address: {s['now']!r} {s['hash']!r}")
+        if ok and (k := (s["year"], s["area"], s["zone"])) not in seen:
+            seen.add(k)
+            n += 3 * sum(map(len, got))
+    check(len(seen) == 12 * len(ys), f"/chart/: {len(seen)} of {12 * len(ys)} year, area and zone sets were shown")
+    st = lambda s: (s["area"], s["zone"], s["year"])
+    check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["at"], st(month[0]), month[0]["at"], st(junk[0]), st(est[0])]
+          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), "s11", ("S", "A", new), "s7", ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
+          "/chart/: the saved area and zone, a link with a picked one, a month link, a bad link and one with an estimated year")
+    print(f"/chart/: {n} times in {len(seen)} year, area and zone sets match the DNR PDFs; {len(days)} days of waterfowl = deer - 20")
+
+
+timed(check_chart)
 
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
@@ -9955,7 +10057,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "questions/index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "chart/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)

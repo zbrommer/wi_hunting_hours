@@ -214,6 +214,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:ta
 th{font-weight:500;font-size:13px;color:var(--mute);text-align:right;padding:4px 8px}
 td{padding:0 8px;height:44px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}td small{font-size:13px;color:var(--mute)}td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
+.chl{border-top:1px solid var(--line)}.chl a{display:inline-block;padding:12px 0;color:var(--ink)}
 /* fitRows() adds these only while the table is wider than its card */
 .w1 th,.w1 td{padding:0 4px}.w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w2 td{white-space:normal}.w3 td{font-size:calc(var(--fit)*17px)}.w3 th,.w3 td small{font-size:calc(var(--fit)*13px)}
 td button{border:0;background:none;padding:0;width:100%;min-height:44px;text-align:left;line-height:1.3;font-weight:inherit}
@@ -424,7 +425,8 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 <section class="card zcard" id="zcard" aria-labelledby="zname"><div class="minimap zmap" id="zmap" role="img"></div><div><h2 id="zname"></h2><p class="nt" id="ztxt"></p></div></section>
 <section class="card" aria-labelledby="t14"><h2 id="t14">Shooting hours: next 14 days</h2>
 <p class="exs" hidden></p>
-<table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table></section>
+<table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
+<p class="nt chl"><a href="chart/" id="chartlink">__CHART_LINK__</a></p></section>
 </div>
 <div class="adds">
 <p class="nt" id="livest" hidden></p>
@@ -1219,7 +1221,7 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
-if(location.protocol==='capacitor:')$('qlink').setAttribute('href','questions/index.html');  // the app serves this page for a path without a file name
+if(location.protocol==='capacitor:')for(const i of ['qlink','chartlink'])$(i).setAttribute('href',$(i).getAttribute('href')+'index.html');  // the app serves this page for a path without a file name
 // The row is two short lines, like Here beside it: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
 function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
