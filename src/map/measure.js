@@ -24,10 +24,10 @@ function meaStay(){const a=MEA.pts[0];if(a&&a.me)MEA.pts[0]={lat:a.lat,lon:a.lon
 function meaLive(){if(!MEA||!MEA.pts.length||!MEA.pts[0].me)return;if(liveOn()&&FIX&&goodFix(FIX)&&fixAge()<LV_OLD)MEA.pts[0]=meaMe(FIX);else meaStay();meaDraw()}
 function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
   if(!markPlace('measure','<div class="seg two" role="group" aria-label="What to measure"><button type="button" class="btn" data-tb="line">Line</button><button type="button" class="btn" data-tb="ring">Ring</button></div>'+
-    '<div class="mea"><b id="meabig"></b><span><i id="measub"></i><i id="meaalso"></i></span></div>'+
+    '<div class="mea"><b id="meabig"></b><span class="rul"><i id="measub"></i><i id="meaalso"></i></span></div>'+
     `<div class="seg mer" id="mearow" role="group" aria-label="Ring size in yards"><button type="button" class="btn" data-yd="-25" aria-label="25 yards smaller">−</button>${MEA_SIZES.map(y=>`<button type="button" class="btn" data-size="${y}">${y}</button>`).join('')}<button type="button" class="btn" data-yd="25" aria-label="25 yards larger">+</button></div>`+
     `<p class="mksub" id="mearule">${MEA_RULE}</p>`+
-    '<div class="acts meab"><button type="button" class="btn" id="meaundo" data-tb="undo">Undo</button><button type="button" class="btn go" data-tb="add"><span id="meaadd"></span></button><button type="button" class="btn" data-tb="done">Done</button></div>')){
+    '<div class="acts meab"><button type="button" class="btn" id="meaundo" data-tb="undo">Undo</button><button type="button" class="btn go" data-tb="add"><span class="rul"><span id="meaadd"></span></span></button><button type="button" class="btn" data-tb="done">Done</button></div>')){
     saidBar({k:'other',h:'The map isn’t open',s:'Measuring needs the map.',bad:true});return}
   MEA={ring:false,pts:l?[meaMe(l)]:[],yd:200,at:null};
   const f=barEnd;barEnd=()=>{f();MEA=null;meaDraw()};$('tbar').onclick=meaClick;meaShow();
@@ -37,8 +37,9 @@ function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
 function meaShow(){const r=MEA.ring,c=aimAt();for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
   for(const b of $('tbar').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(+b.dataset.size===MEA.yd));
   $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();const n=map.getCenter();if(!map.isMoving()&&(n.lat!==c.lat||n.lng!==c.lng))map.jumpTo({center:[c.lng,c.lat]},{lm1:true});meaDraw()}
-function meaWords(){const p=MEA.pts,set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
-  if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('meaalso','');set('measub',MEA.at?'every way from where you set it':m?`every way from ${m.label}`:'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
+// In the words beside the big number, a number never parts from its unit where they wrap.
+function meaWords(){const p=MEA.pts,set=(id,s)=>{const t=id==='measub'||id==='meaalso'?s.replace(/(GPS|\d) (?=±|yd|ft|mi)/g,'$1\u00a0'):s;if($(id).textContent!==t)$(id).textContent=t};
+  if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('meaalso','');set('measub',MEA.at?'every way from where you set it':m?'every way from this spot':'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
   set('meaadd','Add point');if(!p.length){set('meabig','0 yd');set('meaalso','');set('measub','Put the cross-hair on the start');return}
   const a=p[p.length-1],c=meaMid(),leg=meaYd(a,c),all=meaSum(p)+leg,dir=leg<1?'':cwdDir(a.lat,a.lon,c.lat,c.lon,true),w=a.me?'from you':'from where you started';
   set('meabig',meaTxt(all));set('meaalso',[meaAlso(all),meaWeak()].filter(Boolean).join(' · '));

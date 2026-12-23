@@ -498,7 +498,15 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // spot's own parcel is already the right one. That answer is complete, so it stays as it is when the view can't add to it
   // (late: the spot off the screen, below PZ, land tiles loading again, a coarser tile there again, or another parcel than the one looked up, PID0),
   // and it is written again only when the text differs (HTM0), with what is open and focused in it kept (landKeep).
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='';
+  // LY6f: the lookup runs before the wait for the land source, so the parcel to draw after it can be another one than was looked
+  // up (after a zoom out: the finer tile's) or the first one there, and read "unavailable" though nobody had asked. unasked: the
+  // parcel to draw isn't PID0, is from the tile the spot lies in, and the spot is on the screen. It is looked up then (the panel
+  // still says "Looking up the owner…"), never for the phone's own place or a saved spot. left: a tap sends two lookups at most,
+  // whichever run they come from; a parcel that needs none (public, or known already) doesn't count.
+  // The wait (settle) comes once, before the first of the two is judged.
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2;
+  const unasked=()=>{if(!NAPI.on||!left||mine||quiet||tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid=pidAt(lat,lng);if(!pid||pid===PID0)return false;
+    const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&String((f.properties||{}).pid)===pid&&landHere(f,lat,lng))};
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
@@ -509,11 +517,13 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}else if(f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
     // most LOAD_WAIT; landHtml then judges what's there.
-    if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
+    await settle()};
+  const settle=async()=>{if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))await end();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
+  const end=async()=>{if(!unasked()){draw();return}PID0=pidAt(lat,lng);if(await napiTap(PID0,lat,lng,false,parcelAt(lat,lng).cls,()=>tok===landTok))left--;await end()};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.

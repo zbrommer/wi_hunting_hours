@@ -17,7 +17,8 @@
 // Owner-name lookups (/api/, card NA5) pass straight through too: never stored, never answered from a cache.
 // wi-v6 drops anything a v5 worker could have stored for /api/ before this rule.
 // Map layers (/map/layers/, LY4) pass straight through as well, with no CACHE bump: no page asked for them before, and a
-// bump would delete the cached map page and vendor files that let a hunter open saved counties offline.
+// bump would delete the cached map page and vendor files that let a hunter open saved counties offline. The wind file
+// (/map/wx/, WX1) is the same.
 const CACHE = 'wi-v6';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
@@ -78,6 +79,9 @@ self.addEventListener('fetch', e => {
   // Map layers (/map/layers/, LY4 Topo): range reads of the statewide DEM, and the index and county packs the map page
   // keeps itself; never stored here, so a what=off 404 is always seen and a saved pack isn't kept twice.
   if (url.origin === location.origin && url.pathname.includes('/map/layers/')) return;
+  // The statewide wind file (/map/wx/, WX1): the map page keeps its own copy and deletes it when the forecast runs out or an
+  // "off" file comes, so a copy here could bring old wind back.
+  if (url.origin === location.origin && url.pathname.includes('/map/wx/')) return;
   if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
   if (url.origin === location.origin) {
     // The home page under './' (queries ignored), the map page under 'map/'; everything else under its own path.
