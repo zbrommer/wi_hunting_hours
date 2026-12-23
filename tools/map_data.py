@@ -4427,6 +4427,13 @@ TRIM_HOLD = {"dnr": {"025"}}
 # skipped as a state trail (ADMIN_CODE or the names changed), trim_land warns (counts only).
 TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b", re.I)
 TRIM_TRAIL_LIKE = re.compile(r"(?<!SCENIC )\bTRAIL\b(?!\s+AREA\b)", re.I)   # not the National Scenic Trail
+# Single DNR properties left as drawn (PL4o), by county FIPS and the DNR's whole property name, counted in "named".
+# Waukesha's Ottawa SIATA: its 15.5 ha northern block (43.0010,-88.4406) is one tax parcel the roll shows as state-owned
+# (286 of 289 grid points) but leaves without an AUXCLASS, so the trim cut it off the map; not a DNR offset (map-data,
+# Dec 7). Its other owned pieces keep ~0.6 ha of untrimmed edge slivers. Not TRIM_EXEMPT_STATE (the parcel is blank, not
+# X4) and not TRIM_HOLD (that would undo ~54 ha of correct trims in the county). A listed name the county's layer no
+# longer has is warned (counts only). Revisit after V13 (June 2027) or once the county codes the parcel.
+TRIM_NAMED = {"dnr": {"133": ("OTTAWA SIATA",)}}
 # Exempt (X4) kept under owned DNR land only in these counties (PL4k, map-data's sample Dec 7: they code state DNR land X4;
 # 121 of 146 Polk cut points, Pepin 26/27, Wood 28/30, Manitowoc 58/58, Pierce 46/51, St. Croix 9/9 on state-agency
 # parcels; Marathon: Mead WA; Outagamie: Heath Van Handel 16/16; Racine 9/12). Known trade-off: in these counties
@@ -4442,7 +4449,7 @@ TRIM_GAP_SHARE = 1 / 3
 TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
 TRIM_CUT, TRIM_KEEP, TRIM_PUB = 1, 2, 3   # trim_land's row kinds r (0 = the unit)
 TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "held_m2", "held_units",
-              "failed", "trails", "listed", "listed_m2", "listed_units", "gaps", "trailmiss")
+              "failed", "trails", "listed", "listed_m2", "listed_units", "gaps", "trailmiss", "named", "namedmiss")
 _PID_PH = re.compile(r"\d{3}\s*([A-Z][A-Z .&/'’-]*)", re.I)   # the page's pidKind / phKind placeholder test
 _PID_RAIL = re.compile(r"\bRAIL|\bRR\b")
 _PID_ROW = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET")
@@ -4517,14 +4524,20 @@ def trim_trail(props):
     return str(p.get("adm") or "").strip().upper() == "PR" and bool(TRIM_TRAIL.search(str(p.get("name") or "")))
 
 
-def trim_unit(name, props):
+def trim_named(props, fips):
+    """Pure (PL4o): the TRIM_NAMED entry of county fips this DNR unit is (the whole name, any case or spacing), or ''."""
+    n = " ".join(str((props or {}).get("name") or "").split()).upper()
+    return n if n in TRIM_NAMED["dnr"].get(fips, ()) else ""
+
+
+def trim_unit(name, props, fips=None):
     """Pure (PL4g): is this land feature trimmed? County forest: always. DNR: an owned unit (dnr_owned) that isn't a
-    state trail (trim_trail, PL4k)."""
+    state trail (trim_trail, PL4k) or a property listed for this county (trim_named, PL4o)."""
     if name == "cfl":
         return True
     if name != "dnr":
         return False
-    return dnr_owned(props) and not trim_trail(props)
+    return dnr_owned(props) and not trim_trail(props) and not trim_named(props, fips)
 
 
 def m2_per_deg2(lat0):
@@ -4608,12 +4621,13 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
     DNR offset; TRIM_EMPTY included). Under TRIM_MIN_M2: its own shape. Then the layer guard (per county): the whole
     layer stays as drawn (held) when the would-be loss (trimmed + capped) passes TRIM_LAYER_SHARE of the sent units' cov
     (and TRIM_LAYER_MIN_M2), or no public-class parcel lies under any sent unit; a county (fips) in TRIM_HOLD[name] is
-    held the same way whatever the guard says (listed). State trails (trim_trail) are never sent (counted in trails). Any
-    other failure (GDAL, a time-out, an incomplete answer) keeps the whole layer as drawn (failed). Returns (file to tile,
-    stats): TRIM_STATS counts, m2 / cov / cap_m2 in square metres."""
+    held the same way whatever the guard says (listed). State trails (trim_trail) and a county's listed properties
+    (trim_named, PL4o) are never sent (counted in trails / named). Any other failure (GDAL, a time-out, an incomplete
+    answer) keeps the whole layer as drawn (failed). Returns (file to tile, stats): TRIM_STATS counts, m2 / cov / cap_m2
+    in square metres."""
     st = dict.fromkeys(TRIM_STATS, 0)
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
-    units = [i for i, ft in enumerate(feats) if trim_unit(name, ft.get("properties")) and polygons(ft.get("geometry"))]
+    units = [i for i, ft in enumerate(feats) if trim_unit(name, ft.get("properties"), fips) and polygons(ft.get("geometry"))]
     st["units"] = len(units)
     if name == "dnr":
         own = [ft.get("properties") for ft in feats if dnr_owned(ft.get("properties")) and polygons(ft.get("geometry"))]
@@ -4623,6 +4637,11 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
             st["trailmiss"] = 1
             print(f"::warning::land trim: {like} trail-named DNR units, none skipped as a state trail (check ADMIN_CODE "
                   "and the names; trails may be cut into dashes)")
+        found = [n for n in (trim_named(p, fips) for p in own) if n]
+        st["named"], st["namedmiss"] = len(found), len(set(TRIM_NAMED["dnr"].get(fips, ())) - set(found))
+        if st["namedmiss"]:   # the DNR renamed or dropped it: the skip no longer protects the land it was listed for
+            print(f"::warning::land trim: {st['namedmiss']} listed DNR propert(ies) not found by name, so not left whole "
+                  "(check TRIM_NAMED against the DNR layer)")
     if not units:
         return src, st
     lat0 = {}
@@ -4746,7 +4765,7 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
         print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as the DNR "
               "mapped it this build")
         st.update(dict.fromkeys(TRIM_STATS, 0), units=st["units"], area=st["area"], skipped=st["units"], failed=1,
-                  trails=st["trails"], trailmiss=st["trailmiss"])
+                  **{k: st[k] for k in ("trails", "trailmiss", "named", "namedmiss")})
         return src, st
     finally:
         for t in (tmp_in, fixed, tmp_out):
@@ -4876,7 +4895,7 @@ def trim_selftest(work):
 
 def trim_warn(name, d):
     """The ::warning:: for a trim result worth a look (counts only), or ''."""
-    if not (d["capped"] or d["big"] or d["skipped"] or d["held"] or d["failed"] or d.get("trailmiss")):
+    if not (d["capped"] or d["big"] or d["skipped"] or d["held"] or d["failed"] or d.get("trailmiss") or d.get("namedmiss")):
         return ""
     w = "DNR land" if name == "dnr" else "county forest"
     return (f"::warning::land trim: {w}: {d['big']} units lost over {round(TRIM_BIG[name] * 100)}% of their parcel-covered "
@@ -4886,6 +4905,7 @@ def trim_warn(name, d):
             + (f", {d['failed']} county layer(s) not trimmed at all (an error)" if d["failed"] else "")
             + (f", {d['gaps']} layer(s) with a possible partial class gap (over {TRIM_GAP_CAPPED} and a third of the answered units capped)" if d.get("gaps") else "")
             + (f", {d['trailmiss']} layer(s) with trail-named units but none skipped as a state trail" if d.get("trailmiss") else "")
+            + (f", {d['namedmiss']} listed DNR unit(s) not found by name" if d.get("namedmiss") else "")
             + "; map-data: check the classes or report the offset units to the DNR")
 
 
@@ -4901,6 +4921,7 @@ def trim_line(name, d):
             + (f"; held (listed): {d['listed']} county layer(s) left as drawn (would have cut "
                f"{d['listed_m2'] / 10000:.1f} ha in {d['listed_units']} units)" if d.get("listed") else "")
             + (f"; {d['trails']} state trail units left whole" if d.get("trails") else "")
+            + (f"; {d['named']} listed DNR unit(s) left whole" if d.get("named") else "")
             + (f"; {d['failed']} not trimmed (an error)" if d["failed"] else ""))
 
 

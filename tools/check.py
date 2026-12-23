@@ -921,6 +921,7 @@ BRAND_OK = (r'<meta name="apple-mobile-web-app-title" content="WI Hours">', r"ne
 for name, txt in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")),
                   ("src/privacy.html", (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")),
                   ("src/seo.json", (ROOT / "src" / "seo.json").read_text(encoding="utf-8")),
+                  *((f"src/site/{f.name}", f.read_text(encoding="utf-8")) for f in sorted((ROOT / "src" / "site").iterdir())),
                   ("src/sw.js", (ROOT / "src" / "sw.js").read_text(encoding="utf-8"))):
     for pat in BRAND_OK:
         txt = re.sub(pat, "", txt)
@@ -1006,7 +1007,10 @@ app = ld.get("WebApplication", {})
 check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {}).get("price") == "0" and app.get("name"), "WebApplication JSON-LD missing or incomplete")
 # Don't name the Android app before the Play app is live (both store apps live first). Drop this check then.
 check("android" not in app.get("operatingSystem", "android").lower(), f"JSON-LD operatingSystem names Android before the Play app is live: {app.get('operatingSystem')!r}")
-faq = ld.get("FAQPage", {}).get("mainEntity", [])
+faq = ld.get("FAQPage", {}).get("mainEntity", [])   # the questions the home page shows; check_pages holds /questions/ to its own
+# Every question of the site, on the hours page or /questions/ (FAQ7 and FAQ8 hold them wherever they are shown).
+faq_all = list({q["name"]: q for o in map(json.loads, re.findall(r'<script type="application/ld\+json">(.*?)</script>', (ROOT / "dist" / "questions" / "index.html").read_text(encoding="utf-8"), re.S))
+                if o["@type"] == "FAQPage" for q in faq + o["mainEntity"]}.values())
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
@@ -1065,9 +1069,9 @@ def check_hp1_short_bottom():
           "HP1: the rules / FAQ summaries are 52 px tap targets with one marker (the CSS + / −)")
     # Built page: both blocks closed there too, and every FAQ entry is a closed row inside the second one (FAQ9).
     sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
-    seo_n = len(json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))["faq"])
+    seo_n = len(build.site_pages.faq_on(build.site_pages.seo_copy(2027), "home"))
     want = [(q["name"], q["acceptedAnswer"]["text"]) for q in faq]
-    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json has {seo_n}")
+    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json marks {seo_n} for the home page")
     built = sec_d.group(0) if sec_d else ""
     for b in faq9_problems(built, want):
         check(False, f"HP1/FAQ9: {b}")
@@ -1279,8 +1283,76 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"],
-      f"sitemap.xml URLs: {locs}")
+check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"]
+      + [f"https://wishootinghours.com/{f.parent.relative_to(ROOT / 'dist').as_posix()}/" for f in sorted((ROOT / "dist").glob("*/index.html")) if f.parent.name != "map"],
+      f"sitemap.xml URLs (every page of the build, once): {locs}")
+
+def check_pages():
+    """HP3a: every plain page (site_pages.PAGES, built into the frame of src/site/): its own title, description, address, share and
+    breadcrumb data and sitemap line; the shared header, style and app check; nothing asked of another site, nothing counted, only night
+    mode stored; every link to a file of this build; question data word for word the closed rows it shows. The style's text colors
+    read at 4.5:1 by day, dark and night."""
+    import site_pages as sp
+    H = {p.path: (ROOT / "dist" / p.path / "index.html").read_text(encoding="utf-8")
+         for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
+                      "estimated": [int(y) for y in EST]}) for f in sp.PAGES)}
+    unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
+    home_title = one(r"<title>(.*?)</title>", html)
+    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', t, re.S)]
+    data = lambda t: [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S)]
+    asked = lambda t: [(q["name"], q["acceptedAnswer"]["text"]) for o in data(t) if o["@type"] == "FAQPage" for q in o["mainEntity"]]
+    sm = {e.find("{*}loc").text: e.findtext("{*}lastmod") for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot()}
+    titles = [home_title] + [one(r"<title>(.*?)</title>", t) for t in H.values()]
+    check(len(set(titles)) == len(titles), f"plain pages: two pages share a title: {titles}")
+    gate = sp.src("head.html")
+    code = re.sub(r"(?m)^\s*//.*$", "", gate)
+    check("var wiApp=location.protocol==='capacitor:'" in code and code.count("if(!wiApp)") == 1 and "@font-face" not in code.split("if(!wiApp)")[0]
+          and "http" not in code, "src/site/head.html: the app check comes before the website's own lettering, and it asks no other site for anything")
+    for path, t in H.items():
+        up, url, w = sp.root(path), sp.SITE + path, f"/{path}"
+        title, desc = unesc(one(r"<title>(.*?)</title>", t)), unesc(one(r'<meta name="description" content="([^"]*)">', t))
+        check(10 <= len(title) <= 60 and 50 <= len(desc) <= 155, f"{w}: title {len(title)} (10-60) or description {len(desc)} (50-155) characters")
+        check(f'<link rel="canonical" href="{url}">' in t and f'<meta property="og:url" content="{url}">' in t and t.count("<h1>") == 1
+              and not re.search(r"__[A-Z]", t), f"{w}: its own address in canonical and og:url, one h1, no unfilled placeholder")
+        moved = (ROOT / "dist" / (path.rstrip("/") + ".html")).read_text(encoding="utf-8")
+        check(f'content="0;url={path}"' in moved and f'<link rel="canonical" href="{url}">' in moved, f"{w}: its address without the last slash leads here")
+        crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
+        check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
+        check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
+        check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
+        check(not re.search(r"https?://(?!www\.w3\.org)|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon", own)
+              and re.findall(r"(?:local|session)Storage\.setItem\('(\w+)'", own.replace(gate.replace("__ROOT__", up), "")) == ["wiNight"],
+              f"{w}: asks no other site for anything, counts nothing and stores only night mode")
+        for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
+            if not re.match(r"https://|mailto:", h):
+                f = (ROOT / "dist" / path / h).resolve()
+                check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
+        check(rows(t) == asked(t) and t.count("<details") == t.count('<details class="q">'), f"{w}: its question data isn't word for word the closed rows it shows")
+    # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
+    copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
+    check(len(by("home")) == 5 and sorted(rows(H["questions/"])) == sorted(by("questions", "both")), "/questions/ shows every entry marked questions or both, the hours page has its own five")
+    for off in (False, True):
+        a = build.fill_seo(tp, {**copy, "home_drops_both": off})
+        check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
+    check(".then(c => c.add('questions/')).catch(() => {})" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
+          "sw.js keeps /questions/ for no signal, apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
+    css = sp.src("site.css")
+    root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
+    night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
+    hx = lambda v: "#" + "".join(c * 2 for c in v[1:]) if len(v) == 4 else v
+    for mode in ("day", "dark", "night"):
+        def col(k):
+            m = re.fullmatch(r"light-dark\((#\w+),(#\w+)\)", root[k])
+            return hx(night[k] if mode == "night" and k in night else m.group(2 if mode != "day" else 1) if m else root[k])
+        for fg, bg in (("ink", "bg"), ("mute", "bg"), ("on", "hero"), ("soft", "hero"), ("on", "tint")):
+            a, b = sorted((lum(col(fg)), lum(col(bg))))
+            check((b + .05) / (a + .05) >= 4.5, f"src/site/site.css, {mode}: --{fg} on --{bg} is under 4.5:1")
+
+
+timed(check_pages)
+
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
 
@@ -1324,8 +1396,8 @@ def check_faq7_late_season():
     sunrise app?" says where the page's times come from, the teal entry says what happens after teal, and the
     late-December entry is measured against the charts (faq7_drift). FAQ text carries no calendar date except the
     usual early teal dates, so no season date can go stale here (season dates live in data/season-dates.json)."""
-    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
-    check(len(by_q) == len(faq) and len(faq) >= 17, f"FAQ7: expected at least 17 FAQ entries with distinct questions, got {len(faq)}")
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq_all}
+    check(len(by_q) >= 17, f"FAQ7: expected at least 17 FAQ entries with distinct questions, got {len(by_q)}")
 
     def one(word):
         hits = [(n, a) for n, a in by_q.items() if word in n]
@@ -1375,7 +1447,7 @@ def check_faq7_late_season():
     # No calendar dates in the FAQ besides the usual early teal dates (TEAL_USUAL, Sept 1-9).
     months = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec"
     date_re = rf"\b(?:{months})\.? \d{{1,2}}(?!\d)(?:\s*[–-]\s*\d{{1,2}}(?!\d))?|\b\d{{1,2}}(?:st|nd|rd|th)? (?:of )?(?:{months})\b|\b\d{{1,2}}/\d{{1,2}}\b"
-    dated = [m.group(0) for q in faq for m in re.finditer(date_re, q["name"] + " " + q["acceptedAnswer"]["text"])]
+    dated = [m.group(0) for q in faq_all for m in re.finditer(date_re, q["name"] + " " + q["acceptedAnswer"]["text"])]
     check(dated == ["September 1–9"], f"FAQ7: the FAQ's only calendar date is the usual early teal 'September 1–9', got {dated}")
     clock = re.findall(r"\d{1,2}:\d\d|\b\d{1,2}\s*[ap]\.?m\b", " ".join(by_q) + " " + " ".join(by_q.values()), re.I)
     check(not clock, f"FAQ7: the FAQ gives no clock times (they depend on the spot), got {clock}")
@@ -1518,7 +1590,7 @@ def check_faq8_land_map():
     or kept is privacy.html's own text, whole sentences word for word (that wording is the promise; change privacy.html
     first, then copy it here). The entries say "land map", name no store app or device, make no "only" / "first"
     claim (other free parcel maps exist) and never call a line exact or a spot open."""
-    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq_all}
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     bad = faq8_problems(by_q, pv, mp_src)
     for b in bad:
@@ -2543,7 +2615,8 @@ _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted"
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
 # Land map page (Map Step B, card B4): dist/map/index.html from src/map/. Vendored MapLibre GL JS 5.24.1 (UMD),
-# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
+# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here;
+# fonts/: Barlow v13, the latin files of Google Fonts, byte for byte (MP1, docs/land-map.md).
 # A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
 # hash here; no CACHE bump. Adding a file needs no bump either (the
 # service worker caches /map/vendor/ files when first used): LY10 added maplibre-contour 0.2.0's add-protocol-worker.js.
@@ -2552,6 +2625,11 @@ VENDOR = {
     "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f",
     "LICENSE-maplibre.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
     "LICENSE-pmtiles.txt": "9500fb7d824af20acfb30e32e8350d98ba60525610a91008e91fd83e16da7bb5",
+    "fonts/barlow-condensed-v13-700.woff2": "3787a5a419171630e6890cfa47c4da067474d005cd0ff8dc11ec090fdc3ee2b8",
+    "fonts/barlow-v13-400.woff2": "b0a8ad37ac45f5fb22ced461576db72e44e295107aad7a9c8a7a4bad728fd03b",
+    "fonts/barlow-v13-500.woff2": "cd759df8ef9efc98fee14307b4eb5ba27f08b1f8f2f3ad2872432e25c89907a8",
+    "fonts/barlow-v13-600.woff2": "4b52ddd4836b592df0e4832b8286956883cdc651b015126bdd18f184b7f90cc3",
+    "fonts/OFL.txt": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
     "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
     "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
     "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
@@ -3369,7 +3447,7 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
-check("const mp=mflLines(pts," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+check("mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
       and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
       and "'line-opacity':parcelOp()," in mp_src,
       "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
@@ -9775,6 +9853,7 @@ def check_site_deploy():
             check(False, f"site_deploy.py: no content-type rule for dist/{p}")
     want = {".well-known/assetlinks.json": ("application/json", "public, max-age=300"),
             "index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/index.html": ("text/html; charset=utf-8", sd.HTML_CC),
+            "questions/index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/vendor/fonts/barlow-v13-400.woff2": ("font/woff2", "public, max-age=86400"),
             "privacy.html": ("text/html; charset=utf-8", sd.HTML_CC), "404.html": ("text/html; charset=utf-8", sd.HTML_CC),
             "sw.js": ("text/javascript; charset=utf-8", "no-cache"),
             "manifest.webmanifest": ("application/manifest+json", "public, max-age=300"),
@@ -9865,7 +9944,7 @@ def check_site_deploy():
     check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
           and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
           and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
-          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["https://fonts.gstatic.com"]
+          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["'self'", "https://fonts.gstatic.com"]
           and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
           and "blob:" in dirs.get("worker-src", []),
           "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
@@ -9877,7 +9956,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
@@ -10038,7 +10117,7 @@ E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml
                   "data/api-contract-names-v1.json"}
 # NA12: the assemble job runs these only as the repo-wide site check (pr-check already ran it on the PR); they change no
 # map byte, so a push touching only them skips the map build (an open "Map data build failing" issue still builds).
-E48_SITE_ONLY = {"tools/check.py", "build.py", "requirements.txt"}
+E48_SITE_ONLY = {"tools/check.py", "build.py", "site_pages.py", "requirements.txt"}
 
 
 def check_e48_map_paths():
@@ -10813,16 +10892,18 @@ def check_h8_support():
     pages = {p: (ROOT / "src" / p).read_text(encoding="utf-8")
              for p in ("template.html", "privacy.html", "404.html", "seo.json", "sw.js", "manifest.webmanifest")}
     pages["map/"] = mp_src
+    pages.update((f"site/{f.name}", f.read_text(encoding="utf-8")) for f in sorted((ROOT / "src" / "site").iterdir()))
+    pages["site_pages.py"] = (ROOT / "site_pages.py").read_text(encoding="utf-8")
     for p, t in pages.items():
         check("github.com" not in t.lower() and "github.io" not in t.lower(), f"src/{p}: no GitHub links on public pages (H8)")
     # Static pages: the only mailto is the support link (subject only, no body). The map's JS-built removal
     # mailto is checked near REMOVAL_EMAIL above.
-    for p in ("template.html", "privacy.html", "404.html"):
+    for p in ("template.html", "privacy.html", "404.html", "site/footer.html", "site/page.html", "site_pages.py"):
         for m in re.findall(r'href="(mailto:[^"]*)"', pages[p]):
             check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
-    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
+    check(f'<p class="fine flinks"><a href="questions/" id="qlink">Questions</a> · <a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
           f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
           and ".flinks a{padding:10px 0 19px}" in tp,
@@ -27019,7 +27100,10 @@ def _pl4_pre(src):
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({_z:f._z,properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
-            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
+            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():atPt(f,g)))};\n"
+            # A point query at the tap: every shape without at. Elsewhere (LA1): the shapes there, half a side = f.half m (30).
+            "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
+            "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
@@ -27029,7 +27113,10 @@ def _pl4_pre(src):
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
-const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
+const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at,...(l==='mfl'?ptAt(ll(...(at||[0,0]))):{})}),
+  // An open-lands point at a place, from the tile it lies in (LA1: a copy from another tile doesn't count).
+  ptAt=c=>{const z=Math.min(TILEZ,Math.floor(Z)),[x,y]=tileXY(c[0],c[1],z);return {geometry:{type:'Point',coordinates:c},_z:z,_x:x,_y:y}},
+  strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
 const OPEN=/open to hunting|lists this parcel open|Easement open/i,HEDGE='Maps disagree: treat as private',HEDGEM='Maps disagree: not DNR land',LEAD=CLASH_LEAD.priv;
 const tap=hs=>{HITS=hs;const h=landHtml(LAT0,LNG0),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
 const HQ={name:'Test HQ',code:6779,ease:'1111',adm:'ZZ',tt:1},P=(cls,pid='035000000001')=>{const q={pid};if(cls!==undefined)q.cls=cls;return q};
@@ -27308,6 +27395,66 @@ def check_pl4d():
 timed(check_pl4d)
 
 
+# LA1 (land-answers audit, Dec 23): a DNR open-lands point spoke for every tap within 14 px (380 m at z12, 1.5 km at z10), also
+# over the tax roll's "closed"; and DNR hatcheries read "open to hunting". The real landHtml in the PL4a harness.
+def check_la1():
+    if not node:
+        check(False, "LA1: Node is needed for the open-MFL distance tests")
+        return
+    js = _pl4_pre(mp_src) + r"""
+const MF=(...at)=>hit('mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},at),BIG4=(cls,half=400,pid)=>({...PA(cls,pid),half}),LK=/Likely open MFL land/,DISAG='the two official lists disagree',ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const ZS=[10,11,12,13,14,15,16,16.9];
+W=H=4000;for(const z of ZS){Z=z;let l;
+  // Off the parcel: 40 m counts, 60 m doesn't, at every zoom; the same with no parcel at the tap.
+  for(const c of [null,'mfl-closed']){
+    l=tap([PA(c),MF(60,0)])[0];t('z'+z+' '+c+': a point 60 m off in other land is not here',!LK.test(l)&&!l.includes(DISAG)&&l.includes(c?'MFL land closed to the public':'Private land')&&LANDK==='private');
+    l=tap([PA(c),MF(0,300)])[0];t('z'+z+' '+c+': 300 m off is not here',!LK.test(l)&&!l.includes(DISAG))}
+  l=tap([PA(null),MF(40,0)])[0];t('z'+z+': 40 m off, in no parcel, is here',LK.test(l)&&LANDK==='mfl-open');
+  for(const c of [null,'mfl-closed']){l=tap([PA(c),PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' '+c+': 40 m off in the neighbor’s parcel is not here',!LK.test(l)&&!l.includes(DISAG)&&LANDK==='private')}
+  l=tap([PA(null),PA(null,'035ROW',[35,0]),MF(40,5)])[0];t('z'+z+': 40 m off on a road is here',LK.test(l));
+  // The tap itself on a road, water, an unknown shape or no parcel: a point in someone's real parcel is not here, one outside any is.
+  for(const pid of ['035ROW','035WATER','035UNKNOWN',null]){const u=pid?[PA(null,pid)]:[];
+    l=tap([...u,PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in a real parcel 40 m off is not here',!LK.test(l)&&LANDK!=='mfl-open');
+    l=tap([...u,MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in no parcel 40 m off is here',LK.test(l))}
+  // A copy of the point at a neighbor tile's edge, its own tile not in: not here, near or in the parcel, open or closed.
+  for(const p of [PA(null),BIG4(null),BIG4('mfl-closed')])for(const at of [[40,5],[0,200]]){const m=MF(...at);l=tap([p,{...m,_x:m._x+1}])[0];t('z'+z+': an edge copy of a point is not here',!LK.test(l)&&!l.includes(DISAG)&&LANDK==='private')}
+  // In the tapped parcel: anywhere in the point's own 40 (201 m each way from its middle), not from the next 40.
+  l=tap([BIG4(null),MF(200,200)])[0];t('z'+z+': in the parcel, the corner of its 40: here',LK.test(l));
+  for(const at of [[0,250],[250,0]]){l=tap([BIG4(null),MF(...at)])[0];t('z'+z+': in a big parcel, 250 m off: the next 40, not here',!LK.test(l)&&l.includes('Private land'))}
+  // The tax roll's own "open" needs no point.
+  l=tap([PA('mfl-open'),MF(0,300)])[0];t('z'+z+': the tax roll says open',LK.test(l)&&!/order ends/.test(l));
+  // Closed on the tax roll, open on the DNR's list: say so, never "likely open".
+  for(const hs of [[PA('mfl-closed'),MF(10,0)],[BIG4('mfl-closed'),MF(0,200)],[PA(null),PA('mfl-closed','035000000002'),MF(5,5)]]){l=tap(hs)[0];
+    t('z'+z+': the lists disagree',l.includes(DISAG)&&l.includes('list shows it as open.')&&l.includes(ACT)&&l.includes('class="lc stop"')&&!LK.test(l)&&!/order listed/.test(l)&&!l.includes('Private land')&&LANDK==='private')}}
+Z=16.5;
+for(const pid of ['133ABC0012345','063-12-3'])t('a real ID starting with a letter or a dash '+pid,LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+// A parcel that can't be told apart (no ID, a road or a no-code placeholder) keeps to the 45 m; so does a point with no place.
+for(const pid of ['','035ROW','999','035UNKNOWN','035RAILROAD','035PRIVATE ROAD','035NEEDS PID','999123456'])t('no real parcel ID '+pid,!LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+{const B=MF(10,0);B.properties.access='B';let [l]=tap([PA('mfl-closed'),B]);t('only part of the order open: the lists may disagree',l.includes('lists may disagree')&&l.includes('list shows only part of this order as open.')&&l.includes(ACT)&&!LK.test(l));
+ [l]=tap([PA('mfl-closed'),B,MF(5,0)]);t('one whole order open too: they disagree',l.includes(DISAG)&&l.includes('list shows it as open.'))}
+// Under the point: a coarser tile's shape of the tapped parcel doesn't put the point in it (its own tile says the neighbor's).
+{const f=(z)=>({...PA(null,undefined,[10,180]),_z:z}),n=PA(null,'035000000002',[10,180]);t('a coarser shape under the point',!LK.test(tap([PA(null),f(14),n,MF(30,200)])[0])&&LK.test(tap([PA(null),f(15),MF(30,200)])[0]))}
+{const f=MF(0,0);delete f.geometry;t('a point with no place is not here',!LK.test(tap([PA(null),f])[0]))}
+{const f=[BIG4(null),MF(30,200)];t('a point in the neighbor is not in the parcel',!LK.test(tap([PA(null),PA(null,'035000000002',[10,180]),MF(30,200)])[0])&&LK.test(tap(f)[0]))}
+// DNR land over closed MFL with a point: the DNR card treats it as private, the MFL card disagrees.
+{const [l]=tap([D(),PA('mfl-closed'),MF(5,0)]);t('DNR land, closed MFL, a point',PRIV(l)&&l.includes(DISAG)&&!LK.test(l))}
+// Hatcheries and rearing stations (real DNR names), on every access code and over every kind of parcel: never open.
+const HN=n=>({...HQ,name:n}),ROUGH='Horicon Rough Fish Station';
+for(const n of ['Nevin Hatchery','Osceola Hatchery','Gov. Tommy G. Thompson Hatchery','Strawberry Creek State Hatchery','Statewide New Hatcheries','LAKE MILLS HATCHERY'])for(const e in EASE){
+  const [l]=tap([D({...HN(n),ease:e}),PA('state')]);t(n+' '+e+': no hunting',l.includes('No hunting here.')&&!OPEN.test(l)&&l.includes('class="lc stop"'))}
+for(const n of ['Trump Coulee Rearing Station','Winding Creek Rearing Station','Langlade rearing station'])for(const e of ['1111','1112','2212','','9'])for(const c of ['state',null,'county','fed']){
+  const [l]=tap([D({...HN(n),ease:e}),PA(c)]);t(n+' '+e+' on '+c+': ask the DNR',!OPEN.test(l)&&l.includes('class="lc stop"')&&(c===null?PRIV(l):l.includes('check with the DNR before you hunt here')))}
+{const [l]=tap([D({...HN('Albion Rearing Station'),ease:'1222'}),PA('state')]);t('a no-hunting code keeps its line',l.includes(EASE['1222'][1])&&!l.includes('Fish rearing'))}
+{const [l]=tap([hit('closed',{name:'x',entry:'N'}),D(HN('Heart Lake Rearing Station')),PA('state')]);t('a closed area over it: no hunting',l.includes(CZ_LINE.no)&&!OPEN.test(l))}
+for(const n of [ROUGH,'Hatchet Creek Wildlife Area','Rem-Tainter Lake Spawning Marsh',null])t('unrelated name '+n,OPEN.test(tap([D(HN(n)),PA('state')])[0]));
+console.log(JSON.stringify(r));"""
+    rc, so, se = node_many(node, [js])[0]
+    check(rc == 0 and so == "[]", f"LA1: open-MFL and hatchery tests failed: {so[:900]} {se[:300]}")
+
+
+timed(check_la1)
+
+
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
 # HQ, Rhinelander Station). map_data.trim_land cuts the parcels the page's dnrVerdict calls non-public out of the owned
 # DNR units and the county forest after the county clip. The geometry engine here is a fake ogr2ogr on 0.001-degree cells
@@ -27353,8 +27500,16 @@ PL4G_MUTANTS = (
     ("trim_land", "listed_units=st[\"trimmed\"], trimmed=0, m2=0, big=0)", "listed_units=st[\"trimmed\"])"),
     ("trim_land", "st[\"trails\"] = sum(", "st[\"trails\"] = 0 * sum("),
     ("trim_land", "for ft in feats if dnr_owned(ft.get(\"properties\")) and polygons(", "for ft in feats if polygons("),
-    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return dnr_owned(props)"),
-    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return not trim_trail(props)"),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props) and", "return dnr_owned(props) and"),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props) and", "return not trim_trail(props) and"),
+    # PL4o: one property of one county left whole
+    ("trim_unit", " and not trim_named(props, fips)", ""),
+    ("trim_named", "if n in TRIM_NAMED[\"dnr\"].get(fips, ())", "if any(n in v for v in TRIM_NAMED[\"dnr\"].values())"),
+    ("trim_named", "if n in TRIM_NAMED[\"dnr\"].get(fips, ())", "if any(x in n for x in TRIM_NAMED[\"dnr\"].get(fips, ()))"),
+    ("trim_named", ".upper()", ""),
+    ("trim_land", "if st[\"namedmiss\"]:", "if False:"),
+    ("trim_warn", " or d.get(\"namedmiss\")):", "):"),
+    ("trim_line", "if d.get(\"named\") else \"\")", "if False else \"\")"),
     ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper() == \"PR\" and ", ""),
     ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper()", "str(p.get(\"adm\") or \"\")"),
     ("trim_parcel", "\n            and not (cls == \"exempt\" and exempt_state(pid, layer)))", ")"),
@@ -27367,7 +27522,7 @@ PL4G_MUTANTS = (
     ("trim_land", "if st[\"capped\"] > TRIM_GAP_CAPPED and st[\"capped\"] > TRIM_GAP_SHARE * answered:", "if False:"),
     ("trim_land", "        answered += 1   # PL4k", "        answered += 0   # PL4k"),
     ("trim_land", "if like and not st[\"trails\"]:", "if False:"),
-    ("trim_warn", "or d.get(\"trailmiss\"))", ")"),
+    ("trim_warn", " or d.get(\"trailmiss\") or", " or"),
     ("trim_line", "if d.get(\"listed\") else \"\")", "if False else \"\")"),
     ("trim_line", "if d.get(\"trails\") else \"\")", "if False else \"\")"),
     ("ph_kind", "if k in (\"row\", \"water\", \"pub\"):", "if k in (\"row\", \"pub\"):"),
@@ -27518,7 +27673,7 @@ def _pl4g_ns():
     import types
     ns = dict(vars(map_data))
     for g in ("trim_land", "trim_parcel", "trim_row", "ph_kind", "pid_kind", "trim_unit", "area_m2", "trim_sql", "trim_selftest",
-              "trim_trail", "dnr_owned", "trim_line", "trim_warn", "exempt_state"):
+              "trim_trail", "dnr_owned", "trim_line", "trim_warn", "exempt_state", "trim_named"):
         f0 = getattr(map_data, g)
         ns[g] = types.FunctionType(f0.__code__, ns, g, f0.__defaults__, f0.__closure__)
     return ns
@@ -27742,6 +27897,28 @@ def _pl4g_cases_run(ns, bad):
       x.get("trails") == 2 and x.get("units") == 6 and x.get("trimmed") == 6 and not x.get("held") and not x.get("trailmiss")
       and "trail-named" not in out2)
     t("the trails line", "; 2 state trail units left whole" in ns["trim_line"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
+    # PL4o: Waukesha's (133) Ottawa SIATA is left whole over a blank-class parcel, by its whole name, in that county only;
+    # its neighbours, a longer name and an easement piece of it follow the usual rules. Counted, and warned when gone.
+    ou = [("O1", {"name": "Ottawa SIATA", "adm": "PR", "tt": 1}), ("O2", {"name": "Ottawa SIATA Annex", "adm": "PR", "tt": 1}),
+          ("O3", {"name": "Test SHA", "adm": "WM", "tt": 1}), ("O4", {"name": " ottawa  siata ", "adm": "PR", "tt": 2})]
+    of = lambda us: ({"dnr": [(k, pr, (20 * i, 0, 20 * i + 10, 10)) for i, (k, pr) in enumerate(us)]
+                      + [("Z", {"name": "Z", "tt": 1}, (200, 0, 240, 30))]},
+                     [p for i in range(len(us)) for p in ((f"1330000005{i}0", None, (20 * i, 0, 20 * i + 4, 10)),
+                                                         (f"1330000005{i}1", "state", (20 * i + 4, 0, 20 * i + 10, 10)))]
+                     + [("133000000600", "state", (200, 0, 240, 29)), ("133000000601", "state", (200, 29, 239, 30)),
+                        ("133000000602", None, (239, 29, 240, 30))])
+    for label, us, fp, whole, named, miss in (("Waukesha", ou, "133", {"O1", "O4"}, 1, 0), ("another county", ou, "035", {"O4"}, 0, 0),
+                                              ("no county", ou, None, {"O4"}, 0, 0), ("Waukesha, renamed", ou[1:], "133", {"O4"}, 0, 1)):
+        sh2, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr",), of(us), fips=fp)
+        dd, x = sh2.get("dnr") or {}, {**dict.fromkeys(map_data.TRIM_STATS, 0), **(st2.get("dnr") or {})}
+        t(f"PL4o {label}: {sorted(whole)} left whole, the rest trimmed",
+          all(dd.get(k) == box(20 * i + (0 if k in whole else 4), 0, 20 * i + 10, 10) for i, (k, _) in enumerate(us))
+          and x["trimmed"] == len(us) - len(whole) + 1 and not x["held"])
+        t(f"PL4o {label}: counted, and warned only when the property is gone ({x['named']}, {x['namedmiss']})",
+          (x["named"], x["namedmiss"]) == (named, miss) and ("listed DNR propert" in out2) == bool(miss)
+          and ("not found by name" in ns["trim_warn"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), "namedmiss": x["namedmiss"]})) == bool(miss)
+          and ("; 1 listed DNR unit(s) left whole" in ns["trim_line"]("dnr", x)) == bool(named)
+          and "Ottawa" not in out2 + ns["trim_line"]("dnr", x) and "13300000" not in out2)
     # PL4k: the trail skip failing silently: trail-named units but none skipped (ADMIN_CODE gone) warns, counts only; blocks
     # (SIATA, Trail Areas) and the National Scenic Trail alone don't.
     for label, names, adm, warn in (("ADMIN_CODE missing", ("Gandy Dancer State Trail", "Wild Rivers State Trail"), "", True),
@@ -27933,6 +28110,9 @@ def check_pl4g():
     check(set(map_data.TRIM_HOLD) <= set(map_data.TRIM) and all(f in fipss for v in map_data.TRIM_HOLD.values() for f in v)
           and "025" in map_data.TRIM_HOLD.get("dnr", ()) and not hasattr(map_data, "TRIM_LAYER_CAPPED"),
           "PL4k: TRIM_HOLD lists real county FIPS per trimmed layer (Dane's DNR land); TRIM_LAYER_CAPPED is gone (guard by area)")
+    check(map_data.TRIM_NAMED == {"dnr": {"133": ("OTTAWA SIATA",)}} and "133" not in map_data.TRIM_HOLD["dnr"]
+          and "133" not in map_data.TRIM_EXEMPT_STATE["dnr"],
+          "PL4o: TRIM_NAMED is Waukesha's Ottawa SIATA only (a new entry needs its own evidence); 133 is neither held nor exempt-listed")
     ex = map_data.TRIM_EXEMPT_STATE
     pg = re.search(r"const DNR_EXEMPT_STATE=\[([^\]]*)\]", mp_src)
     names = {c.get("fips"): c.get("name") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
@@ -28063,7 +28243,7 @@ OFF1_MUTANTS = {
     "a neighbour tile's shape counts as the spot's own": ("return f._x===x&&f._y===y}", "return true}"),
     "the same-owner tile vouches for the land tile": ("const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(",
                                                       "const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:[...HIT,'hit-own']});return got.some("),
-    "the parent's MFL point is listed": ("{layers:['hit-mfl']}).filter(f=>!landFar(f)),", "{layers:['hit-mfl']}),"),
+    "the parent's MFL point is listed": ("if(!landHere(f,c[1],c[0]))return false;", ""),
     "the parent's parcels give no caution": ("for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){const g=", "for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){if(landFar(f))continue;const g="),
     "the same-owner shape waits for no frame": ("||ownLoaded()&&!q.length}", "||ownLoaded()}"),
     "a late neighbour holds up the same-owner shape": ("return q.some(f=>!landFar(f))||ownLoaded()&&!q.length}", "return ownLoaded()&&!q.length}"),
@@ -28419,9 +28599,9 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    // Waiting for the coarser tile to go, then a neighbour tile later still: the parcel line isn't left at "still loading".
    reset();SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();HITS=[FARP(),at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();
    {const a=said().includes('The parcel map for this spot is still loading.');SRC=true;HITS=[at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T('its own tile, then the neighbour’s: the parcel line is settled',a&&said().includes('No parcel here in the Vernon'))}
-   // The spot 10 px from its tile's edge, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
-   {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),edge=()=>{map.project=c=>{const q=pj(c);return c[0]===E?{x:410,y:q.y}:q}};
-    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
+   // The spot 30 m from its tile's edge (E), the point just past it, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
+   {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>({...at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),geometry:{type:'Point',coordinates:[E+1e-6,LAT0]}}),edge=()=>{ln=E-30/KX;map.project=c=>pj([c[0]-ln+LNG0,c[1]])};let ln=LNG0;
+    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,ln,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
     edge();{const a=await late();SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();T('an MFL point in the late neighbour tile: listed when it is in, one lookup',a&&said().includes('Likely open MFL')&&LOOK===1)}
     {const a=await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length,w=(ONCE[n-1]||[])[0]==='render',b=!said().includes('Likely open');HITS=[PRV(),MF(13,1)];FIRE();await tick();T('the same with no frame drawn: listed after the next one',a&&w&&b&&said().includes('Likely open MFL')&&LOOK===1)}
     {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
@@ -28437,7 +28617,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      const a=await late();document.activeElement=old[0];EL.contains=x=>old.includes(x);EL.querySelectorAll=()=>WR?nw:old;WR=0;SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();
      T('a late card is added: what was open and focused stays so',a&&WR===1&&H.includes('Likely open MFL')&&nw[0].open===true&&nw[1].open===false&&document.activeElement===nw[0]&&LOOK===1);
      delete EL.innerHTML;EL.innerHTML=PH;EL.querySelectorAll=()=>[];EL.contains=x=>x===INSIDE||x===EL;document.activeElement=BODY}
-    map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
+    ln=LNG0;map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
    // LY6d: the tiles come in while the page draws no frames (a phone in a pocket): the coarser tile is still there with the
    // source loaded. The next frame runs it again; a coarser shape that outlives that frame is still loading, with no more redraws.
    const HIDE=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();SRC=true;T1(LAND_FOL);await tick();return ONCE.length};

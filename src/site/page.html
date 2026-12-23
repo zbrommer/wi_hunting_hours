@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13201b">
+<link rel="manifest" href="__ROOT__manifest.webmanifest">
+<link rel="apple-touch-icon" href="__ROOT__icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="WI Hours">
+<link rel="icon" href="__ROOT__icons/icon-192.png">
+<!-- The frame of every plain page (site_pages.py fills it in). No visit counter here, like privacy.html. -->
+<title>__TITLE__</title>
+<meta name="description" content="__DESC__">
+<link rel="canonical" href="__URL__">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WI Shooting Hours">
+<meta property="og:url" content="__URL__">
+<meta property="og:title" content="__TITLE__">
+<meta property="og:description" content="__DESC__">
+<meta property="og:image" content="https://wishootinghours.com/icons/og.png">
+<meta property="og:image:alt" content="__IMAGE_ALT__">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="__TITLE__">
+<meta name="twitter:description" content="__DESC__">
+<meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
+__JSONLD__
+__SITE_HEAD__<style>
+__SITE_CSS__main,footer{max-width:760px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-top:32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
+h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}details>p{overflow-wrap:anywhere}
+@media(min-width:900px){main{padding-top:40px}}
+__PAGE_CSS__</style></head><body>
+__SITE_HEADER__<main>
+__MAIN__
+</main>
+__SITE_FOOTER__<script>
+{
+const root=document.documentElement,b=document.getElementById('moonbtn'),m=document.querySelector('meta[name=theme-color]'),day=m.content;
+const show=on=>{root.classList.toggle('night',on);b.setAttribute('aria-pressed',on);m.content=on?'#000000':day};
+show(root.classList.contains('night'));
+b.addEventListener('click',()=>{const on=!root.classList.contains('night');show(on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}});
+// iPhone app: clear the notch, and name the file of a page in a folder (Capacitor serves the home page for a path without a file name).
+if(window.Capacitor?.isNativePlatform?.()){root.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
+if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?:\.\.?\/)*[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}
+}
+</script>
+</body></html>
