@@ -821,13 +821,13 @@ function hereRows(iso){
   for(const r of rows){if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(inCo(s,'lake',n=>LAKECO.has(n)))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
-    // Cottontail has no closed season in Milwaukee County (the table's note): surely there, that is a line under the lists; else the row says it.
-    const mke=k==='rabbit'&&inCo(s,'mke',n=>n==='Milwaukee');if(mke&&!inCo(s,'other',n=>n!=='Milwaukee')){all=1;continue}
+    // Cottontail has no closed season in Milwaukee County (the table's note): a line under the lists says so where the spot may be there, and surely there it takes the row's place.
+    if(k==='rabbit'&&inCo(s,'mke',n=>n==='Milwaukee')){all=1;if(!inCo(s,'other',n=>n!=='Milwaukee'))continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
     if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]=left[k]||[]).push(!!hit.length)}
     if(!hit.length)continue;
     if(hit.length<L.length){out.push({...r,near:k});continue}
-    if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}${mke?' (open all year in Milwaukee County)':''}`});continue}
+    if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}`});continue}
     const m=new Set(L.map(l=>l.split(':')[1])),one=m.size===1&&[...m][0];
     out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
   for(const k in left)if(!left[k].includes(true))hid.push(`Your ${k} zone: ${mineZ[k]}. No more ${k} dates for it in our list.`);

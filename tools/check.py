@@ -1226,7 +1226,7 @@ const BIG=[R('Ruffed grouse','big','grouse:A','2026-11-20'),R('Ruffed grouse','b
   R('Long deer','big','deer:x','2026-11-24'),R('Metro deer','big','deer:m','2026-11-25'),R('Holiday deer','big','deer:h','2026-11-26')],
   BIRD=[R('Duck','bird','duck:N','2026-11-20'),R('Duck','bird','duck:S','2026-11-21'),R('Canada goose','bird','goose:N','2026-11-22'),R('Canada goose','bird','goose:S','2026-11-23'),R('Canada goose','bird','goose:M','2026-11-24')];
 const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='N'):s==='deer'?l.split(':')[0].includes(c):l===c};
-const MKE='Cottontail rabbit is open all year in Milwaukee County.',MKR=' (open all year in Milwaukee County)';
+const MKE='Cottontail rabbit is open all year in Milwaukee County.';
 const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
 const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
 const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
@@ -1236,8 +1236,8 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
       if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
       else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
       else{sure.n++;const m=own.split(':')[1],w=s==='deer'?(r.zone==='deer:h'?'Held in your deer unit':m?'Runs longer in your metro unit: '+m:'Runs longer in your deer unit'):`Your ${s} zone: ${s==='duck'?(own==='N'?'North':'South'):NAME[own]}`;
-        if(s==='rabbit'&&n.includes(MKE))t('cottontail in Milwaukee County, no row',!g,id);else t('the zone in plain words',g&&((s==='rabbit'?g[1].replace(MKR,''):g[1])===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
-    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
+        if(s==='rabbit'&&n.includes(MKE)&&!g)t('cottontail only left out in Milwaukee County',la<43.2&&la>42.83&&lo>-88.08,id);else t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
+    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n.replace(' '+MKE,''))&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
     // The same spot remembered by its nearest town only: what is true there is still on the list.
     if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
       for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]])&&!(/^rabbit/.test(r.zone)&&note(p2).includes(MKE)))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
@@ -1265,7 +1265,7 @@ for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFi
 t('open water spots were tried',n>100,n)}
 // Cottontail: open all year in Milwaukee County. A spot that may be in the next county keeps the zone's row, and the row says it.
 {const at0=(la,lo)=>{const p=mk(swap(BIG),at(T+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,la,lo);return [note(p).includes(MKE),(list(p,'onlist').find(x=>x[0]==='Cottontail rabbit')||[])[1]||'']};
-const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[false,'Your rabbit zone: South (open all year in Milwaukee County)'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
+const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[true,'Your rabbit zone: South'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 _AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
