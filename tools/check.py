@@ -29712,8 +29712,8 @@ SPD2_MUTANTS = {
     "one bad file counts as no parts": ("if(await askPiece(pieceFile(v,f))||over())return;return noPieces()", "return noPieces()"),
     "the check is made once": ("for(let i=0;!over();i++){", "for(let i=0;!over()&&i<1;i++){"),
     "the fallback never comes": ("return;return noPieces()", "return"),
-    "tiles that came don't end the check": ("if(REMOTE.get(f)===pm)PIECED=true", ""),
-    "statewide tiles that came don't end the check": ("clearTimeout(to));PIECED=true;", "clearTimeout(to));"),
+    "parts that came don't end the check": ("if(r.status===206)PIECED=true;", ""),
+    "a whole file counts as a part": ("if(r.status===206)PIECED=true;", "PIECED=true;"),
     "a hanging read is never given up": ("return within(p,PIECE.ms)", "return within(p,6e6)"),
     "the check runs without a signal": ("if(onLine()&&!document.hidden){", "if(!document.hidden){"),
     "the check runs in the background": ("if(onLine()&&!document.hidden){", "if(onLine()){"),
@@ -29749,7 +29749,7 @@ let REQ=[],MODE='ok',GAP=false,HOLD=0;const BAD=new Set(),n=f=>REQ.filter(x=>x==
 globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await sleep(HOLD);
   if(GAP)throw new TypeError('Failed to fetch');if(!m)return new Response('{}',{status:200});if(BAD.has(f))return new Response('',{status:403});
   if(MODE==='refuse')throw new TypeError('Load failed');if(MODE==='hang'&&!OKF.has(f))return new Promise(()=>{});
-  if(MODE==='whole')return new Response(ARCH,{status:200,headers:{'content-length':'9000000'}});return new Response(ARCH.slice(+m[1],+m[2]+1),{status:206})};const OKF=new Set();
+  if(MODE==='whole')return new Response(ARCH,{status:200,headers:{'content-length':'9000000'}});const B=ARCH.slice(+m[1],+m[2]+1);return new Response(MODE==='drip'?new ReadableStream({async pull(c){await sleep(400);c.enqueue(B);c.close()}}):B,{status:206})};const OKF=new Set();
 """ + src[src.index("let MAN=null,DB=null"):src.index("function retile(")] + "\n" + r"""
 const J={fips:'053',name:'Jackson',base:'bJ',overlays:'oJ',bbox:[-91.2,44.04,-90.27,44.62]},D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},K={fips:'079',name:'Milwaukee',base:'bK',overlays:'oK',bbox:[-88.1,42.8,-87.8,43.2]};
 const countyAt=(la,lo)=>([J,D,K].find(c=>lo>c.bbox[0]&&lo<c.bbox[2]&&la>c.bbox[1]&&la<c.bbox[3])||{}).name||'';
@@ -29771,12 +29771,14 @@ const MKE=[-87.95,43.05,12.4],DANE=[-89.4,43.07,12.4],go=()=>start(),idle=ms=>sl
   for(const [m,w,pr] of [['whole','a server that sends whole files','https:'],['refuse','reads refused in the iPhone app','capacitor:'],['hang','reads that never answer','https:']]){reset(DANE);location.protocol=pr;MODE=m;await go();T(w+': the map is made at once',MAPS===1);await idle(320);location.protocol='https:';
     T(w+': caught, the county in view downloaded whole, once',RANGE===false&&NOPIECE&&SAVES.join()==='Danetrue'&&MST.textContent==='Dane saved.'&&$('retry').hidden===true&&MAPS===1);const l=await Promise.race([Promise.all(TILES.slice(-2)),sleep(100).then(()=>[])]);T(w+': its tiles are drawn from the download',l.length===2&&l.every(x=>x[2]>0))}
   reset(DANE);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();await idle(200);T('no parts, a county saved: it is used and said, the one in view named, nothing downloaded',!SAVES.length&&RANGE===false&&/Dane County isn’t downloaded/.test(MST.textContent)&&OFFLEAD===MST.textContent&&GEN>0);
-  reset([-90.7,44.3,12.4]);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();T('a saved county in view: its land file isn’t asked for',n('oJ')===0&&n('lowO')===1);await idle(200);T('... and its saved line is there',/^Showing your saved Jackson/.test(MST.textContent)&&!SAVES.length);
+  reset([-90.7,44.3,12.4]);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();T('a saved county in view: its land file isn’t asked for',n('oJ')===0&&n('lowO')>=1);await idle(200);T('... and its saved line is there',/^Showing your saved Jackson/.test(MST.textContent)&&!SAVES.length);
   reset(DANE);GAP=true;await go();await idle(200);T('a lost signal is not a server without parts: streaming goes on, nothing downloaded',RANGE===true&&!NOPIECE&&!SAVES.length&&n('manifest.json')>=1);{const c=n('manifest.json'),q=n('oD');GAP=false;await idle(120);T('the signal back: the file is asked again, not answered from the failure kept for it',n('oD')>q);const d=REQ.length;await idle(120);T('the signal back: a part comes, and the check ends',RANGE===true&&PIECED&&REQ.length===d&&n('manifest.json')<=c+1)}
   reset(DANE);GAP=true;await go();await idle(120);GAP=false;MODE='refuse';await idle(250);T('the signal back, but no parts: caught then',NOPIECE&&SAVES.join()==='Danetrue');
+  reset(DANE);BAD.add('oD').add('bD');await go();await idle(200);T('a county whose files are all bad: another file is asked before parts are given up',RANGE===true&&!SAVES.length&&!NOPIECE);
   reset(DANE);BAD.add('oD');await go();await idle(200);T('one bad file: every other county still streams',RANGE===true&&!SAVES.length&&!NOPIECE);{BAD.clear();TILES=[];ask();T('one bad file: read again later, not kept as failed',(await Promise.all(TILES))[1][2]>0)}
   reset(DANE);MODE='hang';OKF.add('bD');await go();await idle(260);T('a slow line, but a tile came: not a server without parts',RANGE===true&&!SAVES.length);
   reset([-89,44.5,8]);MODE='hang';OKF.add('lowB');await go();await idle(260);T('... nor when it came from the statewide file',RANGE===true&&!SAVES.length);
+  reset(DANE);MODE='drip';await go();await idle(300);T('a line so slow that no part is in yet, but one is coming: not a server without parts',RANGE===true&&!NOPIECE&&!SAVES.length&&n('manifest.json')===0);await sleep(700);T('... and the map comes',(await Promise.all(TILES)).every(x=>x[2]>0));
   reset(DANE,{fresh:false});await go();await idle();T('opened offline, nothing saved: nothing asked, said, Try again and the plain map',!REQ.length&&/^You’re offline/.test(MST.textContent)&&PLAINS===1&&MAPS===0&&$('retry').hidden===false);
   reset([-90.7,44.3,12.4],{fresh:false});PACKS.set('bJ',pack());PACKS.set('oJ',pack());await go();await idle();T('opened offline with a saved county: nothing asked, its line',!REQ.length&&RANGE===false&&/^Offline: showing your saved Jackson/.test(MST.textContent)&&MAPS===1);
   reset(DANE);ONL=false;MODE='whole';await go();await idle(120);T('no signal: the check waits',n('manifest.json')===0&&!SAVES.length&&!NOPIECE);

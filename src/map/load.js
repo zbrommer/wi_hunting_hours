@@ -170,7 +170,7 @@ const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'coun
 const MOVED=new WeakMap(),clock=()=>performance.now();let MOVEH=0;
 async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig&&MOVED.has(sig))MOVED.set(sig,clock());else MOVEH=clock()},
     r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:new Headers({range:`bytes=${at}-${at+n-1}`})});on();
-  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;if(r.status===206)PIECED=true;
   if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
   if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
   const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
@@ -205,7 +205,7 @@ function streamed(url,ours){const pm=new pmtiles.PMTiles(url),s=pm.source,app=in
     const w=n>16384&&sig&&TURN.get(sig);return w?w.then(go):go()};return pm}
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),true));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
-// PIECED: a part of a file came from our server on this open (wiTile, pieceCheck in pieces.js).
+// PIECED: a part of a file came from our server on this open (rangeRead, from the answer's first line: on a slow line the rest can take long; pieceCheck in pieces.js).
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
 let PROBEWHY='',PIECED=false;
 async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
@@ -316,13 +316,13 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
-    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));PIECED=true;
+    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
     return {data:r&&r.data?new Uint8Array(r.data):new Uint8Array(0)}}
     catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;LOWBAD=Date.now()}
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal);if(REMOTE.get(f)===pm)PIECED=true}
+    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The

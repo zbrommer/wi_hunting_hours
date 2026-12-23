@@ -1,7 +1,7 @@
 // ---- SPD2: does this connection give parts of files? Checked while the map already draws ----
 // The map reads parts of big files (range reads). Some hosts and proxies answer with the whole file, or refuse. start() used to wait for one such read before it made the map (0.7 s
 // on a slow line, for a county nobody looked at). Now the map opens as if parts work, and the check runs beside its first tiles, on a file those tiles need anyway (pieceFile; its
-// start is read once and shared). A part that came through, here or for any tile (PIECED, wiTile), ends it. No answer is no proof by itself: a lost signal looks the same, and in the
+// start is read once and shared). A part that is coming, here or for any tile (PIECED, rangeRead), ends it, however slow the line is. No answer is no proof by itself: a lost signal looks the same, and in the
 // iPhone app a refusal does too. So only when the site answers a plain request and then a part of another file fails as well (one bad file is lost.js's), the map goes on without
 // parts (noPieces): the saved counties, or the county in view downloaded whole, as before SPD2. Until then lost.js says what is missing, and the check is made again.
 const PIECE={ms:8e3,gap:[3e3,1e4,3e4,6e4]};let NOPIECE=false,PIECEG=0;
