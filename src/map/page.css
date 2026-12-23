@@ -24,15 +24,15 @@ a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
 h2{font:700 22px/1.2 var(--cond);margin:0}
 .vh,.maphelp.used .tip{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-/* The header, as on the hours page. In the iPhone app and a Home Screen web app it also fills the status bar's band. */
+/* The header, as on the hours page (src/site/header.html, site.css; check_mp1): with a wide stand-in font the name gives way, never a link; with large text the links and the moon go to a second
+   row together, and fitSheet() measures the height. In the iPhone app and a Home Screen web app it also fills the status bar's band. */
 .hd{position:fixed;z-index:30;left:0;right:0;top:0;display:grid;min-height:var(--hd0);padding-top:var(--st);background:var(--head);color:var(--onhead);container-type:inline-size}
-.hd>div{display:flex;align-items:center;width:100%;padding:0 max(4px,var(--sr)) 0 max(16px,var(--sl))}
-.logo{display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto;white-space:nowrap;overflow:hidden}.logo svg{flex:none}
-.hd nav{flex:none;display:flex;align-self:stretch}.hd nav a{display:flex;align-items:center;padding:0 10px;font:600 15px/1 var(--sans);white-space:nowrap;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px currentColor}
+.hd>div{display:flex;flex-wrap:wrap;align-items:center;width:100%;padding:0 max(4px,var(--sr)) 0 max(16px,var(--sl))}
+.logo{flex:1 1 80px;display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}.logo span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.hr{display:flex;flex-wrap:wrap;align-items:center}
+.hd nav{flex:none;display:flex}.hd nav a{display:flex;align-items:center;min-height:calc(var(--hd0) - var(--st));padding:0 10px;font:600 15px/1 var(--sans);white-space:nowrap;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px currentColor}
 .moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer}
-/* A small phone: the name without its picture. Large text: the picture alone stands for the name (still read out), so the links and the moon keep their room; with a wider font than ours the name gives way, never a link. */
-@container (max-width:350px){.hd>div{padding-left:max(12px,var(--sl))}.hd nav a{padding:0 4px}}@container (max-width:350px) and (min-width:17em){.logo svg{display:none}}
-@container (max-width:17em){.hd nav a{padding:0 4px;font-size:13px}.logo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@container (max-width:399.98px){.inapp .hd nav a{padding:0 6px}}@container (max-width:349.98px){.hd>div{padding-left:max(12px,var(--sl))}.logo svg{display:none}}
 .hd :focus-visible{outline-color:currentColor;outline-offset:-3px}
 .mapwrap{position:fixed;inset:0;background:var(--card)}
 #map{position:absolute;inset:0}

@@ -2,7 +2,7 @@
 
 To add a page: write a function that takes the context (ctx) and returns a Page, and name it in PAGES. The frame gives it the
 header, the footer with its links, the style, the lettering, canonical and share tags, breadcrumb data and its sitemap line.
-The footer (and, from HP3, the hours page) links to it from that build on, and to nothing that isn't built.
+The other plain pages' footers and the hours page (under Next days) link to it from that build on, and to nothing that isn't built.
 """
 import datetime as dt, html, json, re, sys
 from dataclasses import dataclass, field
@@ -26,6 +26,7 @@ class Page:
     changed: str   # the date its words or numbers last changed (ISO), for the sitemap: change it with them
     main: str      # HTML inside <main>: one <h1>, then <section>s. Links up to the site root start with root(path)
     ld: list = field(default_factory=list)   # more structured data (dicts), only for what the page shows
+    days: bool = True  # linked under the hours page's Next days
     css: str = ""  # the page's own rules, after the shared style
     script: str = ""  # the page's own script, after the frame's: no outside request, nothing stored or counted without its rule and docs
 
@@ -74,6 +75,26 @@ def faq_rows(faq: list, links: dict, path: str) -> str:
     return "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{down}</summary><p>{answer(f["a"], links, path)}</p></details>' for f in faq)
 
 
+def home_questions(copy: dict) -> str:
+    """The hours page's questions: its own five as closed rows, then the "both" ones in a closed "More questions" row, which is a plain
+    link to /questions/ once "home_drops_both" is true."""
+    faq, links = faq_on(copy, "home"), copy["faq_links"]
+    mine, rest = [f for f in faq if f["show"] == "home"], [f for f in faq if f["show"] == "both"]
+    more = row("questions/", "More questions") if not rest else (
+        f'<details class="qs"><summary><h3>More questions</h3>{src("arrow-down.svg").strip()}</summary>\n{faq_rows(rest, links, "")}\n{row("questions/", "All questions on one page")}\n</details>')
+    return f'<section aria-labelledby="faqh"><h2 id="faqh">Questions</h2>\n{faq_rows(mine, links, "")}\n{more}\n</section>\n'
+
+
+def home_links(live: list) -> str:
+    """The links under the hours page's Next days: the pages of this build that ask for one."""
+    return "\n".join(row(p.path, p.link) for p in live if p.days)
+
+
+def notice() -> str:
+    """The notice at the bottom of every page."""
+    return re.search(r'<p class="lgl">.*?</p>', src("footer.html"), re.S).group(0)
+
+
 def row(href: str, text: str) -> str:
     """A link as a plain row."""
     return f'<a class="r" href="{href}"><span>{esc(text)}</span>{src("arrow-right.svg").strip()}</a>'
@@ -107,7 +128,7 @@ def questions(ctx: dict) -> Page:
     q, faq = c["questions"], faq_on(c, "questions")
     main = (f'<div><h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])} Today’s times for your zone are on the <a href="../">hours page</a>.</p></div>\n'
             + "\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS))
-    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", main, [faq_ld(faq)])
+    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", main, [faq_ld(faq)], days=False)
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -166,15 +187,15 @@ def chart(ctx: dict) -> Page:
     group = lambda label, bs: f'<div class="g" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
-        f'<div class="top"><h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Pick your zone and the minutes are added for you.</p>'
+        f'<div class="top"><h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p>'
         f'<noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</p></noscript></div>',
         '<div id="pick" hidden>' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
         + group("Zone", [button("zone", z, f"{z} <small>+{n} min</small>", z == "A") for z, n, _ in zs])
-        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) if len(years) > 1 else "")
+        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)] + ['<p class="nt" id="yt" hidden></p>']) if len(years) > 1 else "")
         + '<p id="now" role="status"></p><button type="button" id="pr">Print</button></div>',
         f'<details class="zn"><summary><h2>Which area and zone am I in?</h2>{src("arrow-down.svg").strip()}</summary>'
         "<p>Your county decides the area. Northern is Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. Southern is the rest.</p>"
-        '<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to both times</th></tr></thead><tbody>'
+        '<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
         + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} minutes</td></tr>' for z, n, w in zs) + "</tbody></table>"
         '<p><a href="../">Find your zone by town</a> on the hours page.</p></details>',
         '<section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li>'
@@ -194,11 +215,14 @@ MOVED = """<!DOCTYPE html>
 PAGES = [chart, questions]   # in the order of the footer's links
 
 
-def build(ctx: dict) -> list:
+def pages(ctx: dict) -> list:
+    return [f(ctx) for f in PAGES]
+
+
+def build(ctx: dict, live: list) -> None:
     """Write every page to dist/<path>/index.html and add its line to dist/sitemap.xml (copied from src/ before this). ctx: "copy"
     (seo_copy), "data" (the hours: D[year][kind][area][month][day] = [open, close], Zone A minutes), "charts" (the years with a DNR
-    chart), "estimated" (the years without one). Returns the pages."""
-    live = [f(ctx) for f in PAGES]
+    chart), "estimated" (the years without one); live = pages(ctx)."""
     for p in live:
         out = ROOT / "dist" / p.path / "index.html"
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -209,4 +233,3 @@ def build(ctx: dict) -> list:
     m = ROOT / "dist" / "sitemap.xml"
     lines = "".join(f"  <url><loc>{SITE}{p.path}</loc><lastmod>{p.changed}</lastmod></url>\n" for p in live)
     m.write_text(m.read_text(encoding="utf-8").replace("</urlset>", lines + "</urlset>"), encoding="utf-8")
-    return live
