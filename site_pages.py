@@ -378,6 +378,12 @@ def season_table() -> list:
     return [r | {"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else r for r in geo("season-dates.json")]
 
 
+def group_names() -> list:
+    """The headings of /seasons/: "Bear and elk" names only the ones that have a row."""
+    has = [w for w in ("bear", "elk") if any(re.search(rf"\b{w}\b", r["season"], re.I) for r in geo("season-dates.json"))]
+    return [" and ".join(has).capitalize() or g if g == "Bear and elk" else g for g, _ in SEASON_GROUPS]
+
+
 def season_list() -> list:
     """season_table() for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose."""
     keep, out = ("label", "zone", "region", "kind", "open", "close", "status", "opens_9am", "closed_counties", "hours", "permit", "bow_hours"), []
@@ -389,12 +395,23 @@ def season_list() -> list:
     return sorted(out, key=lambda r: (r["close"] > "9", r["open"], r["season"]))
 
 
+def bow_gap(rows: list, year: int) -> str:
+    """The first day of a chart year, from the bear opener (the first Wednesday after Labor Day, NR 10.01(3)(g)) to Dec 31, that no bear or statewide row with
+    bow_hours covers, or "". A row for some units never counts, also while it has no `zone` yet. On such a day /seasons/ would say "No set hours" without the deer hours a bow or crossbow has."""
+    labor = next(d for d in (dt.date(year, 9, n) for n in range(1, 8)) if d.weekday() == 0)
+    on = [(r["open"], r["close"]) for r in rows if r.get("bow_hours") and (r["season"] == "Bear" or r["area"] == "statewide")]
+    days = (str(labor + dt.timedelta(n)) for n in range(2, (dt.date(year, 12, 31) - labor).days + 1))
+    return next((d for d in days if not any(a <= d <= b for a, b in on)), "")
+
+
 def seasons_page(ctx: dict) -> Page:
     """/seasons/: every season open today, with its last day and today's hours at the saved spot. Which are open is worked out on the phone (src/seasons.js,
     the hours page's code); the HTML has every season's dates, which the script folds away."""
     c, D, rows = ctx["copy"]["seasons"], ctx["data"], season_list()
     if [d for y in D for a, _ in AREAS for big, bird in zip(D[y]["big"][a], D[y]["bird"][a]) for d in zip(big, bird) if [d[0][0], d[0][1] - 20] != list(d[1])]:
         sys.exit("/seasons/: waterfowl hours no longer end 20 minutes before deer hours on every day, and src/site/seasons.js counts on it")
+    if gap := bow_gap(geo("season-dates.json"), max(ctx["charts"])):
+        sys.exit(f"/seasons/: no bear or statewide archery deer row with bow_hours in data/season-dates.json covers {gap}; add that year's rows (expected, by the state's rule, until the DNR publishes them)")
     night = {r["hours_url"] for r in geo("season-dates.json") if r.get("hours") == "none"}
     if len(night) != 1:
         sys.exit(f"/seasons/: the seasons with no set hours need one DNR source, they have {len(night)}")
@@ -403,7 +420,7 @@ def seasons_page(ctx: dict) -> Page:
     line = lambda r: (f'<li class="r" data-to="{r["close"]}"><span>{esc(r["season"])}'
                       + "".join(f"<small>{esc(x)}</small>" for x in (r["label"], "Permit needed" if r.get("permit") and "permit" not in r["label"] else "", "Expected, not yet published" if r["status"] != "published" else "") if x)
                       + f"</span><i>{dates(r)}</i></li>")
-    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, (g, _) in enumerate(SEASON_GROUPS) if (G := [r for r in rows if r["g"] == i]))
+    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, g in enumerate(group_names()) if (G := [r for r in rows if r["g"] == i]))
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
         f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
@@ -417,7 +434,7 @@ def seasons_page(ctx: dict) -> Page:
     fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
              "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
              "__PLACES__": packed_json([p[:5] + [""] + p[6:] for p in ctx["places"]]), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
-             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json([g for g, _ in SEASON_GROUPS])}
+             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names())}
     js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))
     return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", main, days=False, css=src("seasons.css"), script=js.strip())
 

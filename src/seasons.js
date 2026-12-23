@@ -80,8 +80,15 @@ function countyNear(s,k,has){const key=k+s.at+s.km;if(key in zmemo)return zmemo[
   return zmemo[key]=s.at.some(([la,lo,co,other])=>{co=co||countyAt(la,lo);if(!co||has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,other);
     return coShapes().C.some(([n,R])=>has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
       return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
-// The Open Water duck zone: in a county on the lake, or off its shore.
-const lakeAt=s=>countyNear(s,'lake',n=>LAKECO.has(n));
+// The shore of Lake Michigan and Green Bay, in pieces [x, y, dx, dy]: the outer edge of the counties on it, without the Illinois line and the Menominee River.
+const shore=()=>zmemo.shore=zmemo.shore||(()=>{const n={},own=[],S=[];
+  for(const [c,R] of COUNTIES.c)for(const i of R.flat()){const j=i<0?~i:i;n[j]=(n[j]||0)+1;if(LAKECO.has(c))own.push([j,c])}
+  for(const [j,c] of own)if(n[j]<2){const a=COUNTIES.a[j];for(let i=2,x=a[0],y=a[1];i<a.length;i+=2){if(y>=42500&&(c!=='Marinette'||y<=45100))S.push([x*.71e-3,y/1e3,a[i]*.71e-3,a[i+1]/1e3]);x+=a[i];y+=a[i+1]}}
+  return S})();
+// The Open Water duck zone: in or by a county on the lake, and there a spot within 10 miles of the shore, on land or water, a town within 15 (so a spot kept as its nearest town stays in: check_open1).
+// In no county, so far out on the lake, it always counts. Crivitz is in a county on the bay and over 20 miles inland: not there.
+const lakeAt=s=>{const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=countyNear(s,'lakeco',n=>LAKECO.has(n))&&s.at.some(([la,lo,co])=>{const x=-lo*.71,most=(s.town?25:16+s.km)/111.2;return !(co||countyAt(la,lo))||shore().some(([ax,ay,dx,dy])=>{const t=along(x,la,ax,ay,dx,dy);return Math.hypot(x-ax-t*dx,la-ay-t*dy)<=most})})};
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
   for(const [la,lo,,other] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,other);let bd=9,bk=1,z='';
     for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
@@ -98,7 +105,8 @@ function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];cons
 let hid=[],spent=[];   // spent: the same zones by name: ['the South duck zone', 'grouse zone B']
 function hereRows(iso,which=mine){
   const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];spent=[];if(!s)return rows;
-  for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r);continue}
+  for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r.closed_counties&&!countyNear(s,'by'+r.closed_counties,n=>r.closed_counties.includes(n))?{...r,label:''}:r);continue}   // far from the closed counties, their names say nothing
+    
     const [k,c]=r.zone.split(':');
     if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
