@@ -183,6 +183,8 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 `check_cz2()`: the closed-area hatch leaves out exactly the areas that close no hunting, judged by the vendored MapLibre's own filter code (`docs/land-map.md`, The hatch). The refuges' deer words are in the closed-area text tests.
 
+`check_cz3()`: closed-area cards in order of strictness. Every pair of the real closed texts (`CZ3_TEXTS`, judged by hand, plus the texts `map_data.py` writes) in both data orders, in and out of season, through the page's own `landHtml`.
+
 `check_la4()`: closed areas listed by hand (`HAND_CLOSED`, `docs/map-data.md`): each has a source, link and dates, a shape that closes and doesn't cross itself inside its county, and its text in the page's closed-area test; Wazee Lake holds both lakes and leaves out the land across Brockway Road; the five county parks (LA5) each hold and leave out known points and have the right size; the parks of eight more counties (LA6) are all listed, each with its size and a point inside it, and land those counties leave open stays out; the area joins the closed layer without changing the cached DNR copy.
 
 ## No land answer without loaded land data (OFF1)

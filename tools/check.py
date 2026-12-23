@@ -28428,6 +28428,70 @@ console.log(JSON.stringify(r));""".replace("/*CODE*/", m[a:b])
 
 timed(check_cz2)
 
+
+# CZ3: how strict each closed text is, judged from its own words and not by the page: 4 no hunting or no entry, all year; 2 hunting limited, or
+# closed in seasons or parts the page can't place; 0 one kind of hunting only; a (from, to) window: 4 on its days, 1 on the others.
+CZ3_TEXTS = [(e, r, c, k) for k, rows in {
+    4: [("Y", "Closed to hunting and trapping", "A"), ("Y", "State Fish Hatchery Closed Area; No hunting or trapping", "A"),
+        ("Y", "Year round closed area: No person may discharge any firearm, airgun, bow, or crossbow or trap upon", "A"), ("N", "Closed to Public", "A"),
+        ("Y", "Year-round game refuge", "A"), ("Y", "Closed to Hunting", "A"), ("N", "Closed to Public Access/Entry", "A"), ("N", "No public access", "A"),
+        ("L", "Year-round no entry", "A"), ("N", "Closed to Public Access", "A"), ("N", "Closed no Entry", "A"),
+        ("Y", "Closed to hunting and trapping", "See property map link provided"), ("Y", "Closed to hunting; trapping permitted by special permit", "A"),
+        ("Y", "No Hunting or Trapping", "A"), ("L", "No entry wildlife refuge", "A"), ("N", "Temporary no entry year round", "A"),
+        ("L", "Year-round no entry wildlife refuge", "A")],
+    2: [("Y", "Hunting/trapping Restrictions", "See property map link provided"), ("Y", "Hunting/trapping Restrictions", "See property maps at link provided"),
+        ("Y", "Hunting/Firearm Restrictions", "See property maps at link provided"), ("Y", "Hunting/Firearm Restrictions", "See property map link provided"),
+        ("Y", "Hunting/trapping Restrictions", "A"), ("Y", "Archery only; firearms prohibited; trapping permitted by special permit", "A"),
+        ("Y", "No firearm hunting during all gun/muzzleloader deer seasons", "A"), ("Y", "Waterfowl closed area", "OPEN AND CLOSED DATES ESTABLISHED ANNUALLY"),
+        ("Y", "Waterfowl closed area", "No hunting from first day of waterfowl season to first Sat. in December"),
+        ("Y", "Sandhill Wildlife Area public access, hunting, and trapping seasons are administered through Administrative Code NR10.22 and are managed "
+              "separately from statewide regulations", "A")],
+    0: [("Y", "Closed to jump shooting dove hunting", "A"), ("Y", "Early waterfowl closed area", "OPEN AND CLOSED DATES ESTABLISHED ANNUALLY"),
+        ("Y", "Horicon Marsh Fur Farm", "A")],
+    ("09-01", "11-30"): [("L", "No entry wildlife refuge", "Sep 1 - Nov 30")],
+    ("09-01", "12-31"): [("L", "No entry wildlife refuge", "Sep 1 - Dec 31")],
+    ("12-01", "03-31"): [("L", "No entry wildlife refuge", "Dec 1 - Mar 31")],
+    ("04-01", "08-24"): [("L", "No entry wildlife refuge, rookeries, special areas when posted with department signs", "Apr 1 - Aug 24")],
+}.items() for e, r, c in rows]
+# The texts map_data.py writes itself, by how they start: every one must be here (a new text needs its own judgement).
+CZ3_HAND = (("No hunting of migratory birds", 0), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
+            ("Firearm discharge prohibited; hunting limited to turkey and deer", 2))
+
+
+def check_cz3():
+    """CZ3: closed-area cards stand by strictness for today, whatever order the data has: every pair of the real closed texts in both orders, on days in and
+    out of each season, through the page's own landHtml. One kind of hunting closed ("Other hunting isn't closed") never stands above more."""
+    if not node:
+        return
+    hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
+    lost = [h for h in hand if not any(h.startswith(a) for a, _ in CZ3_HAND)]
+    check(not lost, f"CZ3: a hand-listed closed text without a strictness in CZ3_HAND: {lost}")
+    tx = [{"q": {"entry": e, "rest": r, "closed": "Jan 1 - Dec 31" if c == "A" else c}, "k": k} for e, r, c, k in CZ3_TEXTS]
+    tx += [{"q": {"rest": h}, "k": next((k for a, k in CZ3_HAND if h.startswith(a)), -1)} for h in hand]
+    tx += [{"q": {"entry": "L", "rest": "No entry wildlife refuge", "closed": c, "auth": "https://docs.legis.wisconsin.gov/document/administrativecode/NR%2011." + a},
+            "k": w, "ex": 1} for c, a, w in (("Sep 1 - Nov 30", "07(9)(d)", ["09-01", "11-30"]), ("Sep 1 - Dec 31", "05(1)(a)", ["09-01", "12-31"]))]
+    soft = [{"entry": "Y", "rest": r, "closed": "Jan 1 - Dec 31"} for r in ("Marten protection area", "Beaver/otter closed area", "Quiet area zone")]
+    js = _pl4_pre(mp_src) + "\nconst TX=" + json.dumps(tx) + ",SOFTS=" + json.dumps(soft) + r""";
+let ISO='';globalThis.chi=()=>({iso:ISO});const bad=[];let n=0;
+const lev=x=>{if(!Array.isArray(x.k))return x.k;const d=ISO.slice(5),[a,b]=x.k,on=a<=b?d>=a&&d<=b:d>=a||d<=b;return on?(x.ex?3:4):1};
+const C=(x,name)=>hit('closed',{...x.q,name}),names=h=>[...h.matchAll(/restricted area: (N\d)</g)].map(m=>m[1]).join('');
+for(ISO of ['2026-01-15','2026-04-20','2026-09-01','2026-12-24'])for(const a of TX)for(const b of TX){n++;
+  const [l]=tap([C(a,'N1'),C(b,'N2'),PA(null)]),want=lev(b)>lev(a)?'N2N1':'N1N2',got=names(l);
+  if(got!==want)bad.push(ISO+' '+a.q.rest+' + '+b.q.rest+': '+got);
+  if(/Other hunting isn't closed/.test((l.split('restricted area: N')[1]||''))&&Math.max(lev(a),lev(b))>0)bad.push('soft first: '+a.q.rest+' + '+b.q.rest)}
+// Below zoom 12 with no parcel in the tile, the same order; and an area that closes no hunting stands under every one that does.
+ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
+Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn't closed by this area"),j=l.indexOf('restricted area: N1');n++;
+  if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}
+console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
+    ((rc, so, se),) = node_many(node, [js])
+    got = json.loads(so.splitlines()[-1]) if rc == 0 and so else [0, 1, [se[-500:]]]
+    want = 4 * len(tx) ** 2 + 6 * len(tx)
+    check(got[1] == 0 and got[0] >= want + len(tx) ** 2, f"CZ3: closed areas in order of strictness: {got}")
+
+
+timed(check_cz3)
+
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""
 // 1. DNR + state / county forest: unchanged. County / federal: the DNR card without its open line.
