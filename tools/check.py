@@ -4044,12 +4044,17 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Jackson County Forestry & Parks map)'},'no','No hunting here. Closed to hunting.'],   // LA4, HAND_CLOSED
   [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Oneida County Code 14.18)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Wood County Ordinance 600)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
+  [{rest:'Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)'},'restricted',GEN],
+  [{rest:'Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)'},'restricted',GEN],
   [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
   [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
@@ -23176,6 +23181,12 @@ def check_dnr2():
         for code in (401, 403, 404, 498, 499):
             check(read([], then=err(code))[1] == 2, f"DNR2: error {code} (gone or not allowed) is tried twice, not for minutes")
         check(read([], then=b'{"features": []}') == (0, 1), "DNR2: an empty list of shapes is an empty layer, asked once")
+        # A page without shapes that still says there are more is an unfinished read, not the end of the layer.
+        for more in ({"exceededTransferLimit": True}, {"properties": {"exceededTransferLimit": True}}):
+            page = json.dumps({"features": [{"properties": {}, "geometry": None}], **more}).encode()
+            got = read([page], then=json.dumps({"features": [], **more}).encode())
+            check(got[1] == 2 and "more shapes" in str(got[0]), f"DNR2: an empty page that says there are more fails the read: {got}")
+            check(read([page]) == (2, 2), f"DNR2: a page that says there are more is followed by the next one: {read([page])}")
         got = read([], then=err(400))[0]
         check('400 "Invalid or missing input parameters."' in got, f"DNR2: the log has the service's own code and message: {got}")
         got = read([], then=err(500, "No https://gis.example.test/arcgis/rest/x?token=1 at gis.example.test/arcgis\n::error::x " + "y" * 300))[0]
@@ -29300,7 +29311,10 @@ def check_la4():
                    "Long Slide Falls County Park": (16.8, 45.6861, -87.9320), "Camp Bird Youth Center": (131.7, 45.2700, -88.2700)},
            "085": {"Almon County Park": (66, 45.5879, -89.4116), "Perch Lake County Park": (5.1, 45.6328, -89.5734),
                    "Enterprise County Forest Campground": (14.3, 45.4898, -89.3982)},
-           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}}
+           "141": {"Dexter County Park": (265, 44.3828, -90.1250)}, "017": {"Kemper's Woods": (32.2, 44.9100, -91.3560)},
+           "019": {"Rock Dam County Park": (11.3, 44.7327, -90.8508), "Sherwood County Park": (28.7, 44.4302, -90.3722),
+                   "Snyder County Park": (15.2, 44.5795, -90.7185), "Winx Flowage": (131.3, 44.5457, -90.6854)},
+           "099": {"Big Falls County Park": (16.3, 45.4035, -90.6345), "Smith Lake County Park": (20.8, 45.9030, -90.5005)}}
     for fips, want in la6.items():
         got = {h["name"]: h["ring"] for h in m.HAND_CLOSED[fips]}
         check(set(got) == set(want) and len(m.HAND_CLOSED[fips]) == len(want) and all(
@@ -29310,11 +29324,19 @@ def check_la4():
     cb = [h["ring"] for h in m.HAND_CLOSED["075"] if h["name"] == "Camp Bird Youth Center"]
     check(all(m._in_rings(x, y, cb) for y, x in ((45.2680, -88.2624), (45.2645, -88.2600), (45.2702, -88.2567)))
           and not any(m._in_rings(x, y, cb) for y, x in ((45.2720, -88.2550), (45.2645, -88.2700))), "LA6: Camp Bird is what the county's code describes")
+    # Rock Dam's west loops and far north loop, Smith Lake's drain field, firewood stop and last campsites: on the county's maps.
+    part = {n: [h["ring"] for f in ("019", "099") for h in m.HAND_CLOSED[f] if h["name"] == n] for n in ("Rock Dam County Park", "Smith Lake County Park")}
+    check(all(m._in_rings(x, y, part[n]) for n, pts in (
+        ("Rock Dam County Park", ((44.73409, -90.85326), (44.73396, -90.85423), (44.73389, -90.85194), (44.73345, -90.85137), (44.73463, -90.85105))),
+        ("Smith Lake County Park", ((45.9030, -90.5011), (45.90387, -90.50112), (45.9012, -90.5022)))) for y, x in pts),
+          "LA6: the campsites and facilities on the county's map are inside the area that says part of it is closed")
     # Land that stays out: Tower Ridge (hunting in season), forest south of Big Falls, private land north-west of Wilderness, the
-    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd.
+    # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd;
+    # private land next to Kemper's, south of Rock Dam's road, west of Winx and of Smith Lake, forest around Price's Big Falls.
     check(not any(m._in_rings(x, y, [h["ring"]]) for f in la6 for h in m.HAND_CLOSED[f] for y, x in (
         (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
-        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320))), "LA6: land the counties leave open stays out")
+        (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320), (44.9135, -91.3550), (44.7310, -90.8525), (44.5457, -90.6950),
+        (45.9010, -90.5055), (45.4070, -90.6280), (45.4010, -90.6380))), "LA6: land the counties leave open stays out")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
