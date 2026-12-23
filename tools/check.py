@@ -1265,7 +1265,7 @@ for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFi
 t('open water spots were tried',n>100,n)}
 // Cottontail: open all year in Milwaukee County. A spot that may be in the next county keeps the zone's row, and the row says it.
 {const at0=(la,lo)=>{const p=mk(swap(BIG),at(T+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,la,lo);return [note(p).includes(MKE),(list(p,'onlist').find(x=>x[0]==='Cottontail rabbit')||[])[1]||'']};
-const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[true,'Your rabbit zone: South'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
+const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3),at0(45.41,-86.82),at0(43.8,-91.27)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[true,'Your rabbit zone: South'],[false,'Your rabbit zone: South'],[false,'Your rabbit zone: North'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 _AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
@@ -1333,7 +1333,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||test(co))return true;","return !co||test(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(co?test(co):none)return true;","return co?test(co):none;"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
