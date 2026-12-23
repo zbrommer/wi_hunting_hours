@@ -22539,6 +22539,9 @@ def check_hp1_page():
     css, body = tp.split("</style>", 1)[0], tp.split("</head>", 1)[1]
     check(body.count("<h1") == 1 and '<h1><span class="h1t">__SEO_H1__' in body and '<span id="spotsum"></span></h1>' in body,
           "HP1: one h1, the search title then the spot line (a first visit, and a crawler, sees the title)")
+    check('<h2 id="helpt" tabindex="-1" autofocus></h2>' in body and "d.showModal();$('helpt').focus()}" in tp and "#helpt:focus{outline:none}" in css
+          and ":focus-visible{outline:3px solid var(--blaze)" in css,
+          "HP1b: the help window opens on its title with no box drawn; a keyboard still gets the outline on its links and button")
     cards = [re.search(r'<section class="card"[^>]*(?:id="%s"|aria-labelledby="%s")[^>]*>.*?</section>' % (i, i), body, re.S) for i in ("card", "opener", "t14")]
     check(all(cards) and [cards[0].group(0).count('<p class="exlbl" hidden></p>')] + [c.group(0).count('</h2><p class="exs" hidden></p>') + c.group(0).count('</h2>\n<p class="exs" hidden></p>') for c in cards[1:]] == [1, 2, 1]
           and "#onbox:not([hidden])+div .exs{display:none}" in css
