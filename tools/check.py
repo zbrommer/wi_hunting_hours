@@ -3447,7 +3447,7 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
-check("const mp=mflLines(pts," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+check("mh=pts.filter(f=>mflHere(f,lat,lng,parcel)),mp=mflLines(mh," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
       and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
       and "'line-opacity':parcelOp()," in mp_src,
       "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
@@ -26969,7 +26969,10 @@ def _pl4_pre(src):
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({_z:f._z,properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
-            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
+            "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():atPt(f,g)))};\n"
+            # A point query at the tap: every shape without at. Elsewhere (LA1): the shapes there, half a side = f.half m (30).
+            "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
+            "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
@@ -26979,7 +26982,10 @@ def _pl4_pre(src):
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
-const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
+const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at,...(l==='mfl'?ptAt(ll(...(at||[0,0]))):{})}),
+  // An open-lands point at a place, from the tile it lies in (LA1: a copy from another tile doesn't count).
+  ptAt=c=>{const z=Math.min(TILEZ,Math.floor(Z)),[x,y]=tileXY(c[0],c[1],z);return {geometry:{type:'Point',coordinates:c},_z:z,_x:x,_y:y}},
+  strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
 const OPEN=/open to hunting|lists this parcel open|Easement open/i,HEDGE='Maps disagree: treat as private',HEDGEM='Maps disagree: not DNR land',LEAD=CLASH_LEAD.priv;
 const tap=hs=>{HITS=hs;const h=landHtml(LAT0,LNG0),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
 const HQ={name:'Test HQ',code:6779,ease:'1111',adm:'ZZ',tt:1},P=(cls,pid='035000000001')=>{const q={pid};if(cls!==undefined)q.cls=cls;return q};
@@ -27256,6 +27262,66 @@ def check_pl4d():
 
 
 timed(check_pl4d)
+
+
+# LA1 (land-answers audit, Dec 23): a DNR open-lands point spoke for every tap within 14 px (380 m at z12, 1.5 km at z10), also
+# over the tax roll's "closed"; and DNR hatcheries read "open to hunting". The real landHtml in the PL4a harness.
+def check_la1():
+    if not node:
+        check(False, "LA1: Node is needed for the open-MFL distance tests")
+        return
+    js = _pl4_pre(mp_src) + r"""
+const MF=(...at)=>hit('mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},at),BIG4=(cls,half=400,pid)=>({...PA(cls,pid),half}),LK=/Likely open MFL land/,DISAG='the two official lists disagree',ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const ZS=[10,11,12,13,14,15,16,16.9];
+W=H=4000;for(const z of ZS){Z=z;let l;
+  // Off the parcel: 40 m counts, 60 m doesn't, at every zoom; the same with no parcel at the tap.
+  for(const c of [null,'mfl-closed']){
+    l=tap([PA(c),MF(60,0)])[0];t('z'+z+' '+c+': a point 60 m off in other land is not here',!LK.test(l)&&!l.includes(DISAG)&&l.includes(c?'MFL land closed to the public':'Private land')&&LANDK==='private');
+    l=tap([PA(c),MF(0,300)])[0];t('z'+z+' '+c+': 300 m off is not here',!LK.test(l)&&!l.includes(DISAG))}
+  l=tap([PA(null),MF(40,0)])[0];t('z'+z+': 40 m off, in no parcel, is here',LK.test(l)&&LANDK==='mfl-open');
+  for(const c of [null,'mfl-closed']){l=tap([PA(c),PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' '+c+': 40 m off in the neighbor’s parcel is not here',!LK.test(l)&&!l.includes(DISAG)&&LANDK==='private')}
+  l=tap([PA(null),PA(null,'035ROW',[35,0]),MF(40,5)])[0];t('z'+z+': 40 m off on a road is here',LK.test(l));
+  // The tap itself on a road, water, an unknown shape or no parcel: a point in someone's real parcel is not here, one outside any is.
+  for(const pid of ['035ROW','035WATER','035UNKNOWN',null]){const u=pid?[PA(null,pid)]:[];
+    l=tap([...u,PA('mfl-open','035000000002',[35,0]),MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in a real parcel 40 m off is not here',!LK.test(l)&&LANDK!=='mfl-open');
+    l=tap([...u,MF(40,5)])[0];t('z'+z+' tap on '+pid+': a point in no parcel 40 m off is here',LK.test(l))}
+  // A copy of the point at a neighbor tile's edge, its own tile not in: not here, near or in the parcel, open or closed.
+  for(const p of [PA(null),BIG4(null),BIG4('mfl-closed')])for(const at of [[40,5],[0,200]]){const m=MF(...at);l=tap([p,{...m,_x:m._x+1}])[0];t('z'+z+': an edge copy of a point is not here',!LK.test(l)&&!l.includes(DISAG)&&LANDK==='private')}
+  // In the tapped parcel: anywhere in the point's own 40 (201 m each way from its middle), not from the next 40.
+  l=tap([BIG4(null),MF(200,200)])[0];t('z'+z+': in the parcel, the corner of its 40: here',LK.test(l));
+  for(const at of [[0,250],[250,0]]){l=tap([BIG4(null),MF(...at)])[0];t('z'+z+': in a big parcel, 250 m off: the next 40, not here',!LK.test(l)&&l.includes('Private land'))}
+  // The tax roll's own "open" needs no point.
+  l=tap([PA('mfl-open'),MF(0,300)])[0];t('z'+z+': the tax roll says open',LK.test(l)&&!/order ends/.test(l));
+  // Closed on the tax roll, open on the DNR's list: say so, never "likely open".
+  for(const hs of [[PA('mfl-closed'),MF(10,0)],[BIG4('mfl-closed'),MF(0,200)],[PA(null),PA('mfl-closed','035000000002'),MF(5,5)]]){l=tap(hs)[0];
+    t('z'+z+': the lists disagree',l.includes(DISAG)&&l.includes('list shows it as open.')&&l.includes(ACT)&&l.includes('class="lc stop"')&&!LK.test(l)&&!/order listed/.test(l)&&!l.includes('Private land')&&LANDK==='private')}}
+Z=16.5;
+for(const pid of ['133ABC0012345','063-12-3'])t('a real ID starting with a letter or a dash '+pid,LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+// A parcel that can't be told apart (no ID, a road or a no-code placeholder) keeps to the 45 m; so does a point with no place.
+for(const pid of ['','035ROW','999','035UNKNOWN','035RAILROAD','035PRIVATE ROAD','035NEEDS PID','999123456'])t('no real parcel ID '+pid,!LK.test(tap([BIG4(null,400,pid),MF(0,200)])[0]));
+{const B=MF(10,0);B.properties.access='B';let [l]=tap([PA('mfl-closed'),B]);t('only part of the order open: the lists may disagree',l.includes('lists may disagree')&&l.includes('list shows only part of this order as open.')&&l.includes(ACT)&&!LK.test(l));
+ [l]=tap([PA('mfl-closed'),B,MF(5,0)]);t('one whole order open too: they disagree',l.includes(DISAG)&&l.includes('list shows it as open.'))}
+// Under the point: a coarser tile's shape of the tapped parcel doesn't put the point in it (its own tile says the neighbor's).
+{const f=(z)=>({...PA(null,undefined,[10,180]),_z:z}),n=PA(null,'035000000002',[10,180]);t('a coarser shape under the point',!LK.test(tap([PA(null),f(14),n,MF(30,200)])[0])&&LK.test(tap([PA(null),f(15),MF(30,200)])[0]))}
+{const f=MF(0,0);delete f.geometry;t('a point with no place is not here',!LK.test(tap([PA(null),f])[0]))}
+{const f=[BIG4(null),MF(30,200)];t('a point in the neighbor is not in the parcel',!LK.test(tap([PA(null),PA(null,'035000000002',[10,180]),MF(30,200)])[0])&&LK.test(tap(f)[0]))}
+// DNR land over closed MFL with a point: the DNR card treats it as private, the MFL card disagrees.
+{const [l]=tap([D(),PA('mfl-closed'),MF(5,0)]);t('DNR land, closed MFL, a point',PRIV(l)&&l.includes(DISAG)&&!LK.test(l))}
+// Hatcheries and rearing stations (real DNR names), on every access code and over every kind of parcel: never open.
+const HN=n=>({...HQ,name:n}),ROUGH='Horicon Rough Fish Station';
+for(const n of ['Nevin Hatchery','Osceola Hatchery','Gov. Tommy G. Thompson Hatchery','Strawberry Creek State Hatchery','Statewide New Hatcheries','LAKE MILLS HATCHERY'])for(const e in EASE){
+  const [l]=tap([D({...HN(n),ease:e}),PA('state')]);t(n+' '+e+': no hunting',l.includes('No hunting here.')&&!OPEN.test(l)&&l.includes('class="lc stop"'))}
+for(const n of ['Trump Coulee Rearing Station','Winding Creek Rearing Station','Langlade rearing station'])for(const e of ['1111','1112','2212','','9'])for(const c of ['state',null,'county','fed']){
+  const [l]=tap([D({...HN(n),ease:e}),PA(c)]);t(n+' '+e+' on '+c+': ask the DNR',!OPEN.test(l)&&l.includes('class="lc stop"')&&(c===null?PRIV(l):l.includes('check with the DNR before you hunt here')))}
+{const [l]=tap([D({...HN('Albion Rearing Station'),ease:'1222'}),PA('state')]);t('a no-hunting code keeps its line',l.includes(EASE['1222'][1])&&!l.includes('Fish rearing'))}
+{const [l]=tap([hit('closed',{name:'x',entry:'N'}),D(HN('Heart Lake Rearing Station')),PA('state')]);t('a closed area over it: no hunting',l.includes(CZ_LINE.no)&&!OPEN.test(l))}
+for(const n of [ROUGH,'Hatchet Creek Wildlife Area','Rem-Tainter Lake Spawning Marsh',null])t('unrelated name '+n,OPEN.test(tap([D(HN(n)),PA('state')])[0]));
+console.log(JSON.stringify(r));"""
+    rc, so, se = node_many(node, [js])[0]
+    check(rc == 0 and so == "[]", f"LA1: open-MFL and hatchery tests failed: {so[:900]} {se[:300]}")
+
+
+timed(check_la1)
 
 
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
@@ -28046,7 +28112,7 @@ OFF1_MUTANTS = {
     "a neighbour tile's shape counts as the spot's own": ("return f._x===x&&f._y===y}", "return true}"),
     "the same-owner tile vouches for the land tile": ("const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(",
                                                       "const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:[...HIT,'hit-own']});return got.some("),
-    "the parent's MFL point is listed": ("{layers:['hit-mfl']}).filter(f=>!landFar(f)),", "{layers:['hit-mfl']}),"),
+    "the parent's MFL point is listed": ("if(!landHere(f,c[1],c[0]))return false;", ""),
     "the parent's parcels give no caution": ("for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){const g=", "for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){if(landFar(f))continue;const g="),
     "the same-owner shape waits for no frame": ("||ownLoaded()&&!q.length}", "||ownLoaded()}"),
     "a late neighbour holds up the same-owner shape": ("return q.some(f=>!landFar(f))||ownLoaded()&&!q.length}", "return ownLoaded()&&!q.length}"),
@@ -28402,9 +28468,9 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    // Waiting for the coarser tile to go, then a neighbour tile later still: the parcel line isn't left at "still loading".
    reset();SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();HITS=[FARP(),at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();
    {const a=said().includes('The parcel map for this spot is still loading.');SRC=true;HITS=[at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T('its own tile, then the neighbour’s: the parcel line is settled',a&&said().includes('No parcel here in the Vernon'))}
-   // The spot 10 px from its tile's edge, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
-   {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),edge=()=>{map.project=c=>{const q=pj(c);return c[0]===E?{x:410,y:q.y}:q}};
-    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
+   // The spot 30 m from its tile's edge (E), the point just past it, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
+   {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>({...at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),geometry:{type:'Point',coordinates:[E+1e-6,LAT0]}}),edge=()=>{ln=E-30/KX;map.project=c=>pj([c[0]-ln+LNG0,c[1]])};let ln=LNG0;
+    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,ln,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
     edge();{const a=await late();SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();T('an MFL point in the late neighbour tile: listed when it is in, one lookup',a&&said().includes('Likely open MFL')&&LOOK===1)}
     {const a=await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length,w=(ONCE[n-1]||[])[0]==='render',b=!said().includes('Likely open');HITS=[PRV(),MF(13,1)];FIRE();await tick();T('the same with no frame drawn: listed after the next one',a&&w&&b&&said().includes('Likely open MFL')&&LOOK===1)}
     {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
@@ -28420,7 +28486,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      const a=await late();document.activeElement=old[0];EL.contains=x=>old.includes(x);EL.querySelectorAll=()=>WR?nw:old;WR=0;SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();
      T('a late card is added: what was open and focused stays so',a&&WR===1&&H.includes('Likely open MFL')&&nw[0].open===true&&nw[1].open===false&&document.activeElement===nw[0]&&LOOK===1);
      delete EL.innerHTML;EL.innerHTML=PH;EL.querySelectorAll=()=>[];EL.contains=x=>x===INSIDE||x===EL;document.activeElement=BODY}
-    map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
+    ln=LNG0;map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
    // LY6d: the tiles come in while the page draws no frames (a phone in a pocket): the coarser tile is still there with the
    // source loaded. The next frame runs it again; a coarser shape that outlives that frame is still loading, with no more redraws.
    const HIDE=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();SRC=true;T1(LAND_FOL);await tick();return ONCE.length};
