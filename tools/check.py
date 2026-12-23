@@ -478,7 +478,7 @@ html_bare = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
 def _commented(bare):
     d, e = (json.loads(re.search(p, bare).group(1)) for p in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)"))
     charts = [int(y) for y in sorted(d) if y not in e]
-    ctx = {"copy": build.site_pages.seo_copy(charts[-1]), "data": d, "charts": charts, "estimated": [int(y) for y in e], "places": build.build_places()}
+    ctx = {"copy": build.site_pages.seo_copy(charts[-1]), "data": d, "charts": charts, "estimated": [int(y) for y in e], "places": build.build_places(), "at_centres": build.HOURS_AT_CENTRES}
     return build.home_page(ctx, build.site_pages.pages(ctx))
 
 
@@ -1736,7 +1736,7 @@ def check_pages():
     import site_pages as sp
     H = {p.path: (ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))).read_text(encoding="utf-8")
          for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
-                      "estimated": [int(y) for y in EST], "places": build.build_places()}) for f in sp.PAGES)}
+                      "estimated": [int(y) for y in EST], "places": build.build_places(), "at_centres": build.HOURS_AT_CENTRES}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
     rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]

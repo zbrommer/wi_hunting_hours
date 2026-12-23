@@ -298,7 +298,7 @@ def zones_page(ctx: dict) -> Page:
         "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>",
         f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
         f'<section><h2>Your times</h2>{row("../chart/", "See the chart for your zone").replace("<a ", chart_id, 1)}</section>',
-        '<p class="nt">A town’s zone comes from the center of its ZIP code, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
+        f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
     return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("zones.css"), script=src("zones.js").replace("__ADD__", add).strip(),
                 files={"towns.json": json.dumps(towns(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
 

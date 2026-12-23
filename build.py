@@ -364,7 +364,7 @@ def main():
     if max(diffs) > 2:
         print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
     years, est = year_words(chart_years, est_years)
-    ctx = {"copy": site_pages.seo_copy(last), "data": data, "charts": chart_years, "estimated": est_years, "places": build_places()}
+    ctx = {"copy": site_pages.seo_copy(last), "data": data, "charts": chart_years, "estimated": est_years, "places": build_places(), "at_centres": HOURS_AT_CENTRES}
     live = site_pages.pages(ctx)
     t = home_page(ctx, live)
     (ROOT / "dist").mkdir(exist_ok=True)
