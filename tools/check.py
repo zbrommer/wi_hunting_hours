@@ -3788,23 +3788,23 @@ def check_strip():
     run = lambda e: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, own]), capture_output=True, text=True, encoding="utf-8", timeout=60)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
-    for name, (o, w) in {"one request": ("return Math.abs(Date.now()-at)<3e4?early.catch(()=>ask(u,o)):ask(u,o)", "return ask(u,o)"), "not an old answer": ("Math.abs(Date.now()-at)<3e4", "true"),
-                         "after a failure the page asks": ("early.catch(()=>ask(u,o))", "early"), "read once": ("window.fetch=ask;", ""), "asked no-store": ("{cache:'no-store'}", "{}"), "not from the app": ("location.protocol!=='capacitor:'&&", "")}.items():
+    for name, (o, w) in {"one request": ("return !lost&&Math.abs(Date.now()-at)<3e4?early:ask(u,o)", "return ask(u,o)"), "not an old answer": ("Math.abs(Date.now()-at)<3e4", "true"),
+                         "after a failure the page asks": ("!lost&&", ""), "a failure while the page waits: no second wait": ("?early:", "?early.catch(()=>ask(u,o)):"), "a body cut short is a failure": ("return r.text()}).then(t=>new Response(t))", "return r})"), "read once": ("window.fetch=ask;", ""), "asked no-store": ("{cache:'no-store'}", "{}"), "not from the app": ("location.protocol!=='capacitor:'&&", "")}.items():
         r = run(early.replace(o, w))
         check(early.count(o) == 1 and name in r.stdout, f"/map/: the early manifest request, a broken copy wasn't reported: {name}: {r.stdout.strip()[:200]} {r.stderr.strip()[-200:]}")
 
 
 EARLY_JS = r"""const [early,own]=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok)=>{if(!ok&&!bad.includes(n))bad.push(n)};
-const go=async(href,answers,wait=0,times=1)=>{const asks=[],l=new URL(href),RD=Date;let now=1e12;class D2 extends RD{static now(){return now}}
-  const w={fetch:async(u,o)=>{asks.push([u,o&&o.cache]);const a=answers[asks.length-1]??answers[answers.length-1];await null;if(a==='down')throw new TypeError('down');let used=false;return {ok:typeof a!=='number',status:a,text:async()=>{if(used)throw new TypeError('body used');used=true;return JSON.stringify({v:a})}}}};
+const go=async(href,answers,wait=0,times=1,later=true)=>{const asks=[],l=new URL(href),RD=Date;let now=1e12;class D2 extends RD{static now(){return now}}
+  const w={fetch:async(u,o)=>{asks.push([u,o&&o.cache]);const a=answers[asks.length-1]??answers[answers.length-1];await null;if(a==='down')throw new TypeError('down');let used=false;return {ok:typeof a!=='number',status:a,text:async()=>{if(a==='cut')throw new TypeError('cut');if(used)throw new TypeError('body used');used=true;return JSON.stringify({v:a})}}}};
   const loc={protocol:l.protocol,hostname:l.hostname,href:l.href};
   const manifest=new Function('window','location','Date','URL','later',early+'return later(()=>window.fetch)')(w,loc,D2,URL,f=>new Function('fetch','location','URL',own+'return manifest')((u,o)=>f()(u,o),loc,URL));
-  now+=wait;const got=[];for(let i=0;i<times;i++)got.push(await manifest(null).then(m=>m.v,()=>'failed'));return {asks,got}};
+  now+=wait;if(later)await new Promise(f=>setTimeout(f,5));const got=[];for(let i=0;i<times;i++)got.push(await manifest(null).then(m=>m.v,()=>'failed'));return {asks,got}};
 (async()=>{const P='https://wishootinghours.com/map/',U=P+'data/manifest.json';
 let r=await go(P+'?a=1#44,-90,12',['A','B']);t('one request',r.asks.length===1&&r.got[0]==='A');t('asked no-store',r.asks[0][0]===U&&r.asks[0][1]==='no-store');
 r=await go(P,['A','B','C'],0,3);t('read once',JSON.stringify(r.got)==='["A","B","C"]'&&r.asks.every(a=>a[1]==='no-store'));
 r=await go(P,['A','B'],31e3);t('not an old answer',r.got[0]==='B'&&r.asks.length===2);r=await go(P,['A','B'],-9e5);t('not an old answer',r.got[0]==='B');
-for(const f of ['down',503]){r=await go(P,[f,'B']);t('after a failure the page asks',r.got[0]==='B'&&r.asks.length===2)}r=await go(P,['down']);t('no signal: it still fails, to the kept copy',r.got[0]==='failed');
+for(const f of ['down',503,'cut']){r=await go(P,[f,'B']);t(f==='cut'?'a body cut short is a failure':'after a failure the page asks',r.got[0]==='B'&&r.asks.length===2);r=await go(P,[f,'B'],0,1,false);t('a failure while the page waits: no second wait',r.got[0]==='failed'&&r.asks.length===1)}r=await go(P,['A','B'],0,1,false);t('one request',r.asks.length===1&&r.got[0]==='A');r=await go(P,['down']);t('no signal: it still fails, to the kept copy',r.got[0]==='failed');
 r=await go('capacitor://app/map/index.html',['A']);t('not from the app',r.asks.length===1&&r.asks[0][0]===U);r=await go('http://127.0.0.1:8000/map/',['A']);t('not from a local copy',r.asks.length===1&&r.asks[0][0]===U);
 console.log(JSON.stringify(bad))})()"""
 
