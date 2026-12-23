@@ -106,8 +106,8 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .dlg{z-index:25;max-height:calc(100vh - var(--hdh) - 12px);max-height:min(82dvh,calc(100dvh - var(--hdh) - 12px))}
 @keyframes sheetup{from{transform:translateY(24px);opacity:.5}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
-.grab{flex:none;display:grid;place-items:center;width:50%;height:44px;margin:0 auto -20px;padding:0 0 20px;border:0;border-radius:16px;background:none;cursor:pointer;position:relative}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:-50%;right:-50%;top:0;height:24px}.grab:focus-visible{outline-offset:-3px}
-.shead{flex:none;display:flex;align-items:flex-start;gap:10px;padding:0 calc(var(--sr) + 16px) 10px calc(var(--sl) + 16px)}.dlg .shead{padding-top:20px}.shead>div{flex:1;min-width:0}.shead h2{overflow-wrap:anywhere}.shead h2:focus{outline:none}
+.grab{flex:none;display:grid;place-items:center;width:50%;height:44px;margin:0 auto -20px;padding:0 0 20px;border:0;border-radius:16px;background:none;cursor:pointer;position:relative;z-index:1}.grab::before{content:'';width:40px;height:4px;border-radius:99px;background:var(--edge)}.grab::after{content:'';position:absolute;left:-50%;right:-50%;top:0;height:24px}.grab:focus-visible{outline-offset:-3px}
+.shead{flex:none;display:flex;align-items:flex-start;gap:10px;padding:0 calc(var(--sr) + 16px) 10px calc(var(--sl) + 16px)}.dlg .shead{padding-top:20px}.shead>div{flex:1;min-width:0}.shead h2{overflow-wrap:anywhere}.shead h2:focus:not(:focus-visible){outline:none}
 .x{flex:none;width:44px;height:44px;margin:-8px -8px -8px 0;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:var(--ink);cursor:pointer;position:relative;z-index:1}.x svg{width:22px;height:22px}
 .sph:empty{visibility:hidden}.sph p{margin:1px 0 0;font-size:15px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
 .sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px);scrollbar-width:thin}
@@ -120,7 +120,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .bar-place{--barh:0px}.bar-place .bar,.bar-place .col.low,.low-tight .sty{display:none}.bar-place .sheet.tbar{padding-bottom:calc(var(--sb) + 14px)}
 .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--topb) - var(--barh) - 84px));max-height:max(120px,calc(100dvh - var(--topb) - var(--barh) - 84px))}
 .place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--topb) + 28px))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--topb) + 28px))))}.place-top .lcol{visibility:hidden}.place-low .mbot{clip-path:inset(50%)}
-.tbr{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.tbt{flex:1 1 130px;min-width:0;outline:none}.tbt b{display:block;font:700 22px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:15px;line-height:1.3;color:var(--mute)}
+.tbr{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.tbt{flex:1 1 130px;min-width:0}.tbt:focus:not(:focus-visible){outline:none}.tbt b{display:block;font:700 22px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:15px;line-height:1.3;color:var(--mute)}
 .tbr .btn{padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
 /* A spot's plate: the map marker's square, in the sheets. */
 .plate{flex:none;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#13201b;color:#fff;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--line)}
@@ -179,7 +179,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .panel:has(>.go1){padding-bottom:0!important}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
-#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1 1 5.5em;min-width:0;margin:0;outline:none}.svt>span{display:flex;gap:0 14px}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
+#svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1 1 5.5em;min-width:0;margin:0}.svt p:focus:not(:focus-visible){outline:none}.svt>span{display:flex;gap:0 14px}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{flex:1 0 48px;min-width:min-content;padding:0 4px;font-size:inherit}#svbox .mkacc{margin:6px 0}
 /* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
    buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
@@ -226,7 +226,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .wtag::after{content:'';position:absolute;inset:-6px}.wtag svg{flex:none;width:18px;height:18px}.wtag small{display:block;font:400 13px/1.2 var(--sans);color:var(--mute)}
 /* A quiet text button. */
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--ink);font:600 15px/1.3 var(--sans);text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
-.qbtn svg{width:18px;height:18px;flex:none}#sph .qbtn{position:relative;min-height:0;padding:0}#sph .qbtn::after{content:'';position:absolute;inset:-12px -6px}
+.qbtn svg{width:18px;height:18px;flex:none}#sph .qbtn{position:relative;z-index:2;min-height:0;padding:0}#sph .qbtn::after{content:'';position:absolute;inset:-12px -6px}
 /* The panels: rows with a hairline between them. Layers: a swatch in the layer's map color (--c, from COLORS for day or night), what it is, a switch. */
 .gp{margin:16px 0 4px;font:600 15px/1.3 var(--sans);color:var(--mute)}.gp:first-child{margin-top:0}
 .layers button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;cursor:pointer;font:600 17px/1.3 var(--sans)}.layers .gp+button{border-top:0}

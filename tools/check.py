@@ -26521,6 +26521,11 @@ def check_mp1():
     css2 = mp_src[:mp_src.index('</style>')]
     check(re.search(r"\.grab\{[^}]*height:44px;margin:0 auto -20px", css2) is not None and re.search(r"\.wtag\{[^}]*min-height:44px", css2) is not None and ".panel .lc a::after{content:'';position:absolute;inset:-13px 0}" in css2,
           "MP2: the card's handle, the wind tag and the links in the land answer are 44 px to tap")
+    # A saved spot's title is positioned (its icon) and comes later, so without a z-index it lies over the handle's lower 20 px; Update keeps its taps. Titles the
+    # keyboard's focus is moved to show the ring (:focus-visible; a tap's focus shows none).
+    check(re.search(r"\.grab\{[^}]*position:relative;z-index:1\}", css2) is not None and re.search(r"#sph \.qbtn\{position:relative;z-index:2;", css2) is not None
+          and not re.search(r"(?:\.shead h2|\.tbt|\.svt p)(?::focus)?\{[^}]*outline:(?:none|0)", css2) and ".shead h2:focus:not(:focus-visible){outline:none}" in css2 and ".tbt:focus:not(:focus-visible){outline:none}" in css2 and ".svt p:focus:not(:focus-visible){outline:none}" in css2,
+          "MP2: the handle lies over a saved spot's title and under Update; a title focused by keyboard shows its ring")
     town_at = "{" + re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0) + "globalThis.townAt=townAt}"
     run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS.replace("TOWNAT", town_at))
     srcs = [js(ll)] + [js(ll.replace(a, b)) for _, a, b, _ in lm] + [run(mp_src)] + [run(mp_src.replace(a, b)) if mp_src.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, a, b, _ in MP1_MUTS]
