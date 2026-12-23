@@ -316,7 +316,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .panel details{margin-top:8px;font-size:14px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
 .panel summary span{margin-left:6px;color:var(--blazeInk);font-weight:600;text-decoration:underline}
 .svrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
-.zoomhint{min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35)}.night .zoomhint{box-shadow:none;border-color:var(--ink)}
+/* 20 px short of its column: with large text the Photos tag on the Layers button reaches 13 px over it (LY6f). */
+.zoomhint{max-width:calc(100% - 20px);min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35)}.night .zoomhint{box-shadow:none;border-color:var(--ink)}
 </style></head><body>
 <div class="scrim" aria-hidden="true"></div>
 <main class="app">
@@ -1448,7 +1449,7 @@ const napiDown=()=>NAPI.mine?NAPI_DOWN.mine:NAPI.down==='net'||!NAPI.fresh?NAPI_
 // A public tax-roll class (state, county, fed, county forest) names its owner without a lookup (QA NA6 L2).
 // The Lambda's reserved concurrency is small (QA NA6 B1): a tap goes out at once, never queued behind label tiles, and no
 // new label request starts while it's pending (NAPI.tp); a 429 is retried once after 300-800 ms (unless another tap came
-// since: cur()), then reads "unavailable" and pauses labels.
+// since: cur()), then reads "unavailable" and pauses labels. Answers true when a request went out (landAt's limit, LY6f).
 async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
   const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
   if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
@@ -1460,7 +1461,7 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
     if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}
     if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}
   finally{NAPI.tp--;lblPump()}
-  if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
+  if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}return true}
 // A tile's points are dropped the moment the tile is asked again (napiLabels, which then rebuilds the labels), so a
 // queued, refused or failed tile has none. A saved area holds back its label tiles only when its own points cover it
 // (s.hp: it has points, or it names nobody); one without a points list (saved before S126A step 2, or its answer
@@ -2610,7 +2611,15 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // spot's own parcel is already the right one. That answer is complete, so it stays as it is when the view can't add to it
   // (late: the spot off the screen, below PZ, land tiles loading again, a coarser tile there again, or another parcel than the one looked up, PID0),
   // and it is written again only when the text differs (HTM0), with what is open and focused in it kept (landKeep).
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='';
+  // LY6f: the lookup runs before the wait for the land source, so the parcel to draw after it can be another one than was looked
+  // up (after a zoom out: the finer tile's) or the first one there, and read "unavailable" though nobody had asked. unasked: the
+  // parcel to draw isn't PID0, is from the tile the spot lies in, and the spot is on the screen. It is looked up then (the panel
+  // still says "Looking up the owner…"), never for the phone's own place or a saved spot. left: a tap sends two lookups at most,
+  // whichever run they come from; a parcel that needs none (public, or known already) doesn't count.
+  // The wait (settle) comes once, before the first of the two is judged.
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='',left=2;
+  const unasked=()=>{if(!NAPI.on||!left||mine||quiet||tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid=pidAt(lat,lng);if(!pid||pid===PID0)return false;
+    const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&String((f.properties||{}).pid)===pid&&landHere(f,lat,lng))};
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
@@ -2621,11 +2630,13 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}else if(f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
     // most LOAD_WAIT; landHtml then judges what's there.
-    if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
+    await settle()};
+  const settle=async()=>{if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))await end();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
+  const end=async()=>{if(!unasked()){draw();return}PID0=pidAt(lat,lng);if(await napiTap(PID0,lat,lng,false,parcelAt(lat,lng).cls,()=>tok===landTok))left--;await end()};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.

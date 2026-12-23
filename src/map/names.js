@@ -199,7 +199,7 @@ const napiDown=()=>NAPI.mine?NAPI_DOWN.mine:NAPI.down==='net'||!NAPI.fresh?NAPI_
 // A public tax-roll class (state, county, fed, county forest) names its owner without a lookup (QA NA6 L2).
 // The Lambda's reserved concurrency is small (QA NA6 B1): a tap goes out at once, never queued behind label tiles, and no
 // new label request starts while it's pending (NAPI.tp); a 429 is retried once after 300-800 ms (unless another tap came
-// since: cur()), then reads "unavailable" and pauses labels.
+// since: cur()), then reads "unavailable" and pauses labels. Answers true when a request went out (landAt's limit, LY6f).
 async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
   const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
   if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
@@ -211,7 +211,7 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
     if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}
     if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}
   finally{NAPI.tp--;lblPump()}
-  if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
+  if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}return true}
 // A tile's points are dropped the moment the tile is asked again (napiLabels, which then rebuilds the labels), so a
 // queued, refused or failed tile has none. A saved area holds back its label tiles only when its own points cover it
 // (s.hp: it has points, or it names nobody); one without a points list (saved before S126A step 2, or its answer
