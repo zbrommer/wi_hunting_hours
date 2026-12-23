@@ -474,10 +474,11 @@ async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
 async function manifest(db){const w=typeof wiEarly==='undefined'?null:wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;if(w)wiEarly=null;
+  let done=false;FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=!done&&n===0},()=>{});
   const ask=async()=>{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);return r.text()};
   try{const text=await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man).catch(e=>{ac.abort(e);if(w)w.off(e);throw e});
     const m=JSON.parse(text);
-    if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{});
+    if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{FIRST=false;done=true});
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(x=>{if(slowDb(x))DBSLOW=true;return null});if(have)return JSON.parse(await have.blob.text());throw e}
 }
@@ -542,19 +543,30 @@ const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'coun
   :!n.length?`Any map saved on this device couldn’t be opened. ${SLOWLOAD}`:n.length===1?`${slowLead(n[0])}. ${SLOWLOAD}`:`${n.length} of your saved county maps couldn’t be opened on this device. ${SLOWLOAD}`;
 const MOVED=new WeakMap(),clock=()=>performance.now();let MOVEH=0;
 async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig&&MOVED.has(sig))MOVED.set(sig,clock());else MOVEH=clock()},
-    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:{range:`bytes=${at}-${at+n-1}`}});on();
-  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:new Headers({range:`bytes=${at}-${at+n-1}`})});on();
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;if(r.status===206)PIECED=true;
   if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
   if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
   const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
   const all=new Uint8Array(len);for(const c of b){all.set(c,i);i+=c.length}
   return {data:all.buffer,etag:e||undefined,cacheControl:r.headers.get('Cache-Control')||undefined,expires:r.headers.get('Expires')||undefined}}
-function noted(pm){const s=pm.source;if(s&&s.getBytes){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);
-  const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}return pm}
 const quiet=(p,sig,ms)=>new Promise((ok,no)=>{let t=clock(),h=0,due=Infinity;const go=()=>{if(clock()-due>5e3)t=clock();const left=Math.max(t,MOVEH,MOVED.get(sig)||0)+ms-clock();if(left<=0)no(new Error('quiet'));else{due=clock()+left+5;h=setTimeout(go,left+5)}};go();
   p.then(v=>{clearTimeout(h);ok(v)},e=>{clearTimeout(h);no(e)})});
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,noted(new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12))));return REMOTE.get(f)}
-let PROBEWHY='';
+let FIRST=false,ORDER=null;const TURN=new WeakMap(),ORDER_MS=4000;
+function turn(k,sig){if(!FIRST)return ()=>{};
+  if(!ORDER){const gate=()=>{let go;const p=new Promise(r=>go=r);return {p,go,n:0}};ORDER={mid:gate(),base:gate(),seen:new Set()};setTimeout(orderEnd,ORDER_MS)}
+  const o=ORDER,g=!o.seen.has(k)?o.mid:k==='base'?o.base:null;o.seen.add(k);if(g)g.n++;
+  if(g!==o.mid)TURN.set(sig,g?o.mid.p:Promise.all([o.mid.p,o.base.p]));
+  return ()=>{if(g)g.n--;if(!o.mid.n){o.mid.go();if(!o.base.n)orderEnd()}}}
+function orderEnd(){FIRST=false;ORDER.mid.go();ORDER.base.go()}
+function streamed(url,ours){const pm=new pmtiles.PMTiles(url),s=pm.source,app=inShell();if(!s||!s.getBytes||app&&!ours)return pm;
+  if(ours){const zxy=pm.getZxy.bind(pm);pm.getZxy=(z,x,y,sig)=>{if(sig&&!MOVED.has(sig))MOVED.set(sig,0);return zxy(z,x,y,sig)}}
+  if(app){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a);return pm}
+  s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n),own=p.getBytes.bind(p);
+    p.mustReload=s.mustReload;return (ours?rangeRead(p,own,at,n,sig,tag):own(at,n,sig,tag)).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
+    const w=n>16384&&sig&&TURN.get(sig);return w?w.then(go):go()};return pm}
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),true));return REMOTE.get(f)}
+let PROBEWHY='',PIECED=false;
 async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
   catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}}
@@ -1786,8 +1798,11 @@ const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ(
   landHere=(f,lat,lng)=>{if(!(f._z>=landZ()))return false;const [x,y]=tileXY(lng,lat,f._z);return f._x===x&&f._y===y};
 function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(f=>landHere(f,lat,lng))?got.filter(f=>!landFar(f)):got}
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
-const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
-  &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
+const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]),b=map.getContainer();
+  return !!c&&p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&!landGap(lat,lng,cn)&&!landEdge(lat,lng,p,nearPx(lat))
+    &&map.queryRenderedFeatures([[p.x-BARE_PX,p.y-BARE_PX],[p.x+BARE_PX,p.y+BARE_PX]],{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}catch(e){return false}};
+const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);if(map.isMoving()||landWait(lat,lng))return false;
+  const l=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&own(f));return l.length>0&&!landGap(lat,lng,countyAt(lat,lng))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
@@ -1851,7 +1866,7 @@ function landHtml(lat,lng){
     pts=map.queryRenderedFeatures([[p.x-mr,p.y-mr],[p.x+mr,p.y+mr]],{layers:['hit-mfl']}),
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
-  const gap=landGap(lat,lng,cn)||(!parcel&&!ovLoaded()&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
+  const tin=ovLoaded()||!parcel&&bareIn(lat,lng),gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(by('closed'),closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
@@ -1897,12 +1912,12 @@ function landHtml(lat,lng){
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
     if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
-  else own=ovLoaded()?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
+  else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
   if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;return landOut(shutL+noDataHtml(...gap,true))}
-  if(!L.length&&!parcel&&!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}
+  if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||dis||cls==='mfl-closed'?'private':'unknown';
@@ -2197,7 +2212,7 @@ const lostAt=(L,z,x,y)=>L.size>0&&MAN.counties.some(c=>L.has(c.fips)&&c.bbox&&me
 async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');let lost=z>=8&&lostAt(DEMLOST,z,x,y);
   if(z>=8){const bb=tileBox(z,x,y);for(const [f,o] of DEMP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
     try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;lost=true;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
-  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);const pm=DEMR;let r;
+  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=streamed(LYR+DEM.file);const pm=DEMR;let r;
     try{r=await pm.getZxy(z,x,y,sig)}catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(demOff()?lost?'pack':'offline':'server')}
     if(r&&r.data)return r.data;throw demErr('absent')}
   throw demErr(lost?'pack':demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}
@@ -2372,7 +2387,7 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
         'line-width':lots?zi(PHPL,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
     out.push({...l,...from,paint:p})}
   return {...st,sources:{...st.sources,...pics},layers:out}}
-async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=new pmtiles.PMTiles(LYR+f));let r;
+async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=streamed(LYR+f));let r;
   try{await inTime(pm);r=await pm.getZxy(z,x,y,sig)}catch(e){if(!(e&&e.name==='AbortError')&&SATR.get(f)===pm)SATR.delete(f);if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
   if(r&&r.data)return r.data;throw demErr('absent')}
 async function satTile(z,x,y,sig){if(!SAT||!MAN)throw demErr('server');let lost=z>=8&&lostAt(SATLOST,z,x,y);
@@ -2459,8 +2474,8 @@ async function lostTile(p,mac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d
   if(q.g>LOSTG[q.k]){LOSTG[q.k]=q.g;for(const [i,o] of LOST)if(o.k===q.k)LOST.delete(i)}
   const h=LOSTA.get(id);LOSTA.delete(id);
   if(h&&h.g===q.g&&!ac.signal.aborted){end();for(const [f,ok] of h.note)ovMark(q.g,f,[q.z,q.x,q.y].join('/'),ok);put(h.r);return h.r}
-  LOSTF.set(id,at);
-  try{const r=await wiTile(p,ac);end();put(r);return r}
+  LOSTF.set(id,at);const lo=lowOf(MAN),done=lo&&q.z<=lo.max?()=>{}:turn(q.k,ac.signal);
+  try{const r=await wiTile(p,ac).finally(done);end();put(r);return r}
   catch(e){end();if(!(ms&&ms.aborted))put(null);throw e}}
 function lostSeen(){if(!LOST.size||!map||!map.style)return [];
   const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],z=Math.floor(map.getZoom());
@@ -2485,6 +2500,24 @@ function lostHooks(){LOST.clear();LOSTF.clear();LOSTA.clear();LOSTG.base=LOSTG.o
   map.on('moveend',()=>{lostDraw();const l=lostSeen();if(LOSTB&&!l.some(q=>LOSTQ.includes(lostId(q))))LOSTX();if(l.length)lostDue();slowDue()});map.on('idle',()=>{if(mapIn()){SLOWOFF();slowSay('')}})}
 $('lostbtn').addEventListener('click',()=>lostTry('tap'));
 addEventListener('online',()=>lostTry('back'));document.addEventListener('visibilitychange',()=>{if(!document.hidden)lostTry('back')});
+const PIECE={ms:8e3,gap:[3e3,1e4,3e4,6e4]};let NOPIECE=false,PIECEG=0;
+function pieceFile(v,not){const l=lowOf(MAN),on=MAN.counties.filter(hasData),n=v&&countyAt(v[1],v[0]),c=v?on.find(x=>x.name===n):on[0],f=c&&!PACKS.has(c.overlays)?c.overlays:'',lo=l?l.overlays:'';
+  return [v&&v[2]<(l?l.max+1:0)?lo:f,lo,...on.slice(0,2).map(x=>x.overlays)].find(x=>x&&x!==not)||not}
+const askPiece=f=>{const pm=remote(f),p=pm.getHeader();p.catch(e=>reopen(f,pm,e));return within(p,PIECE.ms).then(()=>PIECED=true,()=>PIECED)};
+const askPlain=async()=>{const ac=new AbortController();try{return (await within(fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal}),PIECE.ms)).ok}catch(e){return false}finally{ac.abort()}};
+async function pieceCheck(v){const g=++PIECEG,over=()=>PIECED||g!==PIECEG;PIECED=false;
+  for(let i=0;!over();i++){
+    if(onLine()&&!document.hidden){const f=pieceFile(v);if(await askPiece(f)||over())return;
+      if(await askPlain()&&!over()){if(await askPiece(pieceFile(v,f))||over())return;return noPieces()}}
+    await new Promise(r=>limit(r,PIECE.gap[Math.min(i,PIECE.gap.length-1)]))}}
+async function noPieces(){if(!map)return;const st=styleOn();RANGE=false;NOPIECE=true;REMOTE.clear();console.warn('Land map: this connection gives no parts of files; whole counties instead');
+  LOST.clear();lostDraw();retile();if(st){if(!styleOn()){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()||DEM_FAIL.norange,'fail')}demRestyle()}drawStyles();return wholeCounty()}
+async function wholeCounty(){$('retry').hidden=true;while(SAVING)await new Promise(r=>limit(r,300));
+  const on=MAN.counties.filter(hasData),names=on.filter(c=>PACKS.has(c.base)&&!SLOWC.has(c.fips)).map(c=>c.name);
+  if(names.length){const t=$('mstat').textContent,dem=!!DEMSAID&&t===DEMSAID;OFFLEAD=savedMsg(names,true);OFFCN=null;say(t?OFFLEAD+' '+t:OFFLEAD);offNote();if(dem){DEMSAID=$('mstat').textContent;DEMSB=OFFLEAD}drawSave();return}
+  if(SLOWALL||SLOWC.size){say(slowMsg(on.filter(c=>SLOWC.has(c.fips)).map(c=>c.name)));return}
+  const m=map.getCenter(),n=countyAt(m.lat,m.lng);SAVING=true;DEMLATE=DEMNK==='fail';let ok=false;
+  try{ok=await saveCounty(on.find(c=>c.name===n)||on[0],true)}finally{SAVING=false;$('retry').hidden=ok}}
 const DOCK=matchMedia('(min-width:900px) and (min-height:620px)'),WIDE=matchMedia('(min-width:900px) and (min-height:620px),(min-width:560px) and (max-height:619.98px)'),RS=document.documentElement.style;
 let padNow=null,seen=null,pinDue=0,pinAim=0,dlg=null,dlgFrom=null,padWait=false,headOf=null;
 let BAR='',barEnd=null,dlgEnd=null,pinAt=null;
@@ -3239,7 +3272,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
   padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
-async function start(){plainEnd();
+async function start(){if(NOPIECE&&map&&!PLAIN)return wholeCounty();plainEnd();
   $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
@@ -3267,21 +3300,20 @@ async function start(){plainEnd();
   for(const c of have)if(sv.has(c.fips)){if(!DB&&DBSLOW){late.push(c.name);SLOWC.add(c.fips);continue}const kp={stale:true,open:true,until};try{await openPacks(c,upd,OPEN.file,kp)}catch(e){if(e&&e.message==='idb unread'){if(PACKS.has(c.base)&&PACKS.has(c.overlays))part.push(c.name);else{late.push(c.name);SLOWC.add(c.fips)}console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
     if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
     if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
-  RANGE=await probeRange();
+  RANGE=!!MAN.fresh;
   const shown=()=>{const n=have.filter(c=>PACKS.has(c.base)&&!SLOWC.has(c.fips)).map(c=>c.name);return n.length?savedMsg(n,MAN.fresh):''};
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
   {if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
   if(view){const n=countyAt(view[1],view[0]),c=n&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
   else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}
   if(!RANGE&&!PACKS.size){if(late.length||SLOWALL){say(slowMsg(late));$('retry').hidden=false;plainMap();return}
-    if(!MAN.fresh){say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
-    const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
-    if(!await saveCounty(c0,true)){$('retry').hidden=false;plainMap();return}}
+    say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
   else if(RANGE)say('');
   else say(shown());
   {const m=shown();OFFLEAD=!RANGE&&PACKS.size&&m&&$('mstat').textContent===m?m:''}
   for(const t of [late.length||SLOWALL?slowMsg(late):'',part.length?slowMsg(part,true):''])if(t)say(($('mstat').textContent?$('mstat').textContent+' ':'')+t);
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
+  if(RANGE)pieceCheck(view).catch(e=>console.error('Land map: the check for parts of files stopped:',e));
   maplibregl.addProtocol('wi',lostTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,

@@ -285,7 +285,7 @@ const lostAt=(L,z,x,y)=>L.size>0&&MAN.counties.some(c=>L.has(c.fips)&&c.bbox&&me
 async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');let lost=z>=8&&lostAt(DEMLOST,z,x,y);
   if(z>=8){const bb=tileBox(z,x,y);for(const [f,o] of DEMP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
     try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;lost=true;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
-  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);const pm=DEMR;let r;
+  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=streamed(LYR+DEM.file);const pm=DEMR;let r;
     try{r=await pm.getZxy(z,x,y,sig)}catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(demOff()?lost?'pack':'offline':'server')}
     if(r&&r.data)return r.data;throw demErr('absent')}
   throw demErr(lost?'pack':demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}

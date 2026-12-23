@@ -4024,7 +4024,7 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
         check(bool(re.search(r'<a [^>]*href="$', before[-300:])), f"map page: third-party URL that isn't a plain link: {m.group(0)[:60]}")
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
-check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
+check("streamed(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
       and "fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',lostTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
@@ -10593,9 +10593,9 @@ def check_mbc1_client():
           and "$('covm').textContent=$('cov').textContent+'.';" in mp_src,
           "map page: title and region label; the page title (visually hidden h1) names Wisconsin and #cov the counties with data, "
           "and the menu sheet's #covm shows that same line to sighted users (LM1)")
-    check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
+    check("if(!RANGE&&!PACKS.size){" in mp_src and "return noPieces()" in mp_src and "on.find(c=>c.name===n)||on[0],true)" in mp_src
           and "catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}" in mp_src,
-          "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
+          "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole (check_spd2)")
     check("navigator.storage.estimate()" in mp_src and "e.quota-(e.usage||0)-tot<100e6" in mp_src and "navigator.storage.persist()" in mp_src
           and "id=\"save\"" in mp_src and "data-rm=" in mp_src and "Safari can delete saved maps after 7 days" in mp_src,
           "map page: Save this county checks free space (100 MB margin), asks to persist storage; saved counties can be removed")
@@ -25326,7 +25326,7 @@ def check_ft1():
     check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
           "FT1: the hours page shows the name as text, only for the place it came with, and drops it when another is chosen")
-    check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 5 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
+    check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 4 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
           "FT1: a list read before the style loads is drawn when it has (both maps); every start that ends without a map draws the plain one")
     lv = mp_src[mp_src.index("function watchOn(){"):mp_src.index("function watchOff(){")]
     check(mp_src.count("watchPosition") == 1 == lv.count("navigator.geolocation.watchPosition(") and mp_src.count("getCurrentPosition(") == 2,
@@ -27767,11 +27767,11 @@ def check_ly4(env=None):
           "the LY4 block; it has no other send path and counts only the Map / Topo pick (AN-topo); wiTile hands wi://dem tiles to it")
     _sweep = re.search(r"if\(DB&&listed\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", mp_src)
     # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
-    # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
+    # (say('') / savedMsg / WebGL; the whole-county download is pieces.js's, SPD2), so start can't wipe it; the Node runs then model that write.
     _stt = mp_src[mp_src.index("async function start(){"):mp_src.index("// AN2: which county the map is showing")]
     _drs = "demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));"
     check(_drs in _stt and _stt.rindex("say(") < _stt.index(_drs)
-          and _stt.index("saveCounty(c0,true)") < _stt.index(_drs) and "demPurge" not in _stt
+          and "saveCounty(" not in _stt and "demPurge" not in _stt
           and "map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);" in _stt,
           "LY4: start() shows demShow (and so a Topo removal message) only after its own last status line, its promise has a "
           "catch (LY7), and the map's WebGL loss / restore go to glLost / glBack")
@@ -27838,6 +27838,7 @@ const PMT=[];let RDATA=async()=>undefined,PACK=()=>undefined;
 // UX-L1: the three fallback sentences (server, this connection, offline), as the page must say them.
 const FBS=['Topo didn’t load, so you’re seeing Map. Try again later.','Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.','Topo didn’t load: you’re offline and this area isn’t saved on this device. Showing Map.'],fbEnd=s=>FBS.some(f=>s.endsWith(f));
 const EVT=(s,z,x,y)=>({sourceId:s,tile:{tileID:{canonical:{z,x,y}}}});
+const streamed=u=>new pmtiles.PMTiles(u);   // the real one: check_mw2
 const pmtiles={PMTiles:class{constructor(src){this.src=src;PMT.push(src)}async getZxy(z,x,y,sig){return typeof this.src==='string'?RDATA(z,x,y,sig):PACK(this.src,z,x,y)}},
   FileSource:class{constructor(f){this.name=f.name}}};
 const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
@@ -28556,7 +28557,7 @@ def check_ly6():
           and '<p class="fine" id="satsave" hidden>' in body and "Saved photos are less sharp up close than with a signal." in body,
           "LY6: Satellite and Hybrid sit in the map style choice, hidden in the markup until the photos can draw; Save says saved photos are less sharp")
     check(not re.search(r"fetch\(|https?://|countEv|sendBeacon|XMLHttpRequest|wiMarks|napi|NAPI|gpsHold|FIX\b", blk)
-          and "new pmtiles.PMTiles(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
+          and "streamed(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
           and rest.count("wi:\\/\\/photo") == 1 and "return demFetch(p,ac);if(/^wi:\\/\\/photo/.test(p.url))return satFetch(p,ac);" in rest,
           "LY6: the photo block reads only our own /map/layers/ files, counts nothing, and never touches owner names, saved "
           "spots or the live location; wiTile hands wi://photo tiles to satFetch")
@@ -29013,7 +29014,7 @@ def check_sv1():
                 + (swp.group(0) if swp else "") + "}\n"
                 + "async function refresh(have,sv){\n" + (rfr.group(0) if rfr else "") + "late.part=part;return late}\n"
                 # start()'s way with nothing readable and no range reads: a download, or the words for a slow phone.
-                + "async function noPacks(have,late){const view=null;\n" + re.search(r"  if\(!RANGE&&!PACKS\.size\)\{[\s\S]*?plainMap\(\);return\}\}\n", src).group(0) + "}\n"
+                + "async function noPacks(have,late){const view=null;\n" + re.search(r"  if\(!RANGE&&!PACKS\.size\)\{[^\n]*\n[^\n]*plainMap\(\);return\}\n", src).group(0) + "}\n"
                 + "async function firstOpen(have){const nm=new Set();\n" + re.search(r"  let sv=savedSet\(\),first=false[^\n]*\n[^\n]*\n", src).group(0) + "const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays]));\n" + (swp.group(0) if swp else "") + "}\n"
                 + re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", src, re.S).group(0) + "\n")
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
@@ -29207,7 +29208,7 @@ for(const s of ['b1','o1','w1'])for(const rr of [true,false])for(const au of [tr
 for(const s of ['b1','o1','w1']){all(C2,s);DP={size:4};ok=await quick(saveCounty(C2,false));t('Save of only its Topo, '+s+' slow: the county is not downloaded again',ok===false&&FETCH.length===0&&DEMS===0&&last()===SLM('Monroe'))}
 all(C,'b1');RANGE=false;await noPacks([C],['Jackson']);t('nothing readable, no range reads: no download, said, Try again and the plain map',FETCH.length===0&&last()===SLM('Jackson')&&EL.retry.hidden===false&&PLAINS===1);
 reset();RANGE=false;SLOWALL=true;await noPacks([C],[]);t('... nor when the phone can’t say what is saved ('+last()+')',FETCH.length===0&&last()==='Any map saved on this device couldn’t be opened. Reload the page to try again.'&&PLAINS===1);
-reset();RANGE=false;MAN.fresh=true;await noPacks([C],[]);delete MAN.fresh;t('... with nothing saved the county in view is downloaded, as before',FETCH.length===2&&PACKS.size===2&&PLAINS===0);
+reset();RANGE=false;await noPacks([C],[]);t('... opened offline with nothing saved: said, nothing asked',FETCH.length===0&&/^You’re offline/.test(last())&&PLAINS===1);
 // The first list couldn't be made at open: a Save makes it before it adds its county, or saves nothing. A list of only that county would let the next open delete the others.
 {const slowOnce=()=>{let n=0;const K=STORE.keys;STORE.keys=function(){if(!n++)SLOW();return K.call(this)}},CC=MAN.counties,FF=MAN.files;MAN.counties=[C,{...C2,base:'b2.pmtiles',overlays:'o2.pmtiles',own:undefined}];MAN.files={...FF,'b2.pmtiles':FF['b1.pmtiles'],'o2.pmtiles':FF['o1.pmtiles']};
  const older=()=>{reset();rec('b2.pmtiles',SHA);rec('o2.pmtiles',SHA);SLOWALL=true},kept=()=>STORE.has('b2.pmtiles')&&STORE.has('o2.pmtiles');
@@ -29991,6 +29992,214 @@ console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
 
 
 timed(check_cz3)
+
+
+def check_mw2():
+    """MW2: every piece read of a map file has its own address, and the vendored library still sees one file: a small real archive read through streamed()
+    against a fake server, whole, then after the file changed under it."""
+    m = re.search(r"^const MOVED=.*?^function streamed\(url,ours\)\{.*?go\(\)\};return pm\}$", mp_src, re.S | re.M)
+    check(bool(m) and mp_src.count("new pmtiles.PMTiles(DATA") == 0 and mp_src.count("new pmtiles.PMTiles(LYR") == 0
+          and all(s in mp_src for s in ("streamed(DATA+f+'?v='", "streamed(LYR+f)", "streamed(LYR+DEM.file)")),
+          "MW2: the map, photo and height files are all opened through streamed()")
+    if not (node and m):
+        return
+    lt = re.search(r"^const LOST=new Map.*?^// The lost tiles the map is showing now", mp_src, re.S | re.M)
+    mf = re.search(r"^async function manifest\(db\)\{.*?^\}$", mp_src, re.S | re.M)
+    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\n" + lt.group(0) + "\nlet SIZE=20000,wiTile;const MAN={low:{max:9}},lowOf=x=>x.low,ovMark=()=>{},lostDraw=()=>{},lostDue=()=>{},landHeal=()=>{};\n" + re.search(r"^const inShell=.*$", mp_src, re.M).group(0) + "\n" + "".join(re.search(rf"^const {k}=[^\n]*\n", mp_src, re.M).group(0) for k in ("limit", "within")) + "let DBSLOW=false;const DATA='/d/',slowDb=()=>false,OPEN={man:6e4,kept:15e3},WAIT={open:8e3},savedSet=()=>new Set();\n" + (mf.group(0) if mf else "") + r"""
+const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
+  L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
+  b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
+globalThis.location={protocol:'https:'};let PIECED=false;
+let BODY=arc([1,2,3]),TAG='"a"',REQ=[],SIG=null;
+globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=/bytes=(\d+)-(\d+)/.exec(h).slice(1).map(Number);REQ.push([u,h,o.cache||'']);
+  const p=BODY.slice(a,b+1);return new Response(p,{status:206,headers:{Etag:TAG,'Content-Length':String(p.length)}})};
+(async()=>{const o={},U='https://x.test/map/data/ov-1.pmtiles?v=abc',get=async(p,s)=>{const r=await p.getZxy(0,0,0,s);return r?[...new Uint8Array(r.data)].join():null};
+  // A map file (the page's own read) and a photo or height file (the library's): the same promises. An answer from a changed file is asked for once more by the page's read.
+  for(const [w,ours] of [['map: ',true],['photo: ',undefined]]){const pm=streamed(U,ours);BODY=arc([1,2,3]);TAG='"a"';REQ=[];
+  o[w+'a tile is read']=await get(pm)==='1,2,3';
+  o[w+'one address per piece, the same as its range']=REQ.length===2&&new Set(REQ.map(r=>r[0])).size===2&&REQ.every(([u,h])=>{const [a,b]=/bytes=(\d+)-(\d+)/.exec(h).slice(1).map(Number);return u===U+'&r='+a+'-'+(b-a+1)});
+  o[w+'one file to the library']=pm.source.getKey()===U;
+  REQ=[];BODY=arc([7,8,9,10]);TAG='"b"';o[w+'a changed file: read again, never old and new mixed']=await get(pm)==='7,8,9,10';
+  o[w+'a changed file: read past the browser cache']=REQ.length>=(ours?4:3)&&REQ.slice(ours?2:1).every(r=>r[2]==='reload');
+  const ac=new AbortController();SIG=null;await pm.source.getBytes(0,4,ac.signal);o[w+'an abort reaches the request']=SIG===ac.signal}
+  REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
+  location.protocol='capacitor:';REQ=[];const ap=streamed(U,true);location.protocol='https:';{const s=new AbortController().signal;await get(ap,s);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);o['the iPhone app: what comes in is noted too']=MOVED.get(s)>0}
+  // A slow line that moves is waited for (quiet, lost.js): a map piece is read by rangeRead at its own address; a photo by the library, so it never counts as the map moving.
+  {const s=new AbortController().signal;REQ=[];MOVEH=0;await get(streamed(U,true),s);o['a map piece: its own address, one request each, and what comes in is noted']=REQ.length===2&&REQ.every(q=>/&r=\d+-\d+$/.test(q[0]))&&MOVED.get(s)>0&&MOVEH>0;MOVEH=0;await get(streamed('/ph0.pmtiles'));o['a photo is not the map moving']=MOVEH===0}
+  // A first visit: the page's own store has no manifest yet, asked before this open writes one. No storage, or one that fails or is late, is not.
+  {const f0=globalThis.fetch,KEPT=new Set();let mode='';globalThis.fetch=async()=>new Response('{"counties":[]}');
+   globalThis.tx=(db,m,f)=>mode==='fails'?(m==='readonly'?Promise.reject(new Error('late')):Promise.resolve()):mode==='late'?new Promise(()=>{}):mode==='slow'?new Promise(r=>{if(m==='readonly')setTimeout(()=>r(0),90)}):mode==='full'&&m==='readwrite'?Promise.reject(new Error('full')):Promise.resolve(f({count:k=>KEPT.has(k)?1:0,put:r=>KEPT.add(r.file)}));
+   const open=async(db,how)=>{mode=how||'';await Promise.race([manifest(db),new Promise(r=>setTimeout(r,200))]);return FIRST};
+   o['first visit: storage fails, is full, answers late or is not there: no']=!await open({},'fails')&&!await open({},'full')&&!await open({},'late')&&!await open(null);
+   {WAIT.open=30;const at=await open({},'slow');await new Promise(r=>setTimeout(r,120));o['first visit: an answer after the page stopped waiting for the store (8 s) changes nothing']=!at&&!FIRST;WAIT.open=8e3}
+   o['first visit: yes with nothing kept, no on the next open']=await open({})===true&&await open({})===false;globalThis.fetch=f0}
+  // The order of the first screen, through the page's own lostTile: every request waits for OPEN; OUT = what was asked, by source and place.
+  const T=ms=>new Promise(r=>setTimeout(r,ms)),ST=Object.fromEntries(['base','ov','own'].map(k=>[k,streamed('/'+k+'.pmtiles',true)])),f0=globalThis.fetch;let WAITS=new Map(),OUT=[];
+  globalThis.fetch=(u,q)=>new Promise((ok,no)=>{const k=/^\/(\w+)\.pmtiles\?r=(\d+)-/.exec(u).slice(1).join('');OUT.push(k);q.signal&&q.signal.addEventListener('abort',()=>no(new Error('gone')));WAITS.set(k,()=>ok(f0(u,q)))});
+  wiTile=(p,ac)=>{const [,k,x]=/^wi:\/\/(\w+)\/\d+\/(\d+)/.exec(p.url);return ST[k].source.getBytes(+x,SIZE,ac.signal).then(()=>({data:1}))};
+  const ask=(k,x,z=14)=>{const ac=new AbortController();lostTile({url:`wi://${k}/${z}/${x}/0?g=1`},ac).catch(()=>{});return ac},open=async(...k)=>{for(const x of k)WAITS.get(x)();await T(5)},out=()=>OUT.splice(0).join(),
+    fresh=()=>{FIRST=true;ORDER=null;OUT=[];WAITS=new Map();SIZE=20000;BODY=new Uint8Array(3e4)};
+  fresh();for(const k of ['base','ov','own'])for(const x of [1,2,3])ask(k,x);await T(5);o['order: the middle tile of each source goes, the others wait']=out()==='base1,ov1,own1';
+  ST.base.source.getBytes(9,16384);ST.ov.source.getBytes(9,20000);streamed('/ph.pmtiles').source.getBytes(9,20000,new AbortController().signal);o['order: a header, a file’s lists and a photo never wait']=out()==='base9,ov9,ph9';
+  await open('base1','ov1');o['order: the lines of the middle tile are still on their way: nothing else goes']=out()==='';
+  await open('own1');o['order: then the rest of the base map, alone']=out()==='base2,base3';
+  await open('base2');o['order: the last base tile is waited for']=out()==='';await open('base3');o['order: then the rest of the land and lines']=out()==='ov2,ov3,own2,own3';
+  ask('ov',5);ask('base',6);await T(5);o['order: over for good after the first screen']=out()==='ov5,base6'&&!FIRST;
+  fresh();FIRST=false;for(const x of [1,2]){ask('base',x);ask('ov',x)}await T(5);o['order: none on a later visit']=out()==='base1,ov1,base2,ov2';
+  fresh();ask('base',1,9);ask('ov',1,9);ask('ov',2,9);await T(5);const lz=out();ask('ov',3);ask('ov',4);await T(5);o['order: the statewide low zooms go at once and use no turn']=lz==='base1,ov1,ov2'&&out()==='ov3';
+  fresh();const gone=ask('base',1);ask('ov',1);ask('base',2);await T(5);out();gone.abort();await open('ov1');o['order: a middle tile the map dropped holds nothing back']=out()==='base2';
+  fresh();SIZE=9000;ask('base',1);ask('base',2);ask('ov',1);ask('ov',2);await T(5);o['order: small pieces go at once']=out()==='base1,base2,ov1,ov2';
+  fresh();ask('base',1);ask('base',2);ask('ov',1);ask('ov',2);await T(20);const early=out();await T(ORDER_MS+80);o['order: a middle tile that hangs holds the rest back only so long']=early==='base1,ov1'&&out()==='base2,ov2'&&!FIRST;
+  console.log(JSON.stringify(o));process.exit(0)})();"""
+    js = js.replace("ORDER_MS=4000", "ORDER_MS=250")
+    check("ORDER_MS=250" in js, "MW2: the order's limit is gone")
+    cases = [js] + [js.replace(a, b) for a, b in MW2_MUTANTS.values()]
+    check(all(js.count(a) == 1 for a, _ in MW2_MUTANTS.values()), "MW2: a mutant's text is gone from streamed()")
+    red = []
+    for rc, so, se in node_many(node, cases):
+        got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
+        red.append([k for k, v in got.items() if not v] if len(got) >= 32 or rc else ["fewer than 32 cases"])
+    check(not red[0], f"MW2: {red[0]}")
+    check(all(red[1:]), f"MW2: a broken streamed() passes: {[k for k, r in zip(MW2_MUTANTS, red[1:]) if not r]}")
+
+
+MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
+               "a changed file isn't remembered": ("if(p.mustReload)s.mustReload=true;", ""),
+               "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
+               "the file's tag isn't compared": ("rangeRead(p,own,at,n,sig,tag)", "rangeRead(p,own,at,n,sig)"),
+               "a photo file's tag isn't compared": (":own(at,n,sig,tag))", ":own(at,n,sig))"),
+               "full storage makes every visit the first": (".catch(()=>{FIRST=false;done=true})", ".catch(()=>{done=true})"),
+               "a late answer makes it a first visit": ("FIRST=!done&&n===0", "FIRST=n===0"),
+               "storage that fails is a first visit": ("n===0},()=>{}", "n===0},()=>{FIRST=true}"),
+               "the iPhone app gets an address per piece": ("app=inShell()", "app=false"),
+               "no order": ("const w=n>16384&&sig&&TURN.get(sig);", "const w=0;"),
+               "an order on every visit": ("if(!FIRST)return ()=>{};", ""),
+               "small pieces wait": ("n>16384&&sig&&TURN", "sig&&TURN"),
+               "the middle tile gets no turn of its own": ("!o.seen.has(k)?o.mid:k==='base'", "k==='base'"),
+               "the rest of the base map waits for the land": ("g?o.mid.p:Promise.all", "g?Promise.all([o.mid.p,new Promise(()=>{})]):Promise.all"),
+               "the rest of the land doesn't wait for the base map": ("Promise.all([o.mid.p,o.base.p])", "o.mid.p"),
+               "a dropped middle tile holds the rest back": ("await wiTile(p,ac).finally(done);", "await wiTile(p,ac);done();"),
+               "a middle tile that hangs holds the rest back": ("setTimeout(orderEnd,ORDER_MS)", ""),
+               "the low zooms use up the order": ("lo&&q.z<=lo.max?()=>{}:turn(q.k,ac.signal)", "turn(q.k,ac.signal)"),
+               "the order never ends": ("function orderEnd(){FIRST=false;", "function orderEnd(){"),
+               "the abort isn't passed on": ("rangeRead(p,own,at,n,sig,tag)", "rangeRead(p,own,at,n,undefined,tag)"),
+               "a photo's abort isn't passed on": (":own(at,n,sig,tag))", ":own(at,n,undefined,tag))"),
+               "a map piece is read by the library": ("ours?rangeRead(p,own,at,n,sig,tag):", ""),
+               "a photo counts as the map moving": ("app=inShell();", "app=inShell();ours=true;"),
+               "the iPhone app's reads aren't noted": ("s.getBytes=(...a)=>rangeRead(s,own,...a);return pm}", "return pm}")}
+
+
+timed(check_mw2)
+
+
+SPD2_MUTANTS = {
+    "the map waits for the check, as before": ("  RANGE=!!MAN.fresh;", "  RANGE=!!MAN.fresh&&await within(probeRange(),300).catch(()=>false);"),
+    "the check reads a file the view doesn't need": ("  return [v&&v[2]<(l?l.max+1:0)?lo:f,lo,", "  return [on[0].overlays,lo,"),
+    "a saved county's file is asked for": ("c&&!PACKS.has(c.overlays)?c.overlays:''", "c?c.overlays:''"),
+    "a lost signal counts as no parts": ("if(await askPlain()&&!over())", "if(!over())"),
+    "one bad file counts as no parts": ("if(await askPiece(pieceFile(v,f))||over())return;return noPieces()", "return noPieces()"),
+    "the check is made once": ("for(let i=0;!over();i++){", "for(let i=0;!over()&&i<1;i++){"),
+    "the fallback never comes": ("return;return noPieces()", "return"),
+    "parts that came don't end the check": ("if(r.status===206)PIECED=true;", ""),
+    "a whole file counts as a part": ("if(r.status===206)PIECED=true;", "PIECED=true;"),
+    "a hanging read is never given up": ("return within(p,PIECE.ms)", "return within(p,6e6)"),
+    "the check runs without a signal": ("if(onLine()&&!document.hidden){", "if(!document.hidden){"),
+    "the check runs in the background": ("if(onLine()&&!document.hidden){", "if(onLine()){"),
+    "an older check goes on": ("over=()=>PIECED||g!==PIECEG", "over=()=>PIECED"),
+    "a failed read is kept": ("p.catch(e=>reopen(f,pm,e));return within(p,", "p.catch(()=>{});return within(p,"),
+    "the tiles aren't asked for again": ("LOST.clear();lostDraw();retile();", "LOST.clear();lostDraw();"),
+    "saved counties are not enough": ("  if(names.length){const t=", "  if(false){const t="),
+    "a slow phone's county is downloaded again": ("  if(SLOWALL||SLOWC.size){say(slowMsg(on", "  if(false){say(slowMsg(on"),
+    "the first county instead of the one in view": ("on.find(c=>c.name===n)||on[0],true", "on[0],true"),
+    "a second download beside a Save": ("while(SAVING)await", "while(false)await"),
+    "a failed download offers no way on": ("$('retry').hidden=ok}}", "}}"),
+    "Try again makes a second map": ("if(NOPIECE&&map&&!PLAIN)return wholeCounty();", ""),
+    "Topo stays pressed on Map": ("if(st){if(!styleOn()){", "if(st){if(false){"),
+}
+
+
+def _spd2_js(src):
+    lib = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8")
+    pcs = src[src.index("const PIECE={"):src.index("// ---- the end of the check ----")] if "const PIECE={" in src else "const PIECE={};let NOPIECE=false,PIECEG=0,PIECED=false;\n"
+    st = src[src.index("async function start(){"):]
+    seg = st[st.index("  RANGE="):st.index("  catch(err){say('This device can")]
+    return ("0;\n" + lib + "\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + r"""
+globalThis.window=globalThis;// One archive for every file: the same small tile at every place, zoom 0 to 15 (one directory entry with a long run).
+const ARCH=(()=>{const D=[1,0,128,128,128,128,8,2,1],b=new Uint8Array(127+D.length+2),d=new DataView(b.buffer);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
+  [[8,127],[16,D.length],[24,127+D.length],[32,0],[40,127+D.length],[48,0],[56,127+D.length],[64,2],[72,1],[80,1],[88,1]].forEach(([o,v])=>d.setBigUint64(o,BigInt(v),true));b.set([1,1,1,1,0,15],96);b.set(D,127);b.set([26,0],127+D.length);return b})();const sleep=ms=>new Promise(f=>setTimeout(f,ms));
+const PZ=12,DATA='https://x.test/map/data/',EL={},$=k=>EL[k]||(EL[k]={textContent:'',hidden:true}),say=t=>{$('mstat').textContent=t},MST=$('mstat');console.warn=console.error=()=>{};
+let map=null,PLAIN=false,SAVING=false,DEMSAID='',DEMSB='',DEMNK='',DEMLATE=false,DEMGEN=0,APEND=0,RANGEBACK=false,ONL=true,PLAINS=0,MAPS=0,VGPS=false,HASHV=null,TOPO='map',STY=0,VIEW=null,SAVES=[],SAVEOK=true,SAVET=0,C0=null;const document={hidden:false},onLine=()=>ONL;
+const location={protocol:'https:',hash:'',pathname:'/map/',search:''},LSV=new Map();globalThis.localStorage={getItem:k=>k==='wiMapView'&&VIEW?JSON.stringify(VIEW):LSV.has(k)?LSV.get(k):null,setItem:(k,v)=>LSV.set(k,String(v))};
+const CSEEN=new Set(),MAPZ={},landRedraw=()=>{},drawSave=()=>{},drawStyles=()=>{},topoMark=()=>{},demNote=(t,k)=>{say(t);DEMSAID=t;DEMNK=k},pickNote=()=>'',DEM_FAIL={norange:'Topo didn’t load.'},styleOn=()=>TOPO==='topo'&&RANGE,demRestyle=()=>{STY++},style=()=>({}),plainMap=()=>{PLAINS++},demFetch=()=>{throw 0};
+const LOST=new Map(),lostDraw=()=>{},lostTile=(p,ac)=>wiTile(p,ac);
+// The site: every request in order. MODE for parts: ok, whole (200, the whole file), refuse (rejected, as the iPhone app would see it), hang; GAP: nothing at all gets through; BAD: files with a 403.
+let REQ=[],MODE='ok',GAP=false,HOLD=0;const BAD=new Set(),n=f=>REQ.filter(x=>x===f).length;
+globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await (HOLD.then?HOLD:sleep(HOLD));
+  if(GAP)throw new TypeError('Failed to fetch');if(!m)return new Response('{}',{status:200});if(BAD.has(f))return new Response('',{status:403});
+  if(MODE==='refuse')throw new TypeError('Load failed');if(MODE==='hang'&&!OKF.has(f))return new Promise(()=>{});
+  if(MODE==='whole')return new Response(ARCH,{status:200,headers:{'content-length':'9000000'}});const B=ARCH.slice(+m[1],+m[2]+1);return new Response(MODE==='drip'?new ReadableStream({async pull(c){await sleep(400);c.enqueue(B);c.close()}}):B,{status:206})};const OKF=new Set();
+""" + src[src.index("let MAN=null,DB=null"):src.index("function retile(")] + "\n" + r"""
+const J={fips:'053',name:'Jackson',base:'bJ',overlays:'oJ',bbox:[-91.2,44.04,-90.27,44.62]},D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},K={fips:'079',name:'Milwaukee',base:'bK',overlays:'oK',bbox:[-88.1,42.8,-87.8,43.2]};
+const countyAt=(la,lo)=>([J,D,K].find(c=>lo>c.bbox[0]&&lo<c.bbox[2]&&la>c.bbox[1]&&la<c.bbox[3])||{}).name||'';
+let TILES=[];const ask=()=>{const c=map.getCenter(),z=Math.floor(map.z),N=2**z,x=Math.floor((c.lng+180)/360*N),s=Math.sin(c.lat*Math.PI/180),y=Math.floor((.5-Math.log((1+s)/(1-s))/(4*Math.PI))*N);for(const k of ['base','ov'])TILES.push(map.f({url:`wi://${k}/${z}/${x}/${y}?g=${GEN}`},new AbortController()).then(r=>[k,GEN,r.data.length],()=>[k,GEN,'err']))};
+let PROTO=null;const maplibregl={addProtocol:(k,f)=>{PROTO=f},Map:class{constructor(o){MAPS++;this.f=PROTO;this.c=o.center||[-90.7,44.3];this.z=o.zoom||11.05;map=this;ask()}getCenter(){return {lng:this.c[0],lat:this.c[1]}}getZoom(){return this.z}getSource(){return null}}};
+const retile=()=>{GEN++;ask()};
+async function saveCounty(c,auto){SAVES.push(c.name+auto);say('Downloading the '+c.name+' County map: 0%');if(SAVET)await sleep(SAVET);if(SAVEOK){PACKS.set(c.base,pack());PACKS.set(c.overlays,pack());say(c.name+' saved.');retile()}else say('Couldn’t download the '+c.name+' County map.');return SAVEOK}
+const pack=()=>new pmtiles.PMTiles(new pmtiles.FileSource({name:'p',slice:(a,b)=>({arrayBuffer:async()=>ARCH.slice(a,b).buffer})}));
+""" + pcs + "\nasync function opening(have,late,part){const w=-93,s=42,e=-86,n=47;let map;\n" + seg.replace("const location", "") + "  catch(e){throw e}}\n"
+            "async function start(){" + re.search(r"async function start\(\)\{(.*?)plainEnd\(\);", src).group(1) + "await opening(MAN.counties,[],[])}\n" + r"""
+const O={},T=(k,v)=>{O[k]=!!v},history={replaceState(){}};
+const reset=(v,o={})=>{++PIECEG;PIECED=false;NOPIECE=false;MAN={fresh:true,low:{base:'lowB',overlays:'lowO',max:9},files:Object.fromEntries(['bJ','oJ','bD','oD','bK','oK','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[J,D,K],...o};RANGE=false;GEN=0;PACKS.clear();REMOTE.clear();SLOWC.clear();SLOWALL=false;LOWBAD=0;REQ=[];MODE='ok';GAP=false;HOLD=0;BAD.clear();OKF.clear();ONL=true;document.hidden=false;
+  VIEW=v;map=null;MAPS=0;PLAINS=0;SAVES=[];SAVEOK=true;SAVET=0;SAVING=false;TOPO='map';STY=0;DEMSAID=DEMSB=DEMNK='';OFFLEAD='';OFFCN=null;TILES=[];for(const k in EL)Object.assign(EL[k],{textContent:'',hidden:true});PIECE.ms=60;PIECE.gap=[25]};
+const MKE=[-87.95,43.05,12.4],DANE=[-89.4,43.07,12.4],go=()=>start(),idle=ms=>sleep(ms||140);
+(async()=>{
+  reset(MKE);{let open;HOLD=new Promise(f=>open=f);const p=go();for(let i=0;i<60&&!(n('bK')&&n('oK'));i++)await sleep(5);T('the first tiles are asked for while the check is still unanswered',MAPS===1&&n('bK')===1);T('the check reads the start of a file the view needs, once',n('oK')===1&&n('oJ')===0);HOLD=0;open();await p;await idle(200);T('parts work: streaming, nothing downloaded, nothing said',RANGE===true&&!SAVES.length&&MST.textContent===''&&!NOPIECE&&n('manifest.json')===0);T('parts work: no read beyond the tiles’ own (a start and a tile per file)',REQ.length===4)}
+  reset([-89,44.5,8]);await go();await idle();T('zoomed out: the statewide file',n('oJ')===0&&n('lowO')===2&&RANGE===true);
+  reset(null);await go();await idle();T('no view kept: the first county, where the map opens',n('oJ')===2&&n('oK')===0&&REQ.length===4);
+  for(const [m,w,pr] of [['whole','a server that sends whole files','https:'],['refuse','reads refused in the iPhone app','capacitor:'],['hang','reads that never answer','https:']]){reset(DANE);location.protocol=pr;MODE=m;await go();T(w+': the map is made at once',MAPS===1);await idle(320);location.protocol='https:';
+    T(w+': caught, the county in view downloaded whole, once',RANGE===false&&NOPIECE&&SAVES.join()==='Danetrue'&&MST.textContent==='Dane saved.'&&$('retry').hidden===true&&MAPS===1);const l=await Promise.race([Promise.all(TILES.slice(-2)),sleep(100).then(()=>[])]);T(w+': its tiles are drawn from the download',l.length===2&&l.every(x=>x[2]>0))}
+  reset(DANE);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();await idle(200);T('no parts, a county saved: it is used and said, the one in view named, nothing downloaded',!SAVES.length&&RANGE===false&&/Dane County isn’t downloaded/.test(MST.textContent)&&OFFLEAD===MST.textContent&&GEN>0);
+  reset([-90.7,44.3,12.4]);PACKS.set('bJ',pack());PACKS.set('oJ',pack());MODE='whole';await go();T('a saved county in view: its land file isn’t asked for',n('oJ')===0&&n('lowO')>=1);await idle(200);T('... and its saved line is there',/^Showing your saved Jackson/.test(MST.textContent)&&!SAVES.length);
+  reset(DANE);GAP=true;await go();await idle(200);T('a lost signal is not a server without parts: streaming goes on, nothing downloaded',RANGE===true&&!NOPIECE&&!SAVES.length&&n('manifest.json')>=1);{const c=n('manifest.json'),q=n('oD');GAP=false;await idle(120);T('the signal back: the file is asked again, not answered from the failure kept for it',n('oD')>q);const d=REQ.length;await idle(120);T('the signal back: a part comes, and the check ends',RANGE===true&&PIECED&&REQ.length===d&&n('manifest.json')<=c+1)}
+  reset(DANE);GAP=true;await go();await idle(120);GAP=false;MODE='refuse';await idle(250);T('the signal back, but no parts: caught then',NOPIECE&&SAVES.join()==='Danetrue');
+  reset(DANE);BAD.add('oD').add('bD');await go();await idle(200);T('a county whose files are all bad: another file is asked before parts are given up',RANGE===true&&!SAVES.length&&!NOPIECE);
+  reset(DANE);BAD.add('oD');await go();await idle(200);T('one bad file: every other county still streams',RANGE===true&&!SAVES.length&&!NOPIECE);{BAD.clear();TILES=[];ask();T('one bad file: read again later, not kept as failed',(await Promise.all(TILES))[1][2]>0)}
+  reset(DANE);MODE='hang';OKF.add('bD');await go();await idle(260);T('a slow line, but a tile came: not a server without parts',RANGE===true&&!SAVES.length);
+  reset([-89,44.5,8]);MODE='hang';OKF.add('lowB');await go();await idle(260);T('... nor when it came from the statewide file',RANGE===true&&!SAVES.length);
+  reset(DANE);MODE='drip';await go();await idle(300);T('a line so slow that no part is in yet, but one is coming: not a server without parts',RANGE===true&&!NOPIECE&&!SAVES.length&&n('manifest.json')===0);await sleep(700);T('... and the map comes',(await Promise.all(TILES)).every(x=>x[2]>0));
+  reset(DANE,{fresh:false});await go();await idle();T('opened offline, nothing saved: nothing asked, said, Try again and the plain map',!REQ.length&&/^You’re offline/.test(MST.textContent)&&PLAINS===1&&MAPS===0&&$('retry').hidden===false);
+  reset([-90.7,44.3,12.4],{fresh:false});PACKS.set('bJ',pack());PACKS.set('oJ',pack());await go();await idle();T('opened offline with a saved county: nothing asked, its line',!REQ.length&&RANGE===false&&/^Offline: showing your saved Jackson/.test(MST.textContent)&&MAPS===1);
+  reset(DANE);ONL=false;MODE='whole';await go();await idle(120);T('no signal: the check waits',n('manifest.json')===0&&!SAVES.length&&!NOPIECE);
+  reset(DANE);document.hidden=true;MODE='whole';await go();await idle(120);T('in the background: the check waits',n('manifest.json')===0&&!SAVES.length);document.hidden=false;await idle(200);T('... and is made when the page is back',SAVES.length===1);
+  for(const all of [false,true]){reset(DANE);if(all)SLOWALL=true;else SLOWC.add('025');MODE='whole';await go();await idle(200);T('a phone too slow to hand over what is saved'+(all?' or to list it':'')+': said, not downloaded',!SAVES.length&&NOPIECE&&/couldn’t be opened/.test(MST.textContent))}
+  reset(DANE);MODE='whole';SAVEOK=false;await go();await idle(200);T('the download fails: said, with Try again',/^Couldn’t download/.test(MST.textContent)&&$('retry').hidden===false&&!SAVING);SAVEOK=true;await start();T('Try again: the download again, on the same map',SAVES.length===2&&MAPS===1&&$('retry').hidden===true&&MST.textContent==='Dane saved.');
+  reset(DANE);MODE='whole';SAVING=true;await go();await idle(250);T('a Save is running: no second download beside it',NOPIECE&&!SAVES.length);SAVING=false;PACKS.set('bD',pack());PACKS.set('oD',pack());await idle(400);T('... and what it saved is used',!SAVES.length&&/^Showing your saved Dane/.test(MST.textContent));
+  reset(DANE);MODE='whole';HOLD=30;await go();++PIECEG;await idle(250);T('a check from an earlier opening changes nothing',RANGE===true&&!SAVES.length);
+  reset(DANE);MODE='whole';TOPO='topo';await go();SAVET=30;await idle(250);T('Topo was on: back to Map, its note kept for after the download',STY===1&&DEMSAID==='Topo didn’t load.'&&DEMLATE===true);
+  console.log(JSON.stringify(O));process.exit(0)})();""")
+
+
+def check_spd2():
+    """SPD2: the map is made without waiting for the range check; the check still catches a connection that gives no parts of files. The real start() lines from RANGE to the map,
+    pieces.js, the real wiTile and the vendored pmtiles run in Node against a fake site."""
+    st = mp_src[mp_src.index("async function start(){"):]
+    seg = st[st.index("  RANGE=!!MAN.fresh;"):st.index("new maplibregl.Map(")]
+    check("await" not in seg and seg.index("pieceCheck(view)") > seg.index("if(!RANGE&&!PACKS.size)"), "SPD2: start() waits for something between the saved counties and the map")
+    pcs = mp_src[mp_src.index("const PIECE={"):mp_src.index("// ---- the end of the check ----")]
+    check(not re.search(r"countEv|goatcounter|localStorage|show\(|landAt\(", pcs), "SPD2: the check counts, stores and shows no spot")
+    if not node:
+        check(False, "SPD2: Node is needed")
+        return
+    check(all(mp_src.count(a) == 1 for a, _ in SPD2_MUTANTS.values()), f"SPD2: a mutant's text is gone: {[k for k, (a, _) in SPD2_MUTANTS.items() if mp_src.count(a) != 1]}")
+    red = []
+    for rc, so, se in node_many(node, [_spd2_js(mp_src)] + [_spd2_js(mp_src.replace(a, b)) for a, b in SPD2_MUTANTS.values()]):
+        got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
+        red.append([k for k, v in got.items() if not v] if len(got) >= 39 or rc else [f"{len(got)} cases, fewer than 39"])
+    check(not red[0], f"SPD2: {red[0]}")
+    check(all(r and r[0] != "ran" for r in red[1:]), f"SPD2: a broken copy passes or doesn't run: {[(k, r[:2]) for k, r in zip(SPD2_MUTANTS, red[1:]) if not r or r[0] == 'ran']}")
+
+
+timed(check_spd2)
 
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""
@@ -31394,7 +31603,7 @@ timed(check_pl4g_mutants2)
 # status line's offNote run in Node on the PL4 harness's fake map. Each mutant (OFF1_MUTANTS) must fail a case through
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
-    "gate off": ("  const gap=landGap(lat,lng,cn)||", "  const gap="),
+    "gate off": (",gap=landGap(lat,lng,cn)||", ",gap="),
     "a county with no land data reads as a real answer": ("==='none'){highlight({});return outsideHtml(cn)}", "==='none'&&false){}"),
     "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(false){const ok=ovLoaded();"),
     "zoom 12 answers from a tile without its small lots (MW1)": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(map.getZoom()<12){const ok=ovLoaded();"),
@@ -31467,13 +31676,27 @@ OFF1_MUTANTS = {
     "a late neighbour tile holds up the first run": ("need():landIn()||soon&&soon())g()},", "need():landIn())g()},"),
     "a late neighbour tile holds up the answer after the lookup": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(ovLoaded())await end();"),
     "the answer after the lookup never waits": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(true)await end();"),
-    "a neighbour tile's parcel starts the lookup": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(f=>f.layer.id==='hit-parcel')"),
-    "a spot with no parcel isn't waited for": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(own)"),
-    "a shape that doesn't say its tile starts the lookup": ("!map.isMoving()&&!landWait(lat,lng)&&landHits", "!map.isMoving()&&landHits"),
+    "a neighbour tile's parcel starts the lookup": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(f=>f.layer.id==='hit-parcel')"),
+    "a spot with no parcel isn't waited for": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(own)"),
+    "a shape that doesn't say its tile starts the lookup": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(map.isMoving())return false;"),
     "a finer tile from before a zoom out counts as its own": ("own=f=>f._z===landZ()&&landHere(", "own=f=>landHere("),
-    "a lookup while the map moves": ("return !map.isMoving()&&!landWait(lat,lng)", "return !landWait(lat,lng)"),
-    "the late same-owner source isn't waited for": ("&&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}", "}"),
-    "a coarser same-owner shape counts as its own": ("{layers:['hit-own']}).some(own))}", "{layers:['hit-own']}).length>0)}"),
+    "a lookup while the map moves": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(landWait(lat,lng))return false;"),
+    "a bare spot waits for every land tile": ("{try{if(bareIn(lat,lng))return true;const own=", "{try{const own="),
+    "a bare spot's tile is said to be loading": ("const tin=ovLoaded()||!parcel&&bareIn(lat,lng),", "const tin=ovLoaded(),"),
+    "a bare spot's parcel line is said to be loading": ("else own=tin?", "else own=ovLoaded()?"),
+    "a bare spot is judged past the county-line rule": ("&&!landGap(lat,lng,cn)&&!landEdge(", "&&!landEdge("),
+    "a bare spot is judged by a neighbour tile's lot": ("some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf(", "some(f=>f._z===landZ()&&fipsOf("),
+    "a bare spot is judged by another county's lot": ("&&fipsOf((f.properties||{}).pid)===c.fips)}", ")}"),
+    "a bare spot is judged by a finer tile's lot": ("some(f=>f._z===landZ()&&landHere(", "some(f=>landHere("),
+    "a bare spot with no lot in sight is judged": ("{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}", "{layers:['hit-parcel']}).every(()=>true)}"),
+    "a bare spot off the screen is judged": ("p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!map.isMoving()&&map.getZoom()>=LOTZ", "!map.isMoving()&&map.getZoom()>=LOTZ"),
+    "a bare spot at its tile's edge is judged": ("&&!landEdge(lat,lng,p,nearPx(lat))\n", "\n"),
+    "a bare spot is judged while the map moves": ("b.clientHeight&&!map.isMoving()&&map.getZoom()>=LOTZ", "b.clientHeight&&map.getZoom()>=LOTZ"),
+    "a bare spot is judged where lots are left out": ("&&map.getZoom()>=LOTZ&&landHits(", "&&landHits("),
+    "a coarser tile's deer unit counts as the spot's own": ("==='hit-dmu'&&!landFar(f))", "==='hit-dmu')"),
+    "a spot with public land on it counts as bare": ("landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))", "!landHits(lat,lng).some(f=>f.layer.id==='hit-parcel')"),
+    "a lot waits for the property lines' tile": ("return l.length>0&&!landGap(", "return l.length>0&&ownLoaded()&&!landGap("),
+    "a lot at the line of a county that failed is answered early": ("return l.length>0&&!landGap(lat,lng,countyAt(lat,lng))}", "return l.length>0}"),
     "every frame looks the owner up again": ("g=()=>{if(!d){d=true;map.off('render',c);f()}}", "g=()=>{f()}"),
     # LY6f: the parcel to draw is looked up when it isn't the one that was, once a tap, and only for the hunter's own tap.
     "the drawn parcel is never looked up": ("if(!unasked()){draw();return}", "if(true){draw();return}"),
@@ -31539,8 +31762,8 @@ OFF1_MUTANTS = {
     "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
     "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).size);"),
     "another county's read counts": ("return has(OVOK,c.fips)?'ok'", "return [...OVOK.keys()].some(f=>has(OVOK,f))?'ok'"),
-    "no parcel said while the source loads": ("else own=ovLoaded()?`<h3>Owner</h3>", "else own=true?`<h3>Owner</h3>"),
-    "no public land said while the source loads": ("if(!L.length&&!parcel&&!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}", ""),
+    "no parcel said while the source loads": ("else own=tin?`<h3>Owner</h3>", "else own=true?`<h3>Owner</h3>"),
+    "no public land said while the source loads": ("if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}", ""),
     # The county-line rule (landGap): each way of reading more open while a county at the line isn't in.
     "county line: no check": ("n===c.name)<=(cn?EDGE_KM:PAST_KM)){", "n===c.name)<0){"),
     "county line: 3 km": ("n===c.name)<=(cn?EDGE_KM:PAST_KM)){", "n===c.name)<=10*(cn?EDGE_KM:PAST_KM)){"),
@@ -31563,7 +31786,7 @@ OFF1_MUTANTS = {
     "county line: water past the outlines reads no land data": ("if(!z&&!cn){const g=landGap(lat,lng,cn);", "if(!z&&!cn){const g=null;"),
     "county line: past the outlines only 300 m": ("(cn?EDGE_KM:PAST_KM)", "EDGE_KM"),
     "county line: Try again leaves a county without a mark": ("return onLine()&&(st==='failed'||un)}", "return onLine()&&(st==='failed'||un&&!g[2])}"),
-    "an open-lands point speaks before the spot's own tile is on the map": ("(!parcel&&!ovLoaded()&&got.every(", "(false&&got.every("),
+    "an open-lands point speaks before the spot's own tile is on the map": ("(!parcel&&!tin&&got.every(", "(false&&got.every("),
     "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'The map opened", "’s land data isn’t saved on this device.`,'Treat it as private. The map opened"),
     "failed line gives a verdict": ("’s land data didn’t load here.`,'The map", "’s land data didn’t load here.`,'No public land here. The map"),
     "status keeps the saved claim": ("if(mine){const lead=un?offMsg(n,names,MAN.fresh,slowC(c))", "if(mine){const lead=false?offMsg(n,names,MAN.fresh,slowC(c))"),
@@ -31582,7 +31805,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 340
+OFF1_MIN_CASES = 380
 
 
 def _off1_js(src):
@@ -31935,11 +32158,28 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      HITS=[FARP(),OWNP()];MV=true;await REN();w.push(WAITS());MV=false;T(k+', its own parcel not in, or the map moving: no lookup, no answer',w.every(x=>x));
      await REN();T(k+', its own tile in, a neighbour’s late: answered on that frame, one lookup, its kind of tap kept',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&OWNF1===(mine||quiet)&&HL.parcel[2]==='123000000001');
      await REN();FIRE();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();SRC=true;await REN();T(k+', later frames and the late tile: still one lookup',LOOK===1&&said().includes('MFL land closed'))}
-    await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)],[OWNP(),own(7,13,1)]]){HITS=h;await REN();w.push(WAITS())}T('the same-owner shape’s own tile not in: no lookup yet',w.every(x=>x))}
-    HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
+    await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)]]){HITS=h;await REN();w.push(LOOK===1&&said().includes('MFL land closed')&&HL.parcel[2]==='123000000001'&&HL.own[2]!==7);await go();OL=false}T('the same-owner shape’s own tile not in (or only a coarser one): answered, one lookup, the tax parcel outlined',w.every(x=>x))}
+    // SPD3: that shape comes later: outlined then, with no other lookup and no other word.
+    HITS=[OWNP()];await REN();{const h=EL.innerHTML,a=LOOK===1&&HL.parcel[2]==='123000000001';HITS=[OWNP(),own(8,13)];OL=true;T1(LAND_FOL);await tick();await REN();T('... and the shape when its tile is in: no second lookup, the same words',a&&HL.own[2]===8&&HL.parcel[2]===null&&LOOK===1&&EL.innerHTML===h)}
+    // SPD3: at the line of a county whose tile failed (the tile is drawn without it) or is on its way, a lot is never answered early; off the line, or with that county read, it is.
+    for(const [k,v,km,w] of [['failed','fail',.2,true],['on its way','abort',.2,true],['read','none',.2,false],['failed, 500 m off','fail',.5,false]]){await go();P91.v=v;await read();EDGE=pick=>pick('Pepin')?km:Infinity;HITS=[OWNP()];await REN();
+     const a=WAITS()===w&&(w||LOOK===1&&said().includes('MFL land closed'));if(w){HITS=[OWNP(),at(hit('parcel',P(null,'091000000003')),13)];P91.v='none';await read();await REN()}
+     T('a lot at the line of a county, its tile '+k+': '+(w?'waits, and answers once it is read':'answered'),a&&LOOK===1&&(!w||said().includes('Private land')||said().includes('MFL land closed')))}
+    await go();HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
     await go();HITS=[at(hit('parcel',P('mfl-closed','123000000001')),14)];await REN();T('zoomed out, a finer tile kept until its own is in: no lookup yet',WAITS());
     await go();HITS=[OWNP(),hit('dnr',HQ)];await REN();T('a shape that doesn’t say its tile, the tile not read: no lookup yet',WAITS());
     await go();napiTap=async p=>{LOOK++;HITS=[FARP()]};HITS=[OWNP()];await REN();T('zoomed in during the lookup, land tiles late: not answered at once',LOOK===1&&said().includes('Looking up the owner')&&HL.parcel[2]===null);T1(LOAD_WAIT);await tick();T('... then still loading, never the coarser parcel',NOD(said(),LATE)&&HL.parcel[2]===null);
+    // SPD3: a bare spot (a street): answered with its own tile on the map, a neighbour's late.
+    napiTap=async p=>{LOOK++;PID=p};
+    {const LOT=(z=13,dx=0,pid='123000000007',far=40)=>at(hit('parcel',P(null,pid),[far,0]),z,dx),DMU=()=>at(hit('dmu',{unit:'TEST'}),13),bare=async(hs,o={})=>{await go();if(o.z)Z=o.z;if(o.part)P91.v=o.part;if(o.w)W=o.w;if(!o.unread)await read(Math.floor(Z));if(o.edge)EDGE=()=>.2;MV=!!o.mv;HITS=hs;await REN();const w=WAITS2();if(o.w)W=800;return w},WAITS2=()=>said().includes('Reading the land data');
+     for(const [k,hs,o] of [['its tile not read',[LOT()],{unread:1}],['only a neighbour tile’s lot in sight',[LOT(13,1)]],['only the coarser tile there',[LOT(12)]],['only a finer tile kept there',[LOT(14)]],['only another county’s lot in sight',[LOT(13,0,'091000000001')]],['no lot in sight',[]],['the lot far off',[LOT(13,0,'123000000007',2000)]],['at the line of a county whose part failed',[LOT(),DMU()],{edge:1,part:'fail'}],['at the line of a county whose part is on its way',[LOT(),DMU()],{edge:1,part:'abort'}],['the map moving',[LOT()],{mv:1}],['below the zoom that has every lot',[at(LOT(),12)],{z:12.4}],['public land there',[LOT(),at(hit('dnr',HQ),13)]],['off the screen, its lot on it',[LOT(13,0,'123000000007',-60)],{w:395}],['the coarser tile’s lot still drawn over it',[LOT(),FARP()]],['a deer unit from the coarser tile',[LOT(),at(hit('dmu',{unit:'TEST'}),12)]]])T('a bare spot, '+k+': no answer yet',await bare(hs,o));
+     const w=await bare([LOT(),DMU()]);T('a bare spot, its own tile in, a neighbour’s late: answered on that frame',!w&&said().includes('No public land here')&&said().includes('No parcel here in the Vernon')&&PID==='');
+     for(const [k,o] of [['at a county line with that county in',{edge:1}],['the tile drawn without a county that failed, its line far off',{part:'fail'}]]){const w=await bare([LOT(),DMU()],o),e=said(),h=EL.innerHTML;SRC=true;T1(LAND_FOL);await tick();await REN();T('a bare spot, '+k+': answered, and the same once every tile is in',!w&&e.includes('No public land here')&&EL.innerHTML===h);SRC=false}
+     P91.v='';await bare([LOT(),DMU()]);
+     const h=EL.innerHTML;SRC=true;T1(LAND_FOL);await tick();await REN();T('... and the same once every tile is in',EL.innerHTML===h);
+     // An open MFL point within 45 m counts at a spot with no parcel: with the tile's edge that near, the next tile is waited for.
+     {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],x0=pj([LNG0,LAT0]).x,side=d=>{map.project=c=>Math.abs(c[0]-E)<1e-9?{x:x0+d,y:pj(c).y}:pj(c)};side(5);const a=await bare([LOT(),DMU()]);side(20);const b=await bare([LOT(),DMU()]);map.project=pj;const b2=said().includes('No public land here');side(5);await bare([LOT(),DMU()]);const lw=said();HITS=[LOT(),DMU(),{...at(hit('mfl',{tax:'MFL',access:'O'}),13,1),geometry:{type:'Point',coordinates:[E+1e-6,LAT0]}}];SRC=true;T1(LAND_FOL);await tick();map.project=pj;T('a bare spot under 45 m from its tile’s edge waits for the next tile; farther in it is answered',a&&!b&&b2);T('... and an open MFL point in that tile: the wait never read “No public land here”',!lw.includes('No public land'))}
+     HITS=[LOT()];SRC=false;MV=true;T('a bare spot drawn while the map moves: still loading',NOD(txt(),LATE));MV=false}
     napiTap=LT;[map.on,map.off,map.loaded,map.getLayer,map.isSourceLoaded]=S0;delete map.isMoving;OWN='';OWNF.delete('123')}
    // LY6f: the parcel to draw after the wait isn't the one that was looked up (or none was): it is looked up then, once.
    {let ASK=[],HOLD=null;const FREE=()=>{const f=HOLD;HOLD=null;if(typeof f==='function')f()},PQ=(id,z=13,dx=0)=>at(hit('parcel',P(null,id)),z,dx),A='123000000004',B='123000000001',C='123000000005',WT='Looking up the owner',go=async(h,mine,quiet)=>{reset();highlight({});ASK=[];HOLD=null;NAPI.on=true;SRC=false;await read();HITS=h;landAt(LAT0,LNG0,mine,quiet);await tick()},
@@ -32181,7 +32421,7 @@ def _off1c_js(src):
     lost = src[src.index("const LOST=new Map()"):src.index("\n// ---- the end of what didn't load")]
     # The real code with its page around it: ONL, GEN and RANGE are read through functions, since they change.
     lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
-            + "\nreturn {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
+            + "\nfunction lowOf(){return null}function turn(){return ()=>{}}const MAN=null;return {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
     lim = "const HEALSRC=" + json.dumps("const " + re.search(r"\bNEAR_M=\d+", src).group(0) + ",\n" + re.search(r"\baround=\(lat,lng\)=>[^\n]*", src).group(0) + "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0)) + ";\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
     return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
@@ -32395,9 +32635,9 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
 
 def check_off1c():
     start = mp_src[mp_src.index("async function start(){"):]
-    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();" in start and mp_src.count("RANGE=") - mp_src.count("RANGE==") == 2
-          and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "RANGE=await probeRange();" in start,
-          "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() sets RANGE")
+    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();" in start and len(re.findall(r"\bRANGE=(?!=)", mp_src)) == 3
+          and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "  RANGE=!!MAN.fresh;" in start and "RANGE=false;NOPIECE=true;" in mp_src,
+          "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() turns RANGE on, and only noPieces (SPD2) off")
     check(mp_src.count("window.addEventListener('online',()=>reprobe(true));") == 1 and "map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});" in start
           and mp_src.count("reprobe(") == 3,
           "OFF1c: range reads are probed again on the browser's online event and (held back) after a map move, and nowhere else")
@@ -32418,7 +32658,7 @@ def check_off1c():
     wt = re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", mp_src, re.S).group(0)
     check("if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}" in mp_src,
           "HW1: without geolocation the land map says so in the app's own words (never 'This browser' in the app)")
-    check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("new pmtiles.PMTiles(DATA+") == 1,
+    check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("streamed(DATA+") == 1,
           "OFF1c: each of wiTile's four file reads reopens its file after a failure; streamed files are opened only by remote()")
     if not node:
         check(False, "OFF1c: Node is needed for the failed-first-read tests")
