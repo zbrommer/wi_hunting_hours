@@ -190,7 +190,7 @@ function style(){
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
   return zoomed(satStyle({version:8,glyphs:GLYPHS,
     sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
-      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL,buffer:256}}:{})},
+      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:lblTurned(),buffer:256}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
       {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},
@@ -253,11 +253,12 @@ function style(){
       // so MapLibre adds no break), and the padding is LBLPAD16.
       // OL7: own-label draws the point features; own-label-axis, right below it (so placed after it), the line features: a
       // label along its lot's own axis, and every last resort, drawn along the line with the same font, spacing and padding.
+      // FT5: on a map turned with the compass a name turns with its lot (it was fitted to it north up), so it never lies over a neighbor's.
       ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
         'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-color':C.own,'text-halo-width':2}},
       {id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
-        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],
+        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],...(COMPASS?{'text-rotation-alignment':'map','text-pitch-alignment':'viewport'}:{}),
         'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
         'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-color':C.own,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
