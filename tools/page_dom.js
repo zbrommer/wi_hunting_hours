@@ -18,6 +18,7 @@ class El extends Node_{
  get innerHTML(){return this.childNodes.map(ser).join('')}set innerHTML(v){this.childNodes=[];parse(this.doc,String(v),this)}
  append(...xs){for(let x of xs){if(!(x instanceof Node_))x=new Text_(this.doc,String(x));x.remove?.();x.parentNode=this;this.childNodes.push(x)}}appendChild(x){this.append(x);return x}
  prepend(...xs){for(let x of xs.reverse()){if(!(x instanceof Node_))x=new Text_(this.doc,String(x));x.parentNode=this;this.childNodes.unshift(x)}}
+ get nextElementSibling(){const s=this.parentNode?this.parentNode.children:[];return s[s.indexOf(this)+1]||null}
  after(x){x.remove();const p=this.parentNode;x.parentNode=p;p.childNodes.splice(p.childNodes.indexOf(this)+1,0,x)}
  remove(){if(this.parentNode){const p=this.parentNode;p.childNodes=p.childNodes.filter(c=>c!==this);this.parentNode=null}}
  insertAdjacentHTML(w,h){const t=new El(this.doc,'x');t.innerHTML=h;const p=this.parentNode,i=p.childNodes.indexOf(this);const k=t.childNodes;k.forEach(c=>c.parentNode=p);if(w==='beforebegin')p.childNodes.splice(i,0,...k);else throw w}

@@ -8,6 +8,8 @@ import datetime as dt, html, json, re, sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import strip_comments
+
 ROOT = Path(__file__).parent
 SITE = "https://wishootinghours.com/"
 FAQ_GROUPS = ("Rules", "Zones and charts", "Land map")   # the headings on /questions/; an entry in src/seo.json names one ("group")
@@ -345,6 +347,66 @@ def deer(ctx: dict) -> Page:
     return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
 
 
+# The groups of /seasons/, in its order; every season of data/season-dates.json is in exactly one.
+SEASON_GROUPS = (("Deer", r"\bdeer\b"), ("Bear and elk", r"\b(bear|elk)\b"), ("Turkey", r"\bturkey\b"), ("Small game", r"squirrel|rabbit"),
+                 ("Birds", r"\b(duck|teal|goose|pheasant|grouse|partridge|quail|crow|woodcock|dove|snipe|rail)\b"), ("Predators and other animals", r"bobcat|coyote|raccoon|\bfox\b(?! squirrel)|opossum"))
+DNR_DATES = "https://dnr.wisconsin.gov/topic/hunt/dates.html"
+
+
+def season_table() -> list:
+    """The rows of data/season-dates.json for the hours page and /seasons/. A season with no closed time gets dates far away on both sides."""
+    return [r | {"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else r for r in geo("season-dates.json")]
+
+
+def season_list() -> list:
+    """season_table() for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose."""
+    keep, out = ("label", "zone", "region", "kind", "open", "close", "status", "opens_9am", "closed_counties", "hours", "permit", "bow_hours"), []
+    for r in season_table():
+        g = [i for i, (_, x) in enumerate(SEASON_GROUPS) if re.search(x, r["season"], re.I)]
+        if len(g) != 1:
+            sys.exit(f"/seasons/: {r['season']!r} is in {len(g)} groups of SEASON_GROUPS, it must be in one")
+        out.append({"season": r["season"].replace("Canada goose", "Goose"), "g": g[0]} | {k: r[k] for k in keep if k in r})
+    return sorted(out, key=lambda r: (r["close"] > "9", r["open"], r["season"]))
+
+
+def seasons_page(ctx: dict) -> Page:
+    """/seasons/: every season open today, with its last day and today's hours at the saved spot. Which are open is worked out on the phone (src/seasons.js,
+    the hours page's code); the HTML has every season's dates, which the script folds away."""
+    c, D, rows = ctx["copy"]["seasons"], ctx["data"], season_list()
+    if [d for y in D for a, _ in AREAS for big, bird in zip(D[y]["big"][a], D[y]["bird"][a]) for d in zip(big, bird) if [d[0][0], d[0][1] - 20] != list(d[1])]:
+        sys.exit("/seasons/: waterfowl hours no longer end 20 minutes before deer hours on every day, and src/site/seasons.js counts on it")
+    night = {r["hours_url"] for r in geo("season-dates.json") if r.get("hours") == "none"}
+    if len(night) != 1:
+        sys.exit(f"/seasons/: the seasons with no set hours need one DNR source, they have {len(night)}")
+    day = lambda iso, year=True: f"{(d := dt.date.fromisoformat(iso)):%b} {d.day}" + f", {d.year}" * year
+    dates = lambda r: "All year" if r["close"] > "9" else f'{day(r["open"], r["open"][:4] != r["close"][:4])} to {day(r["close"])}'
+    line = lambda r: (f'<li class="r" data-to="{r["close"]}"><span>{esc(r["season"])}'
+                      + "".join(f"<small>{esc(x)}</small>" for x in (r["label"], "Permit needed" if r.get("permit") and "permit" not in r["label"] else "", "Expected, not yet published" if r["status"] != "published" else "") if x)
+                      + f"</span><i>{dates(r)}</i></li>")
+    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, (g, _) in enumerate(SEASON_GROUPS) if (G := [r for r in rows if r["g"] == i]))
+    out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
+    main = "\n".join([
+        f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
+        f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1).replace("</span>", '</span><i id="change" hidden>Change</i>', 1)}<p id="hrs" hidden></p><div id="list"></div><div id="notes"></div></div>',
+        f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>',
+        f'<div><p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
+        f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p>'
+        f'<p class="nt">“No set hours”: see the {out(night.pop(), "DNR’s night hunting rules")}.</p></div>'])
+    part = lambda f: (ROOT / "src" / f).read_text(encoding="utf-8")
+    js, co = src("seasons.js"), geo("wi-counties.json")
+    fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
+             "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
+             "__PLACES__": packed_json([p[:5] + [""] + p[6:] for p in ctx["places"]]), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
+             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json([g for g, _ in SEASON_GROUPS])}
+    js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))
+    return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", main, days=False, css=src("seasons.css"), script=js.strip())
+
+
+def packed_json(v) -> str:
+    """JSON for a page's script."""
+    return json.dumps(v, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
 def privacy(ctx: dict) -> Page:
     """/privacy.html: the words are src/privacy.html, its long parts in rows that are open in the HTML (privacy.js folds them). The app stores
     and old links have this address, so it stays a file at the root. Its sitemap date is the page's own "Updated" line."""
@@ -363,7 +425,7 @@ MOVED = """<!DOCTYPE html>
 </head><body><p><a href="__TO__">__TITLE__</a></p></body></html>
 """
 
-PAGES = [chart, zones_page, deer, questions, privacy]   # in the order of the footer's links (the land map comes before privacy)
+PAGES = [seasons_page, chart, zones_page, deer, questions, privacy]   # in the order of the footer's links (the land map comes before privacy)
 
 
 def pages(ctx: dict) -> list:

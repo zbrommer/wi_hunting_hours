@@ -26,7 +26,9 @@ const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-19
 // Pages kept for no signal besides the hours page: each by itself, given up after 10 seconds, and then the copy that was there
 // stays. A new worker asks for all of them; after that a visit to the hours page, once the page itself has come from the network,
 // asks for one that is missing or whose copy (x-kept: when it was put there) is over a day old, so a corrected time gets here.
-const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];
+const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/', 'seasons/'];
+// What's open today says how old its season dates are, like the hours page (putHome): its copy has the day written into it.
+const body = async (p, r) => p.endsWith('seasons/') ? (await r.text()).replace('<div id="today"', '<div id="today" data-kept="' + Date.now() + '"') : r.blob();
 const extras = all => Promise.all(EXTRA.map(async p => {
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 1e4);
   try {
@@ -37,7 +39,7 @@ const extras = all => Promise.all(EXTRA.map(async p => {
     if (!r.ok) return;
     const h = new Headers(r.headers);
     h.set('x-kept', Date.now());
-    await c.put(p, new Response(await r.blob(), { headers: h }));
+    await c.put(p, new Response(await body(p, r), { headers: h }));
   } catch (err) {} finally { clearTimeout(to); }
 }));
 
@@ -146,7 +148,7 @@ self.addEventListener('fetch', e => {
     const key = p === root || p === root + 'index.html' ? './' : p === root + 'map/' || p === root + 'map/index.html' ? 'map/' : p;
     // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
     const n = ++visits, net = fetch(req, { cache: 'no-cache' }).then(r => {
-      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c, null, n) : key === './' ? keepHome(c, n) : caches.open(CACHE).then(x => x.put(key, c))); }
+      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c, null, n) : key === './' ? keepHome(c, n) : caches.open(CACHE).then(async x => x.put(key, key.endsWith('seasons/') ? new Response(await body(key, c), { headers: c.headers }) : c))); }
       return r;
     });
     e.waitUntil(net.catch(() => {}));

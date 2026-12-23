@@ -24,6 +24,13 @@
     "description": "Wisconsin deer hours: 30 minutes before sunrise to 20 minutes after sunset, for bow, gun and muzzleloader. Today’s times and opening day in every zone.",
     "link": "Deer hunting hours"
   },
+  "seasons": {
+    "title": "What Can I Hunt in Wisconsin Today? Open Hunting Seasons",
+    "description": "The Wisconsin hunting seasons open today, each with its last day and today’s hours at your spot: deer, turkey, small game, birds and predators.",
+    "link": "What’s open today",
+    "h1": "What’s open today",
+    "lead": "Wisconsin hunting seasons and their dates, from the DNR."
+  },
   "questions": {
     "title": "Wisconsin Shooting Hours Questions: Zones, Rules, Charts",
     "description": "Short answers on Wisconsin shooting hours: zones, the 20-minute rule after sunset, early teal, late seasons, the DNR charts and the land map.",
