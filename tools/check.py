@@ -1174,6 +1174,8 @@ p.locks.held[0].release();await wait();await wait();p.run1();t('says when the ph
 {const p=mk(N,HUNT.big);p.run30();await wait();t('no lock asked for by the page alone',p.locks.asked===0)}
 // A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
 for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
+  // At 320 px with large text the note would cover how to leave: it waits for that to go, then shows (and is announced).
+  const early=!p.$('tbnote').hidden&&p.$('sttip').style.visibility!=='hidden';p.clock.t+=7000;p.run1();await wait();await new Promise(r=>setTimeout(r,60));t('the note waits for the way out',!early&&!p.$('tbnote').hidden&&p.$('sttip').style.visibility==='hidden');
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 // A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
@@ -1437,7 +1439,7 @@ IN7_JS = r"""const {page,Ev}=require(process.argv[1]),{html,runs}=JSON.parse(req
   p.code.forEach(c=>p.run(c));const list=p.$('calist');
   const o={hidden:p.$('cal').hidden,label:p.$('calall').textContent,more:p.$('calmore').hidden?null:[...list.querySelectorAll('a')].map(a=>a.getAttribute('data-cal')),files:[]};
   if(!o.hidden)for(const id of r.tap||['*']){const s0=JSON.stringify([...p.store]),c0=p.counts.length,a=id==='*'?p.$('calall'):list.querySelector(`[data-cal="${id}"]`),e=new Ev('click'),n=files.length;let stopped=false;e.preventDefault=()=>{stopped=true};a.dispatchEvent(e);
-    const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
+    const b=files.length>n&&!stopped?files.at(-1):null;o.files.push({text:b?Buffer.from(await b.arrayBuffer()).toString('base64'):'',type:b&&b.type,href:a.getAttribute('href'),name:a.getAttribute('download'),stopped,said:p.$('calsay').textContent,seen:(x=>x&&x.id==='calsee'&&x.getAttribute('aria-hidden')==='true'?x.textContent:'nothing beside the row')(a.parentNode.children[a.parentNode.children.indexOf(a)+1]),quiet:JSON.stringify([...p.store])===s0&&p.counts.length===c0})}
   out.push(o)}
 // Leave only when it is all written: on Linux an exit right after console.log() cuts a pipe at 64 KB.
 process.stdout.write(JSON.stringify(out).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))+'\n',()=>process.exit(0))})()"""
@@ -1498,6 +1500,7 @@ def check_in7():
     if isinstance(got, str):
         return check(False, f"IN7: the page failed in Node: {got}")
     check(zones == [got, got], "IN7: the file depends on the phone's own time zone")
+    check(not (odd := [(f["said"], f["seen"]) for g in got for f in g["files"] if f["seen"] != f["said"] or not f["said"]]), f"IN7: what is announced isn't shown right under the row that was tapped: {odd[:3]}")
     row, ZN, n = {r["id"]: r for r in SEASONS}, dict(zip("ABCDEF", range(0, 24, 4))), 0
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
     read = lambda f: ics_problems(base64.b64decode(f["text"]))
