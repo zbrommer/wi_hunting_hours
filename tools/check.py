@@ -736,8 +736,8 @@ check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text 
 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
-check("if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';" in html,
-      "first-visit top bar must ask 'Where are you hunting?'")
+check("if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='See your legal hours';" in html,
+      "first-visit top bar must say 'Set your spot' and not repeat the card's question (HP1)")
 # w1: the first town / location / coordinates pick closes the panel and scrolls to the times (only on the first pick,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();" in html and "else if(wasFirst){" in html
@@ -966,10 +966,11 @@ check(re.search(r"#tbnote\{[^}]*pointer-events:none", html), "#tbnote must be po
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "Math.max(32,Math.floor(" in html
       and "bs.forEach(b=>b.style.fontSize=f)" in html, "times card: fitTimes() pair shrink (>= 32px) missing (QA t5)")
 check(re.search(r"put\('open',[^\n]*\n[^\n]*\n[^\n]*\n\s*fitTimes\(\);", html),"render() must call fitTimes() after setting #open/#close (QA t5)")
-check("fitMain();fitTimes()});" in html and "fitTimes(true)})" in html, "fitTimes() must rerun on resize and when fonts load (QA t5)")
+check("fitMain();fitTimes()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
+      "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
 check(re.search(r"\.times b\{[^}]*white-space:nowrap", html), ".times b must stay white-space:nowrap (QA t5)")
-# t1b: the screen-reader sentence rounds minutes up, so it changes once a minute on the phase-change beat.
-check("const spoken=s=>{const m=Math.ceil(s/60)," in html, "spoken() must round minutes up (QA t1b)")
+# t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
+check("const spoken=s=>{const m=Math.floor(s/60)," in html, "spoken() must round minutes down, like tbLeft() (HP1)")
 check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail\{[^}]*height:4px", html)
       and "html{scroll-padding-top:100px}" in html and "html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}" in html,
       "top bar: 64px row + 4px rail under the 100px scroll padding, plus the safe-area inset in the iOS app")
@@ -1104,7 +1105,6 @@ timed(check_hp1_short_bottom)
 
 
 HW_BANNER_MAX = "max-width:429.98px"   # HB1 / HW1: the install banner's compact layout applies under 430 px
-HW_SUB_MAX = "max-width:359.98px"      # F1 / HW1: the land map row's short sub-line applies under 360 px
 HW_HIDES = re.compile(r"display\s*:\s*none|visibility|opacity\s*:\s*0?(?:\.0+)?(?![.\d])|(?<![-\w])(?:width|height)\s*:\s*0(?:\.0+)?(?![.\d])|max-(?:width|height)|font-size\s*:\s*0(?:\.0+)?(?![.\d])"
                       r"|transform|clip|position\s*:|text-indent|overflow|transparent")
 HW_BANNER = re.compile(r"promo|\.go\b|\.x\b")   # a selector that can reach the banner: its classes, also written bare
@@ -1145,15 +1145,11 @@ def hw_css_problems(tp):
     close = sorted(r for r in promo if any(HW_BANNER.search(part) and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
     if close != [("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:var(--mute);font-size:17px")]:
         out.append("HB1 close: the close button has exactly its 44 x 44 px base rule; found %d rule(s)" % len(close))
-    sub = [r for r in rules if re.search(r"\.wide\b|landrow|\.land\b[^,]*\bspan\s+\S|\.land\b[^,]*\bsmall\s+\S", r[1])]
-    if sub != [(HW_SUB_MAX, ".spotacts .land small .wide", "display:none")]:
-        out.append("F1 sub-line css: one rule reaches inside the sub-line, hiding 'property ' under 360 px; found %d rule(s)" % len(sub))
-    if not base.get(".spotacts .land small", "").startswith("display:block;"):
-        out.append("F1 sub-line css: the base rule .spotacts .land small starts with display:block")
-    small = '<small>Public land, <span class="wide">property </span>lines, topo</small>'
-    if tp.count(small) != 1 or tp.count('class="wide"') != 1 \
-            or not re.search(r'<a class="land" id="landrow" href="map/">[^\n]*?' + re.escape(small) + "</span>", tp):
-        out.append("F1 sub-line text: the land map row reads 'Public land, property lines, topo' (under 360 px, without the one .wide span, 'Public land, lines, topo')")
+    # F1, HP1: the land map row is two short lines at every width, so no rule hides part of it, and it is the panel's only land map link.
+    if tp.count('id="landrow"') != 1 or 'id="maplink"' in tp or not re.search(
+            r'<a class="land" id="landrow" href="map/">[^\n]*?<span><b id="landt">Open land map</b><small id="landw"></small></span>', tp) \
+            or any(re.search(r"landrow|landt|landw|\.land\b", sel) and HW_HIDES.search(dec) for _, sel, dec in rules):
+        out.append("F1 land row: one land map link in Change, its title and its 'at <town>' line in #landt / #landw, never hidden")
     return out
 
 
@@ -1222,7 +1218,7 @@ def hw_loc_problems(tp, node):
 def check_home_wave():
     """Cards HB1, LOC1, F1 and FAQ9's CSS, with HW1's follow-ups, read from src/template.html (sizes on a phone are QA's
     to measure). HB1: hw_css_problems (the install card under 430 px drops only its icon; 44 px close button);
-    F1: the land map row's sub-line names topo and is shorter under 360 px; LOC1: hw_loc_problems (run in Node: a denied
+    F1: the land map row is one link in two short lines (HP1); LOC1: hw_loc_problems (run in Node: a denied
     location points the iOS app to Settings > Apps > WI Hours > Location, another native shell to the phone's settings and
     the website to the browser's settings, and the app never says "browser" or "site"). Each has mutants."""
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
@@ -1253,10 +1249,8 @@ def check_home_wave():
             ("sub-line not a block", ".promo-t small{display:block;", ".promo-t small{", "HB1 sub-line"),
             ("a second banner width block", blk, "@media(max-width:500px){.promo .go{padding:0}}" + blk, "HB1 block"),
             ("the old 360 px banner block", blk, "@media(max-width:359.98px){", "HB1 hide"),
-            ("long sub-line at every width", "@media(%s){.spotacts .land small .wide{display:none}}" % HW_SUB_MAX, "", "F1 sub-line css"),
-            ("short sub-line at every width", "@media(%s){.spotacts .land small .wide{display:none}}" % HW_SUB_MAX, ".spotacts .land small .wide{display:none}", "F1 sub-line css"),
-            ("another rule shows the hidden word", ".spotacts .land small{", "#landrow small span{display:inline}.spotacts .land small{", "F1 sub-line css"),
-            ("sub-line without the span", '<span class="wide">property </span>', "property ", "F1 sub-line text")):
+            ("a second land map link", '<div class="sugg"', '<a id="maplink" href="map/">Open land map</a><div class="sugg"', "F1 land row"),
+            ("the town line hidden when narrow", ".spotacts .land small{", "@media(max-width:360px){#landw{display:none}}.spotacts .land small{", "F1 land row")):
         mut = tp.replace(old, new, 1)
         got = hw_css_problems(mut)
         check(mut != tp and any(g.startswith(word) for g in got), f"HB1 / F1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
@@ -2705,6 +2699,7 @@ check(not _miss, f"map page: $('id') without an element: {sorted(_miss)}")
 _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
 _mnt, _hnt = (dict(re.findall(r"--(\w+):([^;}]+)", x.group(0))) if x else {} for x in (_mn, nm))
 _both = set(_mnt) & set(_hnt)
+check(ratio(_mnt.get("blazeInk", "#000000"), _mnt.get("card", "#000000")) >= 4.5, "map page: night --blazeInk (links, stop lines) must read at 4.5:1 on its card")
 check({"bg", "card", "ink", "ink2", "mute", "flare", "line", "blaze", "night"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
       f"map page: every :root.night color it shares with the home page must be the same: {sorted(k for k in _both if _mnt[k] != _hnt[k])}")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
@@ -2729,8 +2724,8 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="maplink" id="maplink" href="map/">Open land map</a>' in html,
-      "home page: the land map link sits under the mini map, on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
+check('<a class="land" id="landrow" href="map/">' in html and '<a id="navmap" href="map/">Land map</a>' in html,
+      "home page: the land map links (the header, and the row Change opens) are on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
 check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _sw and "endsWith('/index.html')" not in _sw and bool(_cv) and int(_cv.group(1)) >= 4,
@@ -8963,7 +8958,7 @@ def check_mbc1_client():
     """mbC1 page side: streaming by default with the whole-file fallback, Save / Remove a county, the county picker,
     per-county names, no 'pilot' wording, and (Node, CI) the tile router and the vector-tile merge at county lines."""
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="maplink" id="maplink"')[1][:80],
+    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="land" id="landrow"')[1][:900],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
     _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
     check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
@@ -10826,10 +10821,10 @@ def check_h8_support():
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
     check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
-          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
+          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a&nbsp;problem:&nbsp;'
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
-          and ".flinks a{display:inline-flex;align-items:center;min-height:44px}" in tp,
-          "home footer: Privacy + support mailto on their own line, 44 px tap targets (H8)")
+          and ".flinks a{padding:10px 0 19px}" in tp,
+          "home footer: Privacy + support mailto in one paragraph, 44 px tap targets by padding (H8, HP1)")
     check(f'<a href="{mt}">support@wishootinghours.com</a>' in pv and "removals@wishootinghours.com" in pv,
           "privacy.html: support questions go to support@, name removals to removals@ (H8)")
     check("support@" not in pages["map/"], "map page: removals@ stays its only email address (H8)")
@@ -17091,10 +17086,10 @@ def ou1_runs(node, tp, runs):
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
 const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
 """ + tp[a:b] + r"""
-const lis=h=>[...h.matchAll(/<li( class="more")?>(.*?)<\/li>/g)].map(m=>(m[1]?'+ ':'')+m[2].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
+const lis=h=>[...h.matchAll(/<li>(.*?)<\/li>/g)].map(m=>m[1].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
 console.log(JSON.stringify(""" + json.dumps(runs) + r""".map(([rows,cases])=>{SEASONS=[...rows].sort((a,b)=>a.open<b.open?-1:a.open>b.open?1:a.season<b.season?-1:a.season>b.season?1:0);
   return cases.map(([t,rg,k])=>{region=rg;hunt=k;kind=k==='big'?'big':'bird';openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
-    const box=!$('opener').hidden;return {on:box&&!$('onbox').hidden?lis($('onlist').v):[],next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
+    const box=!$('opener').hidden;const more=/^Not every/.test($('opsrc').v)?['+ '+$('opsrc').v.replace(/<[^>]+>/g,'')]:[];return {on:box&&!$('onbox').hidden?[...lis($('onlist').v),...more]:more,next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
     return node_many(node, [js])[0]
 
 
@@ -17107,7 +17102,7 @@ def ou1_problems(node, tp, table):
     NB = " | No bucks where an antlerless-only hunt is open"
     H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
     F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sat, Jan 30"
-    more = "+ Not every open season is listed: see the DNR’s season dates"
+    more = "+ Not every open season is listed: see the DNR’s season dates."
     GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
     GSL, GML = " | DNR’s Southern Goose Zone only", " | Mississippi River Goose Zone only"
     GN = "Canada goose through Wed, Dec 16 | DNR’s Northern Goose Zone only"
@@ -17339,7 +17334,7 @@ def check_ou1():
             ("nothing about extended archery", "!x.top&&longer(x,r)", "false", "2026-12-22"),
             ("extended archery without its units", "${esc(x.where)}: through", "Through", "2026-12-22"),
             ("an open season's next opener reads as closed", "again?'opens again':", "", "next 2026-12-31"),
-            ("the list reads as complete", "+'<li class=\"more\">Not every", "&&'<li class=\"more\">Not every", "2027-01-04T06:00"),
+            ("the list reads as complete", "put('opsrc',on.length?", "put('opsrc',!on.length?", "2027-01-04T06:00"),
             ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
     res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
     for (name, _o, _n, word), got in zip(muts, res):
@@ -22429,18 +22424,19 @@ def check_w1w2():
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
-          and "function picked(){locate.tok=(locate.tok||0)+1;" in tp and "if(o){hereNote('');locate.tok=(locate.tok||0)+1}" in tp
-          and "if(!stale())got(fix)" in tp and "if(stale())return;" in tp,
+          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();" in tp and "function picked(){moveOn();" in tp and "if(o)moveOn();" in tp
+          and "$('q').addEventListener('input',()=>{moveOn();suggest()});" in tp and "  moveOn();drawMap();countTap()}" in tp
+          and "if(stale())return;stop();if(here)hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
-          "counted; W2: a late fix is dropped after a hand pick or opening the panel")
+          "counted; W2: a late fix is dropped after a hand pick, typing a town, a map tap or opening the panel")
     _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
     check(bool(_lh), "W1: landHref() not found")
-    # Both land map links show in the apps too (owner, Dec 7): no .webonly/.apponly on either, and drawLand() sets both.
-    _ml = [re.search(r'<a [^>]*\bid="%s"[^>]*>' % i, tp) for i in ("landrow", "maplink")]
+    # Both land map links show in the apps too (owner, Dec 7): no .webonly/.apponly on either. HP1 dropped the third, under the mini map.
+    _ml = [re.search(r'<a [^>]*\bid="%s"[^>]*>' % i, tp) for i in ("landrow", "navmap")]
     _dl = re.search(r"\nfunction drawLand\(\)\{.*?\n", tp)
     check(all(_ml) and not any(re.search(r'class="[^"]*\b(webonly|apponly)\b', m.group(0)) for m in _ml if m) and bool(_dl)
-          and "['landrow','landt'],['maplink','maplink']" in (_dl.group(0) if _dl else ""),
-          "W1: #landrow and #maplink must both exist without .webonly/.apponly (shown in the apps too) and drawLand() must set both hrefs")
+          and "$('landrow').setAttribute('href',h)" in (_dl.group(0) if _dl else ""),
+          "W1: #landrow and #navmap must both exist without .webonly/.apponly (shown in the apps too) and drawLand() must set the row's href")
     if not node or not _wh or not _lh or not _dl:
         return
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:'',protocol:'https:'};
@@ -22471,7 +22467,8 @@ for(const pl of ['','Hayward','44.5000, -89.5000']){place=pl;const h=landHref()[
   t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4846,12':'44.5000,-89.5000,14'):undefined))}
 spotPt=[46.1,91.5];spotExact=true;t('app link opens the map: spot',landHref()[0]==='map/index.html#46.1000,-91.5000,14');
 {const E={},$=i=>E[i]||(E[i]={href:'',textContent:'',setAttribute(k,v){this[k]=v}});""" + _dl.group(0) + r"""drawLand();
- for(const i of ['landrow','maplink'])t('app '+i+' opens the map',capServes($(i).href)==='/map/index.html'&&$(i).href.endsWith('#46.1000,-91.5000,14'))}
+ t('app landrow opens the map',capServes(E.landrow.href)==='/map/index.html'&&E.landrow.href.endsWith('#46.1000,-91.5000,14'));t('an exact spot reads Land map here, word for word',E.landt.textContent==='Land map here'&&E.landw.textContent==='');
+ spotPt=null;spotExact=false;place='Hayward';drawLand();t('a town is the second line',E.landt.textContent+'|'+E.landw.textContent==='Land map| at Hayward');spotPt=[46.1,91.5];spotExact=true}
 location.protocol='https:';t('website keeps map/',landHref()[0]==='map/#46.1000,-91.5000,14');
 console.log(JSON.stringify(r));""")
     (rc, so, se), = node_many(node, [js])
@@ -22491,6 +22488,11 @@ def check_hp1_page():
     css, body = tp.split("</style>", 1)[0], tp.split("</head>", 1)[1]
     check(body.count("<h1") == 1 and '<h1><span class="h1t">__SEO_H1__' in body and '<span id="spotsum"></span></h1>' in body,
           "HP1: one h1, the search title then the spot line (a first visit, and a crawler, sees the title)")
+    cards = [re.search(r'<section class="card"[^>]*(?:id="%s"|aria-labelledby="%s")[^>]*>.*?</section>' % (i, i), body, re.S) for i in ("card", "opener", "t14")]
+    check(all(c and c.group(0).count('<p class="exlbl" hidden></p>') == 1 for c in cards) and body.count('class="exlbl"') == 3
+          and "for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);" in tp
+          and "for(const e of document.querySelectorAll('.exlbl')){e.hidden=!first;if(first)e.textContent=`Example: ${exName()}." in tp,
+          "HP1: on a first visit the times, the seasons and the 14-day table each say 'Example: ...' (they show a spot that isn't the hunter's)")
     root, night = (re.search(p, css).group(1) for p in (r"\n:root\{([^}]*)\}", r":root\.night\{([^}]*)\}"))
     hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
     themes = {"day": {}, "dark": {}, "night": {k: hx(v) for k, v in re.findall(r"--(\w+):(#\w+)", night)}}
@@ -22515,18 +22517,23 @@ def check_hp1_page():
     check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
           and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
     lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
+    more = [re.search(x, tp) for x in (r"\nfunction placePt\(\)\{[^\n]*", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
+    check(all(more) and "\nspotPt=placePt();renderZones();render();" in tp, "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
     node = shutil.which("node")
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
-    if not (lh and nh and node):
+    if not (lh and nh and all(more) and node):
         return
     js = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let location={protocol:'https:'},spotPt=null,spotExact=false,place='',zone='E',region='N';
-const zoneFor=()=>'E',NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846]];""" + lh.group(0) + nh.group(0) + r"""
+const zoneFor=()=>'E',NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846]];""" + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
 t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4846,12');
 place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4846,12'&&spotExact===true);
 place='46.1000, -91.5000';t('typed coordinates give no place',navHref()==='map/');spotPt=null;spotExact=false;t('saved coordinates give no place',navHref()==='map/');
-location.protocol='capacitor:';t('the app names the file',navHref()==='map/index.html');console.log(JSON.stringify(r)+' 6 cases');"""
+location.protocol='capacitor:';t('the app names the file',navHref()==='map/index.html');
+location.protocol='https:';place='Hayward';t('a saved town has its dot',JSON.stringify(placePt())==='[46.013,91.4846]');place='';t('no place, no dot',placePt()===null);
+for(const s of [9119,7260,7259,3600,3599,60]){const n=tbLeft(s).replace(/<[^>]+>/g,'').match(/\d+/g).map(Number),w=spoken(s).match(/\d+/g).map(Number),m=s>=3600?n[0]*60+n[1]:n[0];t('same minutes '+s,m===(/hour/.test(spoken(s))?w[0]*60+(w[1]||0):w[0]))}
+console.log(JSON.stringify(r)+' 14 cases');"""
     res = node_many(node, [js, js.replace("spotExact=false;try{", "try{"), js.replace("t==='Land map here'?h.split('#')[0]:h", "h")])
-    check(res[0][0] == 0 and res[0][1].strip() == "[] 6 cases", f"HP1: the header's Land map link: {res[0][1][:300]} {res[0][2][:200]}")
+    check(res[0][0] == 0 and res[0][1].strip() == "[] 14 cases", f"HP1: the header's Land map link, the saved place's dot, and the countdown in figures and in words: {res[0][1][:300]} {res[0][2][:200]}")
     check("a GPS spot gives its town only" in res[1][1] and "saved coordinates give no place" in res[2][1],
           f"HP1: the header link's mutants weren't reported: {res[1][1][:200]} / {res[2][1][:200]}")
 

@@ -51,7 +51,7 @@ if(!wiApp){(function(h){
 /* HP1 (Dec 22): hours first. Header, sticky countdown strip, one spot line with Change, then the times. One column on a phone,
    two from 900 px. Six text sizes: 13, 15, 17, 22, 32 and the big times. Orange marks the legal window and one button (Notify me,
    or Use my location on a first visit, when Notify me is hidden); links are plain underlined text. */
-:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--blaze:#ff5f00;--win:#ff7a1f;--head:light-dark(#13201b,#0b1310);--night:light-dark(#2b3a34,#0f1a16);--off:light-dark(#2b3a34,#0b1310);--sel:light-dark(#efede5,#24372f);--north:light-dark(#dfe7df,#2b4238);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd;--shadow:light-dark(0 1px 2px rgba(24,33,29,.06),0 0 #0000),light-dark(0 6px 22px rgba(24,33,29,.07),0 0 #0000);--padl:max(16px,env(safe-area-inset-left));--padr:max(16px,env(safe-area-inset-right))}
+:root{--pad:18px;--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--blaze:#ff5f00;--win:#ff7a1f;--head:light-dark(#13201b,#0b1310);--night:light-dark(#2b3a34,#0f1a16);--off:light-dark(#2b3a34,#0b1310);--sel:light-dark(#efede5,#24372f);--north:light-dark(#dfe7df,#2b4238);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd;--shadow:light-dark(0 1px 2px rgba(24,33,29,.06),0 0 #0000),light-dark(0 6px 22px rgba(24,33,29,.07),0 0 #0000);--padl:max(16px,env(safe-area-inset-left));--padr:max(16px,env(safe-area-inset-right))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--sans);overflow-x:clip}
@@ -74,7 +74,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .moon[aria-pressed=true]{background:var(--sel)}
 @media(max-width:359.98px){.hd>div{column-gap:4px}.logo{gap:6px}.hd nav a{padding:0 5px;font-size:13px}}
 .mn{max-width:1192px;margin:0 auto;padding:0 var(--padr) calc(32px + env(safe-area-inset-bottom)) var(--padl)}
-.card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:18px}
+.card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:var(--pad)}
 .nt{font-size:15px;line-height:1.45;color:var(--mute)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.side,.adds{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
 /* The spot line and what Change opens under it */
@@ -98,7 +98,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .zonehint{font-size:15px;line-height:1.45;color:var(--mute);margin-top:6px}
 .find{position:relative}
 .qrow{display:flex;gap:8px}.qrow #q{flex:1}.qrow .btn{white-space:nowrap}
-#q{width:100%;font:17px var(--sans);min-height:52px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink)}
+#q{width:100%;font:17px/1.5 var(--sans);min-height:52px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink)}
 .sugg{display:grid;gap:4px;margin-top:6px}.sugg:empty{display:none}
 .sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--edge);border-radius:8px;background:none;display:flex;justify-content:space-between;gap:10px}
 .sugg button span{color:var(--mute);font-size:15px;white-space:nowrap}
@@ -115,8 +115,6 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .minimap .probe{fill:none;stroke:var(--ink);stroke-width:2.2;vector-effect:non-scaling-stroke}
 .maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt .warn{display:block;color:var(--mute);margin-top:2px}
 .mapuse,.mapzin{width:100%;margin-top:8px}
-/* Land map entry (Map Step B): on the website and in the apps (the iOS app links map/index.html: landHref). */
-.maplink{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;font-weight:600}
 /* W2 + W1: the action row under the spot line while Change is open, for returning visitors: Here (one-tap locate) and the land map link. */
 .spotacts{display:grid;grid-template-columns:auto minmax(0,1fr);margin-bottom:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow)}
 .here{display:flex;align-items:center;gap:8px;min-height:56px;min-width:112px;padding:6px 14px;border:0;border-right:1px solid var(--line);background:none;font:600 17px/1.25 var(--sans);text-align:left;border-radius:14px 0 0 14px}
@@ -125,7 +123,6 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .spotacts .land{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px 6px 14px;text-decoration:none;border-radius:0 14px 14px 0}
 .spotacts .land svg{flex:none}.spotacts .land span{flex:1;min-width:0}.spotacts .land b{display:block;font:600 17px/1.25 var(--sans)}
 .spotacts .land small{display:block;font:400 13px/1.3 var(--sans);color:var(--mute)}
-@media(max-width:359.98px){.spotacts .land small .wide{display:none}}
 @media(max-width:389.98px){.spotacts{grid-template-columns:minmax(0,1fr)}.here{border-right:0;border-bottom:1px solid var(--line);border-radius:14px 14px 0 0}.spotacts .land{border-radius:0 0 14px 14px}}
 .spotacts .land i{font-style:normal;font:700 22px/1 var(--sans)}
 .here:focus-visible,.spotacts .land:focus-visible{outline-offset:-3px}
@@ -179,7 +176,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 /* Returning visitors locate with Here, in the row above; its small line says "Use my location" */
 .spotbox:not(.first) #loc,#loc svg{display:none}.first #loc svg{display:block;flex:none}
 .exlbl{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--sel);font-size:15px;font-weight:600}
-.example .times b,#rows.example td{color:var(--mute)}.example .bar{opacity:.45}#rows.example tr.sel td{background:none;font-weight:400}
+.example .times b,#rows.example td,.example .opl,.example #onlist small{color:var(--mute)}h2+.exlbl{margin:10px 0 4px}.example .bar{opacity:.45}#rows.example tr.sel td{background:none;font-weight:400}
 /* Times card */
 .day{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .nv{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:var(--sel);display:grid;place-items:center;padding:0}
@@ -206,8 +203,8 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:18px 28px}
 .two>div:has(>[hidden]:first-child){display:none}
 .opl{list-style:none;margin:8px 0 0;padding:0}.opl li{padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}.opl li:first-child{border:0}
-.opl b{font-weight:600}.opl li>b:first-child{display:block;font-size:17px}.opl small{display:block;font-size:13px;color:var(--mute)}#onlist small{font-size:15px;color:var(--ink)}.opl li.more{color:var(--mute)}
-.opsrc{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}.two:has(>#onbox:not([hidden]))+.opsrc{display:none}
+.opl b{font-weight:600}.opl li>b:first-child{display:block;font-size:17px}.opl small{display:block;font-size:13px;color:var(--mute)}#onlist small{font-size:15px;color:var(--ink)}
+.opsrc{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
 /* Zone map (computers only) and the 14-day table */
 .zcard{display:none;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:18px;align-items:center}.zcard .nt{margin-top:6px}
 .zmap{width:100%;cursor:auto;touch-action:auto;border-radius:0}.zmap text{font-size:9px;stroke:none}.zmap text.on{font-size:11px;font-weight:600}
@@ -220,7 +217,7 @@ td button{border:0;background:none;padding:0;width:100%;min-height:44px;text-ali
 tr.sel td{background:var(--sel);font-weight:600}tr.sel td:first-child{border-radius:8px 0 0 8px}tr.sel td:last-child{border-radius:0 8px 8px 0}
 tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:normal}
 /* Install card: from the second visit, once a spot is saved; ✕ hides it for 30 days (localStorage wiPromo). #addhome is the quiet way back. */
-.promo{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:14px 6px 14px 16px;line-height:1.3}
+.promo{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:14px calc(var(--pad) - 15px) 14px var(--pad);line-height:1.3}
 .promo-t{flex:1;min-width:0}.promo-t b{display:block;font-weight:600}.promo-t small{display:block;font-size:15px;line-height:1.35;color:var(--mute)}
 .promo .go{min-height:44px;padding:0 16px;border:1.5px solid var(--edge);border-radius:10px;background:none;font-weight:600;font-size:15px}
 .promo .x{min-width:44px;min-height:44px;border:0;background:none;color:var(--mute);font-size:17px}
@@ -231,7 +228,8 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
    FAQ9: each question is its own closed row inside "Questions". */
 .ft{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:24px}
 .fine{font-size:13px;line-height:1.5;color:var(--mute)}
-.flinks{margin-top:8px}.flinks a{display:inline-flex;align-items:center;min-height:44px}
+/* One paragraph; the links' padding makes a 44 px tap area without spreading the lines */
+.fine{overflow-wrap:anywhere}.flinks{margin-top:8px}.flinks a{padding:10px 0 19px}
 .about{font-size:15px;line-height:1.5}
 .about details{border-top:1px solid var(--line)}
 .about summary{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;cursor:pointer;list-style:none}
@@ -263,7 +261,7 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
 #tbtime u{margin:0 0 0 2px;font-size:.6em}
 #tbcap{display:block;font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap}
 .topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
-.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:22px}
+.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:22px;line-height:1.25}
 .tbgo{display:none;flex:none;width:44px;height:44px;place-items:center;font:700 22px/1 var(--sans);color:var(--flare)}
 .topbar.ask .tbgo{display:grid}
 .tbrail{position:relative;height:4px;background:rgba(255,255,255,.14)}
@@ -289,8 +287,8 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-area-inset-top))}
 #tbnote{position:fixed;z-index:20;top:auto;bottom:24px;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(640px,calc(100vw - 32px));padding:12px 18px;border:0;border-radius:10px}
 .spot h1{flex:0 1 auto;font-size:22px}.first .spot h1{font-size:32px}.lg{display:inline}
-.card{padding:24px}
-.grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:24px;align-items:start}.grid>*{grid-column:1}.grid>.side{grid-column:2;grid-row:1/span 3;gap:24px}
+:root{--pad:24px}
+.grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:16px 24px;align-items:start}.grid>*{grid-column:1}.grid>.side{grid-column:2;grid-row:1/span 3}
 .ft{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:24px}
 #kinds{grid-template-columns:repeat(3,minmax(0,1fr))}.pair{max-width:420px}
 .find,.first .find{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:repeat(6,auto) 1fr;column-gap:32px;align-items:start}
@@ -320,7 +318,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 <section class="spotbox first" id="spotbox" aria-label="Your spot settings">
 <div class="spot"><h1><span class="h1t">__SEO_H1__<span class="vh">: </span></span><span id="spotsum"></span></h1><button type="button" class="lk" id="spotbtn" aria-expanded="false" aria-controls="settings" aria-describedby="spotsum">Change</button></div>
 <div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span><span id="herel">Here</span><small class="sfx">Use my location</small></span></button>
-<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, <span class="wide">property </span>lines, topo</small></span><i aria-hidden="true">›</i></a></div>
+<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small id="landw"></small></span><i aria-hidden="true">›</i></a></div>
 <p class="herenote" id="herenote" role="status"></p>
 
 <div class="controls card" id="settings" hidden>
@@ -350,8 +348,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
           <button type="button" class="zb" id="mapza" aria-label="Show whole state" aria-disabled="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           <div class="zlvl" id="mapzl" aria-hidden="true">1×</div></div></div>
       <p class="vh" id="mapzoom" aria-live="polite"></p>
-      <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapzin" id="mapzin" hidden>Zoom in here</button><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button>
-      <a class="maplink" id="maplink" href="map/">Open land map</a></div>
+      <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapzin" id="mapzin" hidden>Zoom in here</button><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button></div>
   </div>
   <details id="adjust">
     <summary>Adjust area or zone <small id="adjnow"></small></summary>
@@ -393,7 +390,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 
 <div class="grid">
 <section class="card" id="card" aria-live="polite" aria-label="Hours">
-  <p class="exlbl" id="exlbl" hidden></p>
+  <p class="exlbl" hidden></p>
   <div class="day">
     <button type="button" class="nv" id="prev" aria-label="Previous day"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
@@ -413,18 +410,20 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
   <p class="nt teal" id="teal" hidden></p>
 </section>
 <section class="card" id="opener" aria-label="Seasons" hidden>
+  <p class="exlbl" hidden></p>
   <div class="two"><div id="onbox" hidden><h2>Seasons open now</h2><ul class="opl" id="onlist"></ul></div><div><h2 id="oph"></h2><ul class="opl" id="oplist"></ul></div></div>
-  <p class="opsrc nt">Season dates: <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR</a></p>
+  <p class="opsrc nt" id="opsrc"></p>
 </section>
 <div class="side">
 <section class="card zcard" id="zcard" aria-labelledby="zname"><div class="minimap zmap" id="zmap" role="img"></div><div><h2 id="zname"></h2><p class="nt" id="ztxt"></p></div></section>
 <section class="card" aria-labelledby="t14"><h2 id="t14">Shooting hours: next 14 days</h2>
+<p class="exlbl" hidden></p>
 <table><thead><tr><th>Date</th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table></section>
 </div>
 <div class="adds">
 <p class="nt" id="livest" hidden></p>
 <div class="promo" id="promo" hidden><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="currentColor" opacity=".13"/><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--blaze)"/><path d="M5 22.5h24" stroke="var(--blaze)" stroke-width="2" stroke-linecap="round"/></svg><span class="promo-t"><b>Add to your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
-<p class="nt"><span id="yr"></span> · __SEO_INTRO__</p>
+<p class="nt">__SEO_INTRO__</p>
 <button type="button" class="btn addhome" id="addhome" hidden><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
 </div>
 </div>
@@ -432,7 +431,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 <div class="ft">
 <div>
 <p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__ Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
-<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a&nbsp;problem:&nbsp;<a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </div>
 <!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
      FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
@@ -502,9 +501,9 @@ let first=!saved;
 // always shown, small, so a countdown never reads like a clock time.
 const pad2=n=>String(n).padStart(2,'0'),U=x=>`<u>${x}</u>`;
 const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;
-// The same span in words for the screen-reader sentence, to the minute, rounded up ("1 minute" until the phase flips, so
-// the sentence changes once per minute, on the same beat as the phase change; QA t1b): "1 hour 37 minutes", "12 minutes".
-const spoken=s=>{const m=Math.ceil(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
+// The same span in words for the screen-reader sentence, in whole minutes rounded down like the number on screen (HP1; it was
+// rounded up, a minute more than was shown). It changes once a minute: "1 hour 37 minutes", "12 minutes", "less than a minute".
+const spoken=s=>{const m=Math.floor(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
   return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const get=iso=>hoursAt(iso,region,zone);
@@ -530,13 +529,16 @@ function renderZones(){
 }
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
 function showFirst(){
-  $('spotbox').classList.toggle('first',first);$('card').classList.toggle('example',first);$('rows').classList.toggle('example',first);
-  $('exlbl').hidden=!first;if(first)$('exlbl').textContent=`Example: ${exName()}. Set your spot above to see your hours.`;
+  $('spotbox').classList.toggle('first',first);for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);
+  // The example is named in every card that shows it: times, seasons (the example's area) and the 14-day table.
+  for(const e of document.querySelectorAll('.exlbl')){e.hidden=!first;if(first)e.textContent=`Example: ${exName()}. Set your spot above to see your hours.`}
   $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=$('zcard').hidden=first;stripShow();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
-function picked(){locate.tok=(locate.tok||0)+1;hereNote('');saveSpot();if(first){first=false;showFirst()}}
-function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o){hereNote('');locate.tok=(locate.tok||0)+1}stripShow()}
+// Someone who types a town, taps the map or picks a spot has moved on from a location request: a fix that comes later changes nothing.
+function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();locate.stop=null;hereNote('')}
+function picked(){moveOn();saveSpot();if(first){first=false;showFirst()}}
+function setOpen(o){if(!o)mapReset();$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotbtn').textContent=o?'Done':'Change';if(o)moveOn();stripShow()}
 // W2, HP1: the Here / land map row sits right under the spot line while Change is open, for returning visitors.
 function stripShow(){$('spotacts').hidden=first||$('settings').hidden}
 // "Alerts & screen" row, inside Change: opens only its own part; open/closed is kept for this session only (returning visitors see it closed).
@@ -689,7 +691,10 @@ function fitTimes(force){const bs=[$('open'),$('close')],k=bs.map(b=>b.textConte
   if(!force&&k===fitTimes.k)return;fitTimes.k=k;bs.forEach(b=>b.style.fontSize='');
   const r=Math.min(...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
   if(r<1){const f=Math.max(32,Math.floor(parseFloat(getComputedStyle(bs[0]).fontSize)*r*.98))+'px';bs.forEach(b=>b.style.fontSize=f)}}
-addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain();fitTimes()});try{document.fonts.ready.then(()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes(true)})}catch(e){}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain();fitTimes()});
+// The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
+// refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
+const refit=()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
@@ -717,8 +722,8 @@ function tick(){
     // Past the last year in the data (rare): no countdown, just when today's hours ended.
     else{st='over';lbl=['Shooting hours ended','Ended'];hero=fmt(c).replace(/<i>(\w+)<\/i>/,U(' $1'));sr=`Shooting hours ended at ${plain(c)}.`}}
   // First visit: ask, rather than count down the example spot as if it were the visitor's.
-  if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';tgt=null;cap=['',''];tealCap=false;rail=false;
-    sr='Where are you hunting? Pick your spot to see legal light.'}
+  if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='See your legal hours';tgt=null;cap=['',''];tealCap=false;rail=false;
+    sr='Set your spot to see your legal hours.'}
   const cls=`topbar ${st}${tealCap?' teal':''}`;if(tb.className!==cls)tb.className=cls;
   const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
@@ -780,7 +785,7 @@ function render(){
   // HP1: the 14-day table starts at the day the card shows by itself (today, or tomorrow once today's hours have ended) and stays
   // there while the picked day is in it, so picking a row only moves the mark; a day outside it starts its own 14.
   const over=now.sec>=(get(now.iso)?.[1]??1440)*60&&get(addDays(now.iso,1)),auto=over?addDays(now.iso,1):clampIso(now.iso),from=iso<auto||iso>addDays(auto,13)?iso:auto;
-  const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(from,13).slice(0,4));$('yr').textContent=y;
+  const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(from,13).slice(0,4));
   $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
   const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
@@ -853,8 +858,8 @@ function openers(now){
     list=near.filter((r,i)=>i<room||r.open===now.iso);
   $('opener').hidden=!list.length&&!on.length;$('onbox').hidden=!on.length;$('oph').hidden=!list.length;
   put('onlist',top.map(r=>{const u=unitsFirst(r),l=[!u&&r.where,r.buck].filter(Boolean).join(' · '),x=r.longer,till=`through ${r.close===now.iso?'today, ':''}${yr(r.close)}`;
-    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.where)}: ${till}</small>`:' '+till}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')
-    +'<li class="more">Not every open season is listed: see the <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR’s season dates</a></li>',1);
+    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.where)}: ${till}</small>`:' '+till}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join(''),1);
+  put('opsrc',on.length?'Not every open season is listed: see the <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR’s season dates</a>.':'Season dates: <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR</a>.',1);
   put('oph',list.length>1?'Next openers':'Next opener');
   put('oplist',list.map(r=>{
     const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&o.label.includes(r.label));
@@ -1035,7 +1040,7 @@ function countTap(){countEv('map-tap','Map tap')}
 // follow: the view pans to keep the cross-hair 15% inside its edges (keyboard).
 function setProbe(lat,lon,follow){probe=[Math.max(41.95,Math.min(47.15,lat)),Math.max(86.75,Math.min(92.95,lon))];
   if(follow){const x=MX(probe[1]),y=MY(probe[0]),w=MW/mz*.35,h=MH/mz*.35;if(Math.abs(x-mcx)>w)mcx=x-Math.sign(x-mcx)*w;if(Math.abs(y-mcy)>h)mcy=y-Math.sign(y-mcy)*h;mapClamp()}
-  drawMap();countTap()}
+  moveOn();drawMap();countTap()}
 // Pointers: a tap (moves < 10 px) sets the cross-hair; one finger pans only when zoomed (at 1× the page scrolls,
 // touch-action pan-y); two fingers pinch about their midpoint; no double-tap zoom.
 const MP={p:new Map(),drag:null,pinch:null,moved:false};
@@ -1141,7 +1146,7 @@ function suggest(){
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
   $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
 }
-$('q').addEventListener('input',suggest);
+$('q').addEventListener('input',()=>{moveOn();suggest()});
 // W2: one locate for "Use my location" (src 'panel', the first visit's big button) and "Here" (src 'here', the row under the spot line).
 // A fix is kept in memory (never stored) and reused for 60 s, so the two buttons and a quick retry don't ask again.
 // Here: hours change only when a fix arrives; the panel stays open only when the result warns about a zone or area line;
@@ -1163,8 +1168,8 @@ function locate(src){
       else{f.textContent='You don’t appear to be in Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true}return}
     const i=nearest(lat,lon),iso=chi().iso,t0=get(iso),r0=region,z0=zone;$('q').value='';
     const near=choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,acc);
-    if(!here)return;
     if(near){setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
+    if(!here)return;
     if(!$('settings').hidden){setOpen(false);$('spotbtn').focus({preventScroll:true})}
     const t1=get(iso),dO=t0&&t1?t1[0]-t0[0]:0,dC=t0&&t1?t1[1]-t0[1]:0,rn=r=>r==='N'?'Northern':'Southern',
       mv=d=>d?`${Math.abs(d)} min ${d>0?'later':'earlier'}`:'at the same time';
@@ -1174,12 +1179,12 @@ function locate(src){
     if(acc>=1609)hereNote(`<span class="w">Set to <b>${rn(region)}, Zone ${zone}</b>, but your ${matchMedia('(pointer:coarse)').matches?'phone':'device'} only placed you within about ${miTxt(acc/1000)}. If that’s off, use Change.</span>`)};
   if(fix&&Date.now()-fix.t<60000){got(fix);return}
   const busy=on=>{b.disabled=on;if(here){b.setAttribute('aria-busy',on);$('herel').textContent=on?'Finding…':'Here'}};
-  busy(true);const tok=locate.tok=(locate.tok||0)+1,stale=()=>tok!==locate.tok;
-  if(here){clearTimeout(locate.slow);locate.slow=setTimeout(()=>{if(b.disabled&&!stale())hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`)},5000)}
-  else{$('sugg').innerHTML='';f.textContent='Finding your location…'}
-  navigator.geolocation.getCurrentPosition(pos=>{busy(false);if(here){clearTimeout(locate.slow);hereNote('')}
-    fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(!stale())got(fix)},
-  err=>{busy(false);if(here)clearTimeout(locate.slow);if(stale())return;
+  moveOn();busy(true);const tok=locate.tok,stale=()=>tok!==locate.tok,FINDING='Finding your location…',stop=()=>{busy(false);clearTimeout(locate.slow);if(f.textContent===FINDING)f.textContent=''};
+  locate.stop=stop;
+  if(here){clearTimeout(locate.slow);locate.slow=setTimeout(()=>{if(!stale())hereNote(`Still looking for a GPS fix. Your hours still show <b>${was()}</b>.`)},5000)}
+  else{$('sugg').innerHTML='';f.textContent=FINDING}
+  navigator.geolocation.getCurrentPosition(pos=>{fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(stale())return;stop();if(here)hereNote('');got(fix)},
+  err=>{if(stale())return;stop();
     if(here)fail(err.code===1?`Location is blocked for this ${NATIVE?'app':'site'}, so your hours still show <b>${was()}</b>. Allow location in ${LOCSET}, or type a town.`:
       `Couldn’t get a location fix (weak signal?). Your hours still show <b>${was()}</b>.`,err.code!==1);
     else f.textContent=err.code===1?`Location permission was denied. Allow it in ${LOCSET}, or type a town instead.`:
@@ -1200,14 +1205,16 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
-function drawLand(){const [h,t]=landHref();for(const [a,l] of [['landrow','landt'],['maplink','maplink']]){$(a).setAttribute('href',h);$(l).textContent=t}}
+// The row is two short lines, like Here beside it: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
+function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
 // HP1: the header's Land map link (not counted) goes to the town, or to the map's own last view, never to an exact spot:
 // privacy.html names only the "Land map here" link for that.
 function navHref(){const s=spotExact;spotExact=false;try{const [h,t]=landHref();return t==='Land map here'?h.split('#')[0]:h}finally{spotExact=s}}
+// Where the saved place is: its exact spot this session, saved coordinates, or its town ([lat, lon °W]; null when unknown or in another zone).
+function placePt(){const h=/#([\d.]+),-([\d.]+),/.exec(landHref()[0]);return h&&zoneFor(+h[2])===zone?[+h[1],+h[2]]:null}
 // HP1: the zone map beside the times on a computer: the mini map's shapes, not tappable, with a dot at the spot or its town.
-function drawZone(){const m=$('zmap'),A=region==='N'?'Northern':'Southern',Z=ZONES.find(z=>z.z===zone),h=/#([\d.]+),-([\d.]+),/.exec(landHref()[0]),
-    dot=h&&zoneFor(+h[2])===zone&&[MX(+h[2]),MY(+h[1])],who=/\d/.test(place)?'your spot':place.replace(/^Near /,'near ');
+function drawZone(){const m=$('zmap'),A=region==='N'?'Northern':'Southern',Z=ZONES.find(z=>z.z===zone),h=placePt(),dot=h&&[MX(h[1]),MY(h[0])],who=/\d/.test(place)?'your spot':place.replace(/^Near /,'near ');
   if(!m.firstChild){m.innerHTML=mapBase().replaceAll('wiclip','zmclip');m.firstChild.setAttribute('viewBox','-2 -2 180 226');
     m.querySelector('.zls').innerHTML=[88,89,90,91,92].map(z=>`<line class="zl" x1="${MX(z)}" y1="0" x2="${MX(z)}" y2="${MH}" stroke-width=".7" stroke-dasharray="2.5 2.5"/>`).join('')}
   m.querySelector('.ov').innerHTML=ZONES.map(({z},i)=>`<text x="${MX(87.5+i)+(i===5?.7:0)}" y="221"${z===zone?' class="on"':''}>${z}</text>`).join('')+(dot?`<circle class="you" cx="${dot[0]}" cy="${dot[1]}" r="4.2"/>`:'');
@@ -1241,11 +1248,11 @@ $('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().is
 // Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
 function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind()}catch(e){}}
 $('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(o)countEv('spot-open','Spot panel opened');if(!o)saveSpot();setOpen(o)});
-// First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
+// First-visit top bar ("Set your spot"): go to the spot panel and its "Use my location" button.
 function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
 $('topbar').addEventListener('click',e=>{if(!e.target.closest('#alertsw'))askSpot()});
 $('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();askSpot()}});
-$('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
+$('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').focus({preventScroll:true});$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
 $('alertbtn').addEventListener('click',()=>{const o=$('alertbody').hidden;if(o)countEv('alerts-open','Alerts panel opened');setAlertsOpen(o)});
@@ -1266,7 +1273,7 @@ function rateCheck(){
     s.n++;s.last=d;localStorage.wiDays=JSON.stringify(s);
     if([3,10,25].includes(s.n))setTimeout(()=>CAP.nativePromise('LiveHunt','review',{}).catch(()=>{}),5e3)}catch(e){}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);rateCheck()}});recheck();rateCheck();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);render();rateCheck()}});recheck();rateCheck();
 $('alertsw').addEventListener('click',toggleAlert);$('alertrow').addEventListener('click',toggleAlert);
 $('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b){countEv('notify-lead','Early warning set');setLead(+b.dataset.l)}});
 setLead(lead);
@@ -1315,7 +1322,8 @@ function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home 
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
-renderZones();render();
+// A saved place has its dot on the small map from the start, as right after picking it (not exact, so links still go to the town).
+spotPt=placePt();renderZones();render();
 }
 </script>
 <!-- Visit counts: GoatCounter (no cookies, no personal data), website only: skipped in the iOS/Android apps (wiApp, head script).
