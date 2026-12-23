@@ -30546,6 +30546,48 @@ console.log(JSON.stringify(r));"""
 timed(check_la1)
 
 
+def check_far1():
+    """FAR1: far out (below LOTZ) a tap a pixel off its place reads the land across the line, so public or open land next to a private lot or a closed area says to zoom in."""
+    if not node:
+        check(False, "FAR1: Node is needed for the land card far out")
+        return
+    js = lambda src: _pl4_pre(src) + r"""
+const ASK='A property line is close to this spot. Zoom in closer to see which side of it this spot is on.',LK=/Likely open MFL/,NO=h=>h.includes(ASK)&&h.includes('data-zoomin')&&!OPEN.test(h)&&!LK.test(h)&&!/DNR land:|County forest|Federal land|tax roll\)/.test(h)&&LANDK===null;
+const ST=PA('state'),OP=PA('mfl-open'),CF=hit('cfl',{name:'TEST'}),CL=at=>hit('closed',{name:'REFUGE',entry:'N'},at),PRV=at=>PA(null,'035000000002',at);
+const go=(z,hs)=>{Z=z;HITS=hs;LANDK=null;for(let q=PZ;q<=TILEZ;q++)ovMark(GEN,'035',q+'/'+tileXY(LNG0,LAT0,q).join('/'),true);return landHtml(LAT0,LNG0)};
+for(const z of [10,11.5,12,12.9]){const n='z'+z+' ';
+  for(const [k,hs] of [['DNR land',[ST,D()]],['county forest',[PA('cfl'),CF]],['open MFL land',[OP]],['state land on the tax roll',[ST]]]){
+    t(n+k+', a private lot a few meters off: zoom in',NO(go(z,[...hs,PRV([8,0])])));t(n+k+', a closed area a few meters off: zoom in',NO(go(z,[...hs,CL([8,0])])));
+    const h=go(z,[...hs,PRV([300,0])]);t(n+k+', the private lot 300 m off: as before',!h.includes(ASK)&&(k[0]==='s'?h.includes('State-owned land'):OPEN.test(h)||LK.test(h))&&LANDK!==null)}
+  t(n+'DNR land, a hatchery a few meters off: zoom in',NO(go(z,[ST,D(),hit('dnr',{name:'Test Hatchery',code:7,ease:'1111',adm:'FH',tt:1},[8,0])])));t(n+'DNR land, more open DNR land a few meters off: as before',OPEN.test(go(z,[ST,D(),hit('dnr',{name:'Test Two',code:8,ease:'1111',adm:'WM',tt:1},[8,0])])));
+  t(n+'DNR land, a state lot a few meters off: as before',OPEN.test(go(z,[ST,D(),PA('state','035000000003',[8,0])])));
+  t(n+'open MFL land, more of it a few meters off: as before',LK.test(go(z,[OP,PA('mfl-open','035000000003',[8,0])])));
+  t(n+'DNR land, open MFL land a few meters off: zoom in',NO(go(z,[ST,D(),PA('mfl-open','035000000003',[8,0])])));
+  t(n+'DNR land, a road a few meters off: as before',OPEN.test(go(z,[ST,D(),PA(null,'035ROW',[8,0])])));
+  t(n+'a lot with no county number a few meters off: zoom in',NO(go(z,[ST,D(),PA(null,'999123456',[8,0])])));
+  let h=go(z,[ST,D(),CL(),PRV([8,0])]);t(n+'in a closed area: said first',/REFUGE.*No hunting here/.test(h)&&!OPEN.test(h));
+  h=go(z,[PRV(),PA('state','035000000001',[8,0])]);t(n+'private land next to state land: private, as before',h.includes('Private land')&&!h.includes(ASK));
+  t(n+'a road between private lots: as before',go(z,[PA(null,'035ROW'),PRV([8,0])]).includes('Road right-of-way'));t(n+'closed MFL land next to a private lot: as before',go(z,[PA('mfl-closed'),PRV([8,0])]).includes('MFL land closed to the public'));
+  t(n+'public access on a private lot, nothing else close: as before',go(z,[PRV(),hit('vpa',{prog:'VPA',rec:'9'})]).includes('VPA'));
+  h=go(z,[PRV(),D(),PA('state','035000000001',[8,0])]);t(n+'the maps disagree: said, as before',PRIV(h))}
+for(const z of [13,14.5,16.5])t('z'+z+' DNR land, a private lot a few meters off: as before',!go(z,[ST,D(),PRV([8,0])]).includes(ASK)&&OPEN.test(go(z,[ST,D(),PRV([8,0])])));
+console.log(JSON.stringify(r));"""
+    muts = {"a line is never close": ("FAR_PX=2", "FAR_PX=0"), "also close up": ("if(map.getZoom()>=LOTZ)return false;const r=FAR_PX", "const r=FAR_PX"),
+            "a closed area across the line isn't one": ("return !cz&&!!closedState(q);", "return false;"), "a lot with no county number isn't one": ("||pidKind(q.pid)==='nocode')&&!PUB", ")&&!PUB"),
+            "DNR land without hunting isn't one": ("(hatchLine(q.name)||easeLine(q.ease))[0]==='no'", "false"),
+            "public lots count": ("&&!PUBLIC_LBL.includes(q.cls)&&!(mo&&", "&&!(mo&&"), "more open MFL land counts": ("&&!(mo&&q.cls==='mfl-open')", ""),
+            "any distance": ("FAR_PX=2", "FAR_PX=60"), "the lot under the spot counts": ("!under.some(u=>u.pid===q.pid)&&", ""), "a private lot's card is taken away": ("if(!priv&&!trl&&!shut&&(mo||PUBLIC_LBL.includes(cls)||", "if(L.length&&(true||")}
+    for k, (a, _) in muts.items():
+        check(mp_src.count(a) == 1, f"FAR1 mutant '{k}' no longer applies (update it)")
+    runs = node_many(node, [js(mp_src)] + [js(mp_src.replace(a, b, 1)) for a, b in muts.values()])
+    check(runs[0][0] == 0 and runs[0][1].strip() == "[]", f"FAR1: far out, public land next to a private lot or a closed area must say to zoom in: {runs[0][1][:500]} {runs[0][2][:300]}")
+    for k, (rc, so, se) in zip(muts, runs[1:]):
+        check(rc == 0 and so.startswith("[") and so.strip() != "[]", f"FAR1 mutant '{k}' was not caught: {so[:200]} {se[:200]}")
+
+
+timed(check_far1)
+
+
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
 # HQ, Rhinelander Station). map_data.trim_land cuts the parcels the page's dnrVerdict calls non-public out of the owned
 # DNR units and the county forest after the county clip. The geometry engine here is a fake ogr2ogr on 0.001-degree cells

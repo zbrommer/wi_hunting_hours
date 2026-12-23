@@ -442,6 +442,13 @@ const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>
 function grantCard(under,cz){const o=cz?null:grantOwner(under[0].pid),u=o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?o[1]:'';
   return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.",
     u?`<a href="${esc(u)}" target="_blank" rel="noopener">The owner's hunting rules</a>`:''])}
+// FAR1: below LOTZ a pixel is 7 to 53 m of ground and the tiles round every line to a few meters, so a tap a pixel off its place reads the land across the line.
+// farLine: a private lot, a closed area or DNR land without hunting within FAR_PX of the spot that isn't under it: which side the spot is on can't be told from there.
+const ZOOMIN='<button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>',FAR_PX=2,FAR_SAY='A property line is close to this spot. Zoom in closer to see which side of it this spot is on.';
+function farLine(p,under,mo,cz,dn){if(map.getZoom()>=LOTZ)return false;const r=FAR_PX;
+  return map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:['hit-parcel','hit-closed','hit-dnr']}).some(f=>{const q=f.properties||{};if(f.layer.id==='hit-closed')return !cz&&!!closedState(q);
+    if(f.layer.id==='hit-dnr')return !dn.some(d=>d.code===q.code)&&(hatchLine(q.name)||easeLine(q.ease))[0]==='no';
+    return !under.some(u=>u.pid===q.pid)&&(phKind(q.pid)==='tax'||pidKind(q.pid)==='nocode')&&!PUBLIC_LBL.includes(q.cls)&&!(mo&&q.cls==='mfl-open')})}
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
@@ -456,7 +463,7 @@ function landHtml(lat,lng){
     let z='';if(map.getZoom()>=PZ){const far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),`<p class="warn">${outsideTxt(cn)}</p><p class="sub">${PAL}</p>`);
       if(!z&&!cn){const g=landGap(lat,lng,cn);if(g){highlight({});return noDataHtml(...g)}}}
     if(!z)highlight({});return z||outsideHtml(cn)}
-  const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
+  const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p>`+ZOOMIN;
   if(map.getZoom()<PZ){highlight({});return closer}
   // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
   // this block waits for its tiles) is never judged: an empty answer there would read "No public land here".
@@ -538,12 +545,14 @@ function landHtml(lat,lng){
   else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
-  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
+  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p>'+ZOOMIN:'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
   // A parcel there, but a county's land isn't in (landGap): the closed areas, then that, then the owner; nothing about the land itself (nor "Hunting isn’t closed by this area": another one could be missing), and no kind counted.
   if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;return landOut(shutL+noDataHtml(...gap,true))}
   // OFF1: nothing at all here while the overlay source is loading: no answer yet.
   if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}
+  // FAR1: far out a card that isn't a warning is said only where no line is close (farLine). A road or water next to it doesn't count.
+  if(!priv&&!trl&&!shut&&(mo||PUBLIC_LBL.includes(cls)||['dnr','bcpl','cfl','fed','vpa'].some(k=>by(k).length))&&L.some(c=>c.startsWith('<div class="lc">'))&&farLine(p,under,mo,!!cz,by('dnr'))){highlight({});return closedOnly(by('closed'),`<p class="warn">${FAR_SAY}</p>`+ZOOMIN)||`<h3>Land here</h3><p class="sub">${FAR_SAY}</p>`+ZOOMIN}
   highlight(h);
   // The kind of land, for the map-check-<kind> count (AN2): one of LAND_KINDS only, never the parcel or its owner.
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
