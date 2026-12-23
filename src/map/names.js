@@ -44,7 +44,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={slow:false,gone:false,gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
+const NAPI={w:new Map(),slow:false,gone:false,gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
 // Label tiles never asked for this open (FT1, FT2): NAPI.gh holds the z14, z15 and z16 tile keys touched by the accuracy
 // circle of every position the phone gave (Here, each fix of the live dot, a mark) and of every opened spot marked from one.
 // Squares only, never the positions, so an hour of walking leaves a few keys and no track. A fix worse than 110 yd (HOLD_M)
@@ -199,14 +199,22 @@ function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=
 const napiKnown=pid=>!NAPI.on||NAPI.off||!napiAsk(pid)||!!napiName(pid)||(NAPI.t.has(pid)&&Date.now()-NAPI.t.get(pid).at<NAPI_TTL);
 // "Use my location" never sends the parcel under the user (privacy.html: location stays on the device): tap it instead.
 const napiDown=()=>NAPI.mine?NAPI_DOWN.mine:NAPI.down==='net'||!NAPI.fresh?NAPI_DOWN.net:NAPI_DOWN.busy;
-// A tap: before the panel is drawn. A usable saved area holding the parcel's tile answers without a request.
+// A tap, once the card is drawn (LF1). A usable saved area holding the parcel's tile answers without a request.
 // A public tax-roll class (state, county, fed, county forest) names its owner without a lookup (QA NA6 L2).
 // The Lambda's reserved concurrency is small (QA NA6 B1): a tap goes out at once, never queued behind label tiles, and no
 // new label request starts while it's pending (NAPI.tp); a 429 is retried once after 300-800 ms (unless another tap came
 // since: cur()), then reads "unavailable" and pauses labels. Answers true when a request went out (landAt's limit, LY6f).
-async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
-  const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
-  if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
+// napiHave: no request is needed (names off, a number that is never asked, a public owner, an answer already here, or a saved area's, which is
+// kept now): landAt asks it before the card is written, so what is known stands in the first write (LF1).
+function napiHave(pid,lat,lng,cls){if(!NAPI.on||NAPI.off||!napiAsk(pid)||publicOwner(cls))return true;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return true;
+  const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));if(!s)return false;
+  NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return true}
+// LF1: the parcels being looked up now (NAPI.w: ID -> how many lookups, and whether they take over OWN_SLOW). ownerOf reads it like any other state, so a card
+// drawn meanwhile never says that the lookup failed. The same words for every parcel; what the answer will be changes nothing here.
+const OWN_SLOW=4e3,OWN_WAIT=['Looking up the owner…','Still looking up the owner…'];
+function napiWait(pid,on){let e=NAPI.w.get(pid);if(on){if(e){e.n++;return}e={n:1,slow:0};NAPI.w.set(pid,e);const q=e;setTimeout(()=>{if(NAPI.w.get(pid)===q){q.slow=1;ownPut()}},OWN_SLOW);return}
+  if(e&&!--e.n)NAPI.w.delete(pid);ownPut()}
+async function napiTap(pid,lat,lng,mine,cls,cur){if(napiHave(pid,lat,lng,cls))return;const [x,y]=tileXY(lng,lat,13);
   if(mine)return;
   // S88b: the tile and parcel go in the X-Wi-Tap header on the bare path p, never in the URL (the tap-header
   // contract in data/, S88a). A failed fetch (status 0) is retried once and read like a 429.
@@ -866,9 +874,9 @@ function forestLook(){if(!map||!LBLS||!LBLR||LBLR.err||!LBLFOR.length||LBLNT>2||
   LBLNT++;for(const q of no)LBLNO.add(q.id);LBLR=null;refreshLabels()}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
-// Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.
+// Names API path: a parcel without an answer reads that it is being looked up (NAPI.w) or napiDown() (failed, timed out, never asked), the same for every parcel.
 function ownerOf(pid){const n=nameOf(pid);
-  return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()}
+  return n?n.map(String).join(' & '):napiKnown(pid)?'Private':NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()}
 // Public parcels by tax-roll class (AUXCLASS X2 state, X3 county, X1 federal, W4 county forest) name the public owner, not
 // "Private" (QA M11). No removal link on them (no person's name; see ownerHtml). The one wording for public owners: the tap
 // panel (cn = the tap's county) and the merged public shapes' map labels (PL1, cn = the shape's county).
@@ -885,10 +893,16 @@ function pidKind(pid){if(noFips(pid))return 'nocode';const m=/^\d{3}\s*([A-Z][A-
   return /\bPVT\b|\bPRIVATE\b/.test(t)?'':/\bRAIL|\bRR\b/.test(t)?'rail':/\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER|\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b/.test(t)?'water':/\bSTATE\b|\bPUBLIC\b|\bNWR\b|\bDNR\b|\bCOUNTY\b|\bFEDERAL\b|\bNATIONAL\b/.test(t)?'pub':''}
 // Owner block. "Request name removal" shows on every parcel that goes through ownerOf (named or "Private" alike, so it reveals
 // nothing about removed names); not on public owners (tax-roll class) or right-of-way / water placeholders (QA MB3).
-function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
+// LF1: OWNB is the owner line of the card as it stands: its parcel, the grant-land parcels under the spot (g, or null) and its words. ownPut writes that line
+// again, and nothing else, from what is known now about the card's own parcel (ownerOf): an answer for another one can't get in, whichever tap asked.
+let OWNB=null;
+const ownBox=b=>`<p>${esc(ownerOf(b.pid))}</p>`+(b.g?grantLink(b.g):''),ownEl=()=>{const l=$('land');return OWNB&&l?l.querySelector(':scope>h3+p'):null};
+function ownPut(){const b=OWNB,p=ownEl();if(!p)return;const h=ownBox(b);if(h!==b.h){const k=p.nextElementSibling;if(k&&k.className==='ownlk')k.remove();p.outerHTML=h;HTM0=HTM0.replace(b.h,()=>h);b.h=h}ownSay()}
+function ownerHtml(pid,cls,tribal,g){const pub=publicOwner(cls),pk=pidKind(pid);
   if(tribal)return `<h3>Owner</h3><p>Tribal or trust land</p>`+(pid&&pk!=='nocode'?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   if(pk&&!((pk==='nocode'||pk==='pub')&&pub))return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':pk==='rail'?'Railroad (private)':pk==='pub'?'Listed as public land (not a tax parcel)':pk==='nocode'?'No owner on file (not a county tax parcel number)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
-  return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
+  if(!pub){OWNB={pid,g:g||null};OWNB.h=ownBox(OWNB)}
+  return `<h3>Owner</h3>${pub?`<p>${esc(pub)}</p>`:OWNB.h}`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
     `<p class="sub">Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}.</p><p class="sub">${REMOVAL_SHORT}</p>`+
     `<details class="rmhow"><summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>`):'')}

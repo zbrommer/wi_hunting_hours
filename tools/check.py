@@ -3999,7 +3999,7 @@ check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr
       "map page: the credits ('MapLibre', 'Protomaps © OpenStreetMap' linked, the parcels and land sources, Privacy) and the notices are open "
       "when a map loads, fold only after the hunter's first move or tap, 8 s or for a cross-hair, and are one tap away after that (the \"i\", Map credits in a card) (MP1)")
 # Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
-check('role="region" aria-label="Land map' in mp_src and 'id="panel" tabindex="-1"' in mp_src and '<p class="vh" id="landsay" role="status"></p>' in mp_src and 'id="check" aria-pressed="false"' in mp_src
+check('role="region" aria-label="Land map' in mp_src and 'id="panel" tabindex="-1"' in mp_src and '<p class="vh" id="landsay" role="status"></p><p class="vh" id="ownsay" role="status"></p>' in mp_src and 'id="check" aria-pressed="false"' in mp_src
       and "e.key==='Enter'" in mp_src and "checkCenter(true)" in mp_src, "map page: labelled region, one spoken line for the card (#landsay) and keyboard Check a spot")
 _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
 check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:56px!important;height:48px!important}" in mp_src
@@ -4434,7 +4434,7 @@ check(_sl == []
       and mp_src.count("N[pid]") == 1 and mp_src.count("NAMES.get(") == 1,
       "map page: no owner-name search: the only text inputs name a saved spot and search the page's own towns and counties (check_mp1), and names are only read one parcel at a time")
 _ow = re.search(r"function ownerOf\(pid\)\{(.*?)\}\n", mp_src, re.S)
-check(bool(_ow) and "nameOf(pid)" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
+check(bool(_ow) and "nameOf(pid)" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 3
       and mp_src.count("function ownerOf(") == 1,
       "map page: blank, redacted, removed and decoy parcels share one path (ownerOf: absent from the names file = 'Private')")
 _fakes = [("BLANK1", map_data.owner("", "")), ("REDACT1", map_data.owner("NOT AVAILABLE", "")), ("SUPP1", ["ALPHA OWNER"]),
@@ -4596,7 +4596,7 @@ check(_disc in _pv and _wk in _pv and "weekly map update" not in _pv + mp_src an
 # Owner, Dec 7 (UX-TP2, privacy round 2): under "Request name removal" the plain email fallback (with the parcel number) and
 # one short line stay visible; only the full REMOVAL_NOTE folds into a collapsed native <details> "How removal works".
 # Read from ownerHtml as written.
-_oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
+_oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal,g\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
 _ohs = _oh.group(0) if _oh else ""
 _rms = "Takes effect within 10 business days. County records keep the name, and comparing this map with them or an older copy can show the removal."
 _rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">Link not working\? Email \$\{esc\(REMOVAL_EMAIL\)\} with parcel \$\{esc\(pid\)\}\.</p>'
@@ -4874,7 +4874,7 @@ check(map_data.LAND_ZOOMS[0] <= 7 and map_data.PARCEL_ZOOMS[0] <= 10 and "if(map
 check("bcpl:['bcpl','n',null]" in mp_src and "h.bcpl=bc[0].n" in mp_src and "...(k==='parcel'?{}:{'line-dasharray':[3,1.5]})" in mp_src
       and "const hlPair=(l,C)=>[{...l,id:l.id+'-case',paint:{'line-color':C.hlc," in mp_src and mp_src.count("hlPair({id:'hl-") == 2,
       "map page: BCPL gets a tap outline; a unit's outline is dashed, the tapped parcel's isn't; every outline stands on its light edge (hlc, MP1)")
-check("${esc(publicOwner(cls)||ownerOf(pid))}" in mp_src and "state:'State of Wisconsin'" in mp_src and "fed:'United States'" in mp_src
+check("<p>${esc(ownerOf(b.pid))}</p>" in mp_src and "${pub?`<p>${esc(pub)}</p>`:OWNB.h}" in mp_src and "state:'State of Wisconsin'" in mp_src and "fed:'United States'" in mp_src
       and "cn+' County Forest'" in mp_src and "cn+' County'" in mp_src and "function publicOwner(cls,cn=COUNTY)" in mp_src
       and mp_src.count("function publicOwner(") == 1 and "publicOwner(c,pc.name)" in mp_src,
       "map page: public parcels (state / county / federal / county forest) name the public owner instead of 'Private' (QA M11)")
@@ -4923,7 +4923,7 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
 check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
-check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
+check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl," in _lh,
       "map page: land results below z12 add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
@@ -12605,7 +12605,7 @@ def check_tl1():
     # Page wiring.
     _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
     check("trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0)" in _lh and "if(trl)L.unshift(tribalCard(ta.n));" in _lh
-          and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r'&&!ta.h)" in _lh
+          and "own=ownerHtml(pid,cls,trl," in _lh and "if(!trl&&ta&&ta.k==='r'&&!ta.h)" in _lh
           and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))" in _lh
           and _lh.index("if(trl)L.unshift") < _lh.index("if(L.length===nc&&parcel){const tr=")
           and "pub(q.c,q.f,x,y)" in mp_src and "function pubLabel(c,f,x,y){" in mp_src,
@@ -20197,17 +20197,17 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
 
 # Each mutant removes one privacy rule from the page; the test above must then fail.
 NA5_MUTANTS = [
-    ("esc() on the owner text", "<p>${esc(publicOwner(cls)||ownerOf(pid))}</p>", "<p>${publicOwner(cls)||ownerOf(pid)}</p>"),
+    ("esc() on the owner text", "<p>${esc(ownerOf(b.pid))}</p>", "<p>${ownerOf(b.pid)}</p>"),
     ("off answers handled", "if(b&&b.off===true){await napiOff();", "if(b&&b.off===false){await napiOff();"),
     ("off deletes saved areas", "async function secClear(db){for(let i=0;i<2&&db;i++)", "async function secClear(db){return true;for(let i=0;i<2&&db;i++)"),
     ("off drops answers", "async function napiOff(){NAPI.off=true;NAPI.t.clear();", "async function napiOff(){NAPI.off=true;"),
-    ("no lookups after off", "async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||"),
+    ("no lookups after off", "function napiHave(pid,lat,lng,cls){if(!NAPI.on||NAPI.off||", "function napiHave(pid,lat,lng,cls){if(!NAPI.on||"),
     ("1 h memory TTL", "const NAPI_TTL=36e5,", "const NAPI_TTL=36e9,"),
     ("dropped after 10 min hidden", "function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();", "function napiResume(ms){if(ms>NAPI_HIDDEN){"),
     ("14-day saved areas", "SECTION_DAYS=14,", "SECTION_DAYS=1400,"),
-    ("failure is never Private", "napiKnown(pid)?'Private':napiDown()", "'Private'"),
-    ("failure text the same for all", "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()}",
-     "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()+pid}"),
+    ("failure is never Private", "napiKnown(pid)?'Private':NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()", "'Private'"),
+    ("failure text the same for all", "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()}",
+     "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()+pid}"),
     ("names-off counties never asked", "NAPI.fips=new Set(NAPI.on?cs.filter(apiOn).map(c=>c.fips):[]);",
      "NAPI.fips=new Set(NAPI.on?cs.map(c=>c.fips):[]);"),
     ("NA7bc: only the names API marker turns a county on", "const apiOn=c=>!!c&&c.api===1;", "const apiOn=c=>!!c&&!!(c.api||c.names);"),
@@ -20246,7 +20246,7 @@ NA5_MUTANTS = [
     ("labels resume after a pause (NA6 B1)", "else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}", "}"),
     ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
     ("no labels below the draw zoom (NA6 L1)", "const z=v.z;if(z<OWNZ)return;", "const z=v.z;if(z<OWNZ-1)return;"),
-    ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
+    ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return true;", "||!napiAsk(pid))return true;"),
     ("every 429 pauses labels (NA6 B1 review)", "if((r.status===429||r.status>=500)&&!quiet)napiBusy();", ""),
     ("a pause schedules the resume (NA6 B1 review)", "const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};", "const napiBusy=()=>{NAPI.busyAt=Date.now()};"),
     ("label 429 shows the paused line (NA-lbl)", "if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);", "if(NAPI.on&&!NAPI.off&&a&&(a.status===4290||a.status===0)){lblPaused(true);"),
@@ -20435,7 +20435,7 @@ def check_na5():
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
-          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
+          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=new Set();" in mp_src and "NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -20443,7 +20443,7 @@ def check_na5():
           "NA5: the map's fine print says a tapped parcel's number and the view may be sent; Use my location is never looked up; "
           "the IndexedDB v2 upgrade can't hang behind an old tab")
     check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};" in mp_src
-          and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
+          and "if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);" in mp_src
           and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(", mp_src.index("async function start("))
           and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>'';" in mp_src
           and "function ensureNames(fips){if(NAPI.on||!NAMES_FILES)return Promise.resolve();" in mp_src
@@ -25452,12 +25452,12 @@ globalThis.document={documentElement:{classList:cl()}};
 const TYPED='typed numbers';let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
-const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
-const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
+const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=(la,lo)=>{LANDK='private';OWNB={pid:pidAt(la,lo)};return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
-                + cut(src, "function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
+                + cut(src, "function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot") + cut(src, "function napiHave(", "// A tile's points are dropped")
                 + cut(src, "function landAt(", "// OFF1c: after Try again") + cut(src, "function markOpen(", "// A camera move of ours") + ln("function markShow(") + r"""
 (async()=>{const go=async f=>{NAPI.t.clear();ASK.length=CNT.length=HELD.length=0;f();await tick();return ASK.length};
 t('a tap asks once',await go(()=>show(44.1,-90.1,''))===1&&ASK[0][0]==='p'&&ASK[0][1]==='1/2/P44.1'&&CNT.length===1&&EL.land.innerHTML==='LAND');
@@ -25474,10 +25474,10 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     cm = {
         "show(): only GPS spots are quiet": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,gps);", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
         "show(): quiet only while the spot is in the list": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,!!mk);", ["a spot removed meanwhile never asks"]),
-        "landAt: quiet still looks up": ("const own=mine||quiet;", "const own=mine;", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
+        "landAt: quiet still looks up": ("own=mine||quiet,asked", "own=mine,asked", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
         "landAt: a saved spot is held as a GPS one": ("if(mine)gpsHold(lng,lat);if(landWait(", "if(own)gpsHold(lng,lat);if(landWait(", ["a spot saved from a tap or the cross-hair never asks"]),
-        "napiTap: asks for its own spots too": ("  if(mine)return;\n", "", ["your location never asks", "a GPS spot never asks", "a spot saved from a tap or the cross-hair never asks"]),
-        "nothing is ever looked up": ("const own=mine||quiet;", "const own=true;", ["a tap asks once", "the cross-hair asks once", "then a tap there asks"])}
+        "landAt: its own spots are looked up too": ("&&!own&&!asked.has(pid)", "&&!asked.has(pid)", ["your location never asks", "a GPS spot never asks", "a spot saved from a tap or the cross-hair never asks"]),
+        "nothing is ever looked up": ("own=mine||quiet,asked", "own=true,asked", ["a tap asks once", "the cross-hair asks once", "then a tap there asks"])}
     cres = node_many(node, [chain(mp_src)] + [chain(mp_src.replace(x, y)) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))" for x, y, _ in cm.values()])
     check(cres[0][0] == 0 and cres[0][1] == "[]", f"FT1: a saved spot is never looked up by itself: {cres[0][1][:700]} {cres[0][2][:300]}")
     for (k, (_, _, want)), (rc, so, se) in zip(cm.items(), cres[1:]):
@@ -25594,7 +25594,7 @@ globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,SLOWALL=false,SLOWC=new Set(),slowC=c=>!!c&&(SLOWALL||SLOWC.has(c.fips)),landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,WATW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
-let HLN=0;const lostHooks=()=>{},hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=h=>{if(!Object.keys(h).length)HLN++},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.boom)throw new Error('boom');if(map.wlate)WATW=true;if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return map.wland||'<p>LAND</p>'},waterAt=()=>{if(map.wdead)throw new Error('gone');return []},baseLate=()=>!!map.wlate,publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+let HLN=0,OWNB=null,HTM0='';const lostHooks=()=>{},hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=h=>{if(!Object.keys(h).length)HLN++},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',ownEl=()=>OWNB,ownPut=()=>{},READING='<p>Reading the land data</p>',landHtml=(la,lo)=>{if(map.boom)throw new Error('boom');if(map.wlate)WATW=true;if(map.slow){LANDW=true;return 'still loading'}LANDK='private';OWNB={pid:pidAt(la,lo)};return map.wland||'<p>LAND</p>'},waterAt=()=>{if(map.wdead)throw new Error('gone');return []},baseLate=()=>!!map.wlate,publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
@@ -25913,7 +25913,7 @@ FT2_MUTS = [
     ("11 the padding jumps do", "!!e.fol||!!e.lm1&&FOL;", "!!e.fol;", "following uses up none of the range checks"),
     ("11 the land block waits for idle", "map.triggerRepaint();w()};", "map.triggerRepaint()};", "land tiles that hang: said after a few seconds, never a verdict"),
     ("LY6 a tap waits for the photos", "else if(nf?!map.isMoving()&&need():landIn()||soon&&soon())g()},", "},", "slow photos: a tap is answered once the land tiles are in"),
-    ("LY6 a tap doesn't wait for the land", "!map.isMoving()&&ovLoaded()&&", "!map.isMoving()&&", "land tiles on the way: no answer and no lookup yet"),
+    ("LY6 a tap doesn't wait for the land", "!map.isMoving()&&ovLoaded()&&", "!map.isMoving()&&", "then it answers"),
     ("LY6 a tap doesn't wait for the shapes", "&&ovLoaded()&&ownLoaded()", "&&ovLoaded()", "same-owner shapes on the way: not yet"),
     ("LY6 labels wait for the photos", "else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}", "", "slow photos: the view’s labels, the same ones idle asks for"),
     ("LY6 labels don't wait for the land", "if(!landIn())LBLDUE=true;else if(LBLDUE)", "if(LBLDUE)", "labels wait for the land tiles"),
@@ -26026,7 +26026,7 @@ await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i
  for(const [p,n] of [['','no parcel'],['0531','another parcel']]){
   PIDF=p;await open(H,1,true);let d=await come();t('a sent spot, the land late, '+n+' at first: no owner asked',d&&owner()===0);
   clearSpot();await tick();first(p);clear();NAPI.t.clear();click('mklist',{closest:q=>q==='[data-sent]'?{}:null});await idle();d=await come();t('the same from Tools, '+n+' at first',d&&title()==='Truck, shared with you'&&owner()===0);
-  const q=map.project([lo0,la0]);clearSpot();await tick();first(p);clear();NAPI.t.clear();await tapPx(q.x,q.y);await come();t('a tap there is looked up, '+n+' at first',owner()===(p?2:1));
+  const q=map.project([lo0,la0]);clearSpot();await tick();first(p);clear();NAPI.t.clear();await tapPx(q.x,q.y);await come();t('a tap there is looked up, once, '+n+' at first',owner()===1);
   PIDF=p;await open(H,1,true);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();const m=MARKS[2];if(m)markShow(m);await idle();d=await come();t('the same, saved while late and opened from My spots, '+n+' at first',d&&!!m&&lastShow[3]===m.id&&owner()===0)}}
 // ---- not lost, and not in the way
 {const a=[],x={insertAdjacentHTML:(p,h)=>a.push(h)};await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();sentRow(x);const n0=a.length;const o=SPOTIN;
@@ -26083,7 +26083,7 @@ FT3_MUTS = [
     ("squares held by zoom alone", "if(z>12||k)gpsHold", "if(z>12)gpsHold", "a sent spot’s squares are held at any zoom"),
     ("squares not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "a sent link opens where it was made"),
     ("opened like a tap", "show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}", "show(SPOTIN.lat,SPOTIN.lon,'',SENT_ID)}", "the map: no owner asked, nothing counted, no view kept"),
-    ("own-place guard removed", "||!left||mine||quiet||tok!==landTok", "||!left||tok!==landTok", "a sent spot, the land late, no parcel at first: no owner asked"),
+    ("own-place guard removed", "&&!own&&!asked.has(pid)", "&&!asked.has(pid)", "a sent spot, the land late, no parcel at first: no owner asked"),
     ("saved by opening", "'saved GPS spot',SENT_ID)}", "'saved GPS spot',SENT_ID);sentSave()}", "the map: nothing stored"),
     ("the link kept on the phone", "function sentShow(far){if(!SPOTIN)return;", "function sentShow(far){if(!SPOTIN)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
     ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null,", "{lat:s.lat,lon:s.lon,gps:false,acc:null,", "Save puts it with the spots, as one marked from a phone"),
@@ -26686,11 +26686,11 @@ const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let NOW=0,Q=[],ID=0;const setTimeout=(f,
 const run=ms=>{const e=NOW+ms;for(;;){const q=Q.filter(x=>x.at<=e).sort((a,b)=>a.at-b.at||a.id-b.id)[0];if(!q)break;Q=Q.filter(x=>x!==q);NOW=q.at;q.f()}NOW=e};
 const strip=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return strip(this._h)},set textContent(v){this._h=v}});
 let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};const document={createElement:node};
-const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],HS=node(),EL={panel:P,land:null,lead:null,hsr:null,sph:{querySelector:()=>H},landsay:{set textContent(v){NOWSAYS=v;if(v)SAID.push(v)}}},$=id=>EL[id];let NOWSAYS='',WARNS=[];P.querySelector=()=>VH;P.querySelectorAll=q=>q==='.hours .est,.hours .warn'?WARNS:[];P.firstChild=null;let lastShow=null,LAT=44;
+const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],HS=node(),EL={panel:P,land:null,lead:null,hsr:null,sph:{querySelector:()=>H},landsay:{set textContent(v){NOWSAYS=v;if(v)SAID.push(v)}},ownsay:{set textContent(v){}}},$=id=>EL[id];const OWNB=null,ownEl=()=>null,NAPI={w:new Map(),mine:false},napiKnown=()=>true,ownerOf=()=>'';let FOLD=false;let NOWSAYS='',WARNS=[];P.querySelector=()=>VH;P.querySelectorAll=q=>q==='.hours .est,.hours .warn'?WARNS:[];P.firstChild=null;let lastShow=null,LAT=44;
 const samePlace=(a,b)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];let spotGen=0,LANDW=false,map={getCenter:()=>({lat:44,lng:-90})};const CHECK_MSG='Move the map.',show=()=>{spotGen++};
 /*CODE*/
 const land=(h,w)=>{LANDW=!!w;EL.land=node();EL.lead=node();EL.land.innerHTML=EL.lead.innerHTML=h;P.innerHTML='x'+h;MO()},open=()=>{spotGen++;SAID.length=0;P.firstChild={};lastShow=[++LAT,-90];HS.innerHTML='Legal now.';EL.hsr=HS;VH.innerHTML='Near Hayward: Zone D. Legal now.'},msg=h=>{EL.land=EL.lead=EL.hsr=null;P.firstChild={};P.innerHTML='<p>'+h+'</p>';MO()},PRI='<p><b>Private land</b></p><p>Ask the owner.</p>';
-open();land('<p>Reading the land data for this spot…</p>');run(300);land('<p>Looking up the owner…</p>');run(300);land(PRI);run(500);t('one check, three writes: said once, with the answer ('+SAID.join('|')+')',SAID.length===1&&SAID[0]==='Near Hayward: Zone D. Legal now. Private land Ask the owner.');
+open();land('<p>Reading the land data for this spot…</p>');run(300);MO();run(300);land(PRI);run(500);t('one check, three writes: said once, with the answer ('+SAID.join('|')+')',SAID.length===1&&SAID[0]==='Near Hayward: Zone D. Legal now. Private land Ask the owner.');
 MO();run(500);spotGen++;P.innerHTML+='<p>Finding your location…</p>';MO();run(500);land(PRI+'<button>Remove <b>it</b></button>');run(500);t('Save, the countdown, Update: nothing said again ('+SAID.length+')',SAID.length===1);
 land('<p><b>Closed area</b></p>');run(500);t('land words that change are said, by themselves',SAID.length===2&&SAID[1]==='Closed area');
 HS.innerHTML='Closed now.';MO();run(500);t('legal time ends while the card is open: said, by itself ('+SAID[2]+')',SAID.length===3&&SAID[2]==='Closed now.');
@@ -26812,7 +26812,7 @@ def check_mp1():
           "MP1: Land details stands in two columns on a 320 px phone at normal text size (its 288 px are over 15 em of 17 px), and all its names look the same (.panel h3 doesn't win)")
     # Land details: its button only opens and closes it (nothing asked, counted or stored), it is closed on every new place, and the parts it holds are written whether it is open or not.
     fold = re.search(r"\$\('panel'\)\.addEventListener\('click',e=>\{const b=e\.target\.closest\('#landbtn'\);.*", mp_src).group(0)
-    check(fold == "$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});"
+    check(fold == "$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(!FOLD)$('ownsay').textContent='';if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});"
           and "same=samePlace(lastShow,[lat,lng]);lastShow=[lat,lng,why,acc];if(!same)FOLD=false;" in mp_src and mp_src.count("'#landbtn'") == 2
           and "<div id=\"landmore\"${FOLD?'':' hidden'}><div id=\"land\"></div>" in mp_src and "if(FOLD" not in mp_src[mp_src.index("function landAt("):mp_src.index("function landLead(")],
           "MP1: Land details asks, counts and stores nothing when it opens, is closed on a new place, and never decides what is looked up")
@@ -26839,7 +26839,7 @@ def check_mp1():
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
     say = cutl("const headFocus=") + mp_src[mp_src.index("let SAYT=0"):mp_src.index("\n", mp_src.index("new MutationObserver(cardSay)"))] + "\n" + mp_src[mp_src.index("function checkCenter(kb)"):mp_src.index("// In Tools: on closes the panel")]
     ym = [("said at every write", "s=again?[t!==SAYX&&t,", "s=again?[t,", "Save, the countdown"), ("a changed answer kept quiet", "s=again?[t!==SAYX&&t,", "s=again?[", "land words that change"), ("the end of legal time kept quiet", "h!==SAYH&&h", "", "legal time ends"), ("the countdown puts it off", "if(g&&w&&SAYL===g)return;", "", "a slow answer"),
-          ("the line warnings left out", ",...p.querySelectorAll('.hours .est,.hours .warn')", "", "near a line"), ("the last spot's words stay", "if(g!==SAYG)$('landsay').textContent='';", "", "another card opens")]
+          ("the line warnings left out", ",...p.querySelectorAll('.hours .est,.hours .warn')", "", "near a line"), ("the last spot's words stay", "if(g!==SAYG){$('landsay').textContent='';", "if(g!==SAYG){", "another card opens")]
     yr = node_many(node, [MP2_SAY.replace("/*CODE*/", x) for x in [say] + [say.replace(a, b) for _, a, b, _ in ym]])
     check(yr[0][1].strip() == "[]", f"MP2: the card said once, the keyboard's way into it: {yr[0][1][:600]} {yr[0][2][:300]}")
     for (k, a, _, w), x in zip(ym, yr[1:]):
@@ -29779,8 +29779,8 @@ PL4A_MUTANTS = {
     "hedge keeps the open line": ("k==='no'?warnTxt(esc(t)):''", "warnTxt(esc(t))"),
     "hedge drops the no-hunting line": ("k==='no'?warnTxt(esc(t)):''", "''"),
     "hedge drops the DNR name": ("On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}", "On the DNR's map"),
-    "landAt draws before the source loads": ("if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))await end();else{", "if(tok===landTok&&$('land')){if(true)await end();else{"),
-    "landAt never times out": ("tm=setTimeout(go,LOAD_WAIT)}}};", "tm=0}}};"),
+    "landAt draws before the source loads": ("if(ovLoaded()||landOwn(lat,lng))return end();", "if(true)return end();"),
+    "landAt never times out": ("tm=setTimeout(go,LOAD_WAIT)};", "tm=0};"),
     "landAt keeps listening": ("map.off('sourcedata',chk);clearTimeout(tm);end()", "clearTimeout(tm);end()"),
     # PL4k: exempt (X4) real tax parcels of a DNR_EXEMPT_STATE county under an owned DNR unit get the cautious 'exempt'
     # line (the build keeps them under the DNR fill); anywhere else, rail and PRIVATE placeholders hedge
@@ -29825,12 +29825,13 @@ def _pl4_pre(src):
             # A point query at the tap: every shape without at. Elsewhere (LA1): the shapes there, half a side = f.half m (30).
             "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
             "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
-            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
+            # LF1: the 4 s of a slow lookup is its own number here, or it would be taken for LAND_FOL. ownSay (sheets.js) is check_lf1's.
+            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")].replace("OWN_SLOW=4e3", "OWN_SLOW=3999") + "\nconst ownSay=()=>{};\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
             + "for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
-            + "const EL={innerHTML:'',contains:()=>false,querySelectorAll:()=>[]},MST={textContent:''},$=id=>id==='land'?NOLAND?null:EL:id==='mstat'?MST:null;let NOLAND=false;\n" + la + "\n" + r"""
+            + "const EL={innerHTML:'',contains:()=>false,querySelectorAll:()=>[],querySelector(){const m=/<h3>Owner<\\/h3>(<p>.*?<\\/p>)/.exec(this.innerHTML);return m?{nextElementSibling:null,set outerHTML(v){EL.innerHTML=EL.innerHTML.replace(m[1],()=>v)}}:null}},MST={textContent:''},$=id=>id==='land'?NOLAND?null:EL:id==='mstat'?MST:null;let NOLAND=false;\n" + la + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
@@ -30269,19 +30270,19 @@ for(const tt of [2,'2',5,7,'9'])for(const c of [null,'county']){const q=Object.a
 {const e=Object.assign({},HQ,{name:'Test Easement',ease:'2111',tt:2}),[l]=tap([D(e),D(),PA(null)]);
   t('easement + owned unit over private: easement unchanged, owned hedged',l.includes(dnrCard(e,''))&&l.includes(HEDGE)&&!l.includes('DNR land: Test HQ'))}
 {const q=Object.assign({},HQ,{name:'<b>x</b>'}),[l]=tap([D(q),PA(null)]);t('hedge escapes the DNR name',l.includes('&lt;b&gt;x')&&!l.includes('<b>x</b>'))}
-// h. landAt: the source starts loading again during the owner lookup: drawn once it's loaded (sourcedata), or after
+// h. landAt: the source is still loading: drawn once it's loaded (sourcedata), or after
 // LOAD_WAIT at the latest; the listener is removed; a newer tap drops the waiting draw.
 (async()=>{const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};HITS=[D(),PA(null)];NAPI.on=true;SRC=true;TIMERS=[];LS.clear();
-  napiTap=async()=>{SRC=false};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();
+  SRC=false;EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();
   t('landAt waits while the source loads',!EL.innerHTML.includes(HEDGE)&&LS.size===1&&TIMERS.some(x=>x[0]&&x[1]===LOAD_WAIT));
   [...LS].forEach(f=>f());t('a sourcedata before it is loaded: still waiting',!EL.innerHTML.includes(HEDGE));
   SRC=true;[...LS].forEach(f=>f());t('drawn once the source is loaded, listener removed, timer cleared',EL.innerHTML.includes(HEDGE)&&LS.size===0&&!TIMERS.some(x=>x[0]&&x[1]===LOAD_WAIT));
-  EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();const tm=TIMERS.find(x=>x[1]===LOAD_WAIT);
+  SRC=false;EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();const tm=TIMERS.find(x=>x[1]===LOAD_WAIT);
   t('a fallback timer of 2-3 s',!!tm&&LOAD_WAIT>=2000&&LOAD_WAIT<=3000);if(tm&&tm[0])tm[0]();
   t('the fallback timer draws (the panel judges what loaded)',EL.innerHTML.includes('DNR land')||EL.innerHTML.includes(HEDGE));t('fallback removes the listener',LS.size===0);
-  EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();landTok++;SRC=true;[...LS].forEach(f=>f());
+  SRC=false;EL.innerHTML='';TIMERS=[];landAt(LAT0,LNG0,false);await tick();landTok++;SRC=true;[...LS].forEach(f=>f());
   t('a newer tap drops the waiting draw',!EL.innerHTML.includes(HEDGE)&&!EL.innerHTML.includes('DNR land'));LS.clear();
-  napiTap=async()=>{};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();t('source loaded: drawn at once',EL.innerHTML.includes(HEDGE)&&!LS.size);
+  EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();t('source loaded: drawn at once',EL.innerHTML.includes(HEDGE)&&!LS.size);
    // MP2: a tap on a lake before the base map's tile is in: the card is written again when it comes, once.
    {const o={on:map.on,off:map.off,il:map.isSourceLoaded,mv:map.isMoving},RF=new Set(),h0=HITS;let B=false;globalThis.document={activeElement:null};map.on=(e,f)=>{if(e==='render')RF.add(f);else o.on(e,f)};map.off=(e,f)=>{RF.delete(f);o.off(e,f)};map.isSourceLoaded=k=>k==='base'?B:o.il(k);map.isMoving=()=>false;
     HITS=[];EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();const h1=EL.innerHTML;HITS=[{layer:{id:'water'},properties:{kind:'lake'}}];[...RF].forEach(f=>f());const h2=EL.innerHTML;B=true;[...RF].forEach(f=>f());
@@ -31356,7 +31357,7 @@ def check_la3a():
     check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
           "LA3a: build.py puts the land trusts in the page")
     check(mp_src.count("GRANTORS") == 2 and "?GRANTORS.find(o=>" in mp_src and len(re.findall(r"\bgrantOwner\(", mp_src)) == 3
-          and mp_src.count('<a href="${esc(u)}" target="_blank" rel="noopener">The owner\'s hunting rules</a>') == 1
+          and mp_src.count('<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner\'s hunting rules</a></p>') == 1
           and re.search(r"\nconst GRANT_ON=(true|false);", mp_src)
           and '    if not GRANT_LAND:\n        layers.pop("grant", None)\n    if "grant" in layers and layers["grant"].stat().st_size:' in
           (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
@@ -31369,30 +31370,31 @@ def check_la3a():
     js = re.sub(r"\nconst GRANT_ON=(true|false);", "\nlet GRANT_ON=true;", _pl4_pre(mp_src)) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
 let ASKED=0;globalThis.chi=()=>({iso:'2026-12-23'});globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};   // a fixed day
 const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner's hunting rules<\/a>/,
-  WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.";
+  WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details.";
 const say=(n,id=ID)=>NAPI.t.set(id,{n,at:Date.now()}),fresh=()=>{NAPI.on=true;NAPI.off=NAPI.mine=false;NAPI.fresh=true;NAPI.down='';NAPI.t.clear();NAPI.fips.clear();NAPI.fips.add('035')};
-const card0=(hs=[PA('exempt'),GR])=>{const [l,o]=tap(hs);return [l,o,LANDK]};
+// The owner block's link (LF1); the land's words are the same with and without it.
+const card0=(hs=[PA('exempt'),GR])=>{const [l,o]=tap(hs);return [l,o,LANDK]},own0=hs=>card0(hs)[1];
 fresh();say(null);const [L0,O0]=card0();
 t('the card',L0.includes(T)&&L0.includes(esc(WORDS))||L0.includes(WORDS));t('a warning, counted as private, once',L0.includes('class="lc stop"')&&LANDK==='private'&&L0.split('class="lc').length===2);
-t('no link, no other claim',!LK.test(L0)&&!L0.includes('<a ')&&!OPEN.test(L0)&&!/public hunting|Private land|trust/i.test(L0));t('a removed parcel reads Private',/>Private</.test(O0));
+t('no link, no empty line for one, no other claim',!LK.test(L0+O0)&&!(L0+O0).includes('ownlk')&&!L0.includes('<a ')&&!OPEN.test(L0)&&!/public hunting|Private land|trust/i.test(L0));t('a removed parcel reads Private',/>Private</.test(O0));
 // A removed, blank, redacted or decoy parcel has the one answer null; the others give the page no name either.
 for(const [k,f] of [['not looked up',()=>{}],['lookup failed',()=>{NAPI.down='net'}],['over the limit',()=>{NAPI.down='busy'}],['the phone\'s own place',()=>{NAPI.mine=true}],['names off for this open',()=>{NAPI.off=true;say(['THE NATURE CONSERVANCY'])}],
   ['names off',()=>{NAPI.on=false}],['the county\'s names off',()=>{NAPI.fips.clear();say(['THE NATURE CONSERVANCY'])}],['an answer too old',()=>{NAPI.t.set(ID,{n:['THE NATURE CONSERVANCY'],at:Date.now()-NAPI_TTL-1})}],
-  ['an unlisted owner',()=>say(['ST MARY CHURCH'])],['a listed name second',()=>say(['ST MARY CHURCH','THE NATURE CONSERVANCY'])],['an empty name',()=>say([''])]]){fresh();f();const [l,,k0]=card0();t(k+': the very same card',l===L0&&k0==='private')}
-// Listed: the link to that owner's page, and nothing else changes.
-const hitName=n=>{fresh();say([n]);const l=card0()[0],a=LK.exec(l);t('only the link is added: '+n,!a||l.replace('<p class="sub">'+a[0]+'</p>','')===L0);return a?GRANTORS.findIndex(o=>a[0].includes('href="'+esc(o[1])+'"')):-1};
+  ['an unlisted owner',()=>say(['ST MARY CHURCH'])],['a listed name second',()=>say(['ST MARY CHURCH','THE NATURE CONSERVANCY'])],['an empty name',()=>say([''])]]){fresh();f();const [l,o,k0]=card0();t(k+': the very same card, no link',l===L0&&k0==='private'&&!LK.test(o)&&!o.includes('ownlk'))}
+// Listed: the link to that owner's page, right under the name, and nothing else changes.
+const hitName=n=>{fresh();say([n]);const [l,o]=card0(),a=LK.exec(o),nm='<p>'+esc(n?String(n):'')+'</p>';t('only the link is added: '+n,l===L0&&(!a||o.replace('<p class="ownlk">'+a[0]+'</p>','').replace(nm,'<p>Private</p>')===O0&&o.includes(nm+'<p class="ownlk">')));return a?GRANTORS.findIndex(o=>a[0].includes('href="'+esc(o[1])+'"')):-1};
 const FOUND=NM.map(hitName);
-fresh();say(['THE NATURE CONSERVANCY']);{const o=GRANTORS[0][2];GRANTORS[0][2]=todayIso();t('the last day',LK.test(card0()[0]));GRANTORS[0][2]='2026-01-01';t('a page not read for 13 months',card0()[0]===L0);GRANTORS[0][2]=o}
+fresh();say(['THE NATURE CONSERVANCY']);{const o=GRANTORS[0][2];GRANTORS[0][2]=todayIso();t('the last day',LK.test(own0()));GRANTORS[0][2]='2026-01-01';t('a page not read for 13 months',!own0().includes('ownlk'));GRANTORS[0][2]=o}
 // Every parcel under the tap: exempt tax parcels, and one owner for the link.
 const P2=(c,id='035000000002')=>PA(c,id);
-{const l=card0([PA('exempt'),P2('exempt'),GR])[0];t('two parcels, one named: no link',l===L0);say(['NATURE CONSERVANCY'],'035000000002');t('two parcels of one owner: link',LK.test(card0([PA('exempt'),P2('exempt'),GR])[0]));say(['DOOR COUNTY LAND TRUST'],'035000000002');t('two owners: no link',card0([PA('exempt'),P2('exempt'),GR])[0]===L0)}
+{const two=()=>own0([PA('exempt'),P2('exempt'),GR]);t('two parcels, one named: no link',!two().includes('ownlk'));say(['NATURE CONSERVANCY'],'035000000002');t('two parcels of one owner: link',LK.test(two()));say(['DOOR COUNTY LAND TRUST'],'035000000002');t('two owners: no link',!two().includes('ownlk')&&card0([PA('exempt'),P2('exempt'),GR])[0]===L0)}
 for(const c of [null,undefined,'','private','mfl-closed','mfl-open','state','county','fed','cfl','EXEMPT']){t('class '+c+': no grant card',!card0([PA(c),GR])[0].includes(T));for(const hs of [[PA('exempt'),P2(c),GR],[P2(c),PA('exempt'),GR]])t('with a parcel of class '+c+': no grant card',!card0(hs)[0].includes(T))}
 for(const id of ['035RAILROAD','035WATER','035DEEDED ROW','035GAP','999','035STATE'])t(id+': no grant card',!card0([PA('exempt',id),GR])[0].includes(T)&&!card0([PA('exempt'),PA('exempt',id),GR])[0].includes(T));
 t('no grant shape: private land as before',card0([PA('exempt')])[0].includes('Private land')&&!card0([PA('exempt')])[0].includes(T));t('no parcel: no grant card',!card0([GR])[0].includes(T));
 for(const x of [D(),hit('cfl',{name:'F'}),hit('fed',{name:'R',agency:'USFWS'}),hit('vpa',{prog:'VPA',rec:'V1'}),hit('bcpl',{n:1})])t('another land card: '+x.layer.id,!card0([x,PA('exempt'),GR])[0].includes(T));
 // A closed place first, in the owner's rule, with no link even for a listed owner; below it the same card.
 for(const [k,c] of Object.entries(CZ_RULE).filter(([k])=>/the owner says/.test(k))){fresh();say(['THE NATURE CONSERVANCY']);const q={name:'Bratt Woods',rest:k.split('|')[0]},l=card0([hit('closed',q),PA('exempt'),GR])[0];
-  t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T)&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!l.includes('Restrictions:'))}
+  t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T)&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!own0([hit('closed',q),PA('exempt'),GR]).includes('ownlk')&&!l.includes('Restrictions:'))}
 t('three closed texts',Object.keys(CZ_RULE).filter(k=>/the owner says/.test(k)).length===3);
 fresh();GRANT_ON=false;t('switched off: private land as before',card0()[0]===card0([PA('exempt')])[0]&&card0()[0].includes('Private land'));GRANT_ON=true;
 t('the card asks for nothing',ASKED===0&&!COUNTS.length);
@@ -31407,6 +31409,144 @@ console.log(JSON.stringify([r,FOUND]));"""
 
 
 timed(check_la3a)
+
+
+# LF1: the land first, the owner's name after (docs/land-map.md, The land first). The page's own landAt, names code and the card's spoken lines, with a clock, a
+# names API that answers when told to, and a #land that knows its rows. Made-up IDs and names only.
+LF1_JS = r"""
+{const r=[],t=(c,ok)=>{if(!ok)r.push(c)},A='035000000001',B='035000000002',C='035000000003',WAIT1='Looking up the owner…',WAIT2='Still looking up the owner…',BUSY='Owner name unavailable right now',NET='Owner names need a connection';
+Math.random=()=>.5;console.warn=()=>{};
+const tick=async()=>{for(let i=0;i<40;i++)await Promise.resolve()},run=async ms=>{const e=NOW+ms;for(;;){await tick();const q=Q.filter(x=>x.at<=e).sort((a,b)=>a.at-b.at||a.id-b.id)[0];if(!q)break;Q=Q.filter(x=>x!==q);NOW=q.at;q.f()}NOW=e;await tick()};
+// The names API: ASKED the parcels asked for, OPENQ the requests still open. ans(status, body, id) answers the oldest one (of that parcel).
+let ASKED=[],URLS=[],OPENQ=[];globalThis.fetch=(u,o={})=>{const h=Object.values(o.headers||{}).join(),id=decodeURIComponent(h.split('/').pop());ASKED.push(id);URLS.push(u);
+  return new Promise((ok,no)=>{const q={id,ok,no};OPENQ.push(q);if(o.signal)o.signal.addEventListener('abort',()=>{OPENQ=OPENQ.filter(x=>x!==q);const e=new Error('aborted');e.name='AbortError';no(e)})})};
+const ans=async(st,body,id)=>{const i=OPENQ.findIndex(q=>!id||q.id===id);if(i<0){r.push('nothing asked');return}const [q]=OPENQ.splice(i,1);if(st)q.ok({ok:st===200,status:st,json:async()=>body});else q.no(new TypeError('Failed to fetch'));await tick()};
+const LINE=()=>{const m=/<h3>Owner<\/h3>(<p>.*?<\/p>(?:<p class="ownlk">.*?<\/p>)?)/.exec(EL.innerHTML);return m?m[1]:''},words=()=>LINE().replace(/<p class="ownlk">.*/,'').replace(/<[^>]+>/g,''),rest=()=>EL.innerHTML.replace(LINE(),'OWNER');
+// One card: tap(what lies there, the phone's own place, a saved spot).
+const card=async(hs,mine,quiet)=>{NOLAND=false;PNL.firstChild={};WR=[];SAID=[];ASKED=[];URLS=[];HITS=hs;landAt(LAT0,LNG0,mine,quiet);await tick()},
+  fresh=()=>{OPENQ=[];Q=[];NAPI.w.clear();NAPI.t.clear();NAPI.tp=0;NAPI.busyAt=0;NAPI.bt=0;NAPI.on=true;NAPI.off=NAPI.mine=NAPI.bad=false;NAPI.fresh=true;NAPI.down='';NAPI.fips.clear();NAPI.fips.add('035');SECS.length=0;FOLD=true},PV=id=>PA(null,id),GR=hit('grant',{});
+(async()=>{
+fresh();await card([PV(A)]);t('the land stands while the owner is looked up',EL.innerHTML.includes('Private land')&&EL.innerHTML.includes('Parcel '+A)&&words()===WAIT1&&ASKED.join()===A);
+t('the parcel number is in the header only',URLS.every(u=>/\/p$/.test(u)));t('the fake card knows its rows',kids(EL.innerHTML).join('')===EL.innerHTML&&EL.K.length>3);
+{const k0=EL.K.slice(),w0=WR.length,h0=rest();HITS=[PV(A)];t('any redraw meanwhile says the same, never that it failed',landHtml(LAT0,LNG0)===EL.innerHTML&&landHtml(LAT0,LNG0).includes(WAIT1));
+ await run(OWN_SLOW-1);t('not slow yet',words()===WAIT1);await run(1);t('a slow lookup says so',words()===WAIT2&&landHtml(LAT0,LNG0).includes(WAIT2));
+ await ans(200,{n:['TEST <b>OWNER</b> ONE']});t('then the name, as text',LINE()==='<p>TEST &lt;b&gt;OWNER&lt;/b&gt; ONE</p>');t('only the owner line is written again',WR.slice(w0).every(x=>x==='line')&&k0.length===EL.K.length&&EL.K.filter((x,i)=>x!==k0[i]).length===1&&rest()===h0);
+ t('the text kept for later redraws is the card’s',HTM0===EL.innerHTML&&landHtml(LAT0,LNG0)===EL.innerHTML);await run(1e4);t('one request a tap',ASKED.length===1&&!NAPI.w.size)}
+// Every way it can fail: the land stays, and one line says which of the two.
+for(const [n,sts,want,asks] of [['refused twice',[429,429],BUSY,2],['a server error',[500],BUSY,1],['no connection',[0],NET,1],['a request the app can’t send',[0,0],BUSY,2],['an answer that is none',[400],BUSY,1]]){fresh();globalThis.location.origin=n.includes('app')?'capacitor://localhost':'https://wishootinghours.com';await card([PV(A)]);const h0=rest();for(const s of sts){await ans(s,{err:'x'});if(s!==sts[sts.length-1]||sts.length>1)await run(800)}
+  t(n+': its words, the land as it was',words()===want&&rest()===h0&&ASKED.length===asks&&HTM0===EL.innerHTML);await run(2e3);t(n+': said without "Owner:"',SAID.filter(x=>x[0]==='own').map(x=>x[1]).join('|')===want+'.')}
+fresh();await card([PV(A)]);await run(2e4);t('no answer at all: the land stays, and it says so in the end',EL.innerHTML.includes('Private land')&&[NET,BUSY].includes(words())&&!NAPI.w.size);
+fresh();await card([PV(A)]);await ans(429,{});t('refused once: still being looked up',words()===WAIT1);await run(800);await ans(200,{n:['TEST OWNER ONE']});t('... and asked once more',words()==='TEST OWNER ONE'&&ASKED.length===2);
+// A blank, redacted, removed or decoy parcel has the one answer null: the same card, the same writes at the same time, the same spoken line; and a named parcel's differ in the name only.
+{const story=async(id,n,hs,known)=>{fresh();if(known)NAPI.t.set(id,{n,at:Date.now()});await card(hs||[PV(id)]);const w=[EL.innerHTML],t0=NOW;if(!known){await run(300);await ans(200,{n})}w.push(EL.innerHTML);await run(3e3);return JSON.stringify([w,WR.map((x,i)=>x),SAID.map(x=>[x[0],x[1],x[2]-t0])]).split(id).join('ID')};
+ const IDS=[A,B,C,'035000000004'],P4=[];for(const id of IDS)P4.push(await story(id,null));t('four private parcels: letter for letter the same',new Set(P4).size===1&&P4[0].includes('Owner: Private.'));
+ t('a named one: the same writes at the same time, but for the name',(await story(A,['TEST OWNER ONE'])).split('TEST OWNER ONE').join('Private')===P4[0]);
+ const K4=[];for(const id of IDS)K4.push(await story(id,null,null,true));t('the same with the answer known',new Set(K4).size===1&&(await story(A,['TEST OWNER ONE'],null,true)).split('TEST OWNER ONE').join('Private')===K4[0]);
+ const G4=[];for(const id of IDS)G4.push(await story(id,null,[PA('exempt',id),GR]));t('grant land: the same for four private parcels, no link and no empty line',new Set(G4).size===1&&!G4[0].includes('ownlk')&&G4[0].includes('may be under Land details'));
+ t('grant land, an owner without a page: only the name',(await story(A,['TEST OWNER ONE'],[PA('exempt',A),GR])).split('TEST OWNER ONE').join('Private')===G4[0])}
+// Grant land: the link comes with the name, in its block, and goes with it.
+{fresh();await card([PA('exempt',A),GR]);const h0=rest();t('grant land: no link before the answer',h0.includes('Bought with state grant money')&&!EL.innerHTML.includes('ownlk'));await ans(200,{n:['TEST TRUST LAND']});
+ t('the link stands under the name, the land as it was',LINE().startsWith('<p>TEST TRUST LAND</p><p class="ownlk"><a href="https://trust.test/hunt"')&&rest()===h0&&HTM0===EL.innerHTML);NAPI.t.clear();ownPut();t('without the name there is no link',!EL.innerHTML.includes('ownlk')&&rest()===h0&&HTM0===EL.innerHTML);
+ fresh();NAPI.t.set(A,{n:['TEST TRUST LAND'],at:Date.now()});await card([PA('exempt',A),GR]);t('grant land, a listed owner known already: the land’s words are the same',rest()===h0&&LINE().includes('ownlk'))}
+// What is known stands in the first write, with nothing asked.
+fresh();NAPI.t.set(A,{n:['TEST OWNER ONE'],at:Date.now()});await card([PV(A)]);t('a known answer: in the first write, nothing asked',words()==='TEST OWNER ONE'&&WR.length===1&&!ASKED.length);
+for(const [n,nm,w] of [['named',{[A]:['TEST OWNER ONE']},'TEST OWNER ONE'],['not in it',{},'Private']]){fresh();const [x,y]=tileXY(LNG0,LAT0,13);NAPI.checkedAt=Date.now();NAPI.ok.add('s');SECS.push({sec:'s',x,y,n:1,names:nm,refreshed:Date.now()});await card([PV(A)]);t('a saved area, '+n+': in the first write, nothing asked',words()===w&&WR.length===1&&!ASKED.length)}
+for(const c of ['state','county','fed','cfl']){fresh();await card([PA(c,A)]);t('public owner, '+c+': nothing asked',!ASKED.length&&words()===publicOwner(c))}
+// The phone's own place, a saved spot, a sent one: nothing asked, nothing said of an owner.
+for(const [n,m,q] of [['the phone’s place',true,false],['a saved spot',false,true],['a sent spot',true,true]]){fresh();await card([PV(A)],m,q);await run(3e3);t(n+': no owner asked for, none said',!ASKED.length&&words()===NAPI_DOWN.mine&&!SAID.some(x=>x[0]==='own')&&SAID.length===1)}
+// The name is written for the parcel the card drew, whichever answer comes.
+const NAMEA='TEST OWNER ONE',HASA=()=>EL.innerHTML.includes(NAMEA)||SAID.some(x=>x[1].includes(NAMEA)),redraw=()=>{HITS=[PV(B)];EL.innerHTML=HTM0=landHtml(LAT0,LNG0)};
+fresh();await card([PV(A)]);redraw();{const h=EL.innerHTML;await run(OWN_SLOW);t('the card shows another parcel: no slow words of the first',EL.innerHTML===h);await ans(200,{n:[NAMEA]});await run(3e3);t('... and never its name',!HASA()&&EL.innerHTML.includes('Parcel '+B)&&EL.innerHTML===h)}
+fresh();await card([PV(A)]);redraw();await ans(429,{});await run(1e3);t('... nor is it asked for again',ASKED.length===1);
+fresh();await card([PV(A)]);EL.innerHTML=READING;await ans(429,{});await run(800);t('refused while the block is being read again (a county at the line): still asked once more',ASKED.length===2);await ans(200,{n:[NAMEA]});HITS=[PV(A)];EL.innerHTML=HTM0=landHtml(LAT0,LNG0);t('... and the name stands on the card that follows',words()===NAMEA);
+fresh();await card([PV(A)]);EL.innerHTML='<p>The land data for this spot is still loading.</p>';OWNB=null;await ans(429,{});await run(800);t('refused while the block says “still loading” (a zoom): still asked once more',ASKED.length===2);
+fresh();await card([PV(A)]);await card([PV(B)]);await ans(200,{n:[NAMEA]},A);await run(500);t('a newer tap: the first name is never written, the second still being looked up',!HASA()&&words()===WAIT1&&ASKED.join()===B);await ans(200,{n:['TEST OWNER TWO']},B);await run(3e3);t('... then its own',!HASA()&&words()==='TEST OWNER TWO'&&SAID.filter(x=>x[0]==='own').map(x=>x[1]).join()==='Owner: TEST OWNER TWO.');
+fresh();await card([PV(A)]);await card([PV(A)]);await ans(200,{n:[NAMEA]});t('the same parcel tapped twice: the first answer serves',words()===NAMEA);await ans(200,{n:[NAMEA]});await run(3e3);t('... and it is said once',SAID.filter(x=>x[0]==='own').length===1);
+const CHECKA=()=>{NOLAND=true;PNL.firstChild={};PNL.innerHTML='<p>Move the map.</p>';MO()};   // Check a spot: another card, the tap's number (landTok) as it was
+fresh();await card([PV(A)]);CHECKA();await ans(200,{n:[NAMEA]});await run(3e3);t('Check a spot while it is looked up: nothing written, nothing said of an owner',!HASA());
+fresh();await card([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);const said1=NOWOWN;CHECKA();await tick();t('Check a spot afterwards: the spoken owner is gone with the card',said1==='Owner: '+NAMEA+'.'&&NOWOWN==='');
+fresh();await card([PV(A)]);NOLAND=true;PNL.firstChild=null;MO();await ans(200,{n:[NAMEA]});await run(3e3);t('the card closed: nothing written',!HASA());
+fresh();await card([PV(A)]);NAPI.off=true;await ans(200,{n:[NAMEA]});await run(3e3);t('names switched off meanwhile: no name',!HASA()&&words()==='Private');
+fresh();await card([PV(A)]);await ans(200,{off:true});await run(3e3);t('"names are off" for an answer: the land stays, no name',words()==='Private'&&EL.innerHTML.includes('Private land')&&!NAPI.w.size);
+fresh();NAPI.on=false;NAMES.set('035',{});await card([PV(A)]);await run(3e3);t('names off: "Private", nothing asked, nothing waited for',words()==='Private'&&!ASKED.length&&WR.length===1);
+// Aloud: the land first, then the owner, once, and only while Land details is open.
+fresh();await card([PV(A)]);await run(1e3);t('the land is said before the owner is known',SAID.length===1&&SAID[0][0]==='land'&&SAID[0][1].includes('Private land')&&!/Owner|Looking/.test(SAID[0][1]));await ans(200,{n:[NAMEA]});await run(3e3);
+t('then the owner, once',SAID.length===2&&SAID[1].slice(0,2).join()==='own,Owner: '+NAMEA+'.');MO();ownPut();await run(3e3);t('... and not again',SAID.length===2);
+fresh();await card([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);t('an answer at once: still after the land',SAID.map(x=>x[0]).join()==='land,own');
+fresh();FOLD=false;await card([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);t('Land details closed: no owner said',SAID.length===1&&NOWOWN==='');FOLD=true;ownPut();MO();await run(3e3);t('... nor when it is opened later',SAID.length===1&&words()===NAMEA);
+fresh();await card([PV(A)]);await run(1e3);await ans(200,{n:[NAMEA]});FOLD=false;await run(3e3);t('closed just before it is said: not said',SAID.length===1);
+console.log(JSON.stringify(r))})().catch(e=>console.log(JSON.stringify([...r,'threw '+e.stack])));}"""
+LF1_MUTANTS = [
+    ("the answer of whichever tap", "const ownBox=b=>`<p>${esc(ownerOf(b.pid))}</p>`", "const ownBox=b=>`<p>${esc(ownerOf([...NAPI.t.keys()].pop()||b.pid))}</p>`", "... and never its name"),
+    ("asked again for a card that is gone", "false,cls,on)", "false,cls,()=>tok===landTok)", "... nor is it asked for again"),
+    ("no second try while the land is read again", "false,cls,on)", "false,cls,()=>on()&&!!ownEl())", "refused while the block is being read again (a county at the line): still asked once more"),
+    ("no second try while a finer tile comes in", "(!OWNB||OWNB.pid===pid)", "!!OWNB&&OWNB.pid===pid", "refused while the block says “still loading” (a zoom): still asked once more"),
+    ("waiting isn't a state", "NAPI.w.has(pid)?OWN_WAIT[NAPI.w.get(pid).slow]:napiDown()", "napiDown()", "any redraw meanwhile says the same, never that it failed"),
+    ("the wait is over in silence", "NAPI.w.delete(pid);ownPut()}", "NAPI.w.delete(pid)}", "then the name, as text"),
+    ("slow isn't said", "q.slow=1;ownPut()", "q.slow=1", "a slow lookup says so"),
+    ("not escaped", "<p>${esc(ownerOf(b.pid))}</p>", "<p>${ownerOf(b.pid)}</p>", "then the name, as text"),
+    ("the whole card written again", "p.outerHTML=h;HTM0=", "$('land').innerHTML=HTM0.replace(b.h,()=>h);HTM0=", "only the owner line is written again"),
+    ("the kept text left behind", "HTM0=HTM0.replace(b.h,()=>h);", "", "the text kept for later redraws is the card’s"),
+    ("a saved area asked for", "if(!s)return false;", "if(true)return false;", "a saved area, named: in the first write, nothing asked"),
+    ("a private parcel isn't said", "s=b&&ownEl()", "s=b&&(nameOf(b.pid)||!napiKnown(b.pid))&&ownEl()", "four private parcels: letter for letter the same"),
+    ("a private parcel answers later", "NAPI.w.delete(pid);ownPut()}", "NAPI.w.delete(pid);if(nameOf(pid))ownPut();else setTimeout(ownPut,99)}", "a named one: the same writes at the same time, but for the name"),
+    ("an empty line for the link", "(b.g?grantLink(b.g):'')", "(b.g?grantLink(b.g)||'<p class=\"ownlk\"></p>':'')", "grant land: the same for four private parcels, no link and no empty line"),
+    ("the grant card tells", "(gl=under,grantCard())", "(gl=under,grantLink(under)?grantCard().replace('may be','are'):grantCard())", "grant land, a listed owner known already: the land’s words are the same"),
+    ("an old link left", "if(k&&k.className==='ownlk')k.remove();", "", "without the name there is no link"),
+    ("said with Land details closed", "&&OWSX===s&&FOLD)", "&&OWSX===s)", "Land details closed: no owner said"),
+    ("the phone's place gets a spoken owner", "&&!NAPI.mine&&(k", "&&(k", "the phone’s place: no owner asked for, none said"),
+    ("a failure read as an owner", "(k?'Owner: ':'')", "'Owner: '", "a server error: said without \"Owner:\""),
+    ("the last card's owner stays", "$('ownsay').textContent=OWSX=''}", "OWSX=''}", "Check a spot afterwards: the spoken owner is gone with the card"),
+    ("the owner before the land", "if(!g||SAYG!==g)return;", "if(!g)return;", "... and it is said once"),
+    ("the land waits to be said", "SAY_WAIT=/^Reading the land data/", "SAY_WAIT=/Looking up the owner|^Reading the land data/", "the land is said before the owner is known"),
+    ("the land waits for the owner", "try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}", "try{if(ask){asked.add(pid);await napiTap(pid,lat,lng,false,cls,()=>tok===landTok)}draw()}", "the land stands while the owner is looked up"),
+    ("its own places looked up", "&&!own&&!asked.has(pid)", "&&!asked.has(pid)", "a saved spot: no owner asked for, none said"),
+]
+
+
+def _lf1_js(src):
+    js = _pl4_pre(src)
+    js = js[:js.index("\nconst r=[];const t=(c,ok)=>")] + "\n" + js[js.index("const hit=(l,p,at)=>"):]
+    def r(a, b):
+        nonlocal js
+        if js.count(a) != 1:
+            raise AssertionError(f"LF1: the harness changed: {js.count(a)} of {a[:80]}")
+        js = js.replace(a, b)
+    a, b = js.index("let TIMERS=[];"), js.index("let OWN='',OWNF=")
+    js = js[:a] + ("let NOW=0,Q=[],QID=0;Date.now=()=>17e11+NOW;globalThis.setTimeout=(f,ms)=>{Q.push({f,at:NOW+(ms||0),id:++QID});return QID};globalThis.clearTimeout=i=>{Q=Q.filter(q=>q.id!==i)};\n"
+                   "globalThis.location={origin:'https://wishootinghours.com'};const DATA='https://wishootinghours.com/map/data/';\n") + js[b:]
+    r("const ownSay=()=>{};\n", "")
+    # #land with its rows (K), each write noted; #panel, #landsay and #ownsay as in MP2_SAY.
+    a, b = js.index("const EL={innerHTML:''"), js.index("let NOLAND=false;")
+    js = js[:a] + r"""const kids=h=>{const out=[];let d=0,s=0;for(const m of h.matchAll(/<(\/?)([a-z0-9]+)(?:"[^"]*"|[^>"])*>/gi)){if(/\/>$/.test(m[0])||/^(?:br|img|input)$/i.test(m[2]))continue;if(!m[1]){if(!d++)s=m.index}else if(!--d)out.push(h.slice(s,m.index+m[0].length))}return out};
+let MO=()=>{},WR=[],SAID=[],NOWOWN='',spotGen=0,lastShow=[44,-91],FOLD=true,MOQ=false;const wrote=w=>{WR.push(w);if(!MOQ){MOQ=true;Promise.resolve().then(()=>{MOQ=false;MO()})}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
+const txt=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return txt(this._h)},set textContent(v){this._h=v}});globalThis.document={createElement:node,activeElement:null,hidden:false};
+const row=i=>({get className(){return (/^<\w+ class="([^"]*)"/.exec(EL.K[i])||[])[1]||''},remove(){EL.K.splice(i,1)},get nextElementSibling(){return i+1<EL.K.length?row(i+1):null},set outerHTML(v){EL.K.splice(i,1,...kids(v));wrote('line')}}),
+  EL={K:[],get innerHTML(){return this.K.join('')},set innerHTML(v){this.K=kids(v);wrote('all')},get textContent(){return txt(this.innerHTML)},contains:()=>false,querySelectorAll:()=>[],querySelector(){const i=this.K.findIndex((k,i)=>i&&/^<p[ >]/.test(k)&&/^<h3/.test(this.K[i-1]));return i<0?null:row(i)}};
+const VH=node(),PNL=node();VH.innerHTML='Near Hayward.';PNL.firstChild=null;PNL.querySelector=()=>VH;PNL.querySelectorAll=()=>[];
+const LEADEL={get innerHTML(){const h=EL.innerHTML,i=h.indexOf('<h3>Land</h3>');return i<0?h:h.slice(i,(h.indexOf('<h3>Owner</h3>')+1||h.length+1)-1)}},SPK={land:{set textContent(v){if(v)SAID.push(['land',v,NOW])}},own:{set textContent(v){NOWOWN=v;if(v)SAID.push(['own',v,NOW])}}};
+const $=id=>id==='land'?NOLAND?null:EL:id==='lead'?NOLAND?null:LEADEL:id==='panel'?PNL:id==='landsay'?SPK.land:id==='ownsay'?SPK.own:null,samePlace=()=>false,CHECK_MSG='<p>Move the map.</p>'.replace(/<[^>]+>/g,''),GRANTORS=[[['TEST TRUST'],'https://trust.test/hunt','2999-01-01']];globalThis.chi=()=>({iso:'2026-12-23'});
+""" + js[b:]
+    a = src.index("let SAYT=0")
+    return js + src[a:src.index("\n", src.index("new MutationObserver(cardSay)"))] + "\n" + LF1_JS
+
+
+def check_lf1():
+    css, body = mp_src[mp_src.index("<style>"):mp_src.index("</style>")], mp_src
+    check(".ownlk a{display:inline-flex;align-items:center;min-height:44px}" in css and "#land>h3+p:not(.sub){min-height:" in css,
+          "LF1: the owner's line keeps its height while the name comes in, and the link under it is 44 px to tap")
+    check(len(re.findall(r"\bnapiWait\(", re.sub(r"//[^\n]*", "", body))) == 3 and len(re.findall(r"\$\('ownsay'\)", body)) == 3 and body.count("OWNB={") == 1,
+          "LF1: one place looks an owner up and one writes the line (a second one needs its own test here)")
+    if not node:
+        return
+    res = node_many(node, [_lf1_js(mp_src)] + [_lf1_js(mp_src.replace(x, y)) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, x, y, _ in LF1_MUTANTS])
+    check(res[0][0] == 0 and res[0][1].strip() == "[]", f"LF1: the land first, the owner's name after: {res[0][1][:1200]} {res[0][2][:500]}")
+    for (k, _, _, w), (rc, so, se) in zip(LF1_MUTANTS, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"LF1 mutant '{k}' must fail '{w}': {so[:500]} {se[:300]}")
+
+
+timed(check_lf1)
 
 
 def check_la4():
@@ -31625,8 +31765,8 @@ OFF1_MUTANTS = {
     "the same-owner shape is never highlighted after a wait": ("if(OWNW){const h=OWNW;", "if(false){const h=OWNW;"),
     # LY6e: the spot's own tiles are enough for the first run and right after the lookup; nothing else is.
     "a late neighbour tile holds up the first run": ("need():landIn()||soon&&soon())g()},", "need():landIn())g()},"),
-    "a late neighbour tile holds up the answer after the lookup": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(ovLoaded())await end();"),
-    "the answer after the lookup never waits": ("if(ovLoaded()||landOwn(lat,lng))await end();", "if(true)await end();"),
+    "a late neighbour tile holds up the answer after the lookup": ("if(ovLoaded()||landOwn(lat,lng))return end();", "if(ovLoaded())return end();"),
+    "the answer after the lookup never waits": ("if(ovLoaded()||landOwn(lat,lng))return end();", "if(true)return end();"),
     "a neighbour tile's parcel starts the lookup": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(f=>f.layer.id==='hit-parcel')"),
     "a spot with no parcel isn't waited for": ("filter(f=>f.layer.id==='hit-parcel'&&own(f))", "filter(own)"),
     "a shape that doesn't say its tile starts the lookup": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(map.isMoving())return false;"),
@@ -31649,20 +31789,15 @@ OFF1_MUTANTS = {
     "a lot waits for the property lines' tile": ("return l.length>0&&!landGap(", "return l.length>0&&ownLoaded()&&!landGap("),
     "a lot at the line of a county that failed is answered early": ("return l.length>0&&!landGap(lat,lng,countyAt(lat,lng))}", "return l.length>0}"),
     "every frame looks the owner up again": ("g=()=>{if(!d){d=true;map.off('render',c);f()}}", "g=()=>{f()}"),
-    # LY6f: the parcel to draw is looked up when it isn't the one that was, once a tap, and only for the hunter's own tap.
-    "the drawn parcel is never looked up": ("if(!unasked()){draw();return}", "if(true){draw();return}"),
-    "every parcel drawn after a wait is looked up": ("if(!NAPI.on||!left||mine", "if(!NAPI.on||mine"),
-    "a later run asks past the limit": ("if(NAPI.on){if(left&&await napiTap(", "if(NAPI.on){if(await napiTap("),
-    "a run's lookup isn't counted": ("()=>tok===landTok))left--}else if", "()=>tok===landTok));}else if"),
-    "the lookup after the wait isn't counted": ("()=>tok===landTok))left--;await end()", "()=>tok===landTok));await end()"),
-    "a lookup for a panel that is gone": ("tok!==landTok||!$('land')||landWait(lat,lng))return false;const pid", "tok!==landTok||landWait(lat,lng))return false;const pid"),
-    "a right lookup is made again": ("if(!pid||pid===PID0)return false;", "if(!pid)return false;"),
-    "the phone's own place is looked up after the wait": ("if(!NAPI.on||!left||mine||quiet||", "if(!NAPI.on||!left||quiet||"),
-    "a saved spot is looked up after the wait": ("if(!NAPI.on||!left||mine||quiet||", "if(!NAPI.on||!left||mine||"),
-    "a parcel is looked up while the spot's tile isn't sure": ("||!$('land')||landWait(lat,lng))return false;const pid", "||!$('land'))return false;const pid"),
-    "a parcel not from the spot's own tile is looked up after the wait": ("===pid&&landHere(f,lat,lng))};", "===pid)};"),
-    "a spot off the screen is looked up after the wait": ("return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&landHits", "return landHits"),
-    "an older tap is looked up after the wait": ("quiet||tok!==landTok||!$('land')||landWait(", "quiet||!$('land')||landWait("),
+    # LY6f, LF1: the parcel on the card is looked up, after it is written; each once a tap, two at most, and only for the hunter's own tap.
+    "the parcel on the card is never looked up": ("if(ask&&OWNB&&on()){", "if(false){"),
+    "a later run asks past the limit": ("&&asked.size<2,on=", ",on="),
+    "a later run asks for the same parcel again": ("&&!asked.has(pid)&&", "&&"),
+    "a lookup isn't counted": ("asked.add(pid);", ""),
+    "a parcel is looked up that isn't on the card": ("if(ask&&OWNB&&on()){", "if(ask){"),
+    "the phone's own place is looked up": ("own=mine||quiet,asked", "own=quiet,asked"),
+    "a saved spot is looked up": ("own=mine||quiet,asked", "own=mine,asked"),
+    "the card waits for the owner": ("try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}", "try{if(ask){asked.add(pid);await napiTap(pid,lat,lng,false,cls,()=>tok===landTok)}draw()}"),
     # Round 2: a tile that was mid-load at a retile is on the map without a current mark.
     "a spot off the screen is judged": ("if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){", "if(false){"),
     "an unmarked loaded tile is not re-read": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
@@ -31963,8 +32098,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
    // TM: the LOAD_WAIT fallback fires (landAt draws what is there while the source is still loading).
    const TM=()=>{const q=TIMERS.filter(x=>x[0]&&x[1]===LOAD_WAIT).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0;napiTap=async()=>{LOOK++};
-   reset();SRC=false;NAPI.on=true;LOOK=0;landAt(LAT0,LNG0,false);await tick();TM();T('landAt: source loading: still loading, one redraw waiting for idle',EL.innerHTML.includes('still loading')&&ONCE.filter(x=>x[0]==='idle').length===1&&LOOK===1);
-   await read();SRC=true;FIRE();await tick();T('landAt: the redraw answers once the tile is there, after a new owner lookup',EL.innerHTML.includes('No public land here')&&ONCE.length===1&&LOOK===2);
+   reset();SRC=false;NAPI.on=true;LOOK=0;landAt(LAT0,LNG0,false);await tick();TM();T('landAt: source loading: still loading, one redraw waiting for idle, no parcel so no owner lookup',EL.innerHTML.includes('still loading')&&ONCE.filter(x=>x[0]==='idle').length===1&&LOOK===0);
+   await read();SRC=true;FIRE();await tick();T('landAt: the redraw answers once the tile is there, with no lookup',EL.innerHTML.includes('No public land here')&&ONCE.length===1&&LOOK===0);
    reset();SRC=false;landAt(LAT0,LNG0,false);await tick();TM();FIRE();await tick();TM();T('landAt: still loading after the redraw: no further redraw queued',EL.innerHTML.includes('still loading')&&ONCE.length===1);
    reset();await read();landAt(LAT0,LNG0,false);await tick();T('landAt: an answered spot queues no redraw',EL.innerHTML.includes('No public land here')&&ONCE.length===0);
    // Round 2: a tile mid-load at a retile. Its old-generation read lands after the bump (dropped), MapLibre never asks for
@@ -32041,21 +32176,21 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   reset();document.activeElement=OTHER;landFocus();T('focus on another control: left there',FOC===0&&document.activeElement===OTHER);
   reset();document.activeElement=null;landFocus();T('no focused element: moved to the land block',FOC===1);
   // LY6 review: zoomed in, the spot's own tile (z13) late, a parcel from the tile of the zoom before (z12) under the tap: no
-  // lookup, no owner, no removal link, no highlight, however long it takes; then the real answer after exactly one lookup.
+  // lookup, no owner, no removal link, no highlight, however long it takes; then the real answer, and (LF1) one lookup after it, for a tap only. NAPI.fips: the real napiHave says that these made-up parcels need one.
   // The same for a tap, the phone's own place (mine) and a saved spot (quiet).
-  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()},T1=ms=>{const q=TIMERS.filter(x=>x[0]&&x[1]===ms).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0,PID='';const LT=async p=>{LOOK++;PID=p};napiTap=LT;
+  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()},T1=ms=>{const q=TIMERS.filter(x=>x[0]&&x[1]===ms).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0,PID='';const LT=async p=>{LOOK++;PID=p};napiTap=LT;NAPI.fips.add('123');NAPI.fresh=true;
    const at=(f,z,dx=0)=>{const [x,y]=tileXY(LNG0,LAT0,z);return {...f,_z:z,_x:x+dx,_y:y}},FARP=()=>at(hit('parcel',P(null,'123000000009')),12),OWNP=()=>at(hit('parcel',P('mfl-closed','123000000001')),13),LATE='The land data for this spot is still loading.',said=()=>EL.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
    HL.parcel=['ov','pid',null];HL.own=['own','o',null];
    for(const [k,mine,quiet] of [['a tap',false,false],['the phone’s place',true,false],['a saved spot',false,true]]){
-    reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];highlight({parcel:'x'});landAt(LAT0,LNG0,mine,quiet);await tick();T1(LOAD_WAIT);await tick();
+    const OWNL=mine||quiet?0:1;reset();NAPI.on=true;LOOK=0;PID='';SRC=false;HITS=[FARP()];highlight({parcel:'x'});landAt(LAT0,LNG0,mine,quiet);await tick();T1(LOAD_WAIT);await tick();
     T(k+', a parcel from the zoom before: still loading, no lookup, no owner, no highlight',NOD(said(),LATE)&&!/remov/i.test(EL.innerHTML)&&LOOK===0&&HL.parcel[2]===null);
     for(let i=0;i<4;i++){T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick()}T(k+': the same after a long wait',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null);
     await read();T1(LAND_FOL);await tick();T(k+', the tile read but not on the map yet: still loading',NOD(said(),LATE)&&LOOK===0);
     // LY6d: MapLibre keeps the coarser tile while a neighbour tile under it is late, and gives its shapes first.
-    HITS=[FARP(),OWNP()];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+', its own tile in (another tile still on its way, the coarser one kept): the real parcel, one lookup',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001')}
+    HITS=[FARP(),OWNP()];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+', its own tile in (another tile still on its way, the coarser one kept): the real parcel, '+OWNL+' lookups',said().includes('MFL land closed')&&LOOK===OWNL&&PID===(OWNL?'123000000001':'')&&HL.parcel[2]==='123000000001')}
    // Not enough to answer: a shape the neighbour tile draws over its edge, or the same-owner shape's own tile (another source).
    for(const [k,f] of [['a neighbour tile’s shape',at(hit('parcel',P('mfl-closed','123000000002')),13,1)],['the same-owner shape’s own tile',at(hit('own',{o:7}),13)]]){
-    reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[FARP(),f];landAt(LAT0,LNG0,false);await tick();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+' with a coarser parcel: still loading',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null)}
+    reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[FARP(),f];landAt(LAT0,LNG0,false);await tick();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+' with a coarser parcel: still loading',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null);SRC=true;T('... also with the source loaded, no frame drawn yet',NOD(txt(),LATE))}
    // Its own tile has no parcel at the spot: the coarser one isn't used for it. Nor its MFL points, nor its parcels as near ones.
    reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[FARP(),at(hit('fed',{name:'TEST REFUGE'}),13)];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();
    T('its own tile has land but no parcel, the coarser one has: no parcel, no owner',said().includes('Federal land')&&said().includes('The parcel map for this spot is still loading.')&&!/remov/i.test(EL.innerHTML)&&PID!=='123000000009'&&HL.parcel[2]===null);
@@ -32093,8 +32228,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    // The own tile fails: said so, and never the parcel of the zoom before.
    reset();NAPI.on=true;LOOK=0;HITS=[FARP()];V123.v='fail';await read();landAt(LAT0,LNG0,false);await tick();FIRE();await tick();
    T('its own tile failed: didn’t load, never the parcel from the zoom before',NOD(said(),'Vernon County’s land data didn’t load here.')&&EL.innerHTML.includes('data-reland')&&LOOK===0&&HL.parcel[2]===null);
-   // Zoomed in during the lookup: the draw checks again. Zoomed in again after the redraw: it waits again.
-   reset();NAPI.on=true;LOOK=0;await read();HITS=[OWNP()];napiTap=async()=>{LOOK++;HITS=[FARP()]};landAt(LAT0,LNG0,false);await tick();T('zoomed in during the lookup: not judged',NOD(said(),LATE)&&HL.parcel[2]===null);napiTap=LT;
+   // Zoomed in during the lookup: the answer is there already (LF1). A coarser tile again after a "still loading" block: it waits again.
+   reset();NAPI.on=true;LOOK=0;await read();HITS=[OWNP()];napiTap=async()=>{LOOK++;HITS=[FARP()]};landAt(LAT0,LNG0,false);await tick();T('zoomed in during the lookup: the card written before it stays',said().includes('MFL land closed')&&LOOK===1&&HL.parcel[2]==='123000000001');napiTap=LT;
    reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();FIRE();await tick();T('waits again when there is a coarser tile again',NOD(said(),LATE)&&ONCE.length===2&&LOOK===0);
    reset();SRC=false;HITS=[];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();FIRE();HITS=[FARP()];await tick();T1(LOAD_WAIT);await tick();T('nothing there, then a coarser tile after the one redraw: it waits again',NOD(said(),LATE)&&ONCE.length===2);
    // A feature that doesn't say which tile it is from: only once the spot's own tile was read.
@@ -32104,11 +32239,11 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    {const S0=[map.on,map.off,map.loaded,map.getLayer,map.isSourceLoaded];let RC=[],MV=false,OL=true,OWNF1=null;map.on=(e,f)=>e==='render'?RC.push(f):S0[0](e,f);map.off=(e,f)=>{if(e==='render')RC=RC.filter(x=>x!==f);else S0[1](e,f)};
     OWN='own';OWNF.add('123');map.loaded=()=>false;map.isMoving=()=>MV;map.isSourceLoaded=k=>k==='own'?OL:SRC;map.getLayer=k=>k==='hit-own';const REN=async()=>{for(const f of [...RC])f();await tick()},own=(o,z,dx)=>at(hit('own',{o}),z,dx),
      FED=()=>at(hit('fed',{name:'TEST REFUGE'}),13),go=async(mine,quiet)=>{reset();highlight({});RC=[];MV=false;OL=true;NAPI.on=true;LOOK=0;PID='';OWNF1=null;SRC=false;landAt(LAT0,LNG0,mine,quiet);await tick()},WAITS=()=>LOOK===0&&said().includes('Reading the land data');
-    napiTap=async(p,la,ln,o)=>{LOOK++;PID=p;OWNF1=o};
-    for(const [k,mine,quiet] of [['a tap',false,false],['the phone’s place',true,false],['a saved spot',false,true]]){await go(mine,quiet);const w=[];for(const h of [[],[FARP()],[at(hit('parcel',P('mfl-closed','123000000002')),13,1)],[FARP(),FED()]]){HITS=h;await REN();w.push(WAITS())}
+    napiTap=async(p,la,ln,o)=>{LOOK++;PID=p;OWNF1=o};let OWNL=1;
+    for(const [k,mine,quiet] of [['a tap',false,false],['the phone’s place',true,false],['a saved spot',false,true]]){OWNL=mine||quiet?0:1;await go(mine,quiet);const w=[];for(const h of [[],[FARP()],[at(hit('parcel',P('mfl-closed','123000000002')),13,1)],[FARP(),FED()]]){HITS=h;await REN();w.push(WAITS())}
      HITS=[FARP(),OWNP()];MV=true;await REN();w.push(WAITS());MV=false;T(k+', its own parcel not in, or the map moving: no lookup, no answer',w.every(x=>x));
-     await REN();T(k+', its own tile in, a neighbour’s late: answered on that frame, one lookup, its kind of tap kept',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&OWNF1===(mine||quiet)&&HL.parcel[2]==='123000000001');
-     await REN();FIRE();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();SRC=true;await REN();T(k+', later frames and the late tile: still one lookup',LOOK===1&&said().includes('MFL land closed'))}
+     await REN();T(k+', its own tile in, a neighbour’s late: answered on that frame, '+OWNL+' lookups',said().includes('MFL land closed')&&LOOK===OWNL&&PID===(OWNL?'123000000001':'')&&HL.parcel[2]==='123000000001');
+     EL.innerHTML+='<i>same</i>';await REN();await REN();T(k+', later frames write nothing',EL.innerHTML.endsWith('<i>same</i>'));FIRE();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();SRC=true;await REN();T(k+', later frames and the late tile: no other lookup',LOOK===OWNL&&said().includes('MFL land closed'))}
     await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)]]){HITS=h;await REN();w.push(LOOK===1&&said().includes('MFL land closed')&&HL.parcel[2]==='123000000001'&&HL.own[2]!==7);await go();OL=false}T('the same-owner shape’s own tile not in (or only a coarser one): answered, one lookup, the tax parcel outlined',w.every(x=>x))}
     // SPD3: that shape comes later: outlined then, with no other lookup and no other word.
     HITS=[OWNP()];await REN();{const h=EL.innerHTML,a=LOOK===1&&HL.parcel[2]==='123000000001';HITS=[OWNP(),own(8,13)];OL=true;T1(LAND_FOL);await tick();await REN();T('... and the shape when its tile is in: no second lookup, the same words',a&&HL.own[2]===8&&HL.parcel[2]===null&&LOOK===1&&EL.innerHTML===h)}
@@ -32119,7 +32254,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     await go();HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
     await go();HITS=[at(hit('parcel',P('mfl-closed','123000000001')),14)];await REN();T('zoomed out, a finer tile kept until its own is in: no lookup yet',WAITS());
     await go();HITS=[OWNP(),hit('dnr',HQ)];await REN();T('a shape that doesn’t say its tile, the tile not read: no lookup yet',WAITS());
-    await go();napiTap=async p=>{LOOK++;HITS=[FARP()]};HITS=[OWNP()];await REN();T('zoomed in during the lookup, land tiles late: not answered at once',LOOK===1&&said().includes('Looking up the owner')&&HL.parcel[2]===null);T1(LOAD_WAIT);await tick();T('... then still loading, never the coarser parcel',NOD(said(),LATE)&&HL.parcel[2]===null);
+    await go();napiTap=async p=>{LOOK++;HITS=[FARP()]};HITS=[OWNP()];await REN();T1(LOAD_WAIT);await tick();T('zoomed in during the lookup, land tiles late: the card written before it stays, never the coarser parcel',LOOK===1&&said().includes('MFL land closed')&&HL.parcel[2]==='123000000001');
     // SPD3: a bare spot (a street): answered with its own tile on the map, a neighbour's late.
     napiTap=async p=>{LOOK++;PID=p};
     {const LOT=(z=13,dx=0,pid='123000000007',far=40)=>at(hit('parcel',P(null,pid),[far,0]),z,dx),DMU=()=>at(hit('dmu',{unit:'TEST'}),13),bare=async(hs,o={})=>{await go();if(o.z)Z=o.z;if(o.part)P91.v=o.part;if(o.w)W=o.w;if(!o.unread)await read(Math.floor(Z));if(o.edge)EDGE=()=>.2;MV=!!o.mv;HITS=hs;await REN();const w=WAITS2();if(o.w)W=800;return w},WAITS2=()=>said().includes('Reading the land data');
@@ -32132,24 +32267,29 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],x0=pj([LNG0,LAT0]).x,side=d=>{map.project=c=>Math.abs(c[0]-E)<1e-9?{x:x0+d,y:pj(c).y}:pj(c)};side(5);const a=await bare([LOT(),DMU()]);side(20);const b=await bare([LOT(),DMU()]);map.project=pj;const b2=said().includes('No public land here');side(5);await bare([LOT(),DMU()]);const lw=said();HITS=[LOT(),DMU(),{...at(hit('mfl',{tax:'MFL',access:'O'}),13,1),geometry:{type:'Point',coordinates:[E+1e-6,LAT0]}}];SRC=true;T1(LAND_FOL);await tick();map.project=pj;T('a bare spot under 45 m from its tile’s edge waits for the next tile; farther in it is answered',a&&!b&&b2);T('... and an open MFL point in that tile: the wait never read “No public land here”',!lw.includes('No public land'))}
      HITS=[LOT()];SRC=false;MV=true;T('a bare spot drawn while the map moves: still loading',NOD(txt(),LATE));MV=false}
     napiTap=LT;[map.on,map.off,map.loaded,map.getLayer,map.isSourceLoaded]=S0;delete map.isMoving;OWN='';OWNF.delete('123')}
-   // LY6f: the parcel to draw after the wait isn't the one that was looked up (or none was): it is looked up then, once.
+   // LY6f, LF1: the parcel looked up is the one on the card, after it is written; the card stands while the lookup runs, and says so.
    {let ASK=[],HOLD=null;const FREE=()=>{const f=HOLD;HOLD=null;if(typeof f==='function')f()},PQ=(id,z=13,dx=0)=>at(hit('parcel',P(null,id)),z,dx),A='123000000004',B='123000000001',C='123000000005',WT='Looking up the owner',go=async(h,mine,quiet)=>{reset();highlight({});ASK=[];HOLD=null;NAPI.on=true;SRC=false;await read();HITS=h;landAt(LAT0,LNG0,mine,quiet);await tick()},
      LOADED=async h=>{HITS=h;SRC=true;for(const f of [...LS])f();await tick()},ans=id=>said().includes('Private land')&&said().includes('Parcel '+id);napiTap=async(p,la,ln,o)=>{if(!p||o)return;ASK.push(p);if(HOLD)await new Promise(k=>{HOLD=k});return p!=='123000000006'};
-    await go([]);HOLD=true;await LOADED([PQ(B)]);const w=said().includes(WT)&&!said().includes('Parcel ')&&ASK.join()===B;FREE();await tick();T('no parcel there when the lookup ran: the drawn one is looked up, and the panel says so meanwhile',w&&ans(B)&&ASK.join()===B);
-    await go([PQ(A,14)]);HOLD=true;await LOADED([PQ(B)]);{const w=said().includes(WT)&&ASK.join()===A+','+B;HITS=[PQ(C)];FREE();await tick();T('zoomed out, the finer tile’s parcel looked up: then the drawn one, and never a third',w&&ans(C)&&ASK.join()===A+','+B)}
-    await go([PQ(B)]);await LOADED([PQ(B)]);T('the first lookup was right: no other',ans(B)&&ASK.join()===B);
+    await go([]);HOLD=true;await LOADED([PQ(B)]);const w=ans(B)&&said().includes(WT)&&ASK.join()===B;FREE();await tick();T('no parcel there before the wait: the drawn one is looked up, its land there meanwhile',w&&ans(B)&&!said().includes(WT)&&ASK.join()===B);
+    await go([PQ(A,14)]);HOLD=true;await LOADED([PQ(B)]);{const w=ans(B)&&said().includes(WT)&&ASK.join()===B;HITS=[PQ(C)];FREE();await tick();T('zoomed out: the finer tile’s parcel is never looked up, only the one on the card',w&&ans(B)&&ASK.join()===B)}
+    await go([PQ(B)]);await LOADED([PQ(B)]);T('the same parcel before and after the wait: one lookup',ans(B)&&ASK.join()===B);
     for(const [k,m,q] of [['the phone’s place',true,false],['a saved spot',false,true]]){await go([],m,q);await LOADED([PQ(B)]);T(k+': the drawn parcel is never looked up',ans(B)&&ASK.length===0)}
     await go([]);HITS=[FARP()];T1(LOAD_WAIT);await tick();T('a coarser tile’s parcel after the wait: no lookup, still loading',NOD(said(),LATE)&&ASK.length===0);
-    await go([]);HITS=[PQ(B,13,1)];T1(LOAD_WAIT);await tick();T('a neighbour tile’s parcel after the wait: no lookup',ASK.length===0);
+    await go([]);HITS=[PQ(B,13,1)];T1(LOAD_WAIT);await tick();T('a neighbour tile’s parcel is the one on the card: that one is looked up',ans(B)&&ASK.join()===B);
     await go([]);OVOK.clear();HITS=[PQ(B),hit('dnr',HQ)];T1(LOAD_WAIT);await tick();T('a shape that doesn’t say its tile, the tile not read: no lookup',NOD(said(),LATE)&&ASK.length===0);
     await go([]);W=300;await LOADED([PQ(B)]);W=800;T('the spot off the screen by then: no lookup',said().includes('off the screen now')&&ASK.length===0);
     await go([]);EL.innerHTML='newer';landTok++;await LOADED([PQ(B)]);T('a newer tap: nothing looked up or written',EL.innerHTML==='newer'&&ASK.length===0);
-    await go([PQ(A,14)]);HITS=[FARP()];T1(LOAD_WAIT);await tick();HITS=[PQ(B)];T1(LAND_FOL);await tick();HITS=[PQ(C)];T1(LOAD_WAIT);await tick();T('zoomed in after the first lookup: the run that follows looks up the second parcel, never a third',ans(C)&&ASK.join()===A+','+B);
-    await go([PQ(A,14)]);HOLD=true;await LOADED([PQ(B)]);SRC=false;HITS=[FARP()];FREE();await tick();T1(LOAD_WAIT);await tick();HITS=[PQ(C)];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T('zoomed in during the second lookup: the run that follows asks for no third',ans(C)&&ASK.join()===A+','+B);
-    await go([PQ(A,14)]);HITS=[FARP()];T1(LOAD_WAIT);await tick();HITS=[];T1(LAND_FOL);await tick();HITS=[PQ(B)];T1(LOAD_WAIT);await tick();T('a run that finds no parcel uses up no lookup',ans(B)&&ASK.join()===A+','+B);
-    await go([PQ('123000000006',14)]);HOLD=true;await LOADED([PQ(A)]);HITS=[PQ(B)];FREE();await tick();T('a parcel that needs no request doesn’t count',ans(B)&&ASK.join()==='123000000006,'+A+','+B);
+    await go([PQ(A,14)]);HITS=[FARP()];T1(LOAD_WAIT);await tick();HITS=[PQ(B)];T1(LAND_FOL);await tick();HITS=[PQ(C)];T1(LOAD_WAIT);await tick();T('zoomed in while it waits, another parcel twice: only the one on the card is looked up',ans(C)&&ASK.join()===C);
+    await go([PQ(A,14)]);HOLD=true;await LOADED([PQ(B)]);SRC=false;HITS=[FARP()];FREE();await tick();T1(LOAD_WAIT);await tick();HITS=[PQ(C)];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T('zoomed in during the lookup: the card and its one lookup stay',ans(B)&&ASK.join()===B);
+    await go([PQ(A,14)]);HITS=[FARP()];T1(LOAD_WAIT);await tick();HITS=[];T1(LAND_FOL);await tick();HITS=[PQ(B)];T1(LOAD_WAIT);await tick();T('a run that finds no parcel asks nothing',ans(B)&&ASK.join()===B);
+    // A county at the line still loading (LINE1): that card has an owner too, and its block is run again. The same parcel is not asked for twice, another one once, a third never.
+    const LINE=async h=>{reset();highlight({});ASK=[];HOLD=null;NAPI.on=true;NAPI.fips.add('091');CN='Pepin';EDGE=p=>p('Vernon')?.2:Infinity;V123.v='abort';await read();SRC=false;HITS=h;landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick()},A1='091000000004',B1='091000000001',C1='091000000005',GAPW='Vernon County’s land data is still loading.',NEXT=async h=>{HITS=h;SRC=true;T1(LAND_FOL);await tick()},own1=id=>said().includes(GAPW)&&said().includes('Parcel '+id);
+    await LINE([PQ(A1)]);{const w=own1(A1)&&ASK.join()===A1;await NEXT([PQ(A1)]);T('a county at the line still loading: its owner is looked up, and not again by the run that follows',w&&own1(A1)&&ASK.join()===A1)}
+    await LINE([]);HOLD=true;await NEXT([PQ(A1)]);await NEXT([PQ(A1)]);{const w=ASK.join()===A1&&said().includes(WT);FREE();await tick();T('... nor while the first lookup is still under way, and it still says so',w&&own1(A1)&&!said().includes(WT)&&ASK.join()===A1)}
+    await LINE([PQ(A1)]);await NEXT([PQ(B1)]);{const w=ASK.join()===A1+','+B1&&own1(B1);await NEXT([PQ(C1)]);T('... another parcel in a later run: looked up, and never a third',w&&own1(C1)&&ASK.join()===A1+','+B1)}
+    NAPI.t.set(B1,{n:null,at:Date.now()});await LINE([PQ(B1)]);await NEXT([PQ(A1)]);{const w=ASK.join()===A1;await NEXT([PQ(C1)]);T('a parcel whose answer is here asks nothing and doesn’t count',w&&ASK.join()===A1+','+C1)}NAPI.t.clear();NAPI.fips.delete('091');
     await go([]);NOLAND=true;await LOADED([PQ(B)]);NOLAND=false;T('the panel shows something else by then: no lookup',ASK.length===0);
-    napiTap=LT}
+    napiTap=LT;NAPI.fips.clear()}
    // The same-owner shape from the zoom before is never the highlight: the tax parcel, then the shape once its own tile is in.
    {const gl=map.getLayer,sl=map.isSourceLoaded;let OL=false;OWN='own';OWNF.add('123');map.getLayer=k=>k==='hit-own';map.isSourceLoaded=k=>k==='own'?OL:SRC;const own=(o,z)=>at(hit('own',{o}),z);
     reset();await read();HITS=[OWNP(),own(7,12)];landAt(LAT0,LNG0,false);await tick();T('a same-owner shape from the zoom before: the tax parcel is outlined',HL.own[2]===null&&HL.parcel[2]==='123000000001');
