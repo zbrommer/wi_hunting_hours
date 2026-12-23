@@ -19,6 +19,9 @@ def check_jobs():
     return min(16, max(2, (os.cpu_count() or 2) * 2)) if os.environ.get("GITHUB_ACTIONS") == "true" else 4
 
 
+HANG_SECS = 180   # a Node script (or a run of this file) not done by then hangs: far over the longest on a slow GitHub machine, under WORKER_SECS
+
+
 def par_map(fn, items):
     """fn over items on threads, results in order (dx-v). Only for work that waits on a subprocess (Node, bash, git), whose
     run releases the GIL; fn must not call check() (collect results, then check them in order)."""
@@ -1702,9 +1705,9 @@ def hw_loc_problems(tp, node):
         f = Path(tmp) / "hw1.js"
         f.write_text(HW_LOC_JS.replace("__PAGE__", HW_LOC_LINE + loc.group(0)), encoding="utf-8")
         try:
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         except subprocess.TimeoutExpired:
-            return ["LOC1 run: Node took over 30 s"]
+            return [f"LOC1 run: Node took over {HANG_SECS} s"]
     try:
         return ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[-300:]]
     except ValueError:
@@ -1883,7 +1886,7 @@ def check_privacy_page():
             "the app asks for lettering": ("if(!wiApp){const s", "{const s")}
     check(all(o in t for o, _ in muts.values()), "check_privacy_page: a broken copy changes nothing")
     r = subprocess.run([node, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
-                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+                       capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     if r.returncode:
         return check(False, f"privacy.html: Node stopped: {r.stderr[-600:]}")
     good, *broken = json.loads(r.stdout)
@@ -1992,7 +1995,7 @@ def check_chart():
             ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", f"#south-b-{ys[0]}-7", "print"]]]
 
     def play(page, runs):
-        r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys, page]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
     if not (played := play(t, runs)):
         return
@@ -2158,14 +2161,14 @@ def check_zones_deer():
 
     def play(t, runs):
         js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
-        r = subprocess.run([node, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        r = subprocess.run([node, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
     # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
     grab = lambda rx: re.search(rx, html, re.M).group(0)
     own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const otherAt=.*$", r"^const inNorth=(?:.|\n)*?return c\};?$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
     check("zd<0.06)&&lon>87.5&&lon<92.5" in html and ":km<5||NORTH.has(t[1])!==NORTH.has(county);" in html, "/zones/: the hours page's limits for its two line warnings changed; change towns() in site_pages.py too")
     r = subprocess.run([node, "-"], input=own + ";const G=[];for(let o=86.8;o<92.95;o+=.04)for(let a=42.4;a<47.1;a+=.04)G.push([o,a,inNorth(a,o)?1:0,lineKm(a,o)]);console.log(JSON.stringify([G,PLACES.map(p=>{const [n,c,a,o,t,...l]=p,[,C,,O]=townAt(p);return [n,c,NORTH.has(c)?'N':'S',zoneFor(o),zoneFor(O)!==zoneFor(o)?Math.floor(Math.max(o,O)):Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5||NORTH.has(C)!==NORTH.has(c)?1:0,...l.slice(0,1).filter(Boolean)]})]))",
-                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     if r.returncode:
         return check(False, f"/zones/: the hours page's own functions failed in Node: {r.stderr[-300:]}")
     grid, theirs = json.loads(r.stdout)
@@ -3909,7 +3912,7 @@ def check_strip():
     # Broken copies of the real page's script the comparison must report: a comment cut by a rule that knows no strings, a lost line end.
     big = max(full, key=len)
     broken = [[big, re.sub(r"//[^\n]*", "", big)], [big, sc.js(big).replace("}\nfunction", "};function", 1)], [big, sc.js(big).replace("const DATA=", "const DATA= /*x*/", 1)]]
-    r = subprocess.run([node, "--expose-internals", "-e", STRIP_JS], input=json.dumps([*map(list, zip(full, bare)), *map(list, got.items()), *broken]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = subprocess.run([node, "--expose-internals", "-e", STRIP_JS], input=json.dumps([*map(list, zip(full, bare)), *map(list, got.items()), *broken]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     if r.returncode:
         return check(False, f"strip: the parser did not run: {r.stderr.strip()[-300:]}")
     res = json.loads(r.stdout)
@@ -3922,7 +3925,7 @@ def check_strip():
     own = (re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + "".join(re.search(rf"const {k}=[^\n]*\n", mp).group(0) for k in ("limit", "within"))
            + "const OPEN={man:80,kept:40},WAIT={open:1e3},slowDb=()=>false,savedSet=()=>new Set(db0?['025']:[]),tx=async(d,mode,fn)=>fn({put:()=>({}),get:()=>({result:{blob:{text:async()=>'{\"v\":\"kept\"}'}}})}).result;let DBSLOW=false;\n"
            + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0))
-    run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
     r = run("")
@@ -6257,11 +6260,11 @@ finally:
     map_data.PUB_GRID_CAND = _saved_cand
 _circ = [[[-90.7 + 8000 / _kx * math.cos(t / 5000 * 2 * math.pi), 44.3 + 8000 / _ky * math.sin(t / 5000 * 2 * math.pi)]
           for t in range(5000)] + [[-90.7 + 8000 / _kx, 44.3]]]
-_t0 = time.time()
+_t0 = time.process_time()   # this process's own work: a busy machine adds none
 _gcirc = map_data.public_grid([[_circ]], [])
-check(_gc and all(g >= 1 for _, g in _gc) and len(_gc) < len(_grid) / 2 and 700 < len(_gcirc) < 900 and time.time() - _t0 < 20,
+check(_gc and all(g >= 1 for _, g in _gc) and len(_gc) < len(_grid) / 2 and 700 < len(_gcirc) < 900 and time.process_time() - _t0 < 20,
       f"map_data.public_grid: past PUB_GRID_CAND nodes only coarser ones (g >= 1); a 5000-vertex 8 km circle is quick: "
-      f"{len(_gc)} {len(_gcirc)} {time.time() - _t0:.1f} s")
+      f"{len(_gc)} {len(_gcirc)} {time.process_time() - _t0:.1f} s")
 # The bucketed search (_deep_nodes) gives exactly the brute-force answer on a star with long diagonal edges and a hole.
 _rng = __import__("random").Random(7)
 _star = []
@@ -18518,7 +18521,7 @@ process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing
 """, encoding="utf-8")
 
 
-def node_many(node, scripts, timeout=60):
+def node_many(node, scripts, timeout=HANG_SECS):
     """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
     def one(js):
         with tempfile.TemporaryDirectory() as tmp:
@@ -20220,7 +20223,7 @@ def check_na5():
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "flag.js"
         f.write_text(fjs, encoding="utf-8")
-        rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=30)
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=HANG_SECS)
         check(rr.stdout.strip() == "[false,true,true,false,false]", f"NA5: the ?names=api / ?names=file QA flag: {rr.stdout.strip()[:200]} {rr.stderr.strip()[:200]}")
     if code != 0 or out != "[]":
         return
@@ -21420,7 +21423,7 @@ def check_dx40():
             env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "CI", "CHECK_ONLY")}
             sys_tmp = Path(td) / "systemp"
             sys_tmp.mkdir()
-            r = subprocess.run([sys.executable, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+            r = subprocess.run([sys.executable, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_SECS,
                                env={**env, "CHECK_LOCK": "off", "CHECK_WORKERS": str(workers), "PYTHONIOENCODING": "utf-8",
                                     **dict.fromkeys(("TMP", "TEMP", "TMPDIR"), str(sys_tmp)), **extra})
             return r.returncode, r.stdout + r.stderr, sorted(x.name for x in sys_tmp.iterdir())
@@ -26174,7 +26177,7 @@ for(const [k,x] of [['a DOCTYPE with an outside entity','<?xml version="1.0"?><!
 {await go();const N='xmlns:wi="https://wishootinghours.com/gpx/1"',S=a=>`<extensions><wi:spot ${a}/></extensions>`;await open(G(W('a',44.3,-90.8,S('kind="constructor" acc="1e9" ring="37" gps="x" owner="Q" id="aaa-000001"'))+W('b',44.31,-90.8,S('kind="__proto__" __proto__="1" ring="99999"'))+W('c',44.32,-90.8,S('kind="camp" ring="150" acc="12" gps="false"')),N));const d=[...DISK.values()];
  t('our own fields are checked too',d.length===3&&d.every(m=>Object.keys(m).join()==='id,kind,label,lat,lon,t,gps,acc,ring')&&d[0].kind==='other'&&d[0].ring===null&&d[0].acc===null&&d[0].gps===true&&d[0].id!=='aaa-000001'&&d[1].kind==='other'&&d[1].ring===null&&d[2].kind==='camp'&&d[2].ring===150&&d[2].acc===12&&d[2].gps===false)}
 {await go();await open(G(Array.from({length:5200},(_,i)=>W('P'+i,44+i/1e4,-90.8)).join('')));t('thousands of places: 500 kept, the rest said',DISK.size===500&&/4,700 didn’t fit/.test(note()))}
-{const p0=performance.now();for(const x of ['<gpx>'+'<'.repeat(3e6),'<gpx>'+'<a '+'b '.repeat(1.5e6),'<gpx>'+('<wpt '+'a'.repeat(7900)+'>').repeat(300),'<gpx>'+('<a "'+'\''.repeat(7000)).repeat(300),'<gpx>'+'<!--'.repeat(7e5),'<gpx><wpt lat="1" lon="1"><name>'+'&#'.repeat(1.5e6)])bkRead(x);t('a file made to be slow is not slow',performance.now()-p0<9000)}
+{const cpu=()=>{const u=process.cpuUsage();return (u.user+u.system)/1e3},p0=cpu();for(const x of ['<gpx>'+'<'.repeat(3e6),'<gpx>'+'<a '+'b '.repeat(1.5e6),'<gpx>'+('<wpt '+'a'.repeat(7900)+'>').repeat(300),'<gpx>'+('<a "'+'\''.repeat(7000)).repeat(300),'<gpx>'+'<!--'.repeat(7e5),'<gpx><wpt lat="1" lon="1"><name>'+'&#'.repeat(1.5e6)])bkRead(x);t('a file made to be slow is not slow',cpu()-p0<9000)}
 await go();await open(TXT.slice(0,TXT.indexOf('<name>A&')));t('a file cut short: what is whole is added, and it says so',DISK.size===2&&note()==='2 spots added. The file is cut short, so some spots may be missing.');
 // ---- other maps' files
 await go();await open(G('<metadata><name>My export</name></metadata><wpt lat="44.301" lon="-90.801"><name>North one</name><extensions><onx:color>rgba(255,0,0,1)</onx:color><onx:icon>Trail-Camera</onx:icon></extensions></wpt><wpt lat="44.302" lon="-90.802"><ele>300</ele><time>2025-11-22T12:00:00Z</time><name>001</name><link href="https://example.com/x"><text>L</text></link><sym>Tree Stand</sym><type>user</type></wpt><wpt lat="44.303" lon="-90.803"><name>Parking by the gate, County Highway K</name></wpt><wpt lat="44.304" lon="-90.804"/><wpt lat="44.305" lon="-90.805"><sym>Campground</sym></wpt><trk><name>T</name><trkseg><trkpt lat="44" lon="-90"><name>no</name></trkpt></trkseg></trk>','xmlns:onx="https://onxmaps.com/"'));
@@ -29530,19 +29533,21 @@ def check_cz3():
 let ISO='';globalThis.chi=()=>({iso:ISO});const bad=[];let n=0;
 const lev=x=>{if(!Array.isArray(x.k))return x.k;const d=ISO.slice(5),[a,b]=x.k,on=a<=b?d>=a&&d<=b:d>=a||d<=b;return on?(x.ex?3:4):1};
 const C=(x,name)=>hit('closed',{...x.q,name}),names=h=>[...h.matchAll(/restricted area: (N\d)</g)].map(m=>m[1]).join('');
-for(ISO of ['2026-01-15','2026-04-20','2026-09-01','2026-12-24'])for(const a of TX)for(const b of TX){n++;
+for(ISO of DAYS)for(const a of TX)for(const b of TX){n++;
   const [l]=tap([C(a,'N1'),C(b,'N2'),PA(null)]),want=lev(b)>lev(a)?'N2N1':'N1N2',got=names(l);
   if(got!==want)bad.push(ISO+' '+a.q.rest+' + '+b.q.rest+': '+got);
   if(/Other hunting isn't closed/.test((l.split('restricted area: N')[1]||''))&&Math.max(lev(a),lev(b))>0)bad.push('soft first: '+a.q.rest+' + '+b.q.rest)}
 // Below zoom 12 with no parcel in the tile, the same order; and an area that closes no hunting stands under every one that does.
-ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
+if(!DAYS.length){ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
 Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn't closed by this area"),j=l.indexOf('restricted area: N1');n++;
-  if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}
+  if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}}
 console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
-    ((rc, so, se),) = node_many(node, [js])
-    got = json.loads(so.splitlines()[-1]) if rc == 0 and so else [0, 1, [se[-500:]]]
-    want = 4 * len(tx) ** 2 + 6 * len(tx)
-    check(got[1] == 0 and got[0] >= want + len(tx) ** 2, f"CZ3: closed areas in order of strictness: {got}")
+    # Three scripts side by side (one took over 60 s on a slow machine): two days each, and the rest (no days).
+    parts = (["2026-01-15", "2026-04-20"], ["2026-09-01", "2026-12-24"], [])
+    res = node_many(node, [f"const DAYS={json.dumps(d)};\n" + js for d in parts])
+    for d, (rc, so, se) in zip(parts, res):
+        got = json.loads(so.splitlines()[-1]) if rc == 0 and so else [0, 1, [se[-500:]]]
+        check(got[:2] == [len(d) * len(tx) ** 2 if d else len(tx) ** 2 + 6 * len(tx), 0], f"CZ3: closed areas in order of strictness ({', '.join(d) or 'below z12, no hunting closed'}): {got}")
 
 
 timed(check_cz3)
