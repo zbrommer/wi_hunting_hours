@@ -147,6 +147,23 @@ a{color:var(--blazeInk)}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
+/* The words beside the big number wrap, and are never cut (check_ft4). .rul: an unseen line of text as wide as the narrowest column they
+   may have, in the hunter's own text size; with no room for it beside the number they go under it. The words themselves don't
+   widen it. The same for the filled button, which goes to the next row; a long spot name there ends after two lines. */
+.mea{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:10px}.mea b{flex:none;max-width:100%;font:700 38px/1 var(--cond);font-variant-numeric:tabular-nums}.mea span{flex:1 1 auto;font-size:14px;line-height:1.3;color:var(--mute)}.mea i{font-style:normal}
+.rul{display:block}.rul::before{content:'where you started';display:block;height:0;overflow:hidden;visibility:hidden;white-space:nowrap}.rul>*{display:block;width:0;min-width:100%;overflow-wrap:break-word}.meab .rul::before{content:'point.'}#meaadd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.15}
+.seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:56px;padding:0 4px}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;min-width:min-content}#mearule{margin-top:8px;color:var(--ink);font-size:14px}
+/* The ring at 100 yd with its rule: about 308 of the 340 px a bar may have at 320 x 568; on a small phone in landscape Line / Ring
+   shares a row with the number, and the ring's sizes with Set ring here and Done; the rule comes under them, so the buttons are on screen first,
+   and 44 px rows leave room for its first line at 568 x 320. On a bigger phone in landscape (the bar is a card) the rule comes last too. */
+@media (max-width:359px),(max-height:620px){.sheet.tbar:has(.mea){padding-top:8px}.tbar:has(.mea) .seg.two{margin-top:0}.mea,.tbar .seg.mer,#mearule{margin-top:6px}.mer .btn,.meab .btn{min-height:48px}.acts.meab{margin-top:8px}.mea span{font-size:13px}#mearule{font-size:13px;line-height:1.25}}
+@media (max-width:767px) and (max-height:560px) and (min-width:560px){.sheet.tbar:has(.mea):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start;padding-top:4px}.tbar:has(.mea)>:nth-child(n+3){grid-column:1/-1}.tbar:has(.mea) .btn{min-height:44px}.mea{margin-top:0}
+  #mearow:not([hidden]){grid-area:2/1;display:flex;flex-wrap:wrap;align-content:start;gap:5px;margin-top:4px}#mearow .btn{flex:1 1 auto}#mearow:not([hidden])~.meab{grid-area:2/2;margin-top:4px;align-content:start}#mearule{grid-row:3;margin-top:3px}}
+@media (min-width:768px) and (max-height:480px){#mearule{order:1}}
+/* That phone with a browser bar (844 x 340): the buttons whole, and the rule's first line. */
+@media (min-width:768px) and (max-height:380px){.sheet.tbar:has(.mea){padding-top:4px}.tbar:has(.mea) .btn{min-height:44px}.tbar:has(.mea) :is(.mea,.mer,.meab){margin-top:4px}.mea b{font-size:28px}#mearule{margin-top:3px}}
+.rgh{margin:14px 0 6px;font-size:16px}.seg.rg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rg .btn{min-height:48px;padding:0 4px;justify-content:center}#rgn:empty{display:none}
+.msv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#13201b;stroke-linecap:round;stroke-linejoin:round}.msv .k{stroke:#fff;stroke-width:7}.msv .g{stroke-width:3.5}.msv .h{stroke-width:2;stroke-dasharray:4 5}.msv .d{fill:#fff;stroke-width:4}.night .msv{stroke:#ff8466}.night .msv .k{stroke:#000}.night .msv .d{fill:#000}
 .sendtxt{margin:10px 0 0;padding:10px 12px;border:2px solid var(--line);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
@@ -350,7 +367,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 </section>
 <div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
 <div class="col low">
-  <button type="button" class="fab tools" id="menubtn" aria-label="Tools: my spots, save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8M12.2 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0M6.2 17a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0"/></svg>Tools</button>
+  <button type="button" class="fab tools" id="menubtn" aria-label="Tools: measure, my spots, save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8M12.2 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0M6.2 17a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0"/></svg>Tools</button>
   <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
   <button type="button" class="fab round" id="check" aria-pressed="false" aria-label="Check a spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg></button>
   <button type="button" class="fab mark" id="mark" aria-label="Mark a spot" aria-haspopup="dialog" aria-controls="marksheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Mark</button>
@@ -383,6 +400,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <section class="sheet dlg" id="menusheet" role="dialog" aria-modal="true" aria-labelledby="menuh" hidden>
   <div class="shead"><h2 id="menuh" tabindex="-1">Tools</h2><button type="button" class="fab round x" data-close aria-label="Close tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
+    <div class="acts" style="margin-top:4px"><button type="button" class="btn" id="measure"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16 16 2.5 21.5 8 8 21.5zM7 11.5l2.5 2.5M10.5 8l2 2M14 4.5l2.5 2.5"/></svg> Measure</button></div>
     <h2 id="mkh">My spots</h2>
     <div id="mklist"></div>
     <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
@@ -1495,6 +1513,8 @@ const gpsHold=(lng,lat,acc)=>{const m=acc>0&&acc<=HOLD_M?acc*1.01:0;for(const z 
 const LBL_VIEW=6e4;
 const lblGate=on=>{if(on&&!NAPI.fol)lblDrop();NAPI.fol=on;if(!on)NAPI.fz=null};
 const lblFreeze=()=>{if(NAPI.fol&&map)NAPI.fz={b:map.getBounds(),z:map.getZoom(),at:Date.now()}};
+// Our own small move while measuring (fitSheet): only the view from before it is asked for, until the hunter's next act.
+const lblHold=()=>{if(!NAPI.fol){lblGate(true);lblFreeze()}};
 const lblView=()=>{if(!NAPI.fol)return {b:map.getBounds(),z:map.getZoom()};if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;return NAPI.fz};
 // Are there label tiles in the view that moving the map by hand would load (the follow line)? Never the held ones.
 const lblNames=()=>NAPI.on&&!NAPI.off&&!PLAIN&&NAPI.box.length>0;
@@ -3625,7 +3645,9 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
   if(!mapSized())return;
   // A jump would stop a move in progress (the pin ease, "Show it on the map", a drag): wait for its moveend (one listener).
   if(map.isMoving()){if(!padWait){padWait=true;map.once('moveend',()=>{padWait=false;fitSheet();panPin()})}return}
-  const c=map.getContainer(),at=map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);
+  // FT4: while something is measured the place under the cross-hair stays there and the map moves instead: the bar's height
+  // changes with its words. A fix from the phone can change them, so this move asks for no owner labels of its own (lblHold).
+  const c=map.getContainer(),mea=BAR==='measure'&&MEA,at=mea?aimAt():map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);if(mea)lblHold();
   padNow=p;RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');map.jumpTo({center:at,padding:p},{lm1:true})}
 // A newly shown spot (show() at new coordinates) whose pin is under the sheet, the top row, a floating button (FT1: at
 // 320 x 568 it could sit under Check a spot) or off screen is eased into the clear part: only within 3 s of the show (the
@@ -3676,7 +3698,7 @@ document.addEventListener('keydown',e=>{
     if(!f.length)return;const i=f.indexOf(document.activeElement);
     if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&(i<0||i===f.length-1)){e.preventDefault();f[0].focus()}return}
   if(e.key!=='Escape'||e.defaultPrevented)return;
-  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('check').focus()}else if(BAR){e.preventDefault();barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
+  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('check').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // County picker: every county; the ones without land data yet are listed but can't be picked.
 function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.map(c=>c[0]).sort(),
@@ -3712,10 +3734,10 @@ const markIn=m=>{const i=MARKS.findIndex(x=>x.id===m.id);if(i>=0)MARKS[i]=m;else
 // A name as typed, made safe to store: one line, no control or direction-changing characters, at most 24 letters.
 const markName=v=>[...String(v==null?'':v).replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,' ').replace(/\s+/g,' ').trim()].slice(0,MK_NAME).join('').trim();
 // The one shape a spot is stored in: these fields and no others (check.py pins the list), each checked; null = not a spot.
-// gps: true unless it is exactly false, so a damaged record is never looked up by itself.
+// gps: true unless it is exactly false, so a damaged record is never looked up by itself. ring: its distance ring in yards (FT4), or null.
 function markRec(o){const n5=v=>Math.round(v*1e5)/1e5,ok=o&&typeof o.id==='string'&&/^[a-z0-9-]{6,40}$/i.test(o.id)&&Object.prototype.hasOwnProperty.call(MKK,o.kind)
     &&Number.isFinite(o.lat)&&Number.isFinite(o.lon)&&Math.abs(o.lat)<=90&&Math.abs(o.lon)<=180;
-  return ok?{id:o.id,kind:o.kind,label:markName(o.label)||MKK[o.kind],lat:n5(o.lat),lon:n5(o.lon),t:Number.isFinite(o.t)?o.t:0,gps:o.gps!==false,acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null}:null}
+  return ok?{id:o.id,kind:o.kind,label:markName(o.label)||MKK[o.kind],lat:n5(o.lat),lon:n5(o.lon),t:Number.isFinite(o.t)?o.t:0,gps:o.gps!==false,acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,ring:Number.isInteger(o.ring)&&o.ring>=25&&o.ring<=1000&&o.ring%25===0?o.ring:null}:null}
 const mkErr=n=>Object.assign(new Error(n),{name:n});
 const mkTimed=p=>{let to;return Promise.race([p,new Promise((_,no)=>{to=setTimeout(()=>no(mkErr('timeout')),MK_WAIT)})]).finally(()=>clearTimeout(to))};
 const marksDb=v=>new Promise((ok,no)=>{const r=v?indexedDB.open('wiMarks',v):indexedDB.open('wiMarks');
@@ -3767,7 +3789,7 @@ const markSrc=()=>({spots:{type:'geojson',data:marksGeo()}});
 // Names from z12, dropped where they would cover something; plates always.
 const markLayers=()=>[{id:'spot-name',type:'symbol',source:'spots',minzoom:12,layout:{'icon-image':['get','n'],'icon-anchor':'top','icon-offset':[0,3],'icon-padding':0,'symbol-sort-key':['get','k']}},
   {id:'spot-pt',type:'symbol',source:'spots',layout:{'icon-image':['get','i'],'icon-anchor':'bottom','icon-allow-overlap':true,'icon-padding':0,'symbol-sort-key':['*',-1,['get','k']]}}];
-function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo())}
+function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo());meaDraw()}
 const mkCanvas=(w,h)=>{const r=Math.max(2,Math.min(4,Math.ceil(window.devicePixelRatio||1))),c=document.createElement('canvas');c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);const x=c.getContext('2d');x.scale(r,r);return [x,()=>[x.getImageData(0,0,c.width,c.height),{pixelRatio:r}]]};
 // Day: white on dark green. Night: pale red on black, so no green or blue light. Selected: a 4 px blaze edge.
 function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#ff8466':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
@@ -3791,7 +3813,8 @@ function tapNext(p){const h=markHits(p);if(meAt(p))h.push('me');h.push('');if(h.
 // place part of the way there (aimAt).
 let MKAIM=null;
 const aimAt=()=>MKAIM||map.getCenter();
-function mapTap(e){if(BAR==='cross'||BAR==='move'){map.easeTo({center:e.lngLat},{lm1:true});const a=e.lngLat;MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null});return}
+function aimTo(a){map.easeTo({center:a},{lm1:true});MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null})}
+function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR==='move'){aimTo(e.lngLat);return}
   const h=tapNext(e.point),m=markBy(h);if(m)markShow(m);else if(h==='me')meShow();else show(e.lngLat.lat,e.lngLat.lng,'')}
 
 // ---- a saved spot in the tap sheet ----
@@ -3816,8 +3839,8 @@ function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn
   $('sph').querySelector('h2').textContent=m.label;$('sph').insertAdjacentHTML('afterbegin',plate(m.kind));const s=$('mksr');if(s)s.textContent=m.label;
   {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn sv" data-snd="save">'+mkSvg(SAVEP)+'Save</button>':'<button type="button" class="btn sv" data-mk="go">'+mkSvg(GOP)+'Go</button>',u=g&&g.querySelector('a.btn.go');if(u)u.insertAdjacentHTML('afterend',b);else $('mkbox').insertAdjacentHTML('beforebegin','<div class="go1">'+b+'</div>')}
   $('mkbox').innerHTML=(m.sent?'':(m.kept===false?'<p class="mkbad"><b>Not saved.</b> '+mkStay(m)+' <button type="button" class="qbtn" data-mk="again">Try again</button></p>':'')+
-    '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>')+
-    `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`}
+    '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+ringHtml)+
+    `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`;if(!m.sent)ringSync(m)}
 $('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
   if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
   if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}
@@ -4099,7 +4122,7 @@ function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.p
 // A map made while following (Try again) opens at its own view: the first step jumps to the dot, zoom 13 or closer (GOJ).
 function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;if(FOL)GOJ=true;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
-  map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
+  map.on('move',()=>{meSize();goLine();meaDraw()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
 // nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
@@ -4124,7 +4147,7 @@ function meMake(){const el=document.createElement('div');el.className='me';el.se
 // to scale, the line, the bar, the sheet's title, the Here button and the one line of trouble.
 function liveDraw(){const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
   if(f&&map){if(!ME)ME=meMake();const h=course(f);ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h}deg)`;ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
-  meHead();goDraw();goLine();hereBtn();liveBox();
+  meHead();goDraw();goLine();hereBtn();liveBox();meaLive();
   const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
   if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc,true)}}}
 // A tap within 24 px of the dot.
@@ -4223,6 +4246,81 @@ async function sentSave(){const s=SPOTIN;if(!s)return;const ok=await markSave(s.
 // there changes nothing; both are cleared from the address. Before start() has read the address, it reads this one too.
 addEventListener('hashchange',()=>{if(!location.hash||HASHV===undefined)return;const was=SPOTIN;SPOTIN=null;const v=hashView();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   if(!v||!SPOTIN){SPOTIN=was;return}HASHV=v;if(!map){if(lastShow&&lastShow[3]===SENT_ID)sentShow();return}folEnd(true);if(dlg)closeDlg(false);if(BAR)barHide();if(checking)setChecking(false);sentShow(2)});
+// ---- FT4: Measure, a line or a ring, and a ring kept on a spot (docs/land-map.md, Page: Measure) ----
+// The bar is one of the bars that place something (BAR 'measure', markPlace): the map moves under the cross-hair and the
+// number follows. Lines and rings are drawn as SVG over the map, not as map layers, and are gone with Done; only a ring kept
+// on a saved spot is stored (its ring field, by markEdit). Nothing here is sent, counted or logged. check.py check_ft4.
+// The rule at 100 yards, from the DNR's regulations (the PR quotes them). The ring is never called a legal check.
+const MEA_RULE='On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations.';
+const MEA_NEAR=24,MEA_TAP=12,MEA_SIZES=[100,200,300];
+// MEA: null, or {ring: a ring and not a line, pts: the line's points (the first can be the hunter's own fix, with its acc: me
+// while it moves with the live dot, was once it stays put),
+// yd: the ring's size, at: where a ring was set}. MSV: the drawing, one per map.
+let MEA=null,MSV=null;
+const meaYd=(a,b)=>cwdKm(a.lat,a.lon,b.lat,b.lon)*1000*YD;
+const meaTxt=yd=>yd<100?`${Math.round(yd)} yd`:yd<3520?`${(Math.round(yd/5)*5).toLocaleString('en-US')} yd`:`${(yd/1760).toFixed(yd<17600?2:1)} mi`;
+const meaAlso=yd=>yd<100?`${Math.round(yd*3)} ft`:yd>=880&&yd<3520?`${(yd/1760).toFixed(2)} mi`:'';
+// aimAt: a tapped place counts at once, while the map is still gliding to it.
+const meaMid=()=>{const c=aimAt();return {lat:c.lat,lon:c.lng}};
+const meaSum=p=>p.reduce((s,x,i)=>i?s+meaYd(p[i-1],x):0,0);
+// The saved spot under the cross-hair, or null.
+const meaSpot=()=>{const q=map.project(aimAt());let b=null,d=MEA_NEAR;for(const m of MARKS){const p=map.project([m.lon,m.lat]),e=Math.hypot(p.x-q.x,p.y-q.y);if(e<=d){d=e;b=m}}return b};
+// The line's start is the hunter's own fix (me): it goes with the live dot, so "from you" stays true. With a point added, the
+// dot off or old (hollow, LV_OLD), it stays put for good, and the words say so. Called by liveDraw: each fix, and every 2 s.
+const meaMe=f=>({lat:f.lat,lon:f.lng,acc:f.acc,me:true}),meaWeak=()=>{const a=MEA.pts.length?MEA.pts[0].acc:0;return a*YD>MK_WEAK?`GPS ±${Math.round(a*YD)} yd`:''};
+function meaStay(){const a=MEA.pts[0];if(a&&a.me)MEA.pts[0]={lat:a.lat,lon:a.lon,acc:a.acc,was:true}}
+function meaLive(){if(!MEA||!MEA.pts.length||!MEA.pts[0].me)return;if(liveOn()&&FIX&&goodFix(FIX)&&fixAge()<LV_OLD)MEA.pts[0]=meaMe(FIX);else meaStay();meaDraw()}
+function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
+  if(!markPlace('measure','<div class="seg two" role="group" aria-label="What to measure"><button type="button" class="btn" data-tb="line">Line</button><button type="button" class="btn" data-tb="ring">Ring</button></div>'+
+    '<div class="mea"><b id="meabig"></b><span class="rul"><i id="measub"></i><i id="meaalso"></i></span></div>'+
+    `<div class="seg mer" id="mearow" role="group" aria-label="Ring size in yards"><button type="button" class="btn" data-yd="-25" aria-label="25 yards smaller">−</button>${MEA_SIZES.map(y=>`<button type="button" class="btn" data-size="${y}">${y}</button>`).join('')}<button type="button" class="btn" data-yd="25" aria-label="25 yards larger">+</button></div>`+
+    `<p class="mksub" id="mearule">${MEA_RULE}</p>`+
+    '<div class="acts meab"><button type="button" class="btn" id="meaundo" data-tb="undo">Undo</button><button type="button" class="btn go" data-tb="add"><span class="rul"><span id="meaadd"></span></span></button><button type="button" class="btn" data-tb="done">Done</button></div>')){
+    saidBar({k:'other',h:'The map isn’t open',s:'Measuring needs the map.',bad:true});return}
+  MEA={ring:false,pts:l?[meaMe(l)]:[],yd:200,at:null};
+  const f=barEnd;barEnd=()=>{f();MEA=null;meaDraw()};$('tbar').onclick=meaClick;meaShow();
+  mkSay(`Measuring a line${l?' from where you are':''}. ${l&&meaWeak()?meaWeak()+'. ':''}Move the map; Enter adds a point at the cross-hair. Escape ends it.`)}
+// The bar's parts for a line or a ring, then its words and the drawing (the place under the cross-hair stays: fitSheet).
+function meaShow(){const r=MEA.ring;for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
+  for(const b of $('tbar').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(+b.dataset.size===MEA.yd));
+  $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();meaDraw()}
+// In the words beside the big number, a number never parts from its unit where they wrap.
+function meaWords(){const p=MEA.pts,set=(id,s)=>{const t=id==='measub'||id==='meaalso'?s.replace(/(GPS|\d) (?=±|yd|ft|mi)/g,'$1\u00a0'):s;if($(id).textContent!==t)$(id).textContent=t};
+  if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('meaalso','');set('measub',MEA.at?'every way from where you set it':m?'every way from this spot':'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
+  set('meaadd','Add point');if(!p.length){set('meabig','0 yd');set('meaalso','');set('measub','Put the cross-hair on the start');return}
+  const a=p[p.length-1],c=meaMid(),leg=meaYd(a,c),all=meaSum(p)+leg,dir=leg<1?'':cwdDir(a.lat,a.lon,c.lat,c.lon,true),w=a.me?'from you':'from where you started';
+  set('meabig',meaTxt(all));set('meaalso',[meaAlso(all),meaWeak()].filter(Boolean).join(' · '));
+  set('measub',p.length===1&&(a.me||a.was)?(dir?dir+' '+w:w):(p.length>1?`last leg ${meaTxt(leg)}`:'to the cross-hair')+(dir?', '+dir:''))}
+// A point at the cross-hair, or where the map was tapped (the map then glides there, so the line ends in it); the second tap of a double tap adds none.
+function meaAdd(c){const p=MEA.pts,l=p[p.length-1];if(l){const a=map.project([l.lon,l.lat]),b=map.project([c.lon,c.lat]);if(Math.hypot(a.x-b.x,a.y-b.y)<MEA_TAP)return}
+  meaStay();p.push(c);meaDraw();mkSay(p.length>1?`Point added. ${meaTxt(meaSum(p))}.`:'The line starts here.')}
+function meaTap(e){folEnd(true);const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
+function meaGo(){if(!MEA.ring){meaAdd(meaMid());return}const m=meaSpot();if(m){meaKeep(m,MEA.yd);return}MEA.at=meaMid();meaDraw();mkSay(`${MEA.yd} yard ring set.`)}
+function meaClick(e){const b=e.target.closest('button');if(!b||!MEA)return;const k=b.dataset.tb;
+  if(k==='done'){folEnd(true);barHide();$('menubtn').focus()}else if(k==='line'||k==='ring'){MEA.ring=k==='ring';meaShow()}else if(k==='undo'){MEA.pts.pop();meaDraw()}else if(k==='add')meaGo();
+  else{MEA.yd=b.dataset.size?+b.dataset.size:Math.min(1000,Math.max(25,MEA.yd+ +b.dataset.yd));meaShow();mkSay(`${MEA.yd} yards`)}}
+$('mapwrap').addEventListener('keydown',e=>{if(BAR==='measure'&&e.key==='Enter'&&map&&e.target===map.getCanvas()){e.preventDefault();meaGo()}});
+$('measure').addEventListener('click',meaOpen);
+
+// ---- a ring kept on a spot: stored with it (markEdit), so it moves and goes with it ----
+async function meaKeep(m,yd){if(MKBUSY)return;MKBUSY=true;let n=null,err=null;try{n=await markEdit(m,{ring:yd})}catch(e){err=e||mkErr('idb')}finally{MKBUSY=false}
+  if(BAR)barHide();if(err){saidBar({k:m.kind,h:`${m.label} has no new ring`,s:notChanged(m,err),bad:true});return}
+  markSelect(n);saidBar({k:n.kind,h:yd?`${yd} yd ring on ${n.label}`:`No ring on ${n.label}`,s:n.kept===false?'':'Kept on this phone',undo:()=>meaKeep(n,m.ring)})}
+const ringHtml='<h4 class="rgh" id="rgh"></h4><div class="seg rg" id="rgs" role="group" aria-labelledby="rgh">'+[0,...MEA_SIZES].map(y=>`<button type="button" class="btn" data-ring="${y}">${y?y+(y===300?' yd':''):'Off'}</button>`).join('')+'</div><p class="fine" id="rgn" role="status"></p>';
+function ringSync(m){$('rgh').textContent='Distance ring'+(m.ring&&!MEA_SIZES.includes(m.ring)?`: ${m.ring} yd`:'');$('rgn').textContent=m.ring===100?MEA_RULE:'';for(const b of $('rgs').querySelectorAll('[data-ring]'))b.setAttribute('aria-pressed',String(+b.dataset.ring===(m.ring||0)))}
+// The write can take seconds: its answer goes to the sheet only if that still shows this spot; a failed one is always said.
+$('panel').addEventListener('click',async e=>{const b=e.target.closest('[data-ring]'),m=markBy(MKSEL),here=()=>MKSEL===m.id&&!$('spot').hidden&&$('rgn');if(!b||!m||MKBUSY)return;MKBUSY=true;
+  try{const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}catch(x){const t=notChanged(m,x);if(here())$('rgn').textContent=t;else if($('spot').hidden&&!dlg)saidBar({k:m.kind,h:`${m.label} has no new ring`,s:t,bad:true});else mkSay(t)}finally{MKBUSY=false}});
+
+// ---- drawing: every kept ring, and what is being measured; again on every map move ----
+function meaDraw(){if(!map)return;if(MEA)meaWords();const rings=MARKS.filter(m=>m.ring).map(m=>[m,m.ring]);
+  if(!MEA&&!rings.length&&!MSV)return;if(!MSV||MSV.map!==map){const w=document.createElement('div');w.innerHTML='<svg class="msv" aria-hidden="true"></svg>';MSV={map,el:w.firstElementChild,h:''};map.getCanvas().after(MSV.el)}
+  if(MEA&&MEA.ring)rings.push([MEA.at||meaSpot()||meaMid(),MEA.yd]);
+  const B=map.getContainer(),xy=p=>{const q=map.project([p.lon,p.lat]);return [+q.x.toFixed(1),+q.y.toFixed(1)]};let h='';
+  for(const [p,yd] of rings){const [x,y]=xy(p),r=+(yd/YD/(40075016.7*Math.cos(p.lat*Math.PI/180)/(512*2**map.getZoom()))).toFixed(1),c=(k,q)=>`<circle class="${k}" cx="${x}" cy="${y}" r="${q}"/>`;
+    if(r>=6&&x+r>0&&y+r>0&&x-r<B.clientWidth&&y-r<B.clientHeight)h+=c('k',r)+c('g',r)+c('h',r/2)}
+  if(MEA&&!MEA.ring&&MEA.pts.length){const a=MEA.pts.map(xy),d='M'+[...a,xy(meaMid())].join('L');h+=`<path class="k" d="${d}"/><path class="g" d="${d}"/>`+a.map(([x,y])=>`<circle class="d" cx="${x}" cy="${y}" r="7"/>`).join('')}
+  if(h!==MSV.h){MSV.h=h;MSV.el.innerHTML=h}}
 // ---- the map with no map data: opened with no signal and nothing saved, spots still show and can be marked ----
 const PLAINLAND='<h3>Land here</h3><div class="lc"><p><b>This part of the map isn’t saved on your phone.</b></p><p class="sub">The map can’t tell what land this is or who owns it. With a signal again, tap Try again.</p></div>';
 function plainStyle(){const C=COLORS[night()?'night':'day'],ln=(k,color,w,x)=>({id:k+'-line',type:'line',source:'lines',filter:['==',['get','k'],k],paint:{'line-color':color,'line-width':w,...x}});
