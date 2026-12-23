@@ -878,7 +878,7 @@ check(all(f'id="{i}"' in aw for i in ("appoffer", "ahelp", "alertrow", "alertopt
       and "for(const b of ['alertsw','minigo'])$(b).addEventListener('click',openAlerts);" in html
       and "for(const b of ['alertrow','useweb'])$(b).addEventListener('click',toggleAlert);" in html,
       "the Notify me window holds the switch, the early warning, Keep screen on, the Lock Screen countdown and Night mode, and both Notify me buttons open it")
-check(bool(re.search(r'<div id="alertopts" hidden>.*?</div>\s*</div></div>\s*<p class="nt" id="alertnote"></p>', aw, re.S)) and "'Alerts only work while WI Shooting Hours is open on screen.'" in html
+check(bool(re.search(r'<div id="alertopts" hidden><div id="leadbox">(?:(?!<div|</div>).|<div class="sg".*?</div>)*</div></div>\s*<p class="nt" id="alertnote"></p>', aw, re.S)) and "'Alerts only work while WI Shooting Hours is open on screen.'" in html
       and "'Alerts come even when the app is closed. Open it now and then to keep them coming.'" in html,
       "what alerts can and can't do (#alertnote) shows whether they are on or off, outside #alertopts")
 check("<small>Alert at legal light and when hours end</small>" in aw, "the Notify me switch must say it alerts at legal light and when hours end")
@@ -1122,9 +1122,9 @@ def check_home_wave():
     import os
     node = shutil.which("node")
     check(bool(node) or os.environ.get("GITHUB_ACTIONS") != "true", "LOC1: Node is missing on the runner, so the location texts were not run")
-    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"promo|landrow|landt|landw|\.land\.r", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
-    check(not hid and re.search(r"\.ib\{[^}]*min-width:4[4-9]px[^}]*min-height:4[4-9]px", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden: {hid}")
-    check(tp.count('id="landrow"') == 1 and '<a class="land r" id="landrow" href="map/"><span><b id="landt">Open land map</b><small id="landw"></small></span>' in tp,
+    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
+    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden: {hid}")
+    check(tp.count('id="landrow"') == 1 and '<a class="r" id="landrow" href="map/"><span><b id="landt">Open land map</b><small id="landw"></small></span>' in tp,
           "F1: one land map link in the Your spot window, its title and its 'at <town>' line")
     got = hw_loc_problems(tp, node)
     check(not got, f"LOC1: {len(got)} problem(s): {'; '.join(got)[:500]}")
@@ -2601,8 +2601,8 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="land" id="landrow" href="map/">' in html and '<a id="navmap" href="map/">Land map</a>' in html,
-      "home page: the land map links (the header, and the row Change opens) are on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
+check('<a class="r" id="landrow" href="map/">' in html and '<a id="navmap" href="map/">Land map</a>' in html,
+      "home page: the land map links (the header, and the row in the Your spot window) are on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
 check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _sw and "endsWith('/index.html')" not in _sw and bool(_cv) and int(_cv.group(1)) >= 4,
@@ -3719,7 +3719,7 @@ check(bool(_mw and _ma and _mh), "m45: mapWheelZ / mapActNext / mapHintText not 
 check("document.addEventListener('pointerdown',e=>{MA.on=mapActNext(MA.on,'down',$('mapsvg').parentNode.contains(e.target))},true)" in html
       and "$('mapsvg').addEventListener('focus',()=>{MA.on=mapActNext(MA.on,'focus')})" in html
       and "addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')MA.on=mapActNext(MA.on,'leave')})" in html
-      and "addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true})" in html
+      and "addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true,capture:true})" in html
       and "if(ctrl)e.preventDefault();if(!z){if(!ctrl&&!MA.on)mapHint();return}" in html
       and "if(now-MA.hint<4e3)return" in html and "setAttribute('aria-hidden','true')" in html and "sessionStorage.getItem('wiWheelHint')" in html
       and "setTimeout(()=>h.classList.remove('on'),1500)" in html and ".mwhint{" in html and "pointer-events:none" in html.split(".mwhint{")[1][:400],
@@ -8836,7 +8836,7 @@ def check_mbc1_client():
     """mbC1 page side: streaming by default with the whole-file fallback, Save / Remove a county, the county picker,
     per-county names, no 'pilot' wording, and (Node, CI) the tile router and the vector-tile merge at county lines."""
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="land" id="landrow"')[1][:900],
+    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="r" id="landrow"')[1][:900],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
     _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
     check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
@@ -17378,7 +17378,7 @@ def s1b_node(tp, sh):
             + "\nconst load=()=>{\n" + cut(tp, "const KINDS={", "\nconst PLACES=") + "\n" + cut(sh, "const teal=", "\n") + "\n"
             + cut(tp, "let zone='E',place=''", "\n// Top-bar countdown") + "\n" + cut(tp, "const esc=s=>", "\n")
             + "\nconst get=()=>[331,kind==='big'?1204:1184],countEv=p=>COUNTS.push(p),renderZones=()=>{},render=()=>{};\n"
-            + cut(tp, "const closeAs=", "// \"Next opener(s)\"") + cut(tp, "function setHunt(k){", "\n$('kinds')")
+            + cut(tp, "const closeAs=", '// "Opens next", under') + cut(tp, "function setHunt(k){", "\n$('kinds')")
             + "\nreturn {hunt,kind,set:setHunt,teal,note:turkeyNote}};\n" + S1B_CASES)
 
 
@@ -17402,7 +17402,7 @@ def check_s1b():
           "S1b: the share link's type is the chart (a page cached from before S1b ignores an unknown type and would keep deer hours, 20 min too late); hunt names the type")
     check("if(k==='big'||k==='bird')kind=k" in mp_src and "wiMode" not in mp_src, "S1b: the land map still accepts only big / bird from wiKind")
     # Copy: dates come from SEASONS only, and spring turkey never reads as waterfowl.
-    fn = tp[tp.index("function turkeyNote("):tp.index('// "Next opener(s)"')]
+    fn = tp[tp.index("function turkeyNote("):tp.index('// "Opens next", under')]
     check(not re.search(r"\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)\b|\b\d\d-\d\d\b|\b20\d\d\b", fn) and "sunset" in fn and "aterfowl" not in fn,
           "S1b: the turkey notes hold no date of their own, say sunset and never waterfowl")
     check("KINDS[kind]" not in tp, "S1b: words come from KINDS[hunt], not KINDS[kind] (spring turkey would read Waterfowl)")
@@ -22275,7 +22275,7 @@ timed(check_in2)
 # land map's #lat,lon[,zoom] reader (validated, inside Wisconsin, its county never counted).
 def check_w1w2():
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    check('id="here"><svg' in tp and re.search(r'<p class="herenote" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
+    check('id="here"><svg' in tp and re.search(r'<p class="[^"]*" id="herenote" role="status"></p>', tp) and re.search(r'<p class="[^"]*" id="winnote" role="status"></p>', tp)
           and "$('loc').addEventListener('click',()=>locate('loc'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
           and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
@@ -22297,7 +22297,7 @@ def check_w1w2():
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
-          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "if(o)moveOn();else locate.wait?.();" in tp
+          and "function moveOn(){locate.tok=(locate.tok||0)+1;locate.stop?.();hereNote('')}" in tp and "function picked(){moveOn();" in tp and "function setOpen(o){if(o){moveOn();winOpen('settings')}else winClose('settings')}" in tp and "if(!first)saveSpot();locate.wait?.()});" in tp
           and "$('q').addEventListener('input',()=>{moveOn();suggest()});" in tp and "  moveOn();drawMap();countTap()}" in tp
           and "if(stale())return;stop();hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
@@ -24266,7 +24266,7 @@ def check_in3():
           "IN3: the panel ticks just after each minute and when the page shows again, re-arming even when a tick throws; the chip, "
           "line and row statuses are aria-hidden; show() and clearSpot() drop the old spot's live state")
     _tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(l);" in _tp
+    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=until(now.iso,tealT);hero=tbLeft(l);" in _tp
           and "sr=`Legal light at ${plain(o)}, in ${spoken(l)}.`" in _tp and _tp.count("realLeft(") == 2,
           "IN3: the home top bar counts down to legal light with realLeft (shared.js) both today and overnight, like the land map, "
           "so the two pages agree on a DST day")
