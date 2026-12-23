@@ -29081,7 +29081,8 @@ def check_mw2():
           "MW2: the map, photo and height files are all opened through streamed()")
     if not (node and m):
         return
-    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + r"""
+    mf = re.search(r"^async function manifest\(db\)\{.*?^\}$", mp_src, re.S | re.M)
+    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\nlet DBSLOW=false;const DATA='/d/',slowDb=()=>false;\n" + (mf.group(0) if mf else "") + r"""
 const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
   L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
   b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
@@ -29099,6 +29100,13 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
   o['base first: which files wait']=['base-025-a.pmtiles','low-base-a.pmtiles','low-ov-a.pmtiles','overlays-025-a.pmtiles','own-025-a.pmtiles'].map(partOf).join()==='base,base,,land,land';
   location.protocol='capacitor:';REQ=[];const ap=streamed(U,'land');location.protocol='https:';await get(ap);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);
+  // A first visit: the page's own store has no manifest yet, asked before this open writes one. No storage, or one that fails or is late, is not.
+  {const f0=globalThis.fetch,KEPT=new Set();let mode='';globalThis.fetch=async()=>new Response('{"counties":[]}');
+   globalThis.tx=(db,m,f)=>mode==='fails'?Promise.reject(new Error('late')):mode==='late'?new Promise(()=>{}):Promise.resolve(f({count:k=>KEPT.has(k)?1:0,put:r=>KEPT.add(r.file)}));
+   const open=async(db,how)=>{mode=how||'';await Promise.race([manifest(db),new Promise(r=>setTimeout(r,200))]);return FIRST};
+   o['first visit: storage fails, answers late or is not there: no']=!await open({},'fails')&&!await open({},'late')&&!await open(null);
+   o['first visit: yes with nothing kept, no on the next open']=await open({})===true&&await open({})===false;globalThis.fetch=f0}
+  FIRST=true;
   // Base first: a big land piece waits for the base tile in flight, a header and a photo never; at most BASE_MS; then never again.
   const T=ms=>new Promise(r=>setTimeout(r,ms)),B=streamed('/base-1.pmtiles','base'),L=streamed('/ov-1.pmtiles','land'),PH=streamed('/ph.pmtiles'),f0=globalThis.fetch,seen=u=>REQ.some(r=>r[0].startsWith(u));let open;
   globalThis.fetch=async(u,o)=>{const r=await f0(u,o);if(u.startsWith('/base'))await new Promise(k=>open=k);return r};
@@ -29109,18 +29117,20 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   const B2=streamed('/base-2.pmtiles','base');get(B2);await T(5);REQ=[];await L.source.getBytes(400,16385);o['base first: the first screen only']=seen('/ov-1.pmtiles?r=400-');
   console.log(JSON.stringify(o));process.exit(0)})();"""
     late = js[:js.index("(async()=>{const o={}")] + r'''globalThis.fetch=()=>new Promise(()=>{});let N=0;const F=pmtiles.FetchSource.prototype;F.getBytes=async function(){N++;if(this.url.startsWith('/base'))return new Promise(()=>{})};
-(async()=>{const o={};streamed('/base-1.pmtiles','base').getZxy(0,0,0).catch(()=>{});const t=Date.now();await streamed('/own-1.pmtiles','land').source.getBytes(9,20000);const w=Date.now()-t;
-  o['base first: a stalled base map holds the land for BASE_MS at most']=w>=50&&w<1500;console.log(JSON.stringify(o));process.exit(0)})();'''.replace("\\'", "'")
-    late = late.replace("BASE_MS=3000", "BASE_MS=60")
+(async()=>{const o={};streamed('/base-1.pmtiles','base').getZxy(0,0,0).catch(()=>{});let t=Date.now();const l=streamed('/own-1.pmtiles','land').source;await l.getBytes(9,20000);
+  o['a later visit: the land never waits']=Date.now()-t<150;FIRST=true;t=Date.now();await streamed('/own-1.pmtiles','land').source.getBytes(9,20000);const w=Date.now()-t;
+  o['base first: a stalled base map holds the land for BASE_MS at most']=w>=120&&w<1500;console.log(JSON.stringify(o));process.exit(0)})();'''.replace("\\'", "'")
+    late = late.replace("BASE_MS=3000", "BASE_MS=200")
     cases = [js] + [js.replace(a, b) for a, b in MW2_MUTANTS.values()]
     check(all(js.count(a) == 1 for a, _ in MW2_MUTANTS.values()), "MW2: a mutant's text is gone from streamed()")
     red = []
     for rc, so, se in node_many(node, cases):
         got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
-        red.append([k for k, v in got.items() if not v] if len(got) >= 13 or rc else ["fewer than 13 cases"])
+        red.append([k for k, v in got.items() if not v] if len(got) >= 15 or rc else ["fewer than 15 cases"])
     check(not red[0], f"MW2: {red[0]}")
-    ((rc, so, se),) = node_many(node, [late])
-    check("BASE_MS=60" in late and rc == 0 and '":true}' in so, f"MW2: a stalled base map holds the land back: {so[-200:]} {(se or '')[-300:]}")
+    (rc, so, se), (_, every, _) = node_many(node, [late, late.replace("FIRST&&BASEN&&n", "BASEN&&n")])
+    check('"a later visit: the land never waits":false' in every, f"MW2: a land piece that waits on every visit passes: {every[-200:]}")
+    check("BASE_MS=200" in late and rc == 0 and so.count(":true") == 2, f"MW2: a stalled base map holds the land back: {so[-200:]} {(se or '')[-300:]}")
     check(all(red[1:]), f"MW2: a broken streamed() passes: {[k for k, r in zip(MW2_MUTANTS, red[1:]) if not r]}")
 
 
@@ -29128,7 +29138,8 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "a changed file isn't remembered": ("if(p.mustReload)s.mustReload=true;", ""),
                "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
                "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
-               "the land doesn't wait": ("part==='land'&&BASEN&&n>16384", "false"),
+               "the land doesn't wait": ("part==='land'&&FIRST&&BASEN&&n>16384", "false"),
+               "storage that fails is a first visit": ("FIRST=n===0},()=>{}", "FIRST=n===0},()=>{FIRST=true}"),
                "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
                "the iPhone app gets an address per piece": ("||location.protocol==='capacitor:'", ""),
                "headers wait too": ("&&n>16384", ""),

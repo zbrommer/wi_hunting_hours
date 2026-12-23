@@ -53,6 +53,8 @@ async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
 async function manifest(db){
+  // FIRST (MW2): no manifest was kept here when the page opened. Asked before this open's own is written; no storage, or one that fails, is no first visit.
+  FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=n===0},()=>{});
   try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
     const text=await r.text(),m=JSON.parse(text);
     if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{});
@@ -156,17 +158,19 @@ const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'coun
 // request at a time through to one address, so 12 pieces of one file took 7.2 s on a slow line and 1.8 s this way (qa, Dec 23). The library still sees one
 // file (getKey, and one ETag for all its pieces); once the file has changed under it (mustReload), every piece is read past the browser's cache.
 // Not in the iPhone app: its page isn't on our domain, so WebKit may ask the server's permission once per address (a second request per piece). Untested there.
-// The base map first, on the first screen only: with every piece in parallel it shared the line with the bigger land tiles and showed 2 s later. So a county's
-// land and ownership pieces over 16 KB (never a file's header) wait until the base tiles asked for are in (baseUp), BASE_MS at most; once that is over, for good.
+// The base map first, on a first visit only (FIRST): with every piece in parallel it shared the line with the bigger land tiles and showed 3 s later (qa, Dec 23: 11.7 s,
+// 9.3 s this way); on a later visit the base map is mostly in the browser's cache and the wait only made the answer later (6.3 s, 5.2 s without). So a county's
+// land and ownership pieces over 16 KB (never a file's header) wait until the base tiles asked for are in (baseUp), BASE_MS at most. It is for the first screen, used up by the first
+// streamed base read, which can come later when the map opens on a saved county; once it is over, for good.
 // part: 'base', 'land' (these wait) or nothing (photos, heights and the statewide low-zoom land file, whose read has a time limit of its own, LOW_MS: never held).
 const partOf=f=>/^(low-)?base-/.test(f)?'base':/^low-/.test(f)?'':'land';
-let BASEN=0,baseGo;const BASE_MS=3000,baseUp=new Promise(r=>baseGo=r);
+let FIRST=false,BASEN=0,baseGo;const BASE_MS=3000,baseUp=new Promise(r=>baseGo=r);
 function baseHold(pm){for(const k of ['getHeader','getZxy']){const f=pm[k].bind(pm);pm[k]=(...a)=>{if(!BASEN++)setTimeout(baseGo,BASE_MS);
     const p=f(...a),d=()=>setTimeout(()=>{if(!--BASEN)baseGo()},0);p.then(d,d);return p}}}
 function streamed(url,part){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s||!s.getBytes||location.protocol==='capacitor:')return pm;if(part==='base')baseHold(pm);
   s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n);
     p.mustReload=s.mustReload;return p.getBytes(at,n,sig,tag).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
-    return part==='land'&&BASEN&&n>16384?baseUp.then(go):go()};return pm}
+    return part==='land'&&FIRST&&BASEN&&n>16384?baseUp.then(go):go()};return pm}
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),partOf(f)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
