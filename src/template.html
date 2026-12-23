@@ -99,7 +99,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 /* Install offer: from the second visit, once a spot is saved; ✕ hides it for 30 days (localStorage wiPromo), then #addhome is the way back */
 .promo .btn{min-height:44px;font-size:15px}.promo .ib{margin-right:-10px;color:var(--mute)}
 /* Windows: a sheet from the bottom on a phone, centered on a computer. All open with the focus on their title (winOpen), no outline there. */
-.sh{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
+.sh{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;scroll-padding-top:80px;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
 .app .sh{max-height:min(92dvh,calc(100dvh - 8px - env(safe-area-inset-top)))}
 .sh::backdrop{background:rgba(6,12,9,.6)}.night .sh{box-shadow:0 0 0 1px var(--line)}
 .sh h2:focus,.sh h3:focus,.found:focus{outline:none}
@@ -638,7 +638,7 @@ function render(){
   const over=now.sec>=(get(now.iso)?.[1]??1440)*60&&get(addDays(now.iso,1)),auto=over?addDays(now.iso,1):clampIso(now.iso),from=iso<auto||iso>addDays(auto,13)?iso:auto;
   // An estimated day says so under its times; when only the rows below run into an estimated year, the line is under them.
   $('est').hidden=!est;const jan=!est&&EST.has(addDays(from,13).slice(0,4));$('est14').hidden=!jan;if(jan)put('est14',`Estimated from Jan 1. The DNR hasn’t published its ${+y+1} chart yet.`);
-  put('est','Estimated. The DNR hasn’t published this year’s chart yet.');
+  put('est',`Estimated. The DNR hasn’t published its ${y} chart yet.`);
   const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
     put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b>, 30 min after geese and other waterfowl (${plain(o)}). Both close at sunset, as shown.`+
@@ -1036,7 +1036,8 @@ function locate(src){
   const busy=on=>{b.disabled=on;b.setAttribute('aria-busy',on);lbl.textContent=on?'Finding…':'Use my location'};
   moveOn();busy(true);const tok=locate.tok,stale=()=>tok!==locate.tok,stop=()=>{locate.stop=locate.wait=null;busy(false);clearTimeout(locate.slow)};
   locate.stop=stop;
-  clearTimeout(locate.slow);locate.wait=()=>hereNote('Still looking for a GPS fix.'+(was0?'':` Your hours still show <b>${was()}</b>.`));locate.slow=setTimeout(()=>locate.wait?.(),5000);  // or as soon as the window closes
+  clearTimeout(locate.slow);locate.wait=()=>hereNote('Still looking for a GPS fix.'+(was0?'':` Your hours still show <b>${was()}</b>.`));locate.slow=setTimeout(()=>locate.wait?.(),5000);  // or as soon as the window closes; at once when it is closed (Try again on the page)
+  if(src==='here'&&!$('settings').open)locate.wait();
   navigator.geolocation.getCurrentPosition(pos=>{fix={lat:pos.coords.latitude,lon:-pos.coords.longitude,acc:pos.coords.accuracy,t:Date.now()};if(stale())return;stop();hereNote('');got(fix)},
   err=>{if(stale())return;stop();
     fail(err.code===1?still(`Location is blocked for this ${NATIVE?'app':'site'}`)+` Allow location in ${LOCSET}, or type a town.`:
