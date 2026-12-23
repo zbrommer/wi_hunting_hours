@@ -1049,8 +1049,11 @@ p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();typ
 for(const [name,A,B,ask] of [['area','#regions [data-r="S"]','#zones [data-z="C"]','zone'],['zone','#zones [data-z="C"]','#regions [data-r="S"]','area']]){const q=mk(N),on=i=>q.$(i).querySelectorAll('[aria-pressed="true"]').length,sent=[];q.w.navigator.clipboard={writeText:async u=>sent.push(u)};
 q.$('asktown').click();t('nothing pressed for the example',on('regions')+on('zones')===0&&seen(q,'need')==='');
 q.root.querySelector(A).click();t(`${name} alone`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`&&on('regions')+on('zones')===1&&!q.root.querySelector('.exlbl').hidden&&/^An example/.test(seen(q,'adjfrom'))&&/no (area|zone) yet$/.test(seen(q,'adjnow')));
-q.root.querySelector(X).click();q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
+q.root.querySelector(X).click();t(`${name} alone, with the window closed`,seen(q,'askp')===`${name==='area'?'Southern area':'Zone C'} picked. Now pick your ${ask} to see your hours.`&&seen(q,'asktown')===`Pick your ${ask}`,seen(q,'askp'));q.$('asktown').click();t(`${name} alone, closed and opened`,example(q)&&seen(q,'need')===`Now pick your ${ask}.`);
 q.root.querySelector(B).click();q.$('share').click();await wait();t(`${name}, then the other`,q.store.get('wiZone')==='C'&&q.store.get('wiRegion')==='S'&&seen(q,'need')===''&&on('regions')===1&&on('zones')===1&&/area=S&zone=C/.test(sent[0]||'')&&!q.$('spotbox').classList.contains('first'))}
+// A ZIP is answered; the arrow keys go through the towns and back to the box.
+{const q=mk(N),key=k=>q.doc.activeElement.dispatchEvent(new Ev('keydown',{key:k})),on=()=>q.doc.activeElement.id||[...q.$('sugg').querySelectorAll('button')].indexOf(q.doc.activeElement);q.$('asktown').click();type(q,'54701');t('a ZIP',seen(q,'sugg')==='Type a town name, or a latitude and longitude.');type(q,'e');t('one letter',seen(q,'sugg')==='');
+type(q,'eau');q.$('q').focus();const at=['ArrowDown','ArrowDown','ArrowUp','ArrowUp','ArrowUp'].map(k=>(key(k),on()));t('the arrow keys in the town list',JSON.stringify(at)==='[0,1,0,"q","q"]',JSON.stringify(at))}
 {const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
 {const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
 for(const l of ['?area=S','?zone=C','?type=bird','?area=S&zone=X&place=Beloit'])t('a link with half a spot',example(mk(N,{search:l})));
@@ -1340,7 +1343,7 @@ def check_chart():
     check(said and all("eal" in x and "at sunrise" in x for x in said) and "Ducks, geese and spring turkey" in words and "This isn’t a DNR page" in words
           and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
     check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
-    check("table-layout:fixed" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: fixed columns, captions, row headers, print style")
+    check("th:first-child{width:22%;" in t and "thead th{width:26%;" in t and "table-layout:fixed" not in t and ".wide{overflow-x:auto}" in t and "classList.toggle('wide',m.scrollWidth>m.clientWidth+1)" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls, captions, row headers, print style")
     check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
@@ -1412,20 +1415,21 @@ def check_chart():
 timed(check_chart)
 
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
-ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date;
-const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++},addEventListener(k,f){this.on[k]=f},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
+ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
+const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m&&{dataset:{i:m[1]}}}});
 (async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
-  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){}};
+  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const fetch=async u=>{asks.push(u);if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
   new Function('document','localStorage','Date','fetch','setInterval','addEventListener',js)(doc,st,D2,fetch,()=>0,()=>{});
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
   for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+    if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
-    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused})}
-  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
+    shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -1486,7 +1490,16 @@ def check_zones_deer():
     z = sp.zones()
     for w, t in (("/zones/", zt), ("/deer/", dt_)):
         check("This isn’t a DNR page" in t and f'<a class="r" href="{w[1:]}">' in html, f"{w}: 'isn't a DNR page', and a link under the hours page's Next days")
-    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) minutes</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) min</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    # Large text: a time or a word never breaks inside (qa: "6:2 / 6 / AM"). On paper every plain page is dark on white, in night mode too.
+    for f in sorted((ROOT / "src" / "site").glob("*.css")):
+        css = f.read_text(encoding="utf-8")
+        check(not [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"(?:^|[\s,.>])(?:t[dhr]|table|z?t|two|sc)\b", s) and re.search(r"overflow-wrap:|word-break:|hyphens:auto", d)], f"{f.name}: a table rule that breaks a time or a word in the middle")
+    site = (ROOT / "src" / "site" / "site.css").read_text(encoding="utf-8")
+    paper = re.search(r"@media print\{\n(:root,:root\.night,:root\[data-theme\])\{([^}]*)\}", site)
+    v = dict(re.findall(r"(--\w+):(#\w+)", paper.group(2))) if paper else {}
+    full = lambda c: c if len(c) == 7 else "#" + "".join(h * 2 for h in c[1:])
+    check(set(re.findall(r"(--\w+):", re.search(r":root\.night\{([^}]*)\}", site).group(1))) <= set(v) and v["--bg"] == v["--card"] == v["--hero"] == "#fff" and all(ratio(full(v[k]), "#ffffff") >= 7 for k in ("--ink", "--mute", "--on", "--soft")), f"site.css: on paper every color night mode changes is set, dark on white: {v}")
     # The map: letters, minutes, degree lines and city dots, read back into degrees.
     lon, lat = (lambda x: 92.95 - int(x) / 113.6), (lambda y: 47.15 - int(y) / 160)
     drawn = [(q, int(n)) for x, q, n in re.findall(r'<text class="z" x="(\d+)" y="-40">(\w)</text><text class="m" x="\1" y="-6">\+(\d+)</text>', zt)
@@ -1510,7 +1523,8 @@ def check_zones_deer():
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
     want = [(q, *(clock(m + n) for a in "NS" for m in P[new][a][day.month - 1][day.day - 1])) for q, n, _ in z]
     said = f"{day:%A}, {day:%B} {day.day}, {new}{' (expected)' if gun['status'] != 'published' else ''}."
-    check(re.findall(r'<tr><th scope="row">(\w)</th>' + r"<td>(.*?)</td>" * 4 + "</tr>", dt_) == want and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
+    check([(q, *a, *b) for (q, *a), (q2, *b) in zip(*(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(.*?)</td></tr>', x) for x in re.findall(r"<caption>(?:Northern|Southern) area</caption>(.*?)</table>", dt_)[:2])) if q == q2] == want
+          and re.findall(r"<caption>(\w+) area</caption>", dt_) == ["Northern", "Southern"] and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
           f"/deer/: the opening day table or its date ({said}) isn't the data's")
     check("20 minutes after sunset, not 30" in dt_ and '<section id="today" hidden>' in dt_ and '<tbody id="rows"></tbody>' in dt_, "/deer/: the rule, and no dated 'today' in the built HTML")
     # "The same hours" names these; each has its row (kind big) in the season data.
@@ -1541,7 +1555,7 @@ def check_zones_deer():
                          ("caption", swap("Zone F in the west", "Zone A in the west").replace("to Zone A in the east", "to Zone F in the east"))):
         check(broken != zt and any(word in g for g in zone_map_problems(broken, grid)), f"/zones/: a broken map wasn't reported: {word}")
     i = {k: next(n for n, t in enumerate(towns) if f(t)) for k, f in (("plain", lambda t: t[0] == "Eau Claire"), ("zone", lambda t: t[4] and not t[5]), ("area", lambda t: t[5] and not t[4]), ("a", lambda t: t[3] == "A"), ("alias", lambda t: len(t) > 6))}
-    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}]
+    steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}, {"type": "54701"}, {"type": "eau", "key": "ArrowDown"}, {"key": "ArrowDown"}, {"key": "ArrowUp"}, {"key": "ArrowUp"}, {"key": "ArrowUp"}, *({"key": "ArrowDown"},) * 9]
     if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
         return
     s, (off, on) = got[0]["shown"], got[1]["shown"]
@@ -1549,6 +1563,7 @@ def check_zones_deer():
     check(s[1]["list"] == "" and "Eau Claire" in s[2]["list"] and "No match" in s[8]["list"] and f'data-i="{i["alias"]}"' in s[7]["list"] and "didn’t load" in off["list"] and "Wausau" in on["list"], "/zones/: what the search lists")
     check(s[7]["href"] == s[9]["href"] == "../chart/" and s[7]["say"] == "See the chart for your zone" and s[9]["ans"] == "" and s[11]["ans"] == s[3]["ans"] and s[11]["href"] == s[3]["href"],
           "/zones/: Enter picks the first town listed (none: nothing), and typing again takes the last town off the chart link")
+    check(s[12]["list"] == "<p>Type a town name.</p>" and [x["at"] for x in s[13:18]] == [0, 1, 0, "box", "box"] and s[-1]["at"] == s[-1]["list"].count("<button") - 1 > 1, f"/zones/: a ZIP is answered, and the arrow keys: {s[12]['list']!r} {[x['at'] for x in s[13:]]}")
     n = dict((q, k) for q, k, _ in z)
     for k, x, warn in (("plain", s[3], ()), ("zone", s[4], ("zone line",)), ("area", s[5], ("Northern and Southern areas",)), ("a", s[6], None)):
         t = towns[i[k]]
@@ -1556,19 +1571,19 @@ def check_zones_deer():
         check(f"<b>{name} area, Zone {t[3]}</b>" in x["ans"] and (f"Add {n[t[3]]} minutes" in x["ans"] if n[t[3]] else "as they are" in x["ans"]) and x["href"] == f"../chart/#{name[:5].lower()}-{t[3].lower()}" and f"{name} area, Zone {t[3]}" in x["say"] and x["focused"]
               and (warn is None or [w for w in ("zone line", "Northern and Southern areas") if w in x["ans"]] == list(warn)), f"/zones/: the answer for a town ({k}): {x['ans'][:200]}")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
-    row = r'<tr><th scope="row">(\w+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
+    row = r'<tr><th scope="row">([\w&;]+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])
     label = lambda d: f"{d:%a}, {d:%b} {d.day}"
     sets = [(d, a, q, k) for a in "NS" for q, k, _ in z for d in (days if q == "C" else days[::9])]
     res = play(dt_, [{"now": f"{d}T18:00Z", "saved": {"wiZone": q, "wiRegion": a, "wiPlace": "Test town"}} for d, a, q, _ in sets])
-    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomorrow", d + timedelta(1))) if str(e.year) in years]
-           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
+    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomor&shy;row", d + timedelta(1))) if str(e.year) in years]
+           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["set"] != "Change your spot on the hours page" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
     check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
     d0 = f"{day}"
     ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
-    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
+    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and x["set"] == "Set your spot on the hours page" and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
     marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
@@ -1576,16 +1591,17 @@ def check_zones_deer():
     bare = lambda x: re.sub(r" \([^)]*\)", "", x)
     for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
         on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
-        head, _, tail = x["open"].partition("Expected to be open today, dates not yet published: ")
+        head, _, tail = x["open"].partition("<p><b>Expected to be open today, dates not yet published</b></p>")
         nxt = min((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"], default=None)
-        named = lambda text, rows: text.count("(to ") + text.count(", to ") == len(rows) and all(f"{bare(s['season'])} ({bare(s['label']) + ', ' * bool(s['label'])}" in text and f"to {date.fromisoformat(s['close']):%b} {int(s['close'][8:])}" in text for s in rows)
-        ok = named(head, on) and named(tail, exp) and ("Open today: " in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
+        # A line each: the season, its units under it, its last day (with the year when it is another one).
+        named = lambda text, rows: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>to (.*?)</i></li>', text)) == sorted((bare(s["season"]) + f"<small>{bare(s['label'])}</small>" if s["label"] else s["season"], f"{(c := date.fromisoformat(s['close'])):%b} {c.day}" + f", {c.year}" * (c.year != d.year)) for s in rows) and text.count("<li") == len(rows)
+        ok = named(head, on) and named(tail, exp) and ("<b>Open today</b>" in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
         if not on and not exp and nxt:
             ok = ok and f"{date.fromisoformat(nxt['open']):%b} {int(nxt['open'][8:])}" in x["open"] and ("(expected)" in x["open"]) == (nxt["status"] != "published")
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
         check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
-    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and "</span> Not every season is listed. <a" in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
+    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p>Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
     check("Over for today" in late.get("rows", "") and "Over for today" not in ex.get("rows", "x") and label(day) in after.get("rows", "") and gone.get("today") is True, "/deer/: after closing, just before midnight in Wisconsin, and past the last year")
     print(f"/zones/: {len(towns)} towns answer as the hours page does; /deer/: {len(sets)} days, areas and zones match the charts")
 

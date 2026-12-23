@@ -157,7 +157,7 @@ def packed(months: list) -> str:
 
 def zone_table() -> str:
     return ('<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
-            + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} minutes</td></tr>' for z, n, w in zones()) + "</tbody></table>")
+            + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} min</td></tr>' for z, n, w in zones()) + "</tbody></table>")
 
 
 NORTHERN = "Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them"
@@ -295,7 +295,7 @@ def zones_page(ctx: dict) -> Page:
         '<div id="list" aria-live="polite"></div><div id="ans" tabindex="-1"></div></section>',
         f'<figure>{zone_map(ctx["places"])}<figcaption class="nt" id="mapd">The shaded part is the Northern area: {NORTHERN}. The rest is the Southern area. The thick line between them follows county lines. '
         "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>",
-        f'<section><h2>Minutes to add</h2>{zone_table()}<p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
+        f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
         f'<section><h2>Your times</h2>{row("../chart/", "See the chart for your zone").replace("<a ", chart_id, 1)}</section>',
         '<p class="nt">A town’s zone comes from the center of its ZIP code, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
     return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("zones.css"), script=src("zones.js").replace("__ADD__", add).strip(),
@@ -315,17 +315,18 @@ def deer(ctx: dict) -> Page:
     md = metro and dt.date.fromisoformat(metro["close"])
     later = f'<span id="metro"> {metro["label"].removesuffix(" only")} run to {MONTHS[md.month - 1]} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span>' if metro else ""
     times = lambda a, n: [clock(m + n) for m in D[y]["big"][a][day.month - 1][day.day - 1]]
-    body = "".join(f'<tr><th scope="row">{z}</th>' + "".join(f"<td>{t}</td>" for a, _ in AREAS for t in times(a, n)) + "</tr>" for z, n, _ in zones())
+    # One table per area, side by side where both fit and under each other where they don't (a small phone, large text).
+    table = lambda a, name: (f'<div><table class="t"><caption>{name} area</caption><thead><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody>'
+                             + "".join(f'<tr><th scope="row">{z}</th>' + "".join(f"<td>{t}</td>" for t in times(a, n)) + "</tr>" for z, n, _ in zones()) + "</tbody></table></div>")
     when = f"{day:%A}, {MONTHS[day.month - 1]} {day.day}, {y}"
     main = "\n".join([
         '<div><h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p></div>',
-        '<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table>'
-        f'<p id="est" hidden></p><p><span id="open"></span> Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p>{row("../", "Set your spot on the hours page")}</section>',
+        '<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><div class="sc"><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table></div>'
+        f'<p id="est" hidden></p><div id="open"></div><p>Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p>{row("../", "Set your spot on the hours page").replace("<a ", '<a id="setspot" ', 1)}</section>',
         f'<section><h2>Gun deer opening day, {y}</h2><p><b>{when}{" (expected)" if est else ""}.</b> '
         + ("The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date.") + '</p><p id="past" hidden>The statewide season is over.' + later + '</p>'
-        f'<table class="t open"><caption>Shooting hours that day, by area and zone</caption><thead><tr><td class="g"></td><th class="g" scope="colgroup" colspan="2">Northern area</th><th class="g" scope="colgroup" colspan="2">Southern area</th></tr>'
-        f'<tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody>{body}</tbody></table>'
-        '<p><a href="../zones/">Which zone am I in?</a></p></section>',
+        f'<p class="nt">Shooting hours that day, by area and zone:</p><div class="two">{"".join(table(a, n) for a, n in AREAS)}</div>'
+        '<p class="which"><a href="../zones/">Which zone am I in?</a></p></section>',
         "<section><h2>Every deer season, the same hours</h2><p>The DNR has one shooting hours chart for deer. It covers the archery, crossbow, gun and muzzleloader seasons, the youth hunt, the December antlerless-only hunt and the holiday hunt.</p></section>",
         f'<section><h2>More</h2>{row("../chart/", ctx["copy"]["chart"]["link"])}{row("../map/", "Find public land on the hunting land map")}</section>',
         f'<p class="nt">Source: the Wisconsin DNR’s {y} <a href="https://dnr.wisconsin.gov/node/119961" target="_blank" rel="noopener">charts for deer, bear, small game and fall turkey</a>. This isn’t a DNR page.</p>'])

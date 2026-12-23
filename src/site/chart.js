@@ -42,4 +42,6 @@ addEventListener('hashchange',read);
 // The iPhone app can't print
 if(location.protocol==='capacitor:'||!window.print)$('pr').hidden=true;$('pr').addEventListener('click',()=>print());
 $('pick').hidden=false;read();
+// Very large text: a month whose table is wider than the screen scrolls in its own box.
+if(typeof ResizeObserver!=='undefined'){const mo=[...document.querySelectorAll('.mo')],o=new ResizeObserver(()=>mo.forEach(m=>m.classList.toggle('wide',m.scrollWidth>m.clientWidth+1)));mo.forEach(m=>o.observe(m))}
 }
