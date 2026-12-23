@@ -10,9 +10,19 @@ Read this when you change `src/template.html`, `src/shared.js`, `src/seo.json`, 
 
 `src/shared.js` — code shared by the home page and the land map, pasted by build.py at `__SHARED__` inside each page's script block (not a separate file in `dist/`): `ZONES`, `chi`, `fmt`/`plain`, `chiOff` (fails soft to 0 with a warning) + `realLeft` (Chicago clock seconds from now as real seconds across a DST change: the top bar's legal-light countdowns, today and overnight, and the land map panel), `hm` ("2 hr 10 min"), `addDays` / `sname` (ISO dates), `TEAL` / `TEAL_USUAL` / `teal` (early teal dates; uses the page's `kind`), `hoursAt` (uses the page's `kind`), `zoneFor`, `nearest`, `inNorth`, `lineKm`, `inLand`. It reads the page's own `D`, `AREALINE`, `WIMAP`, `PLACES` (rows `[name, county, lat, lon, tier]`; code indexes fields, so the home page's mini-map tier doesn't affect the land map). Keep one copy of each of these functions (don't redefine them in a page). check.py checks both pages contain it and neither redefines its names.
 
+## Plain pages: `site_pages.py` and `src/site/` (HP3a)
+
+`site_pages.py` builds every page that isn't the hours page, the land map, privacy or 404: `/questions/` is the first. They share one frame in `src/site/`: `page.html` (head and tail), `header.html`, `footer.html`, `site.css` (the "One style" look: colors, header, rows, closed rows), `head.html` (night mode, the `wiApp` check, then Barlow from `map/vendor/fonts/` on the website only) and two arrows. The hours page takes the same files with HP3; until then it has its own look.
+
+To add a page: write a function in `site_pages.py` that takes `ctx` and returns a `Page`, and name it in `PAGES`. `ctx` has `copy` (`src/seo.json`, years filled in), `data` (Zone A minutes: `data[year][kind][area][month][day] = [open, close]`), `charts` and `estimated` (the years of each). A `Page` is `path` ("chart/"), `title` (60 characters at most), `desc` (155), `link` (what links to it say, and its breadcrumb name), `changed` (the date its words or numbers last changed: change it with them), `main` (HTML: one `<h1>`, then `<section>`s) and, when needed, `ld` (structured data, only for what the page shows), `css` and `script`. The build then writes `dist/<path>/index.html` (and `dist/<path>.html`, which leads there: CloudFront answers `/questions` with `questions.html`) with canonical, share tags and breadcrumb data, adds the sitemap line with `<lastmod>`, and links the page from every other page's footer. `check_pages` covers a new page without a change. Rules: one address without a year; the main answer or table is in the built HTML; no visit counter, no outside request, nothing stored but night mode; links between our pages end in `/` or name a file (the frame's script turns `…/` into `…/index.html` in the iPhone app, which serves the hours page for a path without a file name).
+
+`/questions/` shows the FAQ entries marked `questions` or `both` (next section) in closed rows under three headings. `sw.js` keeps it for no signal, the 404 page and the hours page's bottom line link to it.
+
 ## `src/seo.json`
 
 `src/seo.json` — the one place for search/share copy: `<title>` (≤60 chars), meta description (≤155), Open Graph/Twitter title, description and image alt, H1 and intro line, and the FAQ (`{year}` = newest chart year, `{next}`/`{next2}` = the estimated years; plain text, escaped by the build). `fill_seo` in build.py puts it into the head (canonical `https://wishootinghours.com/`, OG/Twitter tags with `icons/og.png`, WebApplication + FAQPage JSON-LD; WebApplication `operatingSystem` comes from `operating_system`, "Any (web browser), iOS" until the Play app is live, then add Android and drop the check) and shows the same FAQ on the page, so the structured data always matches visible text.
+
+Each FAQ entry has `show`: `home`, `questions` or `both` (the last two also need a `group`, the heading on `/questions/`). Five are `home`; the other 16 are `both` until Google lists `/questions/`, then `"home_drops_both": true` takes them off the hours page. Each page's FAQPage data holds only the questions that page shows (`check_pages`), so an answer marked `both` must read true on either page: say "on the hours page", not "above".
 
 ## `Makefile`
 
@@ -26,7 +36,7 @@ Event counts (AN2, website only): `countEv(path,title)` in `src/shared.js` is th
 
 ## `src/robots.txt` and `src/sitemap.xml`
 
-`src/robots.txt` (allow all + sitemap line) and `src/sitemap.xml` (`/`, `/map/` and `/privacy.html`) — copied to `dist/` via `STATIC`. Add new public pages to the sitemap.
+`src/robots.txt` (allow all + sitemap line) and `src/sitemap.xml` (`/`, `/map/` and `/privacy.html`) — copied to `dist/` via `STATIC`; `site_pages.py` adds a line with `<lastmod>` for each plain page.
 
 ## `src/404.html`
 

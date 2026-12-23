@@ -9,35 +9,34 @@ computed from sunrise/sunset (marked "estimated" on the page) so the site keeps 
 import calendar, collections, datetime as dt, html, json, math, re, shutil, sys
 from pathlib import Path
 
+import site_pages
+from site_pages import esc, ld
+
 ROOT = Path(__file__).parent
 STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
           "icons/og.png", "robots.txt", "sitemap.xml"]
 SITE = "https://wishootinghours.com/"
 
 
-def fill_seo(t: str, year: int) -> str:
-    """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy)."""
-    s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
-    yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
-    s = {k: yrs(v) if isinstance(v, str) else v for k, v in s.items()}
-    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"])} for f in s["faq"]]
-    esc = lambda x: html.escape(x, quote=True)
-    ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+def fill_seo(t: str, s: dict) -> str:
+    """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy; s = site_pages.seo_copy).
+    The FAQ entries shown here: site_pages.faq_on."""
+    faq = site_pages.faq_on(s, "home")
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
            "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": s["operating_system"],
            "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
            "image": SITE + "icons/icon-512.png", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
-    faq = {"@context": "https://schema.org", "@type": "FAQPage",
-           "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
     for k, v in (("__SEO_TITLE__", s["title"]), ("__SEO_DESC__", s["description"]), ("__SEO_SHARE_TITLE__", s["share_title"]),
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
-    t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(faq))
+    t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(site_pages.faq_ld(faq)))
     # FAQ9: one closed <details> row per question (the text stays in the HTML for search and the FAQPage JSON-LD).
-    t = t.replace("__SEO_FAQ_N__", str(len(s["faq"])))
+    t = t.replace("__SEO_FAQ_N__", str(len(faq)))
     return t.replace("__SEO_FAQ__", "\n".join(
-        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{esc(f['a'])}</p></details>" for f in s["faq"]))
+        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{esc(f['a'])}</p></details>" for f in faq))
+
+
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
 
 # Chart kinds: key in the page data -> PDF file name part. Both use the same zones/offsets.
@@ -299,7 +298,8 @@ def main():
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
     t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
-    t = fill_seo(t, last)
+    copy = site_pages.seo_copy(last)
+    t = fill_seo(t, copy)
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
                                   f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
@@ -323,7 +323,8 @@ def main():
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
-    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join(STATIC))
+    pages = site_pages.build({"copy": copy, "data": data, "charts": chart_years, "estimated": est_years})
+    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join([p.path for p in pages] + STATIC))
     # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.
     widget = {y: {k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in kinds.items()} for y, kinds in data.items()}
     (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")

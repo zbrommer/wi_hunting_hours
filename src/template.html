@@ -437,7 +437,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 <div class="ft">
 <div>
 <p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__ Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
-<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+<p class="fine flinks"><a href="questions/" id="qlink">Questions</a> · <a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </div>
 <!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
      FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
@@ -1219,6 +1219,7 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
+if(location.protocol==='capacitor:')$('qlink').setAttribute('href','questions/index.html');  // the app serves this page for a path without a file name
 // The row is two short lines, like Here beside it: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
 function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
