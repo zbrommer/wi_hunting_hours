@@ -4923,7 +4923,9 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
 check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
-check("map.getZoom()<LINE_Z&&lineNear(p,got,mo)?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "const LINE_Z=14,LINE_PX=15," in mp_src and "own=ownerHtml(pid,cls,trl)" in _lh,
+check(".panel summary span{flex:none;white-space:nowrap;" in mp_src and ".panel .rmhow summary span{flex:0 1 auto;white-space:normal;" in mp_src,
+      "map page: \"More\" beside \"Not a survey\" stays one word on a 390 px phone, and \"How removal works\" can still wrap at 320 px and 200% text (LF1)")
+check("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "const LINE_Z=14,LINE_PX=15," in mp_src and "own=ownerHtml(pid,cls,trl)" in _lh,
       "map page: land results below z14 near another kind of land add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
@@ -29810,7 +29812,7 @@ def _pl4_pre(src):
             # OFF1: the tap's county (CN), its land data state (PACKS / RANGE / the OVOK marks below) and the county-line distance (EDGE).
             "const PACKS=new Map();let RANGE=true,GEN=0,CN='Eau Claire',EDGE=()=>Infinity,CNAT=()=>CN,EDGEAT=(la,ln,pick)=>EDGE(pick),TRB=null;\n"
             "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=(la,ln)=>CNAT(la,ln),coverKm=()=>0,borderKm=(la,ln,pick)=>EDGEAT(la,ln,pick),"
-            "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>TRB,HL={};\n"
+            "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=(la,ln)=>TRB||(ln>LNG0+tribalLine?{n:'Test',k:'r'}:null),HL={};let tribalLine=Infinity;\n"
             "const LAT0=44.7953,LNG0=-91.5234,KX=111320*Math.cos(LAT0*Math.PI/180),KY=110574;let HITS=[],Z=16.5,SRC=true,W=800,H=600,LS=new Set(),BIG=null,WATER=true;\n"
             "const mpp=()=>40075016.686*Math.cos(LAT0*Math.PI/180)/(512*2**Z),ll=(x,y)=>[LNG0+x/KX,LAT0-y/KY];\n"
             # A parcel: no at = a 60 m square around the tap; at [x, y] = a 40 m square, nearest corner at (x, y) m (east, south).
@@ -30562,13 +30564,20 @@ for(const z of [10,11.9,12,12.9,13,13.9]){Z=z;const n='z'+z+' ',m=10*mpp(),far=2
   y('DNR land, a private lot near by',[ST,DN,PRV([m,0])]);y('private land, a state lot near by',[big(PRV()),PA('state','035000000003',[0,-m])]);y('county forest, a closed area near by',[big(PA('cfl')),big(hit('cfl',{name:'TEST'})),CL([m,0])]);
   y('in a closed area, a stricter one near by',[ST,DN,big(hit('closed',{name:'MILD',entry:'Y',rest:'No motor vehicles. Archery hunting only.'})),CL([m,0])]);y('DNR land, a part without hunting near by',[ST,DN,hit('dnr',{...HQ,ease:'1121'},[m,0])]);
   y('on a road, a private lot near by',[big(PA(null,'035ROW')),PRV([m,0])]);y('private land, a lot with no county number and a state class near by',[big(PRV()),PA('state','999123456',[m,0])]);
+  y('DNR land, a state park near by',[ST,DN,hit('dnr',{...HQ,adm:'PR',code:8},[m,0])]);{const V=(g,at)=>hit('vpa',{prog:g,rec:'9'},at),FD=(w,at)=>hit('fed',{name:w,agency:'USFWS'},at);y('a VPA lease, a turkey lease near by',[big(PRV()),big(V('VPA')),V('THP',[m,0])]);
+    y('a refuge, another federal unit near by',[big(PA('fed')),big(FD('A')),FD('B',[m,0])]);no('a refuge, more of it near by',[big(PA('fed')),big(FD('A')),FD('A',[m,0])])}
+  y('state land, an island with no number near by',[big(PA('state')),PA(null,'035ISLAND',[m,0])]);y('a house lot on a bigger open MFL lot, near its edge',[{...PRV(),half:m},big(PA('mfl-open'))]);
+  TRB=null;{const f=tribalLine;tribalLine=m/KX;y('a reservation starts near by, the same kind of lot',[big(PA('exempt'))]);tribalLine=3*m/KX;no('a reservation starts farther off',[big(PA('exempt'))]);tribalLine=f}
+  if(z>12)no('open by a point in the middle of its lot',[{...PA(null),half:1e5},MF('O',5,0)]);if(z<12)y('open by a point that reaches no farther than a tap can be off',[big(PA(null)),MF('O',100,0)]);
   y('the lease ends near by, on the same lot',[big(PRV()),{...hit('vpa',{prog:'VPA',rec:'9'}),half:m}]);no('the lease goes on all around',[big(PRV()),big(hit('vpa',{prog:'VPA',rec:'9'}))]);
   if(z<11)y('private land, an open-lands point near by, too far to be its own',[big(PRV()),MF('O',m,0)]);y('open by a point, another private lot near by',[big(PA(null)),MF('O',5,0),PRV([m,0])]);
   (z<13?y:no)('a place with no lot near by (small ones are left out below zoom 13)',[{...PA('county'),half:m}])}
 for(const z of [14,15,16.9])Z=z,t('z'+z+' DNR land, a private lot near by: not said',!go(z,[ST,DN,PRV([10*mpp(),0])]).includes(SAY));
 console.log(JSON.stringify(r));"""
-    muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
-            "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['gap','row','water'].includes(phKind(q.pid))?'':`lot", "['gap','water'].includes(phKind(q.pid))?'':`lot"),
+    muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
+            "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['row','water'].includes(k)?'':`lot", "k==='water'?'':`lot"), "an island's lot doesn't": ("['row','water'].includes(k)?'':`lot", "k!=='nocode'&&['gap','row','water'].includes(phKind(q.pid))?'':`lot"),
+            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
+            "a reservation's line": ("tr(a,b)!==t0||", ""), "how far a point reaches": ("||pt&&!pts.some(f=>mflHere(f,a,b,lot))", ""),
             "the end of a layer": ("over.some(k=>!ks.includes(k))||", ""), "no lot there": ("map.getZoom()<LOTZ&&!g.some", "false&&!g.some"), "a point near by": ("||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length", ""),
             "a point opens every lot": ("pt=mo&&!here.has('lot mfl-open ')", "pt=false"), "what a closed area says": ("closedState(q)?'closed '+closedState(q)+' '+q.name:''", "'closed'"), "what the DNR's code says": ("`dnr ${q.ease} ", "`dnr "), "a deer unit counts": ("LINE_L=HIT.filter(l=>l!=='hit-dmu')", "LINE_L=HIT")}
     for k, (a, _) in muts.items():
