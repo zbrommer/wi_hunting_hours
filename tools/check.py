@@ -24789,7 +24789,7 @@ MP1_MUTS = [
     ("typed numbers saved as a tap", "gps:me||why===TYPED,", "gps:me,", "typed numbers can be where someone is: saved as such"),
 ]
 MP1_LEAD = r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svPlace=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
   contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>({textContent:P[0].textContent,parentNode:P[0]})}})}
@@ -25417,10 +25417,12 @@ window.Date=F;window.__at=(y,h,m)=>{off=D.UTC(y,11,8,h+6,m,0)-D.now()}})();</scr
 const FONTS=`<style>:root{--sans:Arial,"Liberation Sans",sans-serif;--cond:"Arial Narrow","Liberation Sans Narrow",Arial,sans-serif}</style>`;
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'peek-'));
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
-const page=(css,k)=>fs.readFileSync(path.join(DIST,'map','index.html'),'utf8').replace('<head>','<head>'+FAKE+`<script>try{localStorage.setItem('wiKind',${JSON.stringify(k)});localStorage.setItem('wiMapView','[-90.02,44.5115,14]')}catch(e){}</script>`)
+// z: every text z times as big from the start, in the style itself, so what opens later is as big. js: [from, to], for a mutant of the page's own code.
+const zoom=(s,z)=>z===1?s:s.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/g,(m,a,b,c)=>a+b.replace(/(font(?:-size)?:)([^;}]*)/g,(n,p,v)=>p+v.replace(/([\d.]+)px/,(o,x)=>x*z+'px'))+c);
+const page=(css,k,z,js)=>zoom(js?fs.readFileSync(path.join(DIST,'map','index.html'),'utf8').replace(js[0],()=>js[1]):fs.readFileSync(path.join(DIST,'map','index.html'),'utf8'),z).replace('<head>','<head>'+FAKE+`<script>try{localStorage.setItem('wiKind',${JSON.stringify(k)});localStorage.setItem('wiMapView','[-90.02,44.5115,14]')}catch(e){}</script>`)
   .replace('</head>',FONTS+(css?`<style>${css}</style>`:'')+'</head>');
 const srv=http.createServer((q,s)=>{const u=new URL(q.url,'http://x');
-  if(u.pathname==='/map/peek.html'){s.writeHead(200,{'content-type':'text/html'});return s.end(page(u.searchParams.get('css')||'',u.searchParams.get('k')||'big'))}
+  if(u.pathname==='/map/peek.html'){s.writeHead(200,{'content-type':'text/html'});return s.end(page(u.searchParams.get('css')||'',u.searchParams.get('k')||'big',+(u.searchParams.get('z')||1),JSON.parse(u.searchParams.get('js')||'null')))}
   const f=path.resolve(DIST,'.'+decodeURIComponent(u.pathname));
   if(!f.startsWith(path.resolve(DIST))||!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);return s.end()}
   s.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(s)});
@@ -25428,6 +25430,17 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // The checks run in the page: each time and "Use this spot" has a real box, is visible, sits inside the panel's clear part
 // and on screen, and is what's under its own centre (nothing covers it).
 const LAND='<div class="land"><h3>Land</h3><div class="lc stop"><p><b>Private land</b></p><p class="sub">Ask the owner&#39;s permission before you hunt here.</p></div></div><h3>Owner</h3><p class="sub">Private</p><p class="fine">Parcel 000000000</p>';
+// Save spot, then the "Spot saved" box: the land's first line stays in sight, no button moved, and the box, Saved, Use for hours and Share can all be reached.
+const SAVED={mfl:'<div class="land"><h3>Land</h3><div class="lc"><p><b>Likely open MFL land (DNR 2026 list)</b></p><p class="sub">On foot only: hunting, fishing, hiking, sight-seeing, cross-country skiing.</p><p class="sub">Check the DNR list each year: open status can change. <a href="#x">DNR open MFL lands</a></p></div></div><h3>Owner</h3><p class="sub">Private</p>',
+  cfl:'<div class="land"><h3>Land</h3><div class="lc"><p><b>County forest</b></p><p class="sub">Open to hunting under county forest rules; some areas can be closed. <a href="#x">County forests (DNR)</a></p><p class="sub">Eau Claire County Forest</p></div></div><h3>Owner</h3><p class="sub">Eau Claire County</p>'};
+// gps: from the phone, good to 90 m only: that is said in sight at once, whatever it takes.
+const SAVE=(l,gps)=>`(async()=>{const $=x=>document.getElementById(x),fr=async()=>{for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)))},till=async f=>{for(let i=0;i<100&&!f();i++)await new Promise(r=>setTimeout(r,30));return f()},tops=()=>[...document.querySelectorAll('.go1>.btn')].map(e=>Math.round(e.getBoundingClientRect().top)).join();
+  __at(2026,10,0);$('mstat').textContent='';$('retry').hidden=true;$('zoomhint').hidden=true;spotFull(false);show(44.5115,-90.02,${gps?"'your location',90":"'',null"});$('land').innerHTML=${JSON.stringify(SAVED[l])};await fr();
+  const a=__probe(),t0=tops(),low=$('spot').classList.contains('golow');$('savespot').click();const open=await till(()=>$('svbox')&&!$('svbox').hidden);await fr();const b=__probe(),t1=tops(),bar=!!$('svbox').closest('.go1'),pn=$('panel'),st=pn.scrollTop;
+  const wk=$('svbox').querySelector('.weak'),wr=wk&&wk.getBoundingClientRect(),weak=!!wr&&wr.height>0&&wr.top>=pn.getBoundingClientRect().top-1&&wr.bottom<=(bar||low?pn.getBoundingClientRect():document.querySelector('.go1').getBoundingClientRect())[bar||low?'bottom':'top']+1;pn.scrollTop=0;
+  let btns=__probe().btns;if(low){btns=[];const B=[...document.querySelectorAll('.go1>.btn')];for(let i=0;i<B.length;i++){B[i].scrollIntoView({block:'center'});await fr();const q=B[i].getBoundingClientRect(),v=pn.getBoundingClientRect(),a=Math.max(q.top,v.top),z=Math.min(q.bottom,v.bottom),h=document.elementFromPoint(q.left+q.width/2,(a+z)/2);// 36: at 360x740 with text twice as big a forest's name fills the card up to the search box, and 40 px are left to scroll in.
+    btns.push(z-a<36?Math.round(z-a)+' px of it in sight':B[i].contains(h)?'':'covered by '+(h&&h.tagName))}pn.scrollTop=1e6;await fr()}if(!low&&!bar){$('savespot').click();await fr()}const n=$('svnm').querySelector('b').getBoundingClientRect(),pr=pn.getBoundingClientRect(),g=document.querySelector('.go1').getBoundingClientRect(),nm=[n.top,n.bottom,pr.top,bar?pr.bottom:g.top].map(Math.round);
+  pn.scrollTop=0;document.querySelector('#svbox [data-sv=undo]').click();const shut=await till(()=>$('svbox').hidden);return {a,b,t0,t1,low,bar,open,shut,btns,nm,st,weak,wt:wk?wk.textContent:'',said:$('mstat').textContent}})()`;
 // Every text twice as big, as a phone's own text setting does it.
 const BIG=`window.__big=()=>{const q=[...document.querySelectorAll('body *')].filter(e=>!e.closest('svg'));for(const e of q)e.style.removeProperty('font-size');const a=q.map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,f] of a)e.style.setProperty('font-size',2*f+'px','important')}`;
 const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=$('spot'),pn=$('panel'),r=sp.getBoundingClientRect(),pr=pn.getBoundingClientRect(),go=pn.querySelector('.go1'),gr=go?go.getBoundingClientRect():pr;
@@ -25478,13 +25491,20 @@ await cdp('Fetch.enable',{patterns:[{urlPattern:'*'}]});await cdp('Page.enable')
 await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
 for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});
   for(const k of ['big','bird']){
-    const cs=CASES.filter(c=>c[3]===k&&(!run.only||run.only.includes(c[0])));if(!cs.length)continue;
+    const cs=run.saved?[]:CASES.filter(c=>c[3]===k&&(!run.only||run.only.includes(c[0])));if(!cs.length&&(!run.saved||k!=='big'))continue;
     // The saved hunt type is read at load (wiKind; kind is block-scoped, out of reach of evaluate), so each type gets its own
     // load; the state checks (WANT) catch a load that kept the wrong one.
-    await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?k=${k}&css=${encodeURIComponent(run.css||'')}`});
+    await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?k=${k}&css=${encodeURIComponent(run.css||'')}&z=${run.z||1}&js=${encodeURIComponent(JSON.stringify(run.js||null))}`});
     let ready=false;for(let i=0;i<300&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
     if(!ready)throw new Error(`page not ready at ${vp} (${k})`);
     await ev(PROBE);await ev(BIG);
+    if(run.saved)for(const l of ['mfl','cfl']){let d=await ev(SAVE(l));for(let i=0;i<4&&d.said;i++)d=await ev(SAVE(l));const w_=[];
+      if(d.b.vw!==w||d.b.vh!==h)w_.push(`viewport ${d.b.vw}x${d.b.vh}`);if(!d.open||!d.shut)w_.push('the box: open '+d.open+', shut by Undo '+d.shut);if(d.b.hidden||d.b.full||d.st)w_.push('the card is not as it was');
+      if(!d.a.line1)w_.push('before saving, the first line is not in sight ('+d.a.l1s+')');if(!d.b.line1)w_.push('saved: the land’s first line is not in sight ('+d.b.l1s+')');if(w<900&&d.b.half.length)w_.push('saved: half a line: '+d.b.half.join('; '));
+      if(!d.low&&w<900&&d.t0!==d.t1)w_.push('the buttons moved: '+d.t0+' to '+d.t1);if(d.btns.length!==3)w_.push(d.btns.length+' buttons');d.btns.forEach((x,i)=>{if(x)w_.push(`button ${i}: ${x}`)});
+      if(!d.low&&(d.nm[0]<d.nm[2]-1||d.nm[1]>d.nm[3]+1))w_.push('"Spot saved" can’t be seen: '+d.nm);
+      if(l==='mfl'&&w===320&&run.z===1&&run.name==='saved'){const e=await ev(SAVE(l,1));if(!/^GPS was only good to/.test(e.wt)||!e.weak)w_.push('a weak place from the phone isn’t said in sight: '+e.wt+' '+e.nm)}
+      out.push({run:run.name,vp:vp+' text x'+(run.z||1),lab:'saved-'+l,ok:!w_.length,why:w_,pct:Math.round(d.b.sh/h*100),at:d.low?'end':d.bar?'bar':'card'})}
     for(const [lab,t,chk,,lng=-90.02,why='cross-hair',y=2026] of cs){
       const [hh,mm]=t.split(':').map(Number),e0=ERRS.length,big=!!run.big;
       // The case starts with an empty status line. On a busy runner the page's own "couldn't load" line can land in the middle of
@@ -25523,7 +25543,7 @@ console.log(JSON.stringify(out));process.exit(0)})();
 
 
 def check_in3_1():
-    pm = re.search(r"\nlet PEEKX=0,TOP0=false;\n(?://[^\n]*\n)*function peekFit\(open,wide\)\{.*?\n  if\(PEEKX\)set\(h\+PEEKX\)\}\n", mp_src, re.S)
+    pm = re.search(r"\nlet PEEKX=0,PEEKH=0,TOP0=false;\n(?://[^\n]*\n)*function peekFit\(open,wide\)\{.*?\n  PEEKX=Math\.max\([^\n]*set\(h\+PEEKX\)\}\n(?://[^\n]*\n)+function svPlace\(anew\)\{.*?\n(?=function fitSheet)", mp_src, re.S)
     check(bool(pm) and "peekFit(open,wide);" in mp_src and "max-height:var(--peekh)" in mp_src
           and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}\n  windTick()}" in mp_src,
           "IN3-1, MP1: the card's height on a phone comes from peekFit(); a tick's refit runs in its own try")
@@ -25534,7 +25554,7 @@ def check_in3_1():
         return
     pf = pm.group(0)
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v}},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
-let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},BOX={hidden:true},$=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC};
+let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},SP={top:0};let BOX={hidden:true};const $=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC,getBoundingClientRect:()=>({top:SP.top})};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
 t('60 % of the screen',go(844)==='--peekh 506px');t('room for the search box, the pin and Here',go(480)==='--peekh 240px');t('never under 180 px',go(310)==='--peekh 180px');
@@ -25543,6 +25563,7 @@ checking=true;t('Check a spot: the cross-hair stays under the search box',go(667
 // Never ends in the middle of a line. The buttons' top is 70 px over the card's bottom, so at 506 px a row over 436 is cut.
 G={getBoundingClientRect:()=>({top:+V.replace(/\D/g,'')-70})};const cut=()=>ROWS.some(([a,b])=>a<G.getBoundingClientRect().top-1&&b>G.getBoundingClientRect().top+1);
 ROWS=[[380,402],[418,460]];t('a row a little too low: the card is taller',go(844)==='--peekh 538px'&&!cut());
+ROWS=[[380,402],[430,450],[440,480]];t('taller would cut the next row: it ends over the first',go(844)==='--peekh 498px'&&!cut());
 ROWS=[[380,402],[405,500]];t('a row far too low: the card ends over it',go(844)==='--peekh 473px'&&!cut());
 ROWS=[[200,222],[225,270]];t('no room to grow: it ends over it',go(480)==='--peekh 240px'&&(ROWS=[[150,200]],go(480)==='--peekh 218px')&&!cut());
 ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled: the same height',go(844)==='--peekh 538px');ST=0;ROWS=[[380,402],[440,460]];t('nothing cut: 60 %',go(844)==='--peekh 506px');
@@ -25550,12 +25571,19 @@ ROWS=[[380,402],[418,460]];go(844);ST=50;ROWS=[[300,322],[430,470]];t('scrolled:
 ROWS=[];L1=400;go(844);t('the first line shows: the buttons stay in sight',LOW===false);L1=470;go(844);t('large text, the first line under the buttons: they go to the end of the card',LOW===true);t('... and the card grows by what the line still needs: '+V,V==='--peekh 550px');L1=900;go(568);t('... never over the search box: '+V,V==='--peekh 440px');checking=true;go(667);t('... nor over the cross-hair in Check a spot',V==='--peekh 377px'&&PEEKX===0);checking=false;L1=900;go(844);ST=9;const v1=go(400);ST=0;t('scrolled, then the keyboard opens: under the search box still',v1==='--peekh 272px');t('almost no screen left: '+go(290),V==='--peekh 162px');L1=470;go(844);L1=0;go(844);L1=470;BOX.hidden=false;go(844);t('the save box opens in them: they stay where they are',LOW===false);BOX.hidden=true;go(844);ST=9;L1=0;go(844);t('... and stay there while it is scrolled',LOW===true);ST=0;
 // A phone on its side: the card is as high as the screen, and ends a little higher where it would cut a line.
 {let top=300;G={getBoundingClientRect:()=>({top})};L1=100;ROWS=[[280,310]];go(375,true,true);t('on its side: ends over a line it would cut ('+CUT+')',CUT==='22px'&&V==='--peekh 60vh');ROWS=[[280,295]];go(375,true,true);t('on its side, nothing cut: all of it',CUT==='0px');ROWS=[[100,310]];go(375,true,true);t('on its side: never far',CUT==='0px')}
+// The "Spot saved" box: in the bar while the land's first line still shows over it, else in the card; decided when it opens, never back while it is open.
+{const mk=()=>({hidden:false,parentNode:null,contains:()=>false}),X=mk(),B={clientHeight:0,scrollHeight:0,get offsetHeight(){return this.h+(X.parentNode===this?160:0)},h:57,prepend(x){x.parentNode=this},before(x){x.parentNode='card'},getBoundingClientRect:()=>({top:0})};let WI=false,MH='293px';
+const pl=(low,h,line,st,anew)=>{LOW=low;PEEKH=h;L1=line;ST=st;G=B;svPlace(anew);return X.parentNode===B?'bar':X.parentNode};BOX=X;globalThis.WIDE={get matches(){return WI}};globalThis.getComputedStyle=()=>({maxHeight:MH});globalThis.document={activeElement:null};SP.top=200;
+globalThis.fitSheet=()=>{};t('saved, room for both: the box is in the bar',pl(false,506,330,0,true)==='bar');t('the answer comes in later and needs the room: the box goes into the card',pl(false,340,330,0)==='card');t('while it is open it never comes back into the bar',pl(false,844,330,0)==='card');
+t('opened again: decided again',pl(false,506,330,0,true)==='bar');t('saved, the box would cover the first line: it goes into the card',pl(false,340,330,0,true)==='card');t('saved while the card is scrolled: the same answer',pl(false,340,230,100,true)==='card');
+t('the buttons are at the end of the card already: it stays with them',pl(true,340,330,0,true)==='bar');B.scrollHeight=300;B.clientHeight=220;t('the bar can’t hold the box and the buttons: it goes into the card',pl(false,844,330,0,true)==='card');B.scrollHeight=0;WI=true;t('beside the map: by the card’s own height',pl(false,0,330,0,true)==='card'&&(MH='700px',pl(false,0,330,0,true)==='bar'))}
 console.log(JSON.stringify(r));""")
     muts = {"large text, the first line under the buttons: they go to the end of the card": ("lineOne()>edge()-6", "false"),
             "room for the search box, the pin and Here": ("Math.min(H-tb-120,", "Math.min(1e9,"), "never under 180 px": ("Math.max(180,", "Math.max(0,"),
-            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""),
-            "... nor over the cross-hair in Check a spot": ("PEEKX+n,top-h", "PEEKX+n,H-tb-8-h"),
-            "scrolled, then the keyboard opens: under the search box still": ("Math.min(v,top)", "v")}
+            "Check a spot: the cross-hair stays under the search box": ("checking?H-2*(tb+25):H", "H"), "scrolled: the same height": ("p.scrollTop||", ""), "... nor over the cross-hair in Check a spot": ("PEEKX+n,top-h", "PEEKX+n,H-tb-8-h"),
+            "scrolled, then the keyboard opens: under the search box still": ("Math.min(v,top)", "v"), "taller would cut the next row: it ends over the first": ("if(!row(edge()))", "if(1)"),
+            "saved, the box would cover the first line: it goes into the card": ("+g.offsetHeight>h-6", ">h-6"), "saved while the card is scrolled: the same answer": ("y+p.scrollTop-", "y-"),
+            "the bar can’t hold the box and the buttons: it goes into the card": ("g.scrollHeight>g.clientHeight+1||", "")}
     res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
@@ -25580,7 +25608,12 @@ console.log(JSON.stringify(r));""")
         "large text, the buttons over the land": ([320, 568], 1, "#spot.golow .go1{position:sticky!important;max-height:66vh!important}", ["legal"], "first line is not in sight"),
         "a card over the search box": ([375, 667], 0, "#spot{height:92vh!important;max-height:92vh!important}", ["legal"], "title: covered by INPUT"),
     }
-    runs = ([{"name": "main", "vp": v, "big": g} for v, g in vps]
+    # Save spot, then its box, on open MFL and county forest land.
+    saved = [([320, 568], 1), ([320, 568], 1.15), ([320, 568], 1.3), ([360, 740], 1), ([360, 740], 1.5), ([360, 740], 2), ([375, 667], 1), ([375, 667], 1.5),
+             ([390, 844], 1), ([390, 844], 1.3), ([390, 844], 2), ([667, 375], 1), ([1280, 800], 1)]
+    runs = ([{"name": "saved", "vp": v, "z": z, "saved": 1} for v, z in saved]
+            + [{"name": "saved box stays in the bar", "vp": [320, 568], "z": 1, "saved": 1, "js": ["g.before(x);if(a", "if(a"]}]
+            + [{"name": "main", "vp": v, "big": g} for v, g in vps]
             + [{"name": k, "vp": v, "big": g, "css": c, "only": o} for k, (v, g, c, o, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
            .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
@@ -25601,6 +25634,12 @@ console.log(JSON.stringify(r));""")
     harness = [x["why"] for x in rows if x["run"] == "harness"]
     check(rc == 0 and len(main) >= 72 and not bad and not harness and blocked > 0,
           f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 72), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
+    sv = [x for x in rows if x["run"] == "saved"]
+    sbad = [f"{x['vp']} {x['lab']}: {'; '.join(x['why'])}" for x in sv if not x["ok"]]
+    print(f"IN3-1 the saved spot's box (Chrome): {len(sbad)} failing of {len(sv)}; where it is: " + ", ".join(f"{x['vp']} {x['lab'][6:]} {x['at']}" for x in sv))
+    check(len(sv) == 2 * len(saved) == 26 and not sbad, f"IN3-1, MP1: after Save spot the land's first line and every button: {len(sbad)} failing of {len(sv)}: {sbad[:20]}")
+    mr = [x for x in rows if x["run"] == "saved box stays in the bar"]
+    check(len(mr) == 2 and "first line is not in sight" in " ".join(mr[0]["why"]), f"IN3-1 layout mutant 'saved box stays in the bar' must hide the first line on MFL land: {[(x['lab'], x['why'][:3]) for x in mr]}")
     for name, (vp, _, _, only, hit) in MUTS.items():
         mr = [x for x in rows if x["run"] == name]
         red = {x["lab"] for x in mr if not x["ok"] and hit in " ".join(x["why"])}

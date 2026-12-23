@@ -183,7 +183,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 /* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
    buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
-#spot.golow .go1{position:static;max-height:none}#spot.golow .ll{display:none}
+#spot.golow .go1{position:static;max-height:none}#spot.golow .ll{display:none}#spot.golow #panel{scroll-padding-bottom:12px}
 #lead{position:relative;min-height:44px;font-size:15px;line-height:1.4}#lead:is(.open,.stop,.info){padding-left:34px}#lead>svg{position:absolute;left:0;top:0;width:24px;height:24px;color:var(--mute)}#lead.open>svg{color:var(--ok)}#lead.stop>svg{color:var(--no)}
 #lead .lc b{font-size:17px}#lead h3{display:none}#lead .sub a{font-size:15px;font-weight:400}#lead .lc{margin:0 0 8px}#lead .lc:first-of-type>.vh+p.sub{font-size:17px;font-weight:600;color:var(--ink)}#lead .lc.stop:first-of-type>.vh+p.sub{color:var(--no)}#lead .lc>p:first-child+p.sub{color:var(--ink)}#lead .lc.stop>p:first-child+p.sub{color:var(--no)}
 #lead .rl{display:block;font-size:15px;font-weight:400;line-height:1.4}#lead .rl::first-letter{text-transform:uppercase}
@@ -196,7 +196,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .led>:is(.warn,.warn+.qbtn),#landmore:not([hidden]):has(#land>details)~.nsv>span{display:none}.nsv{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0!important;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--mute)}
 @container (max-width:15em){#land,.facts{display:block}#land>*,.facts>*{text-align:left}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
 /* The panel is the container of the details above: with large text a name stands over its value. */
-#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(#svbox:not([hidden])){scroll-padding-bottom:190px}
+#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(.go1 #svbox:not([hidden])){scroll-padding-bottom:190px}.panel>#svbox{padding:12px 0;border-top:1px solid var(--line)}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:15px}
 /* The hours of the hunt picked on the hours page, big, over a thin band of the day's light (4 AM to 10 PM); the other hunts' are in Land details. The live line under the heading:
    a chip, then "Ends in 12 min · 4:46 PM". Only a legal chip is filled; "Closed now" isn't, so closed never looks like go. After the last close it is one line: "Deer & small game, tomorrow, Dec 23 · closed now". */

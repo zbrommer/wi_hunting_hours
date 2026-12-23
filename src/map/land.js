@@ -578,7 +578,7 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
     if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
   // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
-  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet()}
+  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svPlace()}
 new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
 // OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
 // now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay
