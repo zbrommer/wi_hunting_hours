@@ -26096,7 +26096,7 @@ const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let NOW=0,Q=[],ID=0;const setTimeout=(f,
 const run=ms=>{const e=NOW+ms;for(;;){const q=Q.filter(x=>x.at<=e).sort((a,b)=>a.at-b.at||a.id-b.id)[0];if(!q)break;Q=Q.filter(x=>x!==q);NOW=q.at;q.f()}NOW=e};
 const strip=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return strip(this._h)},set textContent(v){this._h=v}});
 let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};const document={createElement:node};
-const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],HS=node(),EL={panel:P,land:null,lead:null,hsr:null,sph:{querySelector:()=>H},landsay:{set textContent(v){if(v)SAID.push(v)}}},$=id=>EL[id];P.querySelector=()=>VH;P.firstChild=null;let lastShow=null,LAT=44;
+const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],HS=node(),EL={panel:P,land:null,lead:null,hsr:null,sph:{querySelector:()=>H},landsay:{set textContent(v){NOWSAYS=v;if(v)SAID.push(v)}}},$=id=>EL[id];let NOWSAYS='',WARNS=[];P.querySelector=()=>VH;P.querySelectorAll=q=>q==='.hours .est,.hours .warn'?WARNS:[];P.firstChild=null;let lastShow=null,LAT=44;
 const samePlace=(a,b)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];let spotGen=0,LANDW=false,map={getCenter:()=>({lat:44,lng:-90})};const CHECK_MSG='Move the map.',show=()=>{spotGen++};
 /*CODE*/
 const land=(h,w)=>{LANDW=!!w;EL.land=node();EL.lead=node();EL.land.innerHTML=EL.lead.innerHTML=h;P.innerHTML='x'+h;MO()},open=()=>{spotGen++;SAID.length=0;P.firstChild={};lastShow=[++LAT,-90];HS.innerHTML='Legal now.';EL.hsr=HS;VH.innerHTML='Near Hayward: Zone D. Legal now.'},msg=h=>{EL.land=EL.lead=EL.hsr=null;P.firstChild={};P.innerHTML='<p>'+h+'</p>';MO()},PRI='<p><b>Private land</b></p><p>Ask the owner.</p>';
@@ -26104,6 +26104,9 @@ open();land('<p>Reading the land data for this spot…</p>');run(300);land('<p>L
 MO();run(500);spotGen++;P.innerHTML+='<p>Finding your location…</p>';MO();run(500);land(PRI+'<button>Remove <b>it</b></button>');run(500);t('Save, the countdown, Update: nothing said again ('+SAID.length+')',SAID.length===1);
 land('<p><b>Closed area</b></p>');run(500);t('land words that change are said, by themselves',SAID.length===2&&SAID[1]==='Closed area');
 HS.innerHTML='Closed now.';MO();run(500);t('legal time ends while the card is open: said, by itself ('+SAID[2]+')',SAID.length===3&&SAID[2]==='Closed now.');
+{const w=h=>{const n=node();n.innerHTML=h;return n};WARNS=[w('(estimated: no DNR chart yet)'),w('Zone C starts about 300 yd west.')];open();land(PRI);run(500);t('near a line, an estimated year: said with the hours ('+SAID+')',SAID.join('|')==='Near Hayward: Zone D. Legal now. (estimated: no DNR chart yet) Zone C starts about 300 yd west. Private land Ask the owner.');
+ MO();land('<p><b>Closed area</b></p>');run(500);t('... once',SAID.length===2&&SAID[1]==='Closed area');WARNS=[];
+ const was=NOWSAYS;open();land('<p>Reading the land data for this spot…</p>',true);t('another card opens: the last spot’s words are gone at once',was==='Closed area'&&NOWSAYS==='');land(PRI);run(500);msg(CHECK_MSG);t('... and during Check a spot',NOWSAYS==='')}
 open();land('');run(500);t('no map to read the land from: the place and the hours are said',SAID.join()==='Near Hayward: Zone D. Legal now.');
 open();land(PRI);run(500);t('the same words at another spot are said',SAID.length===1&&SAID[0].endsWith('Ask the owner.'));
 open();land('<p>The parcel map is still loading.</p>',true);for(let i=0;i<9;i++){run(900);MO()}t('a slow answer: said as it stands, whatever else is written ('+SAID+')',SAID.length===1&&SAID[0].endsWith('still loading.'));land(PRI);run(500);t('... then the answer',SAID.length===2&&SAID[1]==='Private land Ask the owner.');
@@ -26244,7 +26247,8 @@ def check_mp1():
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
     say = cutl("const headFocus=") + mp_src[mp_src.index("let SAYT=0"):mp_src.index("\n", mp_src.index("new MutationObserver(cardSay)"))] + "\n" + mp_src[mp_src.index("function checkCenter(kb)"):mp_src.index("// In Tools: on closes the panel")]
-    ym = [("said at every write", "s=again?[t!==SAYX&&t,", "s=again?[t,", "Save, the countdown"), ("a changed answer kept quiet", "s=again?[t!==SAYX&&t,", "s=again?[", "land words that change"), ("the end of legal time kept quiet", "h!==SAYH&&h", "", "legal time ends"), ("the countdown puts it off", "if(g&&w&&SAYL===g)return;", "", "a slow answer")]
+    ym = [("said at every write", "s=again?[t!==SAYX&&t,", "s=again?[t,", "Save, the countdown"), ("a changed answer kept quiet", "s=again?[t!==SAYX&&t,", "s=again?[", "land words that change"), ("the end of legal time kept quiet", "h!==SAYH&&h", "", "legal time ends"), ("the countdown puts it off", "if(g&&w&&SAYL===g)return;", "", "a slow answer"),
+          ("the line warnings left out", ",...p.querySelectorAll('.hours .est,.hours .warn')", "", "near a line"), ("the last spot's words stay", "if(g!==SAYG)$('landsay').textContent='';", "", "another card opens")]
     yr = node_many(node, [MP2_SAY.replace("/*CODE*/", x) for x in [say] + [say.replace(a, b) for _, a, b, _ in ym]])
     check(yr[0][1].strip() == "[]", f"MP2: the card said once, the keyboard's way into it: {yr[0][1][:600]} {yr[0][2][:300]}")
     for (k, a, _, w), x in zip(ym, yr[1:]):

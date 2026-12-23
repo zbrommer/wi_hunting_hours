@@ -1,7 +1,7 @@
 /* Land map (Map Step B; statewide card mbC1; MP1, the owner's design of Dec 22, docs/land-map.md "Page: layout"). The owner's "One style" (Dec 22): six text sizes (13 15 17 22 32, and 72 on the hours page), corners 10 (controls) and 16 (what floats), space in 8s,
    orange only for legal light, the one main button and the pin.
    The map draws with MapLibre from the county files on our own domain (range reads, or whole files saved in IndexedDB);
-   everything else is plain HTML so screen readers get the answer from the panel (#panel, aria-live), not the canvas. */
+   everything else is plain HTML so screen readers get the answer from the card (#panel, said once through #landsay), not the canvas. */
 :root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--blaze:#ff5f00;--ink2:#b7c4bc}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d94c37;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#b4250f}
 /* --edge: outlines (3:1), --sel: soft buttons and a picked row, --go / --ongo: the one main button, --ok / --no: open and closed land, always with words, --sh: what lifts a
