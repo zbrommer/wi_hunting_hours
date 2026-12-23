@@ -47,7 +47,7 @@ a{color:var(--blazeInk)}
 .fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:auto}
 .fab.round{width:48px;height:48px;padding:0}.fab svg{flex:none;width:24px;height:24px}
 /* IN3: My location is a labelled "Here" pill (~96 x 48, ink ring), the lowest control and, when the column becomes a row, the right-most one. */
-.fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink);border-radius:28px}.fab.tools{min-width:96px}
+.fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink);border-radius:28px}.fab.tools{min-width:96px}.here .cmp,.here.ahead svg:not(.cmp){display:none}.here.ahead .cmp{display:block}
 /* FT1: Mark and Here are 56 px tall at rest and 48 px on short screens (under 700 px high) and wherever the lower column is a row. */
 @media (max-height:699px){.fab.here,.fab.mark{min-width:96px;min-height:48px}}.low-row .fab.here,.low-row .fab.mark{min-width:96px;min-height:48px}
 .fab[aria-pressed=true],.fab.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.fab[aria-checked=true]{border-color:var(--blaze)}.fab[aria-checked=true] svg{fill:currentColor}
@@ -171,6 +171,7 @@ a{color:var(--blazeInk)}
 .goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
 #gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .night .goc{color:#ff8466;border-color:#ff8466}
+@media (prefers-reduced-motion:no-preference){.cmp-on #goarr{transition:transform .12s linear}}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
 /* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
 .me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#ff8466;--mr:#000;--ma:255,132,102}
@@ -299,7 +300,7 @@ button.wl{cursor:pointer}button.wl:focus-visible{outline:3px solid var(--blaze);
 .wt{width:100%;margin:10px 0 14px;border-collapse:collapse;font-size:15px;line-height:1.2;font-variant-numeric:tabular-nums}
 .wt caption{padding:0 0 4px;text-align:left;font:700 17px/1.25 var(--cond)}.wt caption small{font:500 13px/1.3 var(--sans);color:var(--mute)}
 .wt th,.wt td{padding:7px 3px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.wt thead th{border:0;padding:2px 3px;font-size:13px;font-weight:600;color:var(--mute)}
-.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
+.wt tbody th{font-weight:600}.wt th:first-child,.wt th:nth-child(2),.wt .wd{text-align:left}.cmp-on :is(.wt,.wl) .wa{transform:rotate(var(--turn,0deg))}.wt .wa{width:20px;height:20px;margin-right:5px;vertical-align:-4px}
 .wmk{width:96px;height:96px;pointer-events:none}.wmk svg{display:block;width:96px;height:96px}
 .wmk path{fill:#18211d;stroke:#fff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}.wmk circle{fill:none}.wmk .wo{stroke:#fff;stroke-width:8}.wmk .wi{stroke:#18211d;stroke-width:3.5}
 .wmk .wf path{fill:#7a847e}.wmk .wf .wi{stroke:#7a847e}
@@ -373,7 +374,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
   <button type="button" class="fab round" id="check" aria-pressed="false" aria-label="Check a spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg></button>
   <button type="button" class="fab mark" id="mark" aria-label="Mark a spot" aria-haspopup="dialog" aria-controls="marksheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Mark</button>
-  <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg>Here</button>
+  <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg><svg class="cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5 15 15l-3-1.8L9 15z" fill="currentColor"/></svg>Here</button>
 </div>
 <div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span> · <a href="../privacy.html">Privacy</a></p></div>
@@ -409,7 +410,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
     <p class="fine bknote" id="bknote" role="status"></p>
     <div class="acts"><button type="button" class="btn" id="bkundo" hidden></button></div>
     <p class="fine">A backup is a file with all your spots: their names, places and when you saved them. Anyone who has the file can see them. You can also open a GPX file from another hunting map.</p>
-    <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
+    <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="livehrs" hidden>Hours here</button> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
     <h2>Save offline and map info</h2>
     <div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
     <p class="fine" id="satsave" hidden>Saving a county includes its aerial photos. Saved photos are less sharp up close than with a signal.</p>
@@ -1120,7 +1121,7 @@ function style(){
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
   return zoomed(satStyle({version:8,glyphs:GLYPHS,
     sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
-      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL,buffer:256}}:{})},
+      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:lblTurned(),buffer:256}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
       {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},
@@ -1183,11 +1184,12 @@ function style(){
       // so MapLibre adds no break), and the padding is LBLPAD16.
       // OL7: own-label draws the point features; own-label-axis, right below it (so placed after it), the line features: a
       // label along its lot's own axis, and every last resort, drawn along the line with the same font, spacing and padding.
+      // FT5: on a map turned with the compass a name turns with its lot (it was fitted to it north up), so it never lies over a neighbor's.
       ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
         'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-color':C.own,'text-halo-width':2}},
       {id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
-        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],
+        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],...(COMPASS?{'text-rotation-alignment':'map','text-pitch-alignment':'viewport'}:{}),
         'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
         'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-color':C.own,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
@@ -2219,6 +2221,13 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
     T.sl=w=>B().len()>A.len()+1?{sh:B().sl(w),an}:{sh:A.sl(w)};
     return T}}
 let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;const LBLORD=new Set();
+// FT5: names turn with their lots on a map turned with the compass, so the ones that would then stand on their head are turned
+// half round about their own point (the same box, so they still fit). LBLB: the bearing they are laid out for (compass.js,
+// lblSpin); 0, north up: LBL as it is. A name's angle on the screen is kept from 100 degrees left to 80 right of level (LBLAXUP).
+let LBLB=0;
+const lblOver=a=>{const d=((a-LBLB+100)%360+360)%360;return d>180.01&&d<359.99};
+const lblTurned=()=>LBLB?{type:LBL.type,features:LBL.features.map(f=>{const g=f.geometry,p=f.properties;if(g.type==='Point')return lblOver(p.ro||0)?{...f,properties:{...p,ro:(p.ro||0)+180}}:f;
+  const [a,b]=g.coordinates,u=lblWorld(a[0],a[1],0),v=lblWorld(b[0],b[1],0);return lblOver(Math.atan2(v[1]-u[1],v[0]-u[0])*180/Math.PI)?{...f,geometry:{...g,coordinates:[b,a]}}:f})}:LBL;
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
 function lblCell(x,y,z){const W=512*2**z,C=z>=16?LBLC16:LBLC,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
   return [Math.floor((x+180)/360*W/C[0]),Math.floor((.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W/C[1])]}
@@ -2299,7 +2308,7 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
     zh>=16?lblShp(box,zh):null,LBLORD)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
-  LBLR={k};LBLS=true;s.setData(LBL)}
+  LBLR={k};LBLS=true;s.setData(lblTurned())}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
 // Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.
@@ -2810,8 +2819,9 @@ const landIdle=(f,need,soon)=>{let d=false;const tok=landTok,nf=typeof need==='f
   w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!(nf?need():ovLoaded()))w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
 // The owner labels' idle work once per view while photos or elevation still load (Map keeps idle alone): the same calls, so
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
-let LBLDUE=true;
-function landLabels(){if(!styleOn())return;if(!landIn())LBLDUE=true;else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}}
+// FT5: while the map turns with the hunter there is a view every 300 ms, so then at most every 2 s.
+let LBLDUE=true,LBLAT=0;
+function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn())LBLAT=Date.now()}if(!styleOn())return;if(!landIn())LBLDUE=true;else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}}
 // LY6d: write the land block again with what is open and focused in it kept (found again by its words).
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
@@ -2906,7 +2916,7 @@ $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Ente
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
-// last fix. Off, or following: center and open the hours sheet. The dot on but the map moved by hand: center only
+// last fix. Off: center and open the hours sheet. Following: the same; with the compass on, ahead is up, or north again (FT5, aheadTap). The dot on but the map moved by hand: center only
 // (hereBack). Counted (map-locate) only when the tap turns Here on, and for Update as before.
 // hereAt(f, w): w, the tap this fix answers late (WANT). The squares around the fix are held and its county marked as already counted (AN2: the county you're in is
 // never counted) before the map moves: it can settle (idle -> owner-label requests) before show() gets here. An answer that
@@ -2916,6 +2926,7 @@ function hereAt(f,w){const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
   folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
 $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
+  if(!up&&aheadTap())return;
   if(up||!HERE)countEv('map-locate','Map my location');
   if(!up&&hereBack())return;
   if(lf){hereAt(lf);return}
@@ -4078,11 +4089,11 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
 function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
   if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
-  liveDraw();folStep()}
+  if(g)cmpJudge(FIX);liveDraw();folStep();aheadStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
 function liveErr(e){if(e&&e.code===1){const m=markBy(GOID);liveOff(false);LVMSG=m?`Turn on location to see the way back. ${m.label} is still on the map.`:location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Location is off for this site.'}else LVERR=true;liveDraw()}
 // Every 2 seconds: ages, the hours line, a move that couldn't happen yet; after 20 seconds without a fix, one fresh start.
-function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){const a=LVAT;watchOff();watchOn();LVAT=a;LVRE=true}liveDraw();folStep()}
+function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){const a=LVAT;watchOff();watchOn();LVAT=a;LVRE=true}liveDraw();folStep();aheadStep()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)watchOff();else{watchOn();liveDraw()}});
 addEventListener('pagehide',watchOff);addEventListener('pageshow',()=>{watchOn();liveDraw()});
 // Turn off (act: the hunter's own tap), or refused: no watch, dot, circle, line or Go. A request of Here or Update still
@@ -4110,7 +4121,7 @@ function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL|
 // ---- following ----
 const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};
 // act: the hunter did something (moved the map, opened a place); then owner names load as they always do.
-function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act){lblGate(false);if(LVMSG)LVMSG=$('livenote').textContent=''}}
+function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();aheadEnd();hereBtn();folQuiet()}if(act){lblGate(false);if(LVMSG)LVMSG=$('livenote').textContent=''}}
 // Following's own moves: its steps (fol) and, meanwhile, the padding jumps when Go's bar grows or shrinks.
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
@@ -4148,7 +4159,7 @@ function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.p
 // A map made while following (Try again) opens at its own view: the first step jumps to the dot, zoom 13 or closer (GOJ).
 function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;if(FOL)GOJ=true;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
-  map.on('move',()=>{meSize();goLine();meaDraw()});map.on('idle',folSay)}
+  map.on('move',()=>{meSize();goLine();meaDraw()});map.on('idle',folSay);cmpHooks()}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
 // nor one the hunter's own moves brought within LV_FAR yards of the phone's last position, or of a link's place (HASHV), which
@@ -4169,12 +4180,14 @@ function meSize(){if(ME&&FIX)ME.c.style.width=ME.c.style.height=2*FIX.acc/(40075
 function meMake(){const el=document.createElement('div');el.className='me';el.setAttribute('aria-hidden','true');el.innerHTML='<i class="mc"></i><i class="mh"></i><i class="md"></i><b class="mt"></b>';
   const w=document.createElement('div');w.innerHTML='<svg class="goline" aria-hidden="true"><line/><line/></svg>';const ln=w.firstElementChild;map.getCanvas().after(ln);
   return {map,el,ln,c:el.children[0],h:el.children[1],t:el.children[3],mk:new maplibregl.Marker({element:el}).setLngLat([FIX.lng,FIX.lat]).addTo(map)}}
+// The pointer: ahead (facing), on a map that can be turned.
+function mePoint(){if(!ME)return;const h=facing(FIX);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h-map.getBearing()}deg)`}
 // Everything the last fix shows: the dot (solid; hollow, with no arrow, after 20 seconds; its age after a minute), the circle
 // to scale, the line, the bar, the sheet's title, the Here button and the one line of trouble.
-function liveDraw(){const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
-  if(f&&map){if(!ME)ME=meMake();const h=course(f);ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h}deg)`;ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
+function liveDraw(){cmpSync();const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
+  if(f&&map){if(!ME)ME=meMake();ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);mePoint();ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
   meHead();goDraw();goLine();hereBtn();liveBox();meaLive();
-  const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
+  const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?aheadNote()||(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
   if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc,true)}}}
 // A tap within 24 px of the dot.
 const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);return Math.hypot(q.x-p.x,q.y-p.y)<=24};
@@ -4185,15 +4198,17 @@ function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector(
   if(lastShow&&lastShow[2]==='your location'&&h){if(liveOn()&&FIX&&FIX.t>MET&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
-function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);const t=FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
-function liveBox(){$('livebox').hidden=!liveOn();$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);b.classList.toggle('ahead',AHEAD);const t=AHEAD?'Here, following you, ahead is up':FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
+function liveBox(){$('livebox').hidden=!liveOn();$('livehrs').hidden=!COMPASS||!ME;$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+// FT5: what a tap on the dot does, for a keyboard or a screen reader (Here turns the map now).
+$('livehrs').addEventListener('click',()=>{if(!ME)return;closeDlg(false);meShow();$('panel').focus({preventScroll:true})});
 $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
 
 // ---- the way back (Go) ----
 // Its spot is looked up by its id each time, so a moved one is followed to its new place and a removed one ends it (goCheck).
 // Nothing is looked up and no owner name asked for: the camera follows with the gate shut and no view to ask for.
 function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);LVMSG=wiApp?'Location isn’t available in this app.':'This browser can’t share your location.';clearSpot();liveDraw();return}
-  if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
+  cmpAsk();if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
   GOID=m.id;GOT=0;GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);folQuiet();FOLSAID=false;GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
   mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
 // said: the caller says why. auto: it ended by itself (no act of the hunter: the names gate stays shut). Without Here the dot goes too; a Here tap
@@ -4207,21 +4222,126 @@ const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.
 function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;kind=kindNow();const v=spotView(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon));kind=keep;
   const t=v.t[0],s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];if(!t)return '';
   return v.tom?`Hours ended · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`}
+// The arrow: the way to the spot, seen from the way the hunter faces (c); not moved for less than min degrees.
+function goAim(f,m,c,min){const d=((bearTo(f,m)-c-GOA)%360+540)%360-180;if(Math.abs(d)<min)return;GOA+=d;$('goarr').style.transform=`rotate(${GOA}deg)`}
 function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
-    c=near?null:course(f),dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
+    k=near||old||!f?null:cmpNow(),c=near?null:k!==null?k:course(f),bad=!near&&!!GOT&&CMBAD>GOT,dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
   if(f&&!old&&!GOT)GOT=Date.now();
   const d=!f?'Finding you…':near?(sum>GO_SUM?`Within ${(Math.ceil(sum/5)*5).toLocaleString('en-US')} yd`:'You’re about there'):`${distTxt(yd)} ${dir}`;
   set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m).replace(/ (AM|PM)/g,'\u00a0$1'));set('gopilt',(f?d:'Finding you')+' · '+m.label);
   $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
-  set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN?'Straight line. Watch for water, cliffs and private land.'
-    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null?'Arrow assumes you’re facing the way you walk.':(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+'Walk a few steps and the arrow shows the way.');
-  $('goarr').toggleAttribute('hidden',c===null);set('godir',near?'✓':c===null?dir:'');if(c!==null){GOA+=((bearTo(f,m)-c-GOA)%360+540)%360-180;$('goarr').style.transform=`rotate(${GOA}deg)`}
+  set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN&&!bad?'Straight line. Watch for water, cliffs and private land.'
+    :FOL&&GOSAY>Date.now()&&!bad?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null&&k===null?(CMBAD?GO_OFF:'Arrow assumes you’re facing the way you walk.'):(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+(k!==null&&Date.now()<Math.max(GOT+GO_WARN,GOSAY)+GO_WARN?GO_MAG:'')+(k!==null?'':(CMBAD?CM_SAY:'')+'Walk a few steps and the arrow shows the way.'));
+  $('goarr').toggleAttribute('hidden',c===null);set('godir',near?'✓':c===null?dir:'');if(c!==null)goAim(f,m,c,0);
   if(near&&!GONEAR)mkSay(d+'. '+m.label);GONEAR=near}
 // The line from the dot's edge to the spot's marker, clipped to the screen (a spot can be far outside it).
 function goLine(){if(!ME)return;const m=markBy(GOID);ME.ln.style.display=m?'':'none';if(!m)return;const b=map.getContainer(),a=map.project([FIX.lng,FIX.lat]),z=map.project([m.lon,m.lat]),dx=z.x-a.x,dy=z.y-a.y,L=Math.hypot(dx,dy);
   let u=L>16?16/L:1,v=1;const B=dx*(a.x-z.x)+dy*(a.y-z.y+20),D=B*B-L*L*((a.x-z.x)**2+(a.y-z.y+20)**2-676);if(D>0&&B<0)v=Math.min(1,Math.max(0,(-B-Math.sqrt(D))/(L*L)));for(const [p,q] of [[-dx,a.x+20],[dx,b.clientWidth+20-a.x],[-dy,a.y+20],[dy,b.clientHeight+20-a.y]]){if(!p){if(q<0)u=2;continue}const t=q/p;if(p<0)u=Math.max(u,t);else v=Math.min(v,t)}
   for(const l of ME.ln.children){l.style.display=u<v?'':'none';if(u<v)for(const [k,n] of [['x1',a.x+dx*u],['y1',a.y+dy*u],['x2',a.x+dx*v],['y2',a.y+dy*v]])l.setAttribute(k,n.toFixed(1))}}
 
+// ---- FT5: the phone's compass: Go's arrow, the dot's pointer and "ahead is up" (docs/land-map.md, Page: Compass) ----
+// The sensor runs only while Go or "ahead is up" is on and the page is visible. iPhone asks for leave, from the hunter's tap on
+// Go or the second tap on Here only (cmpAsk). A heading is a true one or none: nothing here is stored, sent, counted or
+// logged, and turning the map asks for no owner name (its moves are following's own: lm1, fol). check.py check_ft5.
+// CMOK: may listen. CMON: the event listened to. CMX, CMY: the smoothed heading as a vector. CMT: when the last good reading
+// came (0: none). CMD: the last drawing. CMTM: goes off when the sensor falls silent. AHEAD: ahead is up. AHT: when the map
+// last had a direction to turn to. AHL: its last turn. NUP: the glide back to north has begun. HANDS: fingers on the map.
+// CMBAD: since when the compass is out (0: it isn't), because it didn't agree with the way he walked; CMW, CMJ: the walking time for and against, and up to which fix (cmpJudge).
+// CML: since when there has been a live heading (one reading without, as from a hand that shakes at the edge, is no break: the arrow stays too); CMR: since when it is held as it is read.
+// On only when the map is opened as /map/?try=compass, for a walk with real phones first; not stored, so closing the page ends it.
+// Off, the page is as without this file. For everyone: make this line `const COMPASS=true;` and put the sentence kept in
+// docs/land-map.md (Page: Compass) into src/privacy.html; check_ft5 asks for both together.
+const COMPASS=/[?&]try=compass(&|$)/.test(location.search);
+const CM_OLD=2e3,CM_ACC=35,CM_FLAT=.2,CM_TAU=150,CM_DRAW=100,CM_STEP=2,AH_WAIT=1e4,AH_SAY=2e3,LBL_SPIN=15,CM_NEAR=30,CM_FAR=60,CM_BAD=8e3,CM_BACK=2e4,CM_GAP=11e3,CM_ONE=4e3,CM_LOOK=.34;
+const AH_WALK='Walk a few steps and the map turns the way you walk.',AH_NOTE='No compass right now. '+AH_WALK,CM_SAY='Your compass looks off. ',AH_OFF=CM_SAY+'The map turns the way you walk.';
+const GO_OFF=CM_SAY+'The arrow follows the way you walk.',GO_MAG='A magnetic phone case can throw the arrow off. Check it against the direction letters.';
+let CMOK=false,CMON='',CMX=0,CMY=0,CMT=0,CMD=0,CMTM=0,AHEAD=false,AHT=0,AHL=0,NUP=false,HANDS=new Set(),CMBAD=0,CMW=0,CMJ=0,CML=0,CMR=0;
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches,turnOf=(a,b)=>((a-b)%360+540)%360-180;
+// Magnetic north is west of true north all over Wisconsin: true = magnetic + this (degrees, east positive, so always minus
+// here: about -1.2 in Superior, -4.1 in Milwaukee). A plane fitted to NOAA's World Magnetic Model 2025 for 2028, within 0.2
+// degrees of it from 2025 to 2030; held at the state's edges for a place outside. Fit it again when WMM2030 is out.
+// Source: ncei.noaa.gov/products/world-magnetic-model. The model as worked out for the fit gives the declination of all 12 rows of
+// NOAA's published test values (sites/default/files/2025-02/WMM2025_TEST_VALUES.txt there) to their 0.01 degree.
+const declAt=(lat,lng)=>{const c=(v,a,b)=>Math.min(b,Math.max(a,v));return -2.69-.097*(c(lat,42.4,47.2)-44.5)-.773*(c(lng,-93,-86.7)+90)};
+// How the phone is held, from the tilt alone, which no magnet changes. 0: its top points down (over about 10 degrees), it is
+// tipped over 45 degrees to the side, or its face points down (over about 10 degrees past upright): hanging at the side, not
+// looked at, so no heading. Any other way it has one, and it is judged (cmpJudge). 2: tilted up to 70 degrees (CM_LOOK), as
+// when it is read; 1: more upright than that, as in a pocket with its top up too.
+const cmpHeld=e=>{const r=Math.PI/180,t=scrTurn(e.webkitCompassHeading!==undefined),s=Math.sin(t),c=Math.cos(t),x=-Math.cos(e.beta*r)*Math.sin(e.gamma*r),y=Math.sin(e.beta*r),n=Math.cos(e.beta*r)*Math.cos(e.gamma*r);
+  return s*x+c*y<=-.17||Math.abs(c*x-s*y)>=.71||n<=-.2?0:n>CM_LOOK?2:1};
+// The screen's turn, in radians.
+const scrTurn=ios=>{const num=Number.isFinite,so=screen.orientation&&screen.orientation.angle,wo=window.orientation;return (ios?num(wo)?wo:so||0:num(so)?so:wo||0)*Math.PI/180};
+// Which way the hunter faces, in degrees from magnetic north, or null: square to the screen's left-right axis, laid on the ground
+// (W3C's Z-X'-Y'' matrix and the screen's turn; 90: turned left, the phone's top edge points left). So it is the same flat, held
+// upright, or tipped to the side. None at all where cmpHeld says 0. Android: only a reading that says it is absolute.
+// iPhone: its alpha starts anywhere and is never read; webkitCompassHeading (where the phone's top edge points) is put in its place.
+// Accuracy below 0 is "unknown" (it then says 0, not a heading) and over CM_ACC too rough. Held upright or past it (CM_FLAT: the
+// screen's face less than about 12 degrees up) the top edge can point behind the hunter: no heading there.
+function cmpRead(e){const num=Number.isFinite,r=Math.PI/180,h=e.webkitCompassHeading,a=e.webkitCompassAccuracy,ios=h!==undefined;
+  if(![ios?h:e.alpha,e.beta,e.gamma].every(num)||(ios?!(h>=0&&num(a)&&a>=0&&a<=CM_ACC&&Math.cos(e.beta*r)*Math.cos(e.gamma*r)>CM_FLAT):e.absolute!==true))return null;
+  const t=scrTurn(ios),[ca,sa,cb,sb,cg,sg]=[ios?-h:e.alpha,e.beta,e.gamma].flatMap(v=>[Math.cos(v*r),Math.sin(v*r)]),s=Math.sin(t),c=Math.cos(t),
+    x=c*(ca*cg-sa*sb*sg)+s*cb*sa,y=c*(cg*sa+ca*sb*sg)-s*ca*cb;
+  return cmpHeld(e)?(Math.atan2(-y,x)/r+360)%360:null}
+// The true heading the phone says, or null: none, or silent for CM_OLD. And the one to use (cmpNow): none while CMBAD either.
+const cmpLive=()=>CMT&&Date.now()-CMT<CM_OLD?(Math.atan2(CMX,CMY)*180/Math.PI+(FIX?declAt(FIX.lat,FIX.lng):declAt(44.5,-90))+360)%360:null,cmpNow=()=>CMBAD?null:cmpLive();
+// The compass wins while it is live, walking too; without it, the way the hunter walks (GPS). Null with an old or no fix.
+const facing=f=>{if(!f||Date.now()-f.t>=LV_OLD)return null;const k=cmpNow();return k!==null?k:course(f)};
+// A magnet in a case, or a compass not calibrated, reads like a good one: only walking shows it. Every new fix with a course is
+// held against the phone's heading, and CMW adds up the walking time (ms, from one walking fix to the next, at most CM_ONE for each, so one look around never
+// does it with slow GPS), and only while the phone gives a heading (CML), so whatever can turn the arrow is judged: over CM_FAR
+// degrees apart in full, over CM_NEAR a quarter, closer takes off double. At CM_BAD (so 8 s, or 32 s of a smaller error) the
+// compass is out for Go's arrow, the dot and the map (CMBAD), and it says so; a look around or a few steps back don't get there.
+// Out, it stays out: standing still, hidden, or with Go started again; back only after CM_BACK of walking within CM_NEAR,
+// with the phone held as it is read (CMR): turned round in a pocket, or hanging, a bad one can seem right.
+function cmpJudge(f){const k=cmpLive(),c=course(f),dt=f.t-CMJ;CMJ=c===null?0:f.t;if(k===null||c===null||dt<=0||dt>CM_GAP)return;const h=CMBAD?CMR:CML;if(!h)return;const d=Math.abs(turnOf(k,c));
+  CMW=Math.max(0,CMW+Math.min(dt,CM_ONE,Date.now()-h)*(CMBAD?d<=CM_NEAR?1:-2:d>CM_FAR?1:d>CM_NEAR?.25:-2));if(CMW>=(CMBAD?CM_BACK:CM_BAD)){CMBAD=CMBAD?0:Date.now();CMW=0}}
+// Every reading is smoothed (CM_TAU ms), but drawn at most every CM_DRAW ms, and never by drawing the map again.
+function cmpEv(e){const d=cmpRead(e);if(d===null){CMR=0;return}const now=Date.now(),was=cmpLive()!==null,k=was?1-Math.exp(-(now-CMT)/CM_TAU):1,r=d*Math.PI/180;
+  CML=was&&CML||now;CMR=cmpHeld(e)>1?was&&CMR||now:0;CMX+=(Math.sin(r)-CMX)*k;CMY+=(Math.cos(r)-CMY)*k;CMT=now;if(was&&now-CMD<CM_DRAW)return;CMD=now;clearTimeout(CMTM);CMTM=setTimeout(cmpDead,CM_OLD);
+  if(!was){liveDraw();aheadStep();return}
+  mePoint();const m=markBy(GOID),h=facing(FIX);if(m&&h!==null&&!$('goarr').hasAttribute('hidden'))goAim(FIX,m,h,calm()?15:CM_STEP);aheadStep()}
+// The timer runs from the last drawing, so a later reading can still be live: looked at again until none is.
+function cmpDead(){if(cmpLive()!==null){CMTM=setTimeout(cmpDead,CM_OLD);return}liveDraw()}
+// Listens or stops, as Go, "ahead is up" and the page's being visible say. Called by liveDraw too, so by every change of Go.
+function cmpSync(){const on=CMOK&&!document.hidden&&(!!GOID||AHEAD);if(on===!!CMON)return;if(!on){cmpOff();return}
+  CMON='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';addEventListener(CMON,cmpEv)}
+function cmpOff(){if(CMON)removeEventListener(CMON,cmpEv);CMON='';CMT=0;clearTimeout(CMTM)}
+// Only from a tap (Safari gives leave only then). Refused, or no sensor: nothing listens, and the words of Go and AH_NOTE say what to do.
+function cmpAsk(){const E=window.DeviceOrientationEvent;if(!COMPASS||CMOK||!E)return;if(typeof E.requestPermission!=='function'){CMOK=true;return}
+  try{E.requestPermission().then(s=>{CMOK=s==='granted';liveDraw()},()=>{})}catch(e){}}
+if(COMPASS){document.documentElement.classList.add('cmp-on');document.addEventListener('visibilitychange',()=>{HANDS=new Set();cmpSync()});addEventListener('pagehide',cmpOff);addEventListener('pageshow',cmpSync)}
+// For each map (liveHooks): what turns with it.
+function cmpHooks(){if(!COMPASS)return;map.on('move',()=>{mePoint();windTurn()});windTurn();map.on('moveend',()=>{northUp();lblSpin()})}
+
+// ---- ahead is up ----
+// A tap on Here while the map follows a solid dot: ahead is up, or north is up again. True: the tap is used up (not counted, no
+// sheet, no names asked for). On the way back without Here it turns Here on too, so Stop leaves the dot. With an old dot the tap still asks for a fresh fix, as before.
+function aheadTap(){if(!COMPASS||!FOL)return false;if(AHEAD){aheadEnd();mkSay('North is up');return true}if(!FIX||!goodFix(FIX)||fixAge()>=LV_OLD)return false;
+  HERE=AHEAD=true;AHT=Date.now();cmpAsk();mkSay('Ahead is up');liveDraw();aheadStep();return true}
+// By that tap, or because following ended (folEnd). The map goes back to north up: now, or once the hunter's own move is over.
+function aheadEnd(){if(!AHEAD)return;AHEAD=false;NUP=false;cmpSync();hereBtn();northUp()}
+// Not north up with "ahead is up" off never stays: also run at every moveend. A glide back cut short by another move ends in a jump,
+// before that move begins.
+function northUp(){if(AHEAD||!map||map.isMoving())return;if(Math.abs(map.getBearing())<.01){if(NUP){NUP=false;panPin()}return}const tag={lm1:true,fol:FOL};
+  if(NUP||calm()){NUP=false;map.jumpTo({bearing:0},tag)}else{NUP=true;FOLE=FOL;map.easeTo({bearing:0,duration:300},tag)}}
+// One turn of the map, with the dot in the middle: only from 4 degrees off, one glide of 300 ms at a time (Reduce Motion: a jump,
+// from 15 degrees, once a second), never under a finger or during another move. No direction for AH_WAIT: north up, until there is one.
+function aheadStep(){const f=FIX,now=Date.now();if(!AHEAD||!FOL||!map||GOJ||!f||HANDS.size||checking||dlg||map.isMoving()||!mapSized()||!inMap(f))return;
+  const k=cmpNow(),h=k!==null?k:course(f),c=calm();if(h!==null)AHT=now;else if(now-AHT<AH_WAIT)return;
+  if(Math.abs(turnOf(h||0,map.getBearing()))<(c?15:4)&&(h!==null||Math.abs(map.getBearing())<.01)||now-AHL<(c?1e3:250))return;AHL=now;VGPS=true;
+  const o={bearing:h||0,...goodFix(f)&&fixAge()<LV_OLD?{center:[f.lng,f.lat]}:{}},tag={lm1:true,fol:true};if(c)map.jumpTo(o,tag);else{FOLE=true;map.easeTo({...o,duration:300,easing:t=>t},tag)}}
+// The owner's names half round, where the turn has put them on their head (lblTurned): looked at again only LBL_SPIN degrees on
+// from the last time, so a hand that shakes at the switch doesn't flip them, and north up at once. Only the map's own copy of
+// the names already on it is written again, and only if one flips: nothing is looked up.
+function lblSpin(){if(!map)return;const b=map.getBearing(),n=Math.abs(b)<.01;if(n?!LBLB:Math.abs(turnOf(b,LBLB))<LBL_SPIN)return;
+  const set=()=>lblTurned().features.map((f,i)=>f===LBL.features[i]?0:1).join(''),was=set();LBLB=n?0:b;const s=map.getSource('ownlbl');if(s&&set()!==was)s.setData(lblTurned())}
+const aheadNote=()=>AHEAD&&CMBAD?course(FIX)!==null||Date.now()-AHT<AH_SAY?AH_OFF:CM_SAY+AH_WALK:AHEAD&&cmpNow()===null&&course(FIX)===null&&Date.now()-AHT>=AH_SAY?AH_NOTE:'';
+// The wind arrows in an open sheet (WX1, "You are here") turn with the map beside them, so both show the same way on the ground;
+// the letters stay. The arrow on the map is turned by MapLibre (rotationAlignment: map).
+let WAT=0;
+function windTurn(){const b=map.getBearing();if(b===WAT)return;WAT=b;$('panel').style.setProperty('--turn',-b+'deg')}
+// A turn must not take the map out of a finger that has just come down to move it.
+if(COMPASS){$('mapwrap').addEventListener('pointerdown',e=>HANDS.add(e.pointerId));for(const k of ['pointerup','pointercancel'])addEventListener(k,e=>HANDS.delete(e.pointerId))}
 // ---- FT3: send a spot, and open one that was sent (docs/land-map.md, Page: Send a spot) ----
 // A link holds the place, the zoom and a kind from the fixed list (MKK), all after the #, which browsers send to no server.
 // The spot's name is only in the message text. Nothing here is fetched, counted or logged, and the only thing stored is

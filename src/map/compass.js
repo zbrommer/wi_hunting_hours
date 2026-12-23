@@ -5,8 +5,8 @@
 // CMOK: may listen. CMON: the event listened to. CMX, CMY: the smoothed heading as a vector. CMT: when the last good reading
 // came (0: none). CMD: the last drawing. CMTM: goes off when the sensor falls silent. AHEAD: ahead is up. AHT: when the map
 // last had a direction to turn to. AHL: its last turn. NUP: the glide back to north has begun. HANDS: fingers on the map.
-// CMBAD: the compass is out, because it didn't agree with the way he walked; CMW, CMJ: the walking time for and against, and up to which fix (cmpJudge).
-// CML: since when the phone has given a heading without a break (0: it gives none); CMR: since when it is held as it is read.
+// CMBAD: since when the compass is out (0: it isn't), because it didn't agree with the way he walked; CMW, CMJ: the walking time for and against, and up to which fix (cmpJudge).
+// CML: since when there has been a live heading (one reading without, as from a hand that shakes at the edge, is no break: the arrow stays too); CMR: since when it is held as it is read.
 // On only when the map is opened as /map/?try=compass, for a walk with real phones first; not stored, so closing the page ends it.
 // Off, the page is as without this file. For everyone: make this line `const COMPASS=true;` and put the sentence kept in
 // docs/land-map.md (Page: Compass) into src/privacy.html; check_ft5 asks for both together.
@@ -14,7 +14,7 @@ const COMPASS=/[?&]try=compass(&|$)/.test(location.search);
 const CM_OLD=2e3,CM_ACC=35,CM_FLAT=.2,CM_TAU=150,CM_DRAW=100,CM_STEP=2,AH_WAIT=1e4,AH_SAY=2e3,LBL_SPIN=15,CM_NEAR=30,CM_FAR=60,CM_BAD=8e3,CM_BACK=2e4,CM_GAP=11e3,CM_ONE=4e3,CM_LOOK=.34;
 const AH_WALK='Walk a few steps and the map turns the way you walk.',AH_NOTE='No compass right now. '+AH_WALK,CM_SAY='Your compass looks off. ',AH_OFF=CM_SAY+'The map turns the way you walk.';
 const GO_OFF=CM_SAY+'The arrow follows the way you walk.',GO_MAG='A magnetic phone case can throw the arrow off. Check it against the direction letters.';
-let CMOK=false,CMON='',CMX=0,CMY=0,CMT=0,CMD=0,CMTM=0,AHEAD=false,AHT=0,AHL=0,NUP=false,HANDS=new Set(),CMBAD=false,CMW=0,CMJ=0,CML=0,CMR=0;
+let CMOK=false,CMON='',CMX=0,CMY=0,CMT=0,CMD=0,CMTM=0,AHEAD=false,AHT=0,AHL=0,NUP=false,HANDS=new Set(),CMBAD=0,CMW=0,CMJ=0,CML=0,CMR=0;
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches,turnOf=(a,b)=>((a-b)%360+540)%360-180;
 // Magnetic north is west of true north all over Wisconsin: true = magnetic + this (degrees, east positive, so always minus
 // here: about -1.2 in Superior, -4.1 in Milwaukee). A plane fitted to NOAA's World Magnetic Model 2025 for 2028, within 0.2
@@ -53,9 +53,9 @@ const facing=f=>{if(!f||Date.now()-f.t>=LV_OLD)return null;const k=cmpNow();retu
 // Out, it stays out: standing still, hidden, or with Go started again; back only after CM_BACK of walking within CM_NEAR,
 // with the phone held as it is read (CMR): turned round in a pocket, or hanging, a bad one can seem right.
 function cmpJudge(f){const k=cmpLive(),c=course(f),dt=f.t-CMJ;CMJ=c===null?0:f.t;if(k===null||c===null||dt<=0||dt>CM_GAP)return;const h=CMBAD?CMR:CML;if(!h)return;const d=Math.abs(turnOf(k,c));
-  CMW=Math.max(0,CMW+Math.min(dt,CM_ONE,Date.now()-h)*(CMBAD?d<=CM_NEAR?1:-2:d>CM_FAR?1:d>CM_NEAR?.25:-2));if(CMW>=(CMBAD?CM_BACK:CM_BAD)){CMBAD=!CMBAD;CMW=0}}
+  CMW=Math.max(0,CMW+Math.min(dt,CM_ONE,Date.now()-h)*(CMBAD?d<=CM_NEAR?1:-2:d>CM_FAR?1:d>CM_NEAR?.25:-2));if(CMW>=(CMBAD?CM_BACK:CM_BAD)){CMBAD=CMBAD?0:Date.now();CMW=0}}
 // Every reading is smoothed (CM_TAU ms), but drawn at most every CM_DRAW ms, and never by drawing the map again.
-function cmpEv(e){const d=cmpRead(e);if(d===null){CML=CMR=0;return}const now=Date.now(),was=cmpLive()!==null,k=was?1-Math.exp(-(now-CMT)/CM_TAU):1,r=d*Math.PI/180;
+function cmpEv(e){const d=cmpRead(e);if(d===null){CMR=0;return}const now=Date.now(),was=cmpLive()!==null,k=was?1-Math.exp(-(now-CMT)/CM_TAU):1,r=d*Math.PI/180;
   CML=was&&CML||now;CMR=cmpHeld(e)>1?was&&CMR||now:0;CMX+=(Math.sin(r)-CMX)*k;CMY+=(Math.cos(r)-CMY)*k;CMT=now;if(was&&now-CMD<CM_DRAW)return;CMD=now;clearTimeout(CMTM);CMTM=setTimeout(cmpDead,CM_OLD);
   if(!was){liveDraw();aheadStep();return}
   mePoint();const m=markBy(GOID),h=facing(FIX);if(m&&h!==null&&!$('goarr').hasAttribute('hidden'))goAim(FIX,m,h,calm()?15:CM_STEP);aheadStep()}
