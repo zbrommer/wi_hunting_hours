@@ -22508,6 +22508,14 @@ def check_in2():
             pg = "no stop"
         except map_data.CwdError:
             pg = len(calls)
+        def pages(*bodies):   # the pages answered in turn: the station count, or "source"
+            it = iter(bodies)
+            map_data.cwd_get = lambda u, d: b'{"maxRecordCount":1000}' if u.endswith("?f=json") else next(it)
+            try:
+                return len(map_data.cwd_fetch(1e18))
+            except map_data.CwdSource:
+                return "source"
+        nolist = (pages(b"{}"), pages(b'{"features":null}'), pages(full, b"{}"), pages(b'{"features":[]}'), pages(full, b'{"features":[]}'))
         map_data.cwd_get = so[0]
         map_data._cwd_clock = lambda: clk[0]
         tos = []
@@ -22531,6 +22539,8 @@ def check_in2():
             redir = "refused"
     finally:
         map_data.cwd_get, map_data._cwd_clock, map_data._cwd_open, map_data._sleep = so
+    check(nolist == ("source", "source", "source", 0, 1000),
+          f"IN2: a CWD answer without a station list is a failed read on any page, an empty list isn't: {nolist}")
     check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "error" and big == "error"
           and drip[0] == "error" and drip[1] <= 6 and kinds == ["source", "source", "source", "error", "error"]
           and redir == "refused" and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,

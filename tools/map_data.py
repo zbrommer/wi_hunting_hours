@@ -3834,9 +3834,9 @@ def cwd_fetch(deadline):
              "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(CWD_FIELDS), "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
         d = _cwd_json(cwd_get(CWD_URL + "/query?" + urllib.parse.urlencode(q), deadline))
-        feats = d.get("features") or []
-        if not isinstance(feats, list):
-            raise CwdSource("CWD stations: DNR service error")
+        feats = d.get("features")
+        if not isinstance(feats, list):   # a 200 answer without the list isn't "no stations" (page 2: a short list)
+            raise CwdSource("CWD stations: the DNR service sent no station list")
         out += feats
         more = d.get("exceededTransferLimit") or (d.get("properties") or {}).get("exceededTransferLimit")
         if not feats or (len(feats) < page and not more):
