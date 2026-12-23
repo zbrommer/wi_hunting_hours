@@ -70,16 +70,18 @@ async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
   catch(x){const e=x||mkErr('idb');let clean=false;try{await marksTx('readwrite',s=>{for(const i of mine)s.delete(i)});clean=true}catch(y){}throw Object.assign(mkErr(e.name),{clean})}}
 
 // ---- on screen, under My spots in Tools ----
-// BKNEW: the spots the last opening added, for Undo (the Remove button, there until the next opening). One of them changed since stays.
+// BKNEW: the spots the last opening added, for Undo (the Remove button, there until another opening adds some). One of them changed since stays.
 let BKNEW=null,BKBUSY=false;
 const bkN=(n,a,b)=>n===1?'1 '+a:n.toLocaleString('en-US')+' '+b,bkSpots=n=>bkN(n,'spot','spots');
-// The list above grows with what was added, so the words are brought back into view.
-function bkSay(t){const n=BKNEW?BKNEW.length:0;$('bknote').textContent=t;$('bkundo').hidden=!n;$('bkundo').textContent=n===1?'Remove the added spot':`Remove the ${n} added spots`;if(t)$('bknote').scrollIntoView({block:'nearest'})}
+// The list above grows with what was added, so the words are brought back into view, then the Remove button under them.
+function bkSay(t){const n=BKNEW?BKNEW.length:0;$('bknote').textContent=t;$('bkundo').hidden=!n;$('bkundo').textContent=n===1?'Remove the added spot':`Remove the ${n} added spots`;if(t)for(const i of n?['bknote','bkundo']:['bknote'])$(i).scrollIntoView({block:'nearest'})}
 // marksList calls it with every list it draws.
 function bkList(){$('bksave').hidden=!MARKS.length}
 // The phone's share sheet for files (Save to Files is in it) on a phone or tablet, else a download. Chrome on Android refuses
 // GPX there, so it downloads. The iPhone app can't download, so it never says it did.
-async function bkSave(){if(BKBUSY)return;if(MKREAD!=='ok'){bkSay('Your spots couldn’t be read right now, so no backup was made. Try again.');marksLoad();return}
+// The spots are read from the phone first (another window may have saved some), so one that can't be read makes no backup.
+async function bkSave(){if(BKBUSY)return;BKBUSY=true;let ok=false;try{ok=await marksLoad()}finally{BKBUSY=false}
+  if(!ok){bkSay('Your spots couldn’t be read right now, so no backup was made. Try again.');return}
   const n=MARKS.length,D=new Date(),p=v=>String(v).padStart(2,'0'),nm=`wi-shooting-hours-spots-${D.getFullYear()}-${p(D.getMonth()+1)}-${p(D.getDate())}.gpx`,app=location.protocol==='capacitor:';if(!n)return;
   const made=`Backup file made: ${bkSpots(n)}.`,bad=MKBAD?` ${bkN(MKBAD,'spot on this phone couldn’t be read and isn’t in it.','spots on this phone couldn’t be read and aren’t in it.')}`:'';BKBUSY=true;bkSay('');
   try{const f=new File([bkGpx(MARKS)],nm,{type:'application/gpx+xml'}),touch=/iPhone|iPad|Android/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
@@ -87,24 +89,24 @@ async function bkSave(){if(BKBUSY)return;if(MKREAD!=='ok'){bkSay('Your spots cou
     if(app)throw mkErr('share');
     const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=nm;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);bkSay(`${made} Look for ${nm} in your downloads.${bad}`)}
   catch(e){console.warn('My spots: no backup:',e&&e.name);bkSay('The backup couldn’t be made. Try again.')}finally{BKBUSY=false}}
-async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;BKNEW=null;bkSay('Opening the backup…');
+async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;bkSay('Opening the backup…');
   try{if(f.size>BK_BYTES){bkSay('That file is too big to open here (over 10 MB). Nothing was added.');return}
     let g=null;try{g=bkRead(bkText(await f.arrayBuffer()))}catch(e){console.warn('My spots: backup not read:',e&&e.name);bkSay('That file couldn’t be read. Nothing was added.');return}
     if(!g){bkSay('That file isn’t a backup or a GPX file. Nothing was added.');return}
     const all=g.w.map(bkSpot),l=all.filter(Boolean),bad=all.length-l.length,nx={};
     for(const x of l)if(x.blank){const k=x.r.kind,n=nx[k]||+(/ (\d+)$/.exec(autoName(k))||[0,1])[1];nx[k]=n+1;x.r.label=n>1?`${MKK[k]} ${n}`:MKK[k]}
-    let v={add:[],dup:0,full:0};if(l.length)try{markPersist();v=await bkAdd(l)}catch(e){console.warn('My spots: backup not added:',e.name);marksLoad();bkSay(`The backup wasn’t added: ${markWhy(e)}. `+(e.clean?'Your spots are as they were.':'Open it again later: no spot is added twice.'));return}
+    let v={add:[],dup:0,full:0};if(l.length)try{markPersist();v=await bkAdd(l)}catch(e){console.warn('My spots: backup not added:',e.name);marksLoad();bkSay(`The backup wasn’t added: ${markWhy(e)}. `+(e.clean?'Your spots are as they were.':'Open it again later. Spots already here aren’t added twice.'));return}
     const n=v.add.length,full=v.full+g.over,on=new Set(v.add.map(r=>r.id)),far=v.add.filter(r=>!inLand(r.lat,-r.lon)&&!countyAt(r.lat,r.lon)).length,cut=l.filter(x=>x.long&&on.has(x.r.id)).length;
     if(n){MKV++;v.add.forEach(markIn);BKNEW=v.add;marksDraw();marksList()}
     bkSay([n?bkSpots(n)+' added.':l.length||bad||g.over?'No spots added.':'There are no spots in that file.',v.dup&&bkN(v.dup,'was already here.','were already here.'),bad&&bkN(bad,'couldn’t be read and was skipped.','couldn’t be read and were skipped.'),
       full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' outside Wisconsin, where this page has no hours.',
       g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '))}
   finally{BKBUSY=false}}
-async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;
-  try{const kept=new Set(await marksTx('readwrite',(s,out)=>{out.v=[];for(const r of a){const g=s.get(r.id);g.onsuccess=()=>{if(g.result===undefined)return;if(JSON.stringify(markSafe(g.result))===JSON.stringify(r))s.delete(r.id);else out.v.push(r.id)}}})),ids=a.map(r=>r.id).filter(i=>!kept.has(i));
+async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;const cut=new Set();
+  try{const kept=new Set(await marksTx('readwrite',(s,out)=>{out.v=[];for(const r of a){const g=s.get(r.id);g.onsuccess=()=>{if(g.result===undefined)return;if(JSON.stringify(markSafe(g.result))===JSON.stringify(r)){cut.add(r.id);s.delete(r.id)}else out.v.push(r.id)}}})),ids=a.map(r=>r.id).filter(i=>!kept.has(i));
     if((await marksTx('readonly',(s,out)=>{const g=s.getAllKeys();g.onsuccess=()=>{out.v=g.result}})).some(i=>ids.includes(i)))throw mkErr('readback');
     MKV++;BKNEW=null;MARKS=MARKS.filter(m=>!ids.includes(m.id));for(const i of ids)hoursKeep(i,null);if(ids.includes(MKSEL)){clearSpot();MKSEL=''}marksDraw();marksList();
-    bkSay(`${bkSpots(ids.length)} removed again.`+(kept.size?` ${bkN(kept.size,'that you changed since is still here.','that you changed since are still here.')}`:''));$('bkopen').focus()}
+    bkSay([cut.size&&bkSpots(cut.size)+' removed again.',kept.size&&bkN(kept.size,'that you changed since is still here.','that you changed since are still here.')].filter(Boolean).join(' ')||'Those spots were removed already.');$('bkopen').focus()}
   catch(e){console.warn('My spots: backup not undone:',e&&e.name);bkSay('The spots aren’t removed. Try again.')}finally{BKBUSY=false}}
 $('bksave').addEventListener('click',bkSave);$('bkundo').addEventListener('click',bkUndo);$('bkopen').addEventListener('click',()=>$('bkfile').click());
 $('bkfile').addEventListener('change',e=>{const i=e.currentTarget,f=i.files&&i.files[0];bkOpen(f);i.value=''});

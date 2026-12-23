@@ -23818,7 +23818,7 @@ const A={id:'aaa-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1
 // ---- there and back: every field, on a new phone
 await go([A,B,C]);const TXT=bkGpx(MARKS);await go();await open(TXT);
 t('there and back: every field of every spot',DISK.size===3&&[A,B,C].every((m,i)=>bare([...DISK.values()][i])===bare(m))&&MARKS.length===3&&note()==='3 spots added.'&&!$('bkundo').hidden&&!$('bksave').hidden);
-{const h=shot();await open(TXT);t('the same file again: nothing doubled',shot()===h&&MARKS.length===3&&note()==='No spots added. 3 were already here.'&&$('bkundo').hidden)}
+{const h=shot();await open(TXT);t('the same file again: nothing doubled',shot()===h&&MARKS.length===3&&note()==='No spots added. 3 were already here.')}
 // ---- never lost, written over or doubled
 {await go([A,{...B,label:'Old truck'}]);const h=[...DISK].map(x=>JSON.stringify(x));await open(TXT);t('opening adds: the spots there stay as they were',h.every((x,i)=>JSON.stringify([...DISK][i])===x)&&DISK.size===4&&names()==='Oak ridge|Old truck|Truck|'+C.label&&note()==='2 spots added. 1 was already here.');
  $('bkundo').click();await settle();t('Undo takes out what was added, and only that',[...DISK].map(x=>JSON.stringify(x)).join()===h.join()&&MARKS.length===2&&note()==='2 spots removed again.'&&$('bkundo').hidden)}
@@ -23828,12 +23828,15 @@ t('there and back: every field of every spot',DISK.size===3&&[A,B,C].every((m,i)
 {await go();await open(TXT);F={commit:'UnknownError'};$('bkundo').click();await settle();t('a failed Undo is said, and can be tried again',DISK.size===3&&MARKS.length===3&&/aren’t removed/.test(note())&&!$('bkundo').hidden)}
 for(const [k,f,why] of [['a request that fails halfway',{add:2},'won’t keep it'],['a full phone',{commit:'QuotaExceededError'},'isn’t enough room'],['a write that is dropped',{drop:1},'won’t keep it'],['a write that is changed',{alter:{lat:1}},'won’t keep it'],['a database that doesn’t open',{open:'InvalidStateError'},'won’t keep it']]){
   await go([A]);const h=shot();MKDB=null;F=f;await open(TXT);t('a failed write is said and changes nothing: '+k,note().startsWith('The backup wasn’t added: ')&&note().includes(why)&&!/ added\./.test(note())&&shot()===h&&names()==='Oak ridge'&&$('bkundo').hidden)}
-{await go([A]);F={hang:1};await open(TXT);const w=note();for(let i=0;i<5;i++){await pass(7e3);await settle()}t('a write that never answers is said',w==='Opening the backup…'&&/Open it again later: no spot is added twice\.$/.test(note())&&names()==='Oak ridge');F={};LATE.splice(0,2).forEach(f=>f());MKDB=null;await marksLoad();const n=DISK.size;await open(TXT);t('and when it lands late, opening again doubles nothing',n>=3&&DISK.size===n)}
+{await go([A]);F={hang:1};await open(TXT);const w=note();for(let i=0;i<5;i++){await pass(7e3);await settle()}t('a write that never answers is said',w==='Opening the backup…'&&/Open it again later\. Spots already here aren’t added twice\.$/.test(note())&&names()==='Oak ridge');F={};LATE.splice(0,2).forEach(f=>f());MKDB=null;await marksLoad();const n=DISK.size;await open(TXT);t('and when it lands late, opening again doubles nothing',n>=3&&DISK.size===n)}
 {const many=[];for(let i=0;i<498;i++)many.push({...B,id:'many-'+String(i).padStart(4,'0'),label:'M'+i});await go(many);await open(TXT);t('at 500 spots it stops, says so, and drops no old one',DISK.size===500&&many.every(m=>DISK.has(m.id))&&note()==='2 spots added. 1 didn’t fit: this phone keeps 500 spots at most.')}
 {await go([A]);DISK.set('bad-000001',{id:'bad-000001',kind:'zz'});F={rows:1};await open(TXT);t('a damaged row stops nothing and stays',DISK.has('bad-000001')&&DISK.size===4&&note()==='2 spots added. 1 was already here.')}
 {await go([A,{...A,id:'aaa-000009',kind:'camera'}]);const x=bkGpx(MARKS);await go();await open(x);const n=DISK.size;await open(x);t('a stand and a camera with one name and place both come back',n===2&&DISK.size===2)}
 {await go();await open(G(W('Creek',44.3,-90.8)));await markEdit(MARKS[0],{kind:'stand'});await open(G(W('Creek',44.3,-90.8)));t('another map’s spot whose kind was changed is not doubled',DISK.size===1&&MARKS[0].kind==='stand')}
 {await go();await open(TXT);const b0=$('bkundo').textContent;phone('AbortError');$('bksave').click();await settle();t('Save a backup leaves the way to take out what was added',b0==='Remove the 3 added spots'&&!$('bkundo').hidden&&note()==='No backup was saved.');$('bkundo').click();await settle();t('and it still works',DISK.size===0&&$('bkundo').hidden)}
+{await go();await open(TXT);const ok=()=>!$('bkundo').hidden&&$('bkundo').textContent==='Remove the 3 added spots';await open('not a map');const a=ok()&&/isn’t a backup/.test(note());await open('',{size:10000001});const b=ok();F={commit:'UnknownError'};await open(G(W('New',44.35,-90.7)));const c=ok()&&/wasn’t added/.test(note());F={};await open(TXT);t('a wrong file, a failed one or nothing new keeps the Remove button',a&&b&&c&&ok());$('bkundo').click();await settle();t('and it takes out what was added before',DISK.size===0&&$('bkundo').hidden)}
+{await go();await open(TXT);if(MARKS[0])await markRemove(MARKS[0]);$('bkundo').click();await settle();t('Remove counts only what it removed',note()==='2 spots removed again.'&&DISK.size===0);await open(TXT);for(const m of [...MARKS])await markRemove(m);$('bkundo').click();await settle();t('all removed by hand: said',note()==='Those spots were removed already.'&&$('bkundo').hidden)}
+{const o=El.prototype.scrollIntoView,V=[];El.prototype.scrollIntoView=function(){V.push(this.id)};await go();await open(TXT);El.prototype.scrollIntoView=o;t('the result and then the Remove button are brought into view',V.slice(-2).join()==='bknote,bkundo')}
 // ---- an untrusted file
 {await go();const X='<img src=x onerror=alert(1)>';await open(G(W('&lt;img src=x onerror=alert(1)&gt;',44.3,-90.8)+W('<![CDATA[<script>alert(1)</script>]]>',44.31,-90.8)+W('a\u202eb&#0;&#8238;\nc',44.32,-90.8)));t('markup in a name is only letters, cut like a typed one',names()===X.slice(0,24).trim()+'|<script>alert(1)</script|a b c')}
 for(const [k,x] of [['a DOCTYPE with an outside entity','<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY x SYSTEM "file:///etc/passwd">]><gpx>'+W('&x;',44.3,-90.8)+'</gpx>'],['entities in entities','<!DOCTYPE g [<!ENTITY a "aa"><!ENTITY b "&a;&a;">]><gpx>'+W('&b;',44.3,-90.8)+'</gpx>'],['a web page','<html><script>1</script></html>'],['another map format','<kml><Placemark><name>x</name></Placemark></kml>'],['no markup','PK\u0003\u0004 zip'],['nothing',''],['a thousand levels','<gpx>'+'<a>'.repeat(1000)+W('x',44.3,-90.8)]]){await go([A]);const h=shot();await open(x);t('not opened: '+k,note()==='That file isn’t a backup or a GPX file. Nothing was added.'&&shot()===h)}
@@ -23857,8 +23860,9 @@ phone('AbortError');$('bksave').click();await settle();t('closed without saving:
 phone('NotAllowedError','Android');$('bksave').click();await settle();t('a share sheet that refuses the file: a download',DL.length===1&&/^Backup file made: 3 spots\. Look for wi-shooting-hours-spots-[\d-]+\.gpx in your downloads\.$/.test(note()));
 phone(1,'Windows');$('bksave').click();await settle();t('a computer downloads',SH.length===0&&DL.length===1);
 location.protocol='capacitor:';phone('NotAllowedError');$('bksave').click();await settle();t('the iPhone app never says a file is in the downloads',DL.length===0&&note()==='The backup couldn’t be made. Try again.');location.protocol='https:';
-phone(1);MARKS.push({...B,id:'unk-000001',label:'Not kept',kept:false});MKBAD=1;$('bksave').click();await settle();t('a spot the phone didn’t keep is in it; an unreadable one is said',SH[0]&&(await SH[0].files[0].text()).includes('<name>Not kept</name>')&&note()==='Backup file made: 4 spots. 1 spot on this phone couldn’t be read and isn’t in it.');MKBAD=0;
-MKREAD='err';phone(1);$('bksave').click();await settle();t('a list that couldn’t be read makes no backup',SH.length===0&&/no backup was made/.test(note()));
+phone(1);MARKS.push({...B,id:'unk-000001',label:'Not kept',kept:false});DISK.set('bad-000001',{id:'bad-000001',kind:'zz'});$('bksave').click();await settle();t('a spot the phone didn’t keep is in it; an unreadable one is said',SH[0]&&(await SH[0].files[0].text()).includes('<name>Not kept</name>')&&note()==='Backup file made: 4 spots. 1 spot on this phone couldn’t be read and isn’t in it.');DISK.delete('bad-000001');
+DISK.set('two-000001',{...B,id:'two-000001',label:'Second window'});phone(1);$('bksave').click();await settle();t('a spot saved in another window is in it',!!SH[0]&&(await SH[0].files[0].text()).includes('<name>Second window</name>')&&/^Backup file made: 5 spots\./.test(note()));
+for(const s of ['ok','err']){MKREAD=s;MKDB=null;F={open:'UnknownError'};phone(1);$('bksave').click();await settle();t('a list that couldn’t be read makes no backup',SH.length===0&&DL.length===0&&/no backup was made/.test(note()));F={}}
 {await go([{...A,t:1e20}]);t('a damaged time doesn’t stop the backup',!bkGpx(MARKS).includes('<wpt lat="44.32000" lon="-90.86000"><time>'))}
 // ---- nothing leaves the phone
 await go([A]);await idle();await idle();clear();phone(1);$('bksave').click();await settle();await open(TXT);F={add:1};await open(G(W('Secret place',44.35,-90.7)));F={};await idle();
@@ -23871,11 +23875,14 @@ FT7_MUTS = [
     ("doubled against the page's list only", "rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false))", "MARKS", "a spot another tab saved is not doubled"),
     ("two kinds with one name taken for one", "key.has(k)||!own&&loose", "key.has(k)||[...v.add].some(m=>bkKey(m)===bkKey(r))||!own&&loose", "a stand and a camera with one name and place both come back"),
     ("Undo gone after a save", "$('bkundo').hidden=!n;", "$('bkundo').hidden=!n||!/added/.test(t);", "Save a backup leaves the way to take out what was added"),
+    ("a wrong file hides Remove", "BKBUSY=true;bkSay('Opening", "BKBUSY=true;BKNEW=null;bkSay('Opening", "a wrong file, a failed one or nothing new keeps the Remove button"),
+    ("counts what was gone", "[cut.size&&bkSpots(cut.size)", "[bkSpots(ids.length)", "Remove counts only what it removed"),
+    ("this window's list only", "ok=await marksLoad()", "ok=true", "a spot saved in another window is in it"),
     ("no limit", "if(room<=0){v.full++;continue}", "", "at 500 spots it stops, says so, and drops no old one"),
     ("not read back", "if(v.add.some((r,i)=>JSON.stringify(markRec(back[i]))!==JSON.stringify(r)))throw mkErr('readback');", "", "a failed write is said and changes nothing: a write that is dropped"),
     ("a changed write left there", "for(const i of mine)s.delete(i)", "s.count()", "a failed write is said and changes nothing: a write that is changed"),
     ("a failed write called added", "marksLoad();bkSay(`The backup wasn’t added", "marksLoad();bkSay(`3 spots added", "a failed write is said and changes nothing: a full phone"),
-    ("Undo deletes a changed spot", "if(JSON.stringify(markSafe(g.result))===JSON.stringify(r))s.delete", "if(true)s.delete", "Undo leaves a spot changed since"),
+    ("Undo deletes a changed spot", "if(JSON.stringify(markSafe(g.result))===JSON.stringify(r)){", "if(true){", "Undo leaves a spot changed since"),
     ("Undo deletes by place", "for(const r of a){const g=s.get(r.id);", "for(const r of [...a,...MARKS]){const g=s.get(r.id);", "Undo takes out what was added, and only that"),
     ("a damaged row stops it", "e.preventDefault();e.stopPropagation();go(", "return;go(", "a damaged row stops nothing and stays"),
     ("a DOCTYPE read", "if(s[a+1]==='!')return null;", "if(s[a+1]==='!'){skip('>',2);continue}", "not opened: entities in entities"),
@@ -23904,7 +23911,7 @@ def check_ft7():
           "FT7: the backup code makes no request, count, stored key or address, puts nothing in HTML, uses no browser parser, writes a spot with s.add only and logs an error's name only")
     check(set(re.findall(r"https?://[^\"'`<\s]+", code)) == {"https://wishootinghours.com/gpx/1", "http://www.topografix.com/GPX/1/1"}, "FT7: the only addresses in it are the file's two namespace names")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(pv.count("If you tap “Save a backup,” your device makes a file with all your spots in it. You choose where it goes, we never receive it, and anyone who has the file can see the spots. A backup you open is read only on your device.</li>") == 1,
+    check(pv.count("If you tap “Save a backup,” your device makes a file with all your spots in it. It goes to your downloads, or where you choose on the share sheet. We never receive it. Anyone who has the file can see the spots, and it stays until you delete it. A backup you open is read on your device and is not sent anywhere.</li>") == 1,
           "FT7: privacy.html says what a backup file holds and who can see it")
     if not node:
         return
@@ -23927,7 +23934,7 @@ def check_ft7():
     for (k, _, _, w), (rc, so, se) in zip(FT7_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT7 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT7_MUTS) + 1 == 27, f"FT7: {len(res)} of 27 runs")
+    check(len(res) == len(FT7_MUTS) + 1 == 30, f"FT7: {len(res)} of 30 runs")
 
 
 timed(check_ft7)

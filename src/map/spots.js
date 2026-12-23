@@ -65,12 +65,13 @@ const markSafe=o=>{try{return markRec(o)}catch(e){return null}};
 function markRows(s,out,t){const skip=e=>{e.preventDefault();e.stopPropagation()},g=s.getAll();g.onsuccess=()=>{out.v=g.result};
   g.onerror=e=>{skip(e);const k=s.getAllKeys(),no=()=>{out.e=g.error||mkErr('idb');t.abort()};k.onsuccess=()=>{const n=k.result.length;let left=n,got=0;if(!n){no();return}
     const end=()=>{if(!--left&&!got)no()};out.v=k.result.map(id=>markBy(id));k.result.forEach((id,i)=>{const q=s.get(id);q.onsuccess=()=>{got++;out.v[i]=q.result;end()};q.onerror=x=>{skip(x);end()}})}}}
-async function marksLoad(){for(let i=0;i<4;i++){const v=MKV;let rows;
+// The answer: true when they were read.
+async function marksLoad(){let ok=false;for(let i=0;i<4;i++){const v=MKV;let rows;
     try{rows=await marksTx('readonly',markRows)}
     catch(e){console.warn('My spots: not read:',e&&e.name);if(MKREAD!=='ok')MKREAD='err';break}
     if(v!==MKV)continue;const good=rows.map(markSafe).filter(Boolean);MKBAD=rows.length-good.length;if(MKBAD)console.warn('My spots: stored spots that can’t be read:',MKBAD);
-    MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)));MKREAD='ok';break}
-  if(MKSEL&&!markBy(MKSEL)&&!$('spot').hidden)clearSpot();marksDraw();marksList()}
+    MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)));MKREAD='ok';ok=true;break}
+  if(MKSEL&&!markBy(MKSEL)&&!$('spot').hidden)clearSpot();marksDraw();marksList();return ok}
 const mkHere=()=>location.protocol==='capacitor:'?'this phone':wiApp?'this app':'this browser';
 const markWhy=e=>/quota/i.test(e&&e.name||'')?'there isn’t enough room on this phone':`${mkHere()} won’t keep it`;
 
