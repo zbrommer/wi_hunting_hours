@@ -152,7 +152,9 @@ function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector(
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
 function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);b.classList.toggle('ahead',AHEAD);const t=AHEAD?'Here, following you, ahead is up':FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
-function liveBox(){$('livebox').hidden=!liveOn();$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+function liveBox(){$('livebox').hidden=!liveOn();$('livehrs').hidden=!ME;$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+// FT5: what a tap on the dot does, for a keyboard or a screen reader (Here turns the map now).
+$('livehrs').addEventListener('click',()=>{if(!ME)return;closeDlg(false);meShow();$('panel').focus({preventScroll:true})});
 $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
 
 // ---- the way back (Go) ----

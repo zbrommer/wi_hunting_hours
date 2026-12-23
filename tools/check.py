@@ -5452,7 +5452,7 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);\n  map.on('render',landLabels);map.on('moveend',e=>{if(!e.trn)LBLDUE=true});" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);\n  map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});" in mp_src
       and mp_src.count("ownLabels(") == 4,   # the function, the empty set below OWNZ, the build, the cleared set after a failed build (OL1b)
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels, "
       "refreshed (cleared first) by every loadNames")
@@ -17679,7 +17679,7 @@ def _loc_js(src, handler=True):
     b = re.compile(r"maximumAge:[^{}]*?60000\}\)\}\);").search(src, a).end()
     c = src.index("const goodFix=f=>")
     return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,VGPS=false,MET=0,MEAWAY=false;"
-            "const liveNow=()=>null,hereBack=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
+            "const liveNow=()=>null,hereBack=()=>false,aheadTap=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
             + src[src.index("let CLK=0,CLKR=null;", c):src.index("// The live dot's fix", c)]
             + re.search(r"const goodFix=f=>[^,]*", src).group(0) + ";\n" + (src[a:b] + "\n" if handler else ""))
 
@@ -23134,7 +23134,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
             + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "$('retry')") + r"""
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
-  map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',e=>{if(!e.trn)LBLDUE=true});liveDraw()};
+  map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
 const GPS={id:'gps-000001',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1,gps:true,acc:8},TAP={id:'tap-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1,gps:false,acc:null};
 const reset=async()=>{document.hidden=false;if(LVW)liveOff(true);if(dlg)closeDlg(false);checking=false;BAR='';clearSpot();await tick();for(const o of TMO)o.on=false;NAPI.on=true;NAPI.off=false;NAPI.fips=new Set(['053','019']);NAPI.box=[[-93,42,-86,47]];
   for(const k of ['l','t','pt','fu'])NAPI[k].clear();NAPI.gh.clear();NAPI.lq=[];NAPI.busyAt=0;NAPI.lw=NAPI.fw=false;NAPI.fb=0;NAPI.lf=NAPI.tp=0;NAPI.lp=false;FULL=REDUCE=false;OUT=null;FIX=null;WANT=null;LVMSG='';VGPS=false;CLK=0;CLKR=null;NOW+=1e7;GEO.w.clear();GEO.once=[];GEO.made=0;PLAIN=false;MARKS=[{...GPS},{...TAP}];MKREAD='ok';CSEEN.clear();LS.clear();
@@ -23693,13 +23693,14 @@ const ears=()=>(LI.deviceorientation||[]).length+(LI.deviceorientationabsolute||
 // The hunter faces mag (from magnetic north), the phone tilted (0 flat, 90 upright), the screen turned by ang (90: the phone's top edge to the left).
 const pose=(mag,tilt=30,ang=0)=>{const h=mag*R,p=tilt*R,a=ang*R,F=[Math.sin(h),Math.cos(h),0],r=[Math.cos(h),-Math.sin(h),0],u=[F[0]*Math.cos(p),F[1]*Math.cos(p),Math.sin(p)],X=u.map((v,i)=>Math.sin(a)*v+Math.cos(a)*r[i]),Y=u.map((v,i)=>Math.cos(a)*v-Math.sin(a)*r[i]),zz=Math.cos(p),g=zz>=0?1:-1;
   const b=Math.asin(Math.max(-1,Math.min(1,Y[2])));return {absolute:true,alpha:(Math.atan2(-g*Y[0],g*Y[1])/R+360)%360,beta:g>0?b/R:180-b/R,gamma:Math.atan2(-g*X[2],g*zz)/R}};
-const ios=(mag,ang=0,acc=10)=>({absolute:false,alpha:123,beta:30,gamma:0,webkitCompassHeading:((mag-ang)%360+360)%360,webkitCompassAccuracy:acc}),screenTo=a=>{screen.orientation.angle=a;globalThis.orientation=a>180?a-360:a};
+const ios=(mag,ang=0,acc=10,tilt=30)=>({...pose(mag,tilt,ang),absolute:false,alpha:123,webkitCompassHeading:((mag-ang)%360+360)%360,webkitCompassAccuracy:acc}),screenTo=a=>{screen.orientation.angle=a;globalThis.orientation=a>180?a-360:a};
 const face=async(e,n=20)=>{for(let i=0;i<n;i++){NOW+=100;ev(e)}await tick()},arrow=()=>$('goarr').hasAttribute('hidden')?null:+/rotate\((.*)deg/.exec($('goarr').style.transform)[1],settle=async e=>{for(let i=0;i<4;i++){await face(e,6);map.end()}};
 const fresh=async()=>{if(AHEAD)aheadEnd();await reset();LS.clear();CMOK=false;cmpOff();HANDS.clear();screenTo(0);ASKED=0;clear()},goN=async()=>{await fresh();goStart(markBy(GPS.id));await tick();await fix(la0,lo0);NOW+=16e3;await fix(la0,lo0);await tick()};
 // ---- the numbers
 {const bad=[];for(const h of [0,37,90,181,270,359])for(const tilt of [0,20,45,70,88,100])for(const a of [0,90,180,270]){screenTo(a);const v=cmpRead(pose(h,tilt,a));if(v===null||!near(v,h,.01))bad.push([h,tilt,a,v])}t('Android: ahead, flat or upright, whichever way the screen is turned',!bad.length);
- const bi=[];for(const h of [0,37,90,181,270,359])for(const a of [0,90,180,270]){screenTo(a);if(!near(cmpRead(ios(h,a)),h,.01))bi.push([h,a])}t('iPhone: ahead, whichever way the screen is turned',!bi.length);screenTo(0)}
+ const bi=[];for(const h of [0,37,90,181,270,359])for(const a of [0,90,180,270])for(const tl of [0,30,60,75]){screenTo(a);const v=cmpRead(ios(h,a,10,tl));if(v===null||!near(v,h,.01))bi.push([h,a])}t('iPhone: ahead, whichever way the screen is turned',!bi.length);screenTo(0)}
 t('never a heading: a relative, empty or unsure reading',[{...pose(90),absolute:false},{...pose(90),absolute:undefined},{absolute:true,alpha:null,beta:null,gamma:null},{...ios(90),webkitCompassAccuracy:-1},{...ios(90),webkitCompassAccuracy:60},{...ios(90),webkitCompassAccuracy:undefined},{...ios(90),webkitCompassHeading:null},{...ios(0,0,-1),absolute:true}].every(e=>cmpRead(e)===null));
+t('iPhone held upright or past it: no heading',[85,90,100,120].every(x=>[0,90,270].every(a=>{screenTo(a);return cmpRead(ios(90,a,10,x))===null}))&&cmpRead({...ios(90),beta:null})===null);screenTo(0);
 t('true north: NOAA’s model (WMM2025, mid 2028), west of it everywhere',[[46.72,-92.10,-1.25],[43.80,-91.24,-1.69],[43.07,-89.40,-3.03],[43.04,-87.91,-4.14],[44.51,-88.01,-4.23],[45.38,-86.90,-5.18]].every(([a,b,d])=>Math.abs(declAt(a,b)-d)<.2));
 // ---- Go, both kinds of phone. The spot is due north; magnetic is about 2 degrees over true there.
 for(const [k,on,rd] of [['iPhone',iph,m=>ios(m)],['Android',andr,m=>pose(m)]]){on();await fresh();t(k+': nothing listens or asks before a tap',ears()===0&&ASKED===0);await here(la0,lo0);t(k+': nor from the first tap on Here',ears()===0&&ASKED===0);
@@ -23727,6 +23728,9 @@ await up();await settle(pose(90+DE));map.drag(200,0);$('loc').click();t('Here be
 await up();await settle(pose(90+DE));await tapPx(20,120);await idle();t('a place tapped: north up',map.b===0&&!AHEAD&&!$('spot').hidden);
 await up();await settle(pose(90+DE));await pass(LBL_VIEW);await gerr(1);NAPI.l.clear();clear();await idle();t('refused location: north up, no names asked',map.b===0&&!AHEAD&&ears()===0&&L().length===0);
 await up();await settle(pose(90+DE));goStart(markBy(GPS.id));await fix(la0,lo0);await settle(pose(90+DE));$('gostop').click();t('Go ending leaves ahead is up as it was',AHEAD&&ears()===1&&near(map.b,90,4));
+await goN();clear();$('loc').click();$('gostop').click();t('Here tapped on the way back without Here: Stop leaves the dot, nothing counted',AHEAD&&HERE&&FOL&&!!ME&&!GOID&&GEO.w.size===1&&CNT.length===0);
+liveBox();$('livehrs').click();await tick();t('Tools opens the hours sheet too, and following goes on',!$('livehrs').hidden&&!$('spot').hidden&&lastShow[2]==='your location'&&FOL&&AHEAD&&ASK.filter(p=>p[0]==='p').length===0);
+STY=true;clear();{const f0=namesInView;let n=0;namesInView=()=>{n++};for(let i=0;i<100;i++){NOW+=100;ev(pose(i*9));if(i%3===2){map.end();map.fire('render')}}namesInView=f0;t('labels are laid out every 2 s at most while turning',n>2&&n<=6&&MOVES.length>15)}STY=false;
 await up();await settle(pose(90+DE));map.zoom(1);t('a zoom button keeps it',AHEAD&&FOL);await pass(6e3);await fix(la0,lo0);t('no sensor: said',$('livenote').textContent===AH_NOTE&&near(map.b,90,4));await fix(la0,lo0);await pass(6e3);map.end();t('and after 10 seconds north up, not an old direction',map.b===0&&AHEAD);
 await fix(la0,lo0,{s:1.4,h:180});NOW+=2500;liveBeat();map.end();t('walking south without a sensor: south is up',near(map.b,180,1)&&$('livenote').textContent==='');
 await up();REDUCE=true;clear();await face(pose(90+DE),30);t('Reduce Motion: jumps',near(map.b,90,15)&&MOVES.length>0&&MOVES.every(m=>m.k==='jump'));REDUCE=false;
@@ -23743,11 +23747,12 @@ FT5_MUTS = [
     ("the pointer on a turned map", "rotate(${h-map.getBearing()}deg)", "rotate(${h}deg)", "facing east: east is up, the dot in the middle, its pointer up"),
     ("a relative reading taken", "if(e.absolute!==true||", "if(", "a relative sensor is never an arrow"),
     ("an unknown iPhone heading taken", "num(a)&&a>=0&&a<=CM_ACC", "num(a)&&a<=CM_ACC", "never a heading: a relative, empty or unsure reading"),
+    ("an upright iPhone taken", "&&up>CM_FLAT?", "?", "iPhone held upright or past it: no heading"),
     ("a silent sensor stays live", "CMT&&Date.now()-CMT<CM_OLD?", "CMT?", "silent while standing: no arrow, letters"),
     ("the arrow from an old fix", "k=near||old||!f?null:cmpNow()", "k=near||!f?null:cmpNow()", "an old fix: no arrow, compass or not"),
     ("the last direction kept", "else if(now-AHT<AH_WAIT)return;", "else return;", "and after 10 seconds north up, not an old direction"),
-    ("turning is an act", "  AHEAD=true;AHT=Date.now();", "  lblGate(false);AHEAD=true;AHT=Date.now();", "turning right round, twice: no owner name asked, nothing counted or stored"),
-    ("a turn asks for its view", "if(e.fol)FOLE=false;else", "if(e.trn)lblFreeze();if(e.fol)FOLE=false;else", "turning right round, twice: no owner name asked, nothing counted or stored"),
+    ("turning is an act", "  HERE=AHEAD=true;", "  lblGate(false);HERE=AHEAD=true;", "turning right round, twice: no owner name asked, nothing counted or stored"),
+    ("a turn asks for its view", "if(e.fol)FOLE=false;else", "if(e.fol&&AHEAD)lblFreeze();if(e.fol)FOLE=false;else", "turning right round, twice: no owner name asked, nothing counted or stored"),
 ]
 
 
@@ -23757,6 +23762,7 @@ def check_ft5():
           "FT5: the compass makes no request, count, log line, stored value or act of its own")
     check(mp_src.count("requestPermission()") == 1 and mp_src.count("cmpAsk()") == 3 and "requestPermission" not in mp_src.replace(cs, ""),
           "FT5: leave for the sensor is asked in one place (cmpAsk), from the tap on Go and the second tap on Here only")
+    check(re.search(r"\{id:'own-label',type.*?'text-rotation-alignment':'map'", mp_src, re.S), "FT5: an owner's name turns with its lot, so on a turned map it never lies over the lot next door")
     if not node:
         return
     runs = [_ft2_js(mp_src, FT5_TESTS)]
@@ -23767,7 +23773,7 @@ def check_ft5():
     for (k, _, _, w), (rc, so, se) in zip(FT5_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT5 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT5_MUTS) + 1 == 16, f"FT5: {len(res)} of 16 runs")
+    check(len(res) == len(FT5_MUTS) + 1 == 17, f"FT5: {len(res)} of 17 runs")
 
 
 timed(check_ft5)
