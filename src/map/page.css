@@ -27,10 +27,10 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 /* The header, as on the hours page. In the iPhone app and a Home Screen web app it also fills the status bar's band. */
 .hd{position:fixed;z-index:30;left:0;right:0;top:0;display:grid;min-height:var(--hd0);padding-top:var(--st);background:var(--head);color:var(--onhead);container-type:inline-size}
 .hd>div{display:flex;align-items:center;width:100%;padding:0 max(4px,var(--sr)) 0 max(16px,var(--sl))}
-.logo{display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto;white-space:nowrap}.logo svg{flex:none}
-.hd nav{display:flex;align-self:stretch}.hd nav a{display:flex;align-items:center;padding:0 10px;font:600 15px/1 var(--sans);white-space:nowrap;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px currentColor}
+.logo{display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);text-decoration:none;margin-right:auto;white-space:nowrap;overflow:hidden}.logo svg{flex:none}
+.hd nav{flex:none;display:flex;align-self:stretch}.hd nav a{display:flex;align-items:center;padding:0 10px;font:600 15px/1 var(--sans);white-space:nowrap;text-decoration:none;color:var(--ink2)}.hd nav a[aria-current]{color:var(--onhead);box-shadow:inset 0 -3px currentColor}
 .moon{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer}
-/* A small phone: the name without its picture. Large text: the picture alone stands for the name (still read out), so the links and the moon keep their room. */
+/* A small phone: the name without its picture. Large text: the picture alone stands for the name (still read out), so the links and the moon keep their room; with a wider font than ours the name gives way, never a link. */
 @container (max-width:350px){.hd>div{padding-left:max(12px,var(--sl))}.hd nav a{padding:0 4px}}@container (max-width:350px) and (min-width:17em){.logo svg{display:none}}
 @container (max-width:17em){.hd nav a{padding:0 4px;font-size:13px}.logo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 .hd :focus-visible{outline-color:currentColor;outline-offset:-3px}

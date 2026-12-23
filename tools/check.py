@@ -27359,7 +27359,7 @@ for(const pid of ['035000000001','035UNKNOWN','035GAP','035STATE','035PUBLIC LAN
   for(const c of [null,'state','county','fed','cfl','exempt','mfl-open','mfl-closed','tribal']){const [l,o]=tap([CFH(),PA(c,pid)]);
     t('CFL: no open line above Private: '+pid+' '+c,!(OPEN.test(l)&&/>Private</.test(o)))}
 // (a) The on-screen near box (past the vertex budget, over a gap parcel: with none under the tap the answer below z12 is "Zoom in closer") is NEAR_M at z10-11 too, not a 2 px floor (~77 m at z10.5).
-for(const z of [10.5,11.2]){Z=z;BIG=BUDGET();const [l]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[60,0])]);const [l2]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[30,0])]);const [l3]=tap([D(),PA(null,undefined,[60,0])]);Z=16.5;BIG=null;
+for(const z of [10.5,11.2]){Z=z;BIG=BUDGET();const [l]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[60,0])]);const [l2]=tap([D(),PA(null,'035GAP'),PA(null,undefined,[30,0])]);tap([D(),PA(null,undefined,[60,0])]);const l3=landHtml(LAT0,LNG0);Z=16.5;BIG=null;
   t('z'+z+', a DNR card with no parcel under it: zoom in closer, never open',/Zoom in closer to see/.test(l3)&&!OPEN.test(l3));
   t('z'+z+' past the budget: private 60 m off is not near',!l.includes(DNR_SOFT.near));t('z'+z+' past the budget: private 30 m off is near',l2.includes(DNR_SOFT.near))}
 // (b) PVT / PRIVATE beats the gap words: a private island or marsh is a tax parcel.
