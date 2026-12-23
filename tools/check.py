@@ -3434,6 +3434,7 @@ for where in (ROOT / "src" / "map" / "vendor", ROOT / "dist" / "map" / "vendor")
 _ga = (ROOT / ".gitattributes").read_text(encoding="utf-8") if (ROOT / ".gitattributes").exists() else ""
 check("src/map/vendor/** -text" in _ga, ".gitattributes must keep src/map/vendor byte-exact (-text), or Windows checkouts change the pinned hashes")
 mp = (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8")
+mp_full = build.map_page(html)   # the same page with its comments, which the build takes out (check_strip)
 
 
 def map_join_problem(src, page):
@@ -3450,7 +3451,7 @@ def map_join_problem(src, page):
     return "" if at == len(page) else "the built page goes on after the source ends"
 
 
-_join_bad = map_join_problem(mp_src, mp)
+_join_bad = map_join_problem(mp_src, mp_full)
 check(not _join_bad, f"DX41: dist/map/index.html is not build.map_source() with its placeholders filled in (run python build.py): {_join_bad}")
 
 
@@ -3479,9 +3480,9 @@ def _map_join_cases():
         check(want in said[name] and ";" not in said[name], f"DX41 map_source, {name}: expected {want!r} alone, got {said[name][:200]!r}")
     text = {n: (ROOT / "src" / "map" / n).read_text(encoding="utf-8") for n in parts}
     for n in parts:
-        check(map_join_problem("".join(text[k] for k in parts if k != n), mp) != "", f"DX41: a source without {n} must not pass as the built page")
+        check(map_join_problem("".join(text[k] for k in parts if k != n), mp_full) != "", f"DX41: a source without {n} must not pass as the built page")
     swap = ["sheets.js" if n == "photos.js" else "photos.js" if n == "sheets.js" else n for n in parts]
-    check(map_join_problem("".join(text[n] for n in swap), mp) != "" and map_join_problem("", mp) != "",
+    check(map_join_problem("".join(text[n] for n in swap), mp_full) != "" and map_join_problem("", mp_full) != "",
           "DX41: two files swapped, or an empty source, must not pass as the built page")
 
 
@@ -3491,7 +3492,7 @@ for pat in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)", r"const PLAC
     a, b = re.search(pat, html), re.search(pat, mp)
     check(bool(a and b) and a.group(1) == b.group(1), f"map page data differs from the home page: {pat[:20]}")
 shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip()
-check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__" in build.home_src(),
+check(shared in html and shared in mp_full and "__SHARED__" in mp_src and "__SHARED__" in build.home_src(),
       "src/shared.js (inNorth, zoneFor, hoursAt, ...) must be pasted into both the home page and the map page")
 # One copy of each shared function: a page that redefines one would be a parse error (duplicate const) or drift.
 _shared_names = re.findall(r"^(?:const|let|function)\s+([A-Za-z_$][\w$]*)", shared, re.M)
@@ -3502,7 +3503,7 @@ for _name, _src in (("src/template.html", build.home_src()), ("src/map/", mp_src
 # except GoatCounter inside an if(!wiApp) block; links (<a href>) to other sites are fine (not requests).
 _app = html[html.find("var wiApp="):html.find("if(wiApp)document.documentElement.classList.add('inapp');")]
 _ma = mp.find("var wiApp=")
-check(len(_app) > 200 and _app in mp and 0 <= _ma < min(i for i in (mp.find("<script src="), mp.find('<link rel="stylesheet"'), mp.find("gc.zgo.at")) if i >= 0),
+check(len(_app) > 200 and _app in mp_full and 0 <= _ma < min(i for i in (mp.find("<script src="), mp.find('<link rel="stylesheet"'), mp.find("gc.zgo.at")) if i >= 0),
       "map page: the wiApp check must match the home page's and come before any script file, stylesheet or counter")
 for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
     host, before = urlparse(m.group(0)).hostname, mp_src[:m.start()]
@@ -3701,6 +3702,116 @@ check_an2()
 
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
+
+
+# The proof that only comments left the page: Node's own copy of the parser acorn reads every script before and after. Each token has to be
+# the same text, with a line end before it where there was one (a statement can end there), and no comment may be left.
+STRIP_JS = r"""const a=require('internal/deps/acorn/acorn/dist/acorn'),pairs=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const read=s=>{const T=[],C=[];a.parse(s,{ecmaVersion:'latest',onToken:T,onComment:C});let at=0;return [T.map(t=>{const nl=at>0&&s.slice(at,t.start).includes('\n');at=t.end;return (nl?'\n':'')+t.type.label+' '+s.slice(t.start,t.end)}),C.length]};
+console.log(JSON.stringify(pairs.map(([x,y])=>{try{const [t,c]=read(x),[u,d]=read(y),i=t.findIndex((v,k)=>v!==u[k]);return {n:t.length,c,bad:i>=0||t.length!==u.length?'token '+i+': '+t[i]+' / '+u[i]:d?d+' comments left':''}}catch(e){return {n:0,c:0,bad:String(e)}}})))"""
+
+
+def check_strip():
+    """The built /map/ page has no comments (strip_comments.py), and nothing else is gone: its scripts token by token (STRIP_JS), its style
+    and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
+    for manifest.json: the page's own manifest() gets that answer, once, and never an old or a failed one."""
+    import strip_comments as sc
+    from html.parser import HTMLParser
+    parts = lambda t: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip()]
+    full, bare = parts(mp_full), parts(mp)
+    check(mp == sc.page(mp_full) and len(full) == len(bare) == 3 and len(mp.encode()) < .8 * len(mp_full.encode()), "strip: dist/map/index.html is not the page without its comments (run python build.py)")
+
+    def events(t):
+        out = []
+        class P(HTMLParser):
+            def handle_starttag(self, tag, attrs): out.append((tag, attrs))
+            def handle_endtag(self, tag): out.append(("/" + tag,))
+            def handle_data(self, d): out.append(" ".join(d.split())) if self.cdata_elem is None and d.strip() else None
+            def handle_comment(self, d): out.append("comment") if keep else None
+        keep = t is mp
+        P(convert_charrefs=False).feed(t)
+        return out
+    words = lambda e: [x if isinstance(x, tuple) else x for x in e if x]
+    join = lambda e: re.sub(r"\s+", " ", " ".join(x if isinstance(x, str) else repr(x) for x in words(e)))
+    check(join(events(mp)) == join(events(mp_full)) and "comment" not in events(mp), "strip: the markup of the built map page is not the source's, or a comment is left in it")
+
+    def css_bare(s):   # a second reading: character by character
+        out, i, q = [], 0, ""
+        while i < len(s):
+            if q:
+                n = 2 if s[i] == "\\" else 1
+                out.append(s[i:i + n])
+                q = "" if s[i] == q else q
+                i += n
+            elif s.startswith("/*", i):
+                i = s.index("*/", i) + 2
+                out.append(" ")
+            else:
+                q = s[i] if s[i] in "\"'" else ""
+                out.append(s[i])
+                i += 1
+        return re.sub(r"\s*([{};,])\s*", r"\1", re.sub(r"\s+", " ", "".join(out))).strip()
+    sheet = lambda t: re.search(r"<style>(.*?)</style>", t, re.S).group(1)
+    check(css_bare(sheet(mp_full)) == css_bare(sheet(mp)) and "/*" not in sheet(mp), "strip: the style of the built map page is not the source's, or a comment is left in it")
+    css = {"a{b:c}/* x */d{e:f}": "a{b:c}d{e:f}", "a{/*x*/b:url(//h/*.png)}": "a{b:url(//h/*.png)}", 'a::after{content:"/* no */"}/* yes */': 'a::after{content:"/* no */"}', "  /* a\n  line */\nb{}\n": "b{}\n", "a/**/b{}": "a/**/b{}"}
+    check(all(sc.css(k) == v for k, v in css.items()), f"strip: css: { {k: sc.css(k) for k, v in css.items() if sc.css(k) != v} }")
+    # What only looks like a comment, and comments in every place (the parser proves these too).
+    cases = {"let a='//x',b=\"/*y*/\";// z\n": "let a='//x',b=\"/*y*/\";\n", "let u=`http://a/${b/*c*/+`//${1}/*n*/`}//d`;//e": "let u=`http://a/${b +`//${1}/*n*/`}//d`;",
+             "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);//c\nr": "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);\nr", "let q=a/b/c;// d / e\n": "let q=a/b/c;\n", "if(a)/x\\/\\/y/.test(a);//z\n": "if(a)/x\\/\\/y/.test(a);\n",
+             "let v=(a+b)/2;//c\nlet w=(b)/3//c\n": "let v=(a+b)/2;\nlet w=(b)/3\n", "function f(){return/*a*/1}": "function f(){return 1}", "function f(){return/*a\n*/1}": "function f(){return\n1}",
+             "let a=1/* x\n */\nlet b=2": "let a=1\nlet b=2", "  // whole line\n  a();\n  /* and\n  two */\n  b()\n": "  a();\n  b()\n", "a.return/2//x\n": "a.return/2\n", "let s='it\\'s // in';// out\n": "let s='it\\'s // in';\n",
+             "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];//'\n": "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];\n", "let t=`${{a:`}`}.a}//k`//l": "let t=`${{a:`}`}.a}//k`", "x=a[0]/2/*c*/;y=/[\\]/]/;//": "x=a[0]/2 ;y=/[\\]/]/;"}
+    got = {k: sc.js(k) for k in cases}
+    check(got == cases, f"strip: js: { {k: v for k, v in got.items() if v != cases[k]} }")
+    for bad in ("let a={}/2;//x", "a++/2//x", "let a='x", "let a=`x", "f((1)", "f(1))", "let a=/x"):
+        try:
+            sc.js(bad)
+            check(False, f"strip: {bad!r} must stop the build")
+        except SystemExit:
+            pass
+    if not node:
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "strip: Node is missing on the runner")
+    # Broken copies of the real page's script the comparison must report: a comment cut by a rule that knows no strings, a lost line end.
+    big = max(full, key=len)
+    broken = [[big, re.sub(r"//[^\n]*", "", big)], [big, sc.js(big).replace("}\nfunction", "};function", 1)], [big, sc.js(big).replace("const DATA=", "const DATA= /*x*/", 1)]]
+    r = subprocess.run([node, "--expose-internals", "-e", STRIP_JS], input=json.dumps([*map(list, zip(full, bare)), *map(list, got.items()), *broken]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if r.returncode:
+        return check(False, f"strip: the parser did not run: {r.stderr.strip()[-300:]}")
+    res = json.loads(r.stdout)
+    n = len(full)
+    check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of the built map page is not the source's: {res[:n]}")
+    check(not any(x["bad"] for x in res[n:-3]), f"strip: a case reads differently: {[(k, x['bad']) for k, x in zip(cases, res[n:-3]) if x['bad']]}")
+    check(all(x["bad"] for x in res[-3:]), f"strip: a broken copy wasn't reported: {res[-3:]}")
+    # The early request, with the page's own DATA and manifest().
+    early = re.search(r"try\{if\(location\.protocol!=='capacitor:'.*?\}catch\(e\)\{\}\n", mp, re.S).group(0)
+    own = re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0)
+    run = lambda e: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, own]), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = run(early)
+    check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
+    for name, (o, w) in {"one request": ("return Math.abs(Date.now()-at)<3e4?early.catch(()=>ask(u,o)):ask(u,o)", "return ask(u,o)"), "not an old answer": ("Math.abs(Date.now()-at)<3e4", "true"),
+                         "after a failure the page asks": ("early.catch(()=>ask(u,o))", "early"), "read once": ("window.fetch=ask;", ""), "asked no-store": ("{cache:'no-store'}", "{}"), "not from the app": ("location.protocol!=='capacitor:'&&", "")}.items():
+        r = run(early.replace(o, w))
+        check(early.count(o) == 1 and name in r.stdout, f"/map/: the early manifest request, a broken copy wasn't reported: {name}: {r.stdout.strip()[:200]} {r.stderr.strip()[-200:]}")
+
+
+EARLY_JS = r"""const [early,own]=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok)=>{if(!ok&&!bad.includes(n))bad.push(n)};
+const go=async(href,answers,wait=0,times=1)=>{const asks=[],l=new URL(href),RD=Date;let now=1e12;class D2 extends RD{static now(){return now}}
+  const w={fetch:async(u,o)=>{asks.push([u,o&&o.cache]);const a=answers[asks.length-1]??answers[answers.length-1];await null;if(a==='down')throw new TypeError('down');let used=false;return {ok:typeof a!=='number',status:a,text:async()=>{if(used)throw new TypeError('body used');used=true;return JSON.stringify({v:a})}}}};
+  const loc={protocol:l.protocol,hostname:l.hostname,href:l.href};
+  const manifest=new Function('window','location','Date','URL','later',early+'return later(()=>window.fetch)')(w,loc,D2,URL,f=>new Function('fetch','location','URL',own+'return manifest')((u,o)=>f()(u,o),loc,URL));
+  now+=wait;const got=[];for(let i=0;i<times;i++)got.push(await manifest(null).then(m=>m.v,()=>'failed'));return {asks,got}};
+(async()=>{const P='https://wishootinghours.com/map/',U=P+'data/manifest.json';
+let r=await go(P+'?a=1#44,-90,12',['A','B']);t('one request',r.asks.length===1&&r.got[0]==='A');t('asked no-store',r.asks[0][0]===U&&r.asks[0][1]==='no-store');
+r=await go(P,['A','B','C'],0,3);t('read once',JSON.stringify(r.got)==='["A","B","C"]'&&r.asks.every(a=>a[1]==='no-store'));
+r=await go(P,['A','B'],31e3);t('not an old answer',r.got[0]==='B'&&r.asks.length===2);r=await go(P,['A','B'],-9e5);t('not an old answer',r.got[0]==='B');
+for(const f of ['down',503]){r=await go(P,[f,'B']);t('after a failure the page asks',r.got[0]==='B'&&r.asks.length===2)}r=await go(P,['down']);t('no signal: it still fails, to the kept copy',r.got[0]==='failed');
+r=await go('capacitor://app/map/index.html',['A']);t('not from the app',r.asks.length===1&&r.asks[0][0]===U);r=await go('http://127.0.0.1:8000/map/',['A']);t('not from a local copy',r.asks.length===1&&r.asks[0][0]===U);
+console.log(JSON.stringify(bad))})()"""
+
+
+timed(check_strip)
+
+
 if node:
     scripts = [b for a, b in re.findall(r"<script( [^>]*)?>(.*?)</script>", html + mp, re.S) if "ld+json" not in a]
     with tempfile.TemporaryDirectory() as tmp:
@@ -11019,7 +11130,7 @@ E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml
                   "data/api-contract-names-v1.json"}
 # NA12: the assemble job runs these only as the repo-wide site check (pr-check already ran it on the PR); they change no
 # map byte, so a push touching only them skips the map build (an open "Map data build failing" issue still builds).
-E48_SITE_ONLY = {"tools/check.py", "build.py", "site_pages.py", "requirements.txt"}
+E48_SITE_ONLY = {"tools/check.py", "build.py", "site_pages.py", "strip_comments.py", "requirements.txt"}
 
 
 def check_e48_map_paths():
