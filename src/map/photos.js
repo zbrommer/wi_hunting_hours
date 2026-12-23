@@ -16,11 +16,13 @@
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a photo-hi tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
-// Property lines over the photos: nearly gone until z12 and faint at z13, or a city's lots cover the photo (LY6c). s: 1, or less for the black edge.
+// Property lines over the photos: from PHPL on, faint there and full from z14.5, or a city's lots cover the photo (LY6c). None is
+// drawn below PHPL (LY6e): a condo's parcels are up to 174 shapes on top of each other, and however faint each line is, together
+// they are a solid one. s: 1, or less for the black edge.
 // lotDim: open MFL parcels' own lines are fainter here too (mflDim), but never under .2 where the others are over it, or
 // two open tracts side by side read as one.
 const PHPL=13,lotDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],Math.max(o/5,Math.min(o,.2)),o];
-const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,0,12,f(.08*s),13,f(.25*s),14.5,f(s)],PH_EDGE=.55;
+const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PHPL,f(.25*s),14.5,f(s)],PH_EDGE=.55;
 let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false,SATFELL='';
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
@@ -98,14 +100,14 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
     // Where the photos stop on the Great Lakes, the map's water is near the photo's, so the edge isn't glaring.
     if(l.id==='water')p['fill-color']=zi(PHZ[0],C.water,PHZ[1],n?'#120200':'#2b6a80');
     if(l.type==='fill'&&/-fill/.test(l.id)&&l.id!=='closed-fill')p['fill-opacity']=n?.12:.22;
-    const lots=l.id==='parcel-line'||l.id==='own-line',lo=s=>l.id==='own-line'?phOp(s,x=>x):phOp(s);
-    if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PZ,.4,13,.8,16,2)}
+    const lots=l.id==='parcel-line'||l.id==='own-line',lo=s=>l.id==='own-line'?phOp(s,x=>x):phOp(s),from=lots?{minzoom:PHPL}:{};
+    if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PHPL,.8,16,2)}
     if(l.id==='closed-fill'&&!n)p['fill-pattern']='hatch-photo';
     if(far){const k=l.type==='symbol'?'text-opacity':'line-opacity';p[k]=gone(p[k]===undefined?1:p[k]);out.push({...l,maxzoom:PHZ[1],paint:p});continue}
     if(PH_CASED.includes(l.id)||/^hl-/.test(l.id)){const lay={...l.layout};
-      out.push({...l,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
-        'line-width':lots?zi(PZ,.6,13,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
-    out.push({...l,paint:p})}
+      out.push({...l,...from,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
+        'line-width':lots?zi(PHPL,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
+    out.push({...l,...from,paint:p})}
   return {...st,sources:{...st.sources,...satSrc()},layers:out}}
 // One file of the set, kept open; dropped after a failed read (as OFF1c), so the next read opens it again.
 async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=new pmtiles.PMTiles(LYR+f));let r;

@@ -284,7 +284,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
 /* LY4 / LY7 / LY6: the Map / Topo / Satellite / Hybrid choice at the top of the Layers sheet; a style that can't draw isn't offered, and with none (or ?styles=0) it is hidden. */
 /* LY10 / LY6: while another style can draw, a tag on the Layers button ("Photos", or "Topo" without them) says where the choice is. */
-#laybtn{position:relative}.lbadge{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
+#laybtn{position:relative}/* On the button's middle, but never past the screen's edge (8 px off the button) when its text is large: it grows to the left then. */
+.lbadge{position:absolute;right:50%;bottom:-5px;transform:translateX(min(50%,30px));white-space:nowrap;padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
 .stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
 .seg{display:flex;gap:6px}#stylepick{display:block}#stylepick[hidden]{display:none}#stylepick .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;margin-top:6px}#stylepick .btn{padding:0 4px}
 @media (max-width:359px){#stylepick .seg:has(.btn:nth-child(3):not([hidden])){grid-template-columns:1fr 1fr;grid-auto-flow:row}}
@@ -884,7 +885,7 @@ const COLORS={
   hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#c23820'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
@@ -2409,6 +2410,13 @@ const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ(
 function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(f=>landHere(f,lat,lng))?got.filter(f=>!landFar(f)):got}
 // Is the edge of the spot's own tile within r pixels of the spot (p, on the screen)? What lies past it is in another tile.
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
+// LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
+// spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
+// Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
+// Without a parcel it is never so: "no parcel" and "no public land" need the whole land source. What a neighbour tile adds
+// comes later without a new lookup (LANDC).
+const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
+  &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
@@ -2573,9 +2581,10 @@ const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // and a land tile can hang). The spot's own tile may not be in then: landWait and landHtml say "still loading", never an answer
 // from a missing tile or from the coarser one drawn in its place. need: not before the overlay source has loaded (the one
 // redraw of a "still loading" block is not used up while its tiles are on the way), or, a function, not before it says so.
+// soon (LY6e): a frame where it says yes will do as well (landAt's first run: landOwn, so a late neighbour tile isn't waited for).
 const LAND_FOL=4e3;
 const landIn=()=>{try{return !map.isMoving()&&ovLoaded()&&ownLoaded()}catch(e){return false}};
-const landIdle=(f,need)=>{let d=false;const tok=landTok,nf=typeof need==='function',g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(nf?!map.isMoving()&&need():landIn())g()},
+const landIdle=(f,need,soon)=>{let d=false;const tok=landTok,nf=typeof need==='function',g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(nf?!map.isMoving()&&need():landIn()||soon&&soon())g()},
   w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!(nf?need():ovLoaded()))w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
 // The owner labels' idle work once per view while photos or elevation still load (Map keeps idle alone): the same calls, so
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
@@ -2613,10 +2622,11 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
   const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
-    if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
+    // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
+    // most LOAD_WAIT; landHtml then judges what's there.
+    if(tok===landTok&&$('land')){if(ovLoaded()||landOwn(lat,lng))draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
-  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run)}}
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
@@ -2649,8 +2659,8 @@ $('panel').addEventListener('click',e=>{
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(!map)return;
-  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6c: over photos the
-  // lines can hardly be seen before PHPL, so the button stays until then.
+  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6e: over photos the
+  // lines start at PHPL, so the button stays until then.
   const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph&&map.getZoom()<PZ?(pl?'photos and property lines':'photos'):'property lines'}`;
   b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+1})}});
@@ -3190,11 +3200,13 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a photo-hi tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
-// Property lines over the photos: nearly gone until z12 and faint at z13, or a city's lots cover the photo (LY6c). s: 1, or less for the black edge.
+// Property lines over the photos: from PHPL on, faint there and full from z14.5, or a city's lots cover the photo (LY6c). None is
+// drawn below PHPL (LY6e): a condo's parcels are up to 174 shapes on top of each other, and however faint each line is, together
+// they are a solid one. s: 1, or less for the black edge.
 // lotDim: open MFL parcels' own lines are fainter here too (mflDim), but never under .2 where the others are over it, or
 // two open tracts side by side read as one.
 const PHPL=13,lotDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],Math.max(o/5,Math.min(o,.2)),o];
-const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,0,12,f(.08*s),13,f(.25*s),14.5,f(s)],PH_EDGE=.55;
+const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PHPL,f(.25*s),14.5,f(s)],PH_EDGE=.55;
 let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false,SATFELL='';
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
@@ -3272,14 +3284,14 @@ function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=T
     // Where the photos stop on the Great Lakes, the map's water is near the photo's, so the edge isn't glaring.
     if(l.id==='water')p['fill-color']=zi(PHZ[0],C.water,PHZ[1],n?'#120200':'#2b6a80');
     if(l.type==='fill'&&/-fill/.test(l.id)&&l.id!=='closed-fill')p['fill-opacity']=n?.12:.22;
-    const lots=l.id==='parcel-line'||l.id==='own-line',lo=s=>l.id==='own-line'?phOp(s,x=>x):phOp(s);
-    if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PZ,.4,13,.8,16,2)}
+    const lots=l.id==='parcel-line'||l.id==='own-line',lo=s=>l.id==='own-line'?phOp(s,x=>x):phOp(s),from=lots?{minzoom:PHPL}:{};
+    if(lots){p['line-opacity']=lo(1);p['line-width']=zi(PHPL,.8,16,2)}
     if(l.id==='closed-fill'&&!n)p['fill-pattern']='hatch-photo';
     if(far){const k=l.type==='symbol'?'text-opacity':'line-opacity';p[k]=gone(p[k]===undefined?1:p[k]);out.push({...l,maxzoom:PHZ[1],paint:p});continue}
     if(PH_CASED.includes(l.id)||/^hl-/.test(l.id)){const lay={...l.layout};
-      out.push({...l,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
-        'line-width':lots?zi(PZ,.6,13,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
-    out.push({...l,paint:p})}
+      out.push({...l,...from,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':lots?lo(PH_EDGE):/^roads-/.test(l.id)?.3:.55,
+        'line-width':lots?zi(PHPL,1.8,16,4.2):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
+    out.push({...l,...from,paint:p})}
   return {...st,sources:{...st.sources,...satSrc()},layers:out}}
 // One file of the set, kept open; dropped after a failed read (as OFF1c), so the next read opens it again.
 async function satRead(f,z,x,y,sig){let pm=SATR.get(f);if(!pm)SATR.set(f,pm=new pmtiles.PMTiles(LYR+f));let r;

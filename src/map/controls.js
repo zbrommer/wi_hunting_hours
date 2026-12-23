@@ -1,6 +1,6 @@
 function zoomHint(){if(!map)return;
-  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6c: over photos the
-  // lines can hardly be seen before PHPL, so the button stays until then.
+  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6e: over photos the
+  // lines start at PHPL, so the button stays until then.
   const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph&&map.getZoom()<PZ?(pl?'photos and property lines':'photos'):'property lines'}`;
   b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+1})}});

@@ -274,7 +274,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
 /* LY4 / LY7 / LY6: the Map / Topo / Satellite / Hybrid choice at the top of the Layers sheet; a style that can't draw isn't offered, and with none (or ?styles=0) it is hidden. */
 /* LY10 / LY6: while another style can draw, a tag on the Layers button ("Photos", or "Topo" without them) says where the choice is. */
-#laybtn{position:relative}.lbadge{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
+#laybtn{position:relative}/* On the button's middle, but never past the screen's edge (8 px off the button) when its text is large: it grows to the left then. */
+.lbadge{position:absolute;right:50%;bottom:-5px;transform:translateX(min(50%,30px));white-space:nowrap;padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
 .stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
 .seg{display:flex;gap:6px}#stylepick{display:block}#stylepick[hidden]{display:none}#stylepick .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;margin-top:6px}#stylepick .btn{padding:0 4px}
 @media (max-width:359px){#stylepick .seg:has(.btn:nth-child(3):not([hidden])){grid-template-columns:1fr 1fr;grid-auto-flow:row}}
