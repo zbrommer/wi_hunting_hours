@@ -25,8 +25,8 @@ class El extends Node_{
  matches(s){return s.split(',').some(p=>m1(this,p.trim()))}closest(s){for(let n=this;n instanceof El;n=n.parentNode)if(n.matches(s))return n;return null}
  querySelectorAll(s){return this.all().filter(e=>e.matches(s))}querySelector(s){return this.querySelectorAll(s)[0]||null}
  addEventListener(t,f){(this.L[t]??=[]).push(f)}removeEventListener(){}
- dispatchEvent(e){if(!e.target)e.target=this;for(let n=this;n;n=n.parentNode){e.currentTarget=n;for(const f of n.L?.[e.type]||[])f.call(n,e);if(e.type==='close'||e.stop)break}return true}
- click(){if(this.disabled)return;this.dispatchEvent(new Ev('click',{clientX:0,clientY:0}))}focus(){if(this.disabled)return;this.doc.activeElement=this;for(const f of this.L.focus||[])f.call(this,new Ev('focus'))}
+ dispatchEvent(e){if(!e.target)e.target=this;for(const f of this.doc.C?.[e.type]||[])f(e);if(e.stop)return true;for(let n=this;n;n=n.parentNode){e.currentTarget=n;for(const f of n.L?.[e.type]||[])f.call(n,e);if(e.type==='close'||e.stop)break}return true}
+ click(detail=0){if(this.disabled)return;this.dispatchEvent(new Ev('click',{clientX:0,clientY:0,detail}))}focus(){if(this.disabled)return;this.doc.activeElement=this;for(const f of this.L.focus||[])f.call(this,new Ev('focus'))}
  getBoundingClientRect(){return{left:0,top:0,right:100,bottom:20,width:0,height:20}}scrollIntoView(){this.doc.scrolled=this.id}setPointerCapture(){}
  showPicker(){}
  get offsetWidth(){return 300}get offsetHeight(){return 40}get offsetTop(){return 0}get clientWidth(){return 300}
@@ -51,7 +51,7 @@ function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*
 function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',search='',geo,native,notif='default',standalone=false,protocol='https:'}={}){
  const doc={activeElement:null,hidden:false,referrer:'',L:{}};const root=new El(doc,'#root');parse(doc,html,root);
  Object.assign(doc,{documentElement:root.querySelector('html'),head:root.querySelector('head'),body:root.querySelector('body'),getElementById:i=>map.get(i)||null,querySelector:s=>root.querySelector(s),querySelectorAll:s=>root.querySelectorAll(s),
-  createElement:t=>{const e=new El(doc,t);if(t==='canvas')e.getContext=()=>({measureText:s=>({width:s.length*6})});return e},createTextNode:s=>new Text_(doc,s),addEventListener:(t,f)=>(doc.L[t]??=[]).push(f),fonts:{ready:Promise.resolve(),addEventListener(){}}});
+  createElement:t=>{const e=new El(doc,t);if(t==='canvas')e.getContext=()=>({measureText:s=>({width:s.length*6})});return e},createTextNode:s=>new Text_(doc,s),C:{},addEventListener:(t,f,o)=>((o===true?doc.C:doc.L)[t]??=[]).push(f),fonts:{ready:Promise.resolve(),addEventListener(){}}});
  const map=new Map(root.all().filter(e=>e.id).map(e=>[e.id,e]));const store=new Map(Object.entries(ls)),mk=s=>({getItem:k=>s.has(k)?s.get(k):null,setItem:(k,v)=>s.set(k,String(v)),removeItem:k=>s.delete(k)});
  const clock={t:now},RD=Date;class D2 extends RD{constructor(...a){a.length?super(...a):super(clock.t)}static now(){return clock.t}}
  const counts=[],timers=[];const w={};
