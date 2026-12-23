@@ -23443,7 +23443,7 @@ FT2_MUTS = [
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
     ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
-    ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
+    ("5 a view brought back to the phone stored", "[FIX,HASHV&&", "[HASHV&&", "panned away and back to the phone: that view is not stored"),
     ("2 the link's place not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
     ("30 the cross-hair behind the top row", "if(up()<tb){HC.add('place-tight');again()}", "", "placing a spot with large text: the cross-hair is clear of the top row"),
     ("30 the help chip over the cross-hair", "HC.add('place-low');", "{}", "nor is it under a tall help chip or note"),
@@ -23537,6 +23537,9 @@ await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i
  await open('#44.30210,-90.84930,15,camp',1);clearSpot();await tick();sentRow(x);t('until it is saved it is in Tools, then not',n0===0&&o===null&&a.length===1&&a[0].includes('Camp, sent to you'))}
 {await open('#44.30210,-90.84930,15,truck');clearSpot();await tick();plainEnd();realMap();sentAuto();await tick();const c=!lastShow;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();PLAIN=true;plainEnd();realMap();sentAuto();await tick();t('Try again opens it only if it was still open',c&&title()==='Truck, sent to you')}
 {await open('#44.30210,-90.84930,15,truck');clearSpot();map=null;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();t('no map: the sheet all the same',title()==='Truck, sent to you'&&!$('spot').hidden)}
+await open('#44.30210,-90.84930,15,truck');clearSpot();map=null;sentShow();{const h=async x=>{location.hash=x;for(const f of LI.hashchange||[])f();await tick()};await h('#44.40000,-90.70000,15,camp');t('no map: a second link shows its own place',title()==='Camp, sent to you'&&lastShow[0]===44.4&&SPOTIN.lat===44.4)}
+{await open('#44.30210,-90.84930,15,truck',1);const n=MARKS.length,g=indexedDB.open,mk=MARKS;for(let i=0;i<3;i++)MARKS=[...MARKS,{...TAP,id:'x'+i}];const o=markPut;markPut=async()=>{MARKS=[...MARKS,{...TAP,id:'late-00001'}];throw mkErr('limit')};click('panel',snd('save'));for(let i=0;i<6;i++)await tick();markPut=o;t('refused at the limit while the spots load: still in Tools',!!SPOTIN&&SPOTIN.kind==='truck')}
+{await open('#44.30210,-90.84930,15,truck',1);clear();map.drag(300,300);const w=WR.length,a=map.project([lo0,la0]),m=map.mid();map.drag(m[0]-a.x,m[1]-a.y);map.zoom(1);t('panned away and back to a sent spot: that view is not stored',w===1&&WR.length===1)}
 // ---- Send
 await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=snd('send');markShow(MARKS[1]);await tick();clear();LS.clear();click('panel',b);await tick();
  t('the first Send says who can see it, and sends nothing yet',dlg===$('sendsheet')&&$('sendnote').textContent==='Anyone with this link can see this spot.'&&!$('sendgo').hidden&&SH.length===0&&CB.length===0&&LS.size===0);
@@ -23547,7 +23550,8 @@ await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=sn
  phone(0,0);click('panel',b);await tick();t('nothing works: the text to copy by hand',dlg===$('sendsheet')&&$('sendgo').hidden&&$('sendtxt').textContent.includes(pub('44.32000,-90.86000,15,stand')));closeDlg(false);
  t('sending makes no request, count or log line',SENT.length===0&&CNT.length===0&&WRN.length===0);
  phone(1,1);await tapPx(300,500);click('panel',b);await tick();t('a tapped place is a Spot',SH.length===1&&/^Spot: [^]*,15,other$/.test(SH[0].text))}
-{const add=[],g={querySelector:()=>null,insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));$('panel').querySelector=q0}
+{const add=[],g={querySelector:()=>null,insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));
+ add.length=0;phone(1,1);await here(la0,lo0);clearSpot();meShow();await tick();click('panel',snd('send'));await tick();t('no Send on “You are here”, however it opens',lastShow[2]==='your location'&&add.length===0&&SH.length===0);$('panel').querySelector=q0}
 // ---- a link opened in the same page
 const hc=async h=>{location.hash=h;CLEARED=0;for(const f of LI.hashchange||[])f();await tick();await idle()};
 await reset();LS.clear();clear();WRN.length=IDB.length=0;SPOTIN=null;HASHV=undefined;await hc('#44.3021,-90.8493,14');t('before the page has read its address a new one is left for it',CLEARED===0&&location.hash==='#44.3021,-90.8493,14'&&hashView().join()===lo0+','+la0+',14');HASHV=null;clear();await hc('#44.30210,-90.84930,15,truck');t('a link opened in the same page: held, then shown',title()==='Truck, sent to you'&&HELD()&&MOVES.length>0&&MOVES.every(m=>m.held)&&CLEARED===1&&!location.hash);quiet('the same page');
@@ -23566,6 +23570,9 @@ FT3_MUTS = [
     ("saved by opening", "'saved GPS spot',SENT_ID)}", "'saved GPS spot',SENT_ID);sentSave()}", "the map: nothing stored"),
     ("the link kept on the phone", "function sentShow(far){if(!SPOTIN)return;", "function sentShow(far){if(!SPOTIN)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
     ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null,", "{lat:s.lat,lon:s.lon,gps:false,acc:null,", "Save puts it with the spots, as one marked from a phone"),
+    ("Send on You are here", "lastShow[2]!=='your location'&&linkIn(", "linkIn(", "no Send on “You are here”, however it opens"),
+    ("the phone's place sent by a leftover button", "||lastShow[2]==='your location')return null;", ")return null;", "no Send on “You are here”, however it opens"),
+    ("the view at a sent spot kept", "[FIX,HASHV&&{lat:HASHV[1],lng:HASHV[0]}].some", "[FIX].some", "panned away and back to a sent spot: that view is not stored"),
     ("the first Send skips its line", "if(ok)sendGo(p,b);else", "if(true)sendGo(p,b);else", "the first Send says who can see it, and sends nothing yet"),
     ("the text stored", "localStorage.setItem('wiSendOk','1')", "localStorage.setItem('wiSendOk',sendText(p))", "Send stores only that the line was read"),
     ("a cancelled share copies", "if(e&&e.name==='AbortError')return}", "}", "a share sheet closed without sending copies nothing"),
@@ -23596,7 +23603,7 @@ def check_ft3():
     for (k, _, _, w), (rc, so, se) in zip(FT3_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT3 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT3_MUTS) + 1 == 19, f"FT3: {len(res)} of 19 runs")
+    check(len(res) == len(FT3_MUTS) + 1 == 22, f"FT3: {len(res)} of 22 runs")
 
 
 timed(check_ft3)
