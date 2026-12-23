@@ -405,7 +405,7 @@ const demHave=c=>DEMP.has(c.fips)?DEMP.get(c.fips).size:0;
 // QuotaExceededError) and read back before it counts as saved; then the older set's pack for that county goes.
 async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers/'+p.file;
   const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);
-  await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}));
+  await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}),'files',true);
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
   const on=topoOn(),old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});demForget();
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name));
