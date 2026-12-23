@@ -19674,7 +19674,7 @@ NA5_MUTANTS = [
     ("re-check: API off / county off deletes areas", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();await secSweep()}", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear()}"),
     ("re-check failure is offline, not confirmed", "if(st==='net'){NAPI.fresh=false;return}", "if(st==='net'){NAPI.checkedAt=Date.now();return}"),
     ("off: tombstone when the delete fails", "secDead(!await secClear(NAPI.db));", "await secClear(NAPI.db);"),
-    ("tombstone honoured at open", "if(secDead()){if(await secClear(db))secDead(false);return}", ""),
+    ("tombstone honoured at open", "if(secDead()){let n=0;", "if(false){let n=0;"),
     ("no database: secSave refuses", "if(!NAPI.db||secDead())return 'nodb';", ""),
     ("Use my location never sent", "  if(mine)return;\n", ""),
     ("county removal deletes its areas", "if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
