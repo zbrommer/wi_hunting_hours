@@ -2,7 +2,7 @@
 """Checks the built site before it ships. Run after build.py:  python tools/check.py
 Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
 """
-import calendar, datetime as dt, functools, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
+import calendar, datetime as dt, functools, html as htmllib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 T_START = time.perf_counter()
