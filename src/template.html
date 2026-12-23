@@ -782,7 +782,7 @@ function openers(now){
       r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
 }
 // IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
-// DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides]; the goose set does for ducks too. Points
+// DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides: the state's border, the same zone on both]; the goose set does for ducks too. Points
 // are steps of 0.0001 degree. A spot's zone is the side it is on of the nearest line. All of it on the phone: nothing is sent or stored.
 const ZL=__ZONES__,ZWORD={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'},zmemo={};
 // Counties on Lake Michigan or Green Bay, for the Open Water duck zone (its edge is 500 feet off the shore, so it is told in words).
@@ -805,10 +805,10 @@ function reach(s,near,x,y,ax,ay,dx,dy,d){
   if(d*111.2<=s.km)return true;
   if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.hypot(dx,dy)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014))return true}
   return false}
-// Whether the spot may be in a county of the Open Water duck zone, or off its shore.
-function lakeAt(s){const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
-  return zmemo[key]=s.at.some(([la,lo,co])=>{co=co||countyAt(la,lo);if(!co||LAKECO.has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo);
-    return coShapes().C.some(([n,R])=>LAKECO.has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
+// Whether the spot may be in a county that passes the test, or off the shore (in none).
+function inCo(s,name,test){const key=name+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=s.at.some(([la,lo,co])=>{co=co||countyAt(la,lo);if(!co||test(co))return true;const x=-lo*.71,near=townsBy(s,la,lo);
+    return coShapes().C.some(([n,R])=>test(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
       return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
 function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
   for(const [la,lo] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo);let bd=9,bk=1,z='';
@@ -825,10 +825,12 @@ function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];cons
 // of the statewide one where it applies. hid: "Your duck zone: North. No more duck dates ..." when only another zone still has dates.
 let hid=[];
 function hereRows(iso){
-  const rows=SEASONS.filter(mine),s=spotFor(),out=[],mineZ={},left={};hid=[];if(!s)return rows;
+  const rows=SEASONS.filter(mine),s=spotFor(),out=[],mineZ={},left={};let all=0;hid=[];if(!s)return rows;
   for(const r of rows){if(!r.zone){out.push(r);continue}
     const [k,c]=r.zone.split(':');
-    if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
+    if(c==='O'){if(inCo(s,'lake',n=>LAKECO.has(n)))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
+    // Cottontail has no closed season in Milwaukee County (the table's note): a line under the lists says so where the spot may be there, and surely there it takes the row's place.
+    if(k==='rabbit'&&inCo(s,'mke',n=>n==='Milwaukee')){all=1;if(!inCo(s,'other',n=>n!=='Milwaukee'))continue}
     const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
     if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]=left[k]||[]).push(!!hit.length)}
     if(!hit.length)continue;
@@ -837,6 +839,7 @@ function hereRows(iso){
     const m=new Set(L.map(l=>l.split(':')[1])),one=m.size===1&&[...m][0];
     out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
   for(const k in left)if(!left[k].includes(true))hid.push(`Your ${k} zone: ${mineZ[k]}. No more ${k} dates for it in our list.`);
+  if(all)hid.push('Cottontail rabbit is open all year in Milwaukee County.');
   return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
 // Under the lists: that both sides of a line are shown (rows = those on screen), and a zone with no dates left.
 function zoneNote(rows){const s=spotFor();if(!s)return '';

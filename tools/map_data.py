@@ -97,7 +97,11 @@ LAYERS = [
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 4   # bump when LAYERS changes, so a cached copy isn't reused
+# DNR1: bumping this makes all 72 counties download every layer at once (the cache key has it), and on Dec 23 2026 eight of
+# them got no answer. So bump it only when the copy's own format changes. When one layer's row in LAYERS changes, raise
+# that layer's number in LAYER_REV instead (none = 0): only that layer is read again and the rest comes from the copy.
+DNR_CACHE_VERSION = 4
+LAYER_REV = {}
 DNR_MAX_AGE_DAYS = 30
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). A
@@ -3238,6 +3242,7 @@ def get(url, tries=None, timeout=120):
                 return r.read(), r.headers
         except Exception as e:
             if i == tries - 1 or not transient(e):
+                e.host = urllib.parse.urlsplit(url).hostname   # for where(): the host only, never the path or query
                 raise
             wait = min(cap, first * factor ** i)
             _sleep(wait * (1 + random.random() * 0.2))
@@ -3345,7 +3350,7 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
 
 def dnr_layers(cfg, cache):
     """The county's non-name public land layers: (as-of date, {layer: file}). The cached copy (dnr_base), with every FRESH
-    layer read again unless that copy was read in this run, and the JOIN layers added to theirs. The as-of date stays the
+    layer read again unless it was read in this run, and the JOIN layers added to theirs. The as-of date stays the
     cached copy's: the oldest thing drawn, so it never claims more than it should."""
     asof, files, new = dnr_base(cfg, cache)
     files, dst = dict(files), cache / "dnr-now" / cfg["fips"]   # not in the cached folder
@@ -3355,7 +3360,7 @@ def dnr_layers(cfg, cache):
     for name in FRESH:
         kept, word = files.pop(name, None), "read now"
         try:
-            lines = None if new and kept else fresh_lines(name, cfg["bbox"], kept)
+            lines = None if name in new and kept else fresh_lines(name, cfg["bbox"], kept)
         except Exception as e:   # noqa: BLE001
             lines, word = None, f"copy from {asof}"
             print(f"::warning::map data: couldn't read the {FRESH_NAMES[name]} fresh ({where(e)}); " + (
@@ -3372,33 +3377,48 @@ def dnr_layers(cfg, cache):
 
 
 def dnr_base(cfg, cache):
-    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, read in this run)."""
-    d = cache / "dnr" / cfg["fips"]
-    meta = d / "meta.json"
-    today = dt.date.today()
+    """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, layers read in this
+    run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
+    copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
+    appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy."""
+    d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
+    meta, today = d / "meta.json", dt.date.today()
+    names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), today.isoformat(), {}, {}
     if meta.exists():
         m = json.loads(meta.read_text())
         if m.get("v") == DNR_CACHE_VERSION and (today - dt.date.fromisoformat(m["fetched"])).days <= DNR_MAX_AGE_DAYS:
-            print(f"DNR layers: cached copy from {m['fetched']}")
-            return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"]}, False
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    files, counts = {}, {}
-    for name in dict.fromkeys(x[0] for x in LAYERS):
+            asof, rev = m["fetched"], m.get("rev", {})
+            files = {n: d / f"{n}.geojson" for n in m["layers"] if n in names and rev.get(n, 0) == LAYER_REV.get(n, 0)}
+            print(f"DNR layers: cached copy from {asof}")
+            if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
+                return asof, files, set()
+    whole = not files
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True)
+    new = set()
+    for name in [n for n in names if n not in files]:
         try:
             lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in JOIN
                      else fresh_lines(name, cfg["bbox"], None, None, 120))   # needed, so all the tries
-        except Exception:
+        except Exception as e:
             if name in JOIN:   # LA2: it only adds closed areas; without it the county still builds (dnr_layers warns)
                 continue
+            e.layer = name
             raise
-        (d / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
+        (part / f"{name}.geojson").write_text("".join(lines), encoding="utf-8")
         if lines:
             counts[name] = len(lines)
-        files[name] = d / f"{name}.geojson"
-    meta.write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": today.isoformat(), "layers": sorted(files)}))
+        files[name] = part / f"{name}.geojson"
+        new.add(name)
+    if whole:
+        (part / "meta.json").write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": asof, "layers": sorted(files),
+                                                    "rev": {n: LAYER_REV[n] for n in files if n in LAYER_REV}}))
+        shutil.rmtree(d, ignore_errors=True)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        part.replace(d)
+        files = {n: d / f"{n}.geojson" for n in files}
     print("DNR layers fetched: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return today.isoformat(), files, True
+    return asof, files, new
 
 
 # ---------- CWD sampling and carcass-disposal stations (card IN2) ----------
@@ -3814,9 +3834,9 @@ def cwd_fetch(deadline):
              "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(CWD_FIELDS), "outSR": 4326,
              "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
         d = _cwd_json(cwd_get(CWD_URL + "/query?" + urllib.parse.urlencode(q), deadline))
-        feats = d.get("features") or []
-        if not isinstance(feats, list):
-            raise CwdSource("CWD stations: DNR service error")
+        feats = d.get("features")
+        if not isinstance(feats, list):   # a 200 answer without the list isn't "no stations" (page 2: a short list)
+            raise CwdSource("CWD stations: the DNR service sent no station list")
         out += feats
         more = d.get("exceededTransferLimit") or (d.get("properties") or {}).get("exceededTransferLimit")
         if not feats or (len(feats) < page and not more):
@@ -4057,6 +4077,18 @@ def _rings_of(c, arcs):
 # from the file, not traced by eye. Its roads are 1.8 m (median) from the Census roads; the line has a 5 m margin outward
 # for that error and the rounding here. All of it is county forest, no private land. 616 ha, 624 ha with the margin. The
 # county printed the same map again in its hunting handout of Nov 17 2026.
+# The five county parks (LA5): pages 5 to 8 of that handout. Those pages are pictures without coordinates. Each was placed by
+# its own scale bar and by its roads on the Census roads, then checked on the 2024 aerial photo. East and West Arbutus: the
+# county's line runs along tax parcel lines and the shore, so the parcel lines are used, 5 m outward (West Arbutus' southwest
+# corner is over the road from the parcel, so the picture's corner is used there). Merlin Lambert, Crawford
+# Hills and Spaulding Pond: the picture's line, 10 m outward (roads within 3 m; clearings and buildings mostly within 10 m).
+JACKSON_PARK = {
+    "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
+    "page": "https://www.co.jackson.wi.us/index.asp?SEC=317397BA-D40B-4950-A5BF-57F3797B2C77",
+    "source": "https://www.co.jackson.wi.us/vertical/sites/%7B4C09F8F2-A8A2-4929-9E2A-A836851B00CC%7D/uploads/"
+              "Hunting_in_the_Jackson_County_Forest.pdf",
+    "map_date": "2026-11-09", "checked": "2026-12-23",
+}
 HAND_CLOSED = {"053": [{
     "name": "Wazee Lake Recreation Area",
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4081,6 +4113,43 @@ HAND_CLOSED = {"053": [{
             (-90.72391, 44.28500), (-90.72541, 44.28373), (-90.72314, 44.28234), (-90.72095, 44.28057), (-90.72076, 44.27928),
             (-90.72164, 44.27787), (-90.72328, 44.27716), (-90.72378, 44.27720), (-90.72362, 44.27631), (-90.72649, 44.27645),
             (-90.73156, 44.27642)],
+}, {
+    "name": "East Arbutus County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.70299, 44.42227), (-90.70058, 44.42227), (-90.70062, 44.41856), (-90.70064, 44.40764), (-90.71086, 44.40761),
+            (-90.71052, 44.40896), (-90.70995, 44.41023), (-90.70952, 44.41125), (-90.71085, 44.41189), (-90.71084, 44.41440),
+            (-90.71049, 44.41470), (-90.70999, 44.41492), (-90.70933, 44.41578), (-90.70911, 44.41649), (-90.70915, 44.41701),
+            (-90.70882, 44.41745), (-90.70809, 44.41791), (-90.70712, 44.41851), (-90.70649, 44.41942), (-90.70581, 44.42007),
+            (-90.70545, 44.42104), (-90.70406, 44.42161), (-90.70349, 44.42192), (-90.70299, 44.42227)],
+}, {
+    "name": "West Arbutus County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.72792, 44.41686), (-90.72652, 44.41693), (-90.72441, 44.41710), (-90.72389, 44.41689), (-90.72389, 44.41682),
+            (-90.72424, 44.41665), (-90.72464, 44.41626), (-90.72488, 44.41609), (-90.72527, 44.41590), (-90.72562, 44.41575),
+            (-90.72599, 44.41567), (-90.72633, 44.41558), (-90.72651, 44.41544), (-90.72666, 44.41527), (-90.72675, 44.41494),
+            (-90.72681, 44.41449), (-90.72731, 44.41456), (-90.72753, 44.41467), (-90.72857, 44.41492), (-90.72826, 44.41539),
+            (-90.72808, 44.41566), (-90.72792, 44.41605), (-90.72790, 44.41638), (-90.72792, 44.41686)],
+}, {
+    "name": "Merlin Lambert County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.50239, 44.30546), (-90.50117, 44.30546), (-90.50072, 44.30499), (-90.50073, 44.30440), (-90.50192, 44.30380),
+            (-90.50322, 44.30335), (-90.50385, 44.30312), (-90.50466, 44.30285), (-90.50693, 44.30249), (-90.50708, 44.30260),
+            (-90.50694, 44.30303), (-90.50630, 44.30364), (-90.50595, 44.30432), (-90.50372, 44.30429), (-90.50337, 44.30426),
+            (-90.50310, 44.30435), (-90.50257, 44.30478), (-90.50241, 44.30493), (-90.50239, 44.30546)],
+}, {
+    "name": "Crawford Hills County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.57155, 44.34494), (-90.57123, 44.34483), (-90.57082, 44.34472), (-90.57011, 44.34425), (-90.57000, 44.34356),
+            (-90.56986, 44.34275), (-90.56986, 44.34188), (-90.57060, 44.34173), (-90.57125, 44.34156), (-90.57180, 44.34142),
+            (-90.57244, 44.34121), (-90.57378, 44.34183), (-90.57466, 44.34229), (-90.57401, 44.34333), (-90.57285, 44.34419),
+            (-90.57215, 44.34467), (-90.57155, 44.34494)],
+}, {
+    "name": "Spaulding Pond County Park", **JACKSON_PARK,
+    "ring": [
+            (-90.42083, 44.34523), (-90.42011, 44.34501), (-90.41985, 44.34482), (-90.42007, 44.34446), (-90.42040, 44.34425),
+            (-90.42166, 44.34336), (-90.42210, 44.34296), (-90.42265, 44.34265), (-90.42324, 44.34224), (-90.42336, 44.34198),
+            (-90.42360, 44.34143), (-90.42445, 44.34178), (-90.42452, 44.34298), (-90.42437, 44.34437), (-90.42337, 44.34444),
+            (-90.42264, 44.34462), (-90.42157, 44.34480), (-90.42083, 44.34523)],
 }]}
 
 
@@ -5256,11 +5325,14 @@ def write_json(path, obj):
 
 
 def where(e):
-    """A printable description of an exception: a Fail's message (written to be safe), else only type and line."""
+    """A printable description of an exception: a Fail's message (written to be safe), else only type and line; then the
+    DNR layer (dnr_base) and the host (get) of a failed download (DNR1)."""
+    asked = [w for w in (getattr(e, "layer", None) and f"layer {e.layer}", getattr(e, "host", None)) if w]
+    asked = f" [{', '.join(asked)}]" if asked else ""
     if isinstance(e, Fail):
-        return str(e)
+        return str(e) + asked
     tb = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
-    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "")
+    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "") + asked
 
 
 FILE_KEYS = ("base", "overlays", "ids", "names", "own")

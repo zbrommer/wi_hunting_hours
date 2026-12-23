@@ -1242,6 +1242,7 @@ const BIG=[R('Ruffed grouse','big','grouse:A','2026-11-20'),R('Ruffed grouse','b
   R('Long deer','big','deer:x','2026-11-24'),R('Metro deer','big','deer:m','2026-11-25'),R('Holiday deer','big','deer:h','2026-11-26')],
   BIRD=[R('Duck','bird','duck:N','2026-11-20'),R('Duck','bird','duck:S','2026-11-21'),R('Canada goose','bird','goose:N','2026-11-22'),R('Canada goose','bird','goose:S','2026-11-23'),R('Canada goose','bird','goose:M','2026-11-24')];
 const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='N'):s==='deer'?l.split(':')[0].includes(c):l===c};
+const MKE='Cottontail rabbit is open all year in Milwaukee County.';
 const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
 const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
 const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
@@ -1251,11 +1252,11 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
       if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
       else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
       else{sure.n++;const m=own.split(':')[1],w=s==='deer'?(r.zone==='deer:h'?'Held in your deer unit':m?'Runs longer in your metro unit: '+m:'Runs longer in your deer unit'):`Your ${s} zone: ${s==='duck'?(own==='N'?'North':'South'):NAME[own]}`;
-        t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
-    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
+        if(s==='rabbit'&&n.includes(MKE)&&!g)t('cottontail only left out in Milwaukee County',la<43.2&&la>42.83&&lo>-88.08,id);else t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
+    t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n.replace(' '+MKE,''))&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
     // The same spot remembered by its nearest town only: what is true there is still on the list.
     if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
-      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
+      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]])&&!(/^rabbit/.test(r.zone)&&note(p2).includes(MKE)))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
 for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
@@ -1278,6 +1279,9 @@ const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water wit
 for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]-lo)*.7)**2;if(d<b){b=d;i=j}});n++;
   seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}
 t('open water spots were tried',n>100,n)}
+// Cottontail: open all year in Milwaukee County. A spot that may be in the next county keeps the zone's row, and the row says it.
+{const at0=(la,lo)=>{const p=mk(swap(BIG),at(T+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,la,lo);return [note(p).includes(MKE),(list(p,'onlist').find(x=>x[0]==='Cottontail rabbit')||[])[1]||'']};
+const g=[at0(42.99,-87.96),at0(42.99,-88.0685),at0(43.02,-88.3)];t('cottontail in Milwaukee County',JSON.stringify(g)===JSON.stringify([[true,''],[true,'Your rabbit zone: South'],[false,'Your rabbit zone: South']]),JSON.stringify(g))}
 return bad};
 console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 _AR, _X, _XM = "Archery and crossbow deer", "to Jan 31", "Runs longer in your metro unit: "
@@ -1291,6 +1295,7 @@ IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx
     ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
     ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
      "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
+    ("2026-09-01T12:00", "A", "S", "42.9900, -87.9600", "big", [], [_AR + " | Runs longer in your metro unit: Milwaukee | Sep 12", "Fall turkey | Sep 12", "Gray and fox squirrel | Sep 12"], "Cottontail rabbit is open all year in Milwaukee County."),
     ("2026-12-08T12:00", "E", "S", "La Crosse", "bird", ["Canada goose | Mississippi River Goose Zone only | to Jan 5"], ["Canada goose | DNR’s Southern Goose Zone only | Dec 19"], "A goose zone line runs near La Crosse, " + _TWIN),
     ("2026-12-01T12:00", "C", "S", "Madison", "big", [f"Gun deer | {_XM}Madison | to Dec 9", "Muzzleloader deer | to Dec 9", f"{_AR} | {_XM}Madison | {_X}, 2027"],
      ["December 4-day antlerless-only deer hunt | Dec 10", "Antlerless-only holiday deer hunt | Held in your deer unit | Dec 24"], ""),
@@ -1326,11 +1331,11 @@ def check_in5():
     page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
     check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
     gz = len(gzip.compress(json.dumps(page_sets, separators=(",", ":")).encode(), 9))
-    check(gz < 10_000, f"IN5: the zone lines are {gz} bytes gzipped (10,000 at most: this page has to open on a weak signal)")
+    check(gz < 13_000, f"IN5: the zone lines are {gz} bytes gzipped (13,000 at most: this page has to open on a weak signal)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN5: Node is missing on the runner")
     L, spots = {k: mz.unpack(v) for k, v in data["sets"].items()}, []
-    for x, y, *z in data["spots"]:
+    for x, y, *z in [[*q, *(mz.zone_at(*q, L[s])[0] for s in ("goose", "goose", "grouse", "rabbit")), d] for q, d in mz.SPOTS.items()] + data["spots"]:
         truth, near, clear = dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {}, True
         for s in truth:
             d = {}
@@ -1342,8 +1347,10 @@ def check_in5():
             clear &= not any(.295 < km < .305 for km in d.values())
         if clear:
             spots.append([x, y, truth, near])
+    check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||test(co))return true;","return !co||test(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
@@ -22947,6 +22954,14 @@ def check_in2():
             pg = "no stop"
         except map_data.CwdError:
             pg = len(calls)
+        def pages(*bodies):   # the pages answered in turn: the station count, or "source"
+            it = iter(bodies)
+            map_data.cwd_get = lambda u, d: b'{"maxRecordCount":1000}' if u.endswith("?f=json") else next(it)
+            try:
+                return len(map_data.cwd_fetch(1e18))
+            except map_data.CwdSource:
+                return "source"
+        nolist = (pages(b"{}"), pages(b'{"features":null}'), pages(full, b"{}"), pages(b'{"features":[]}'), pages(full, b'{"features":[]}'))
         map_data.cwd_get = so[0]
         map_data._cwd_clock = lambda: clk[0]
         tos = []
@@ -22970,6 +22985,8 @@ def check_in2():
             redir = "refused"
     finally:
         map_data.cwd_get, map_data._cwd_clock, map_data._cwd_open, map_data._sleep = so
+    check(nolist == ("source", "source", "source", 0, 1000),
+          f"IN2: a CWD answer without a station list is a failed read on any page, an empty list isn't: {nolist}")
     check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "error" and big == "error"
           and drip[0] == "error" and drip[1] <= 6 and kinds == ["source", "source", "source", "error", "error"]
           and redir == "refused" and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,
@@ -23215,7 +23232,7 @@ def check_la2():
         if k in answer:
             return json.dumps(answer[k]).encode(), {}
         return json.dumps({"features": [{"properties": src.get(k, {}), "geometry": sq(-90.5)}]}).encode(), {}
-    saved, tmp = m.get, Path(tempfile.mkdtemp())
+    saved, m_rev, tmp = m.get, m.LAYER_REV, Path(tempfile.mkdtemp())
     cfg = {"fips": "053", "bbox": (-91.0, 44.0, -90.0, 45.0)}
     meta = tmp / "dnr" / "053" / "meta.json"
 
@@ -23288,8 +23305,74 @@ def check_la2():
         a, f, lg = county()
         check(f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and "using the copy from" in lg,
               f"LA2: a lease answer without its list of shapes keeps the county's copy: {f['vpa']} {lg}")
+        # DNR1: a changed layer (LAYER_REV) is read again, alone; the others come from the copy even with their service down.
+        answer.clear()
+        base = [k for k in dict.fromkeys(x[0] for x in m.LAYERS) if k not in m.FRESH]
+        old = json.loads(meta.read_text())
+        meta.write_text(json.dumps({**{k: v for k, v in old.items() if k != "rev"}, "fetched": ago(18)}), encoding="utf-8")
+        m.LAYER_REV = {"cfl": 1}
+        down.update(set(base) - {"cfl"})
+        src["cfl"] = {"FR_PROP_NAME": "New name"}
+        a, f, lg = county()
+        check(a == ago(18) and f["cfl"] == [{"name": "New name"}] and set(calls) == {"cfl"} | set(m.FRESH) and set(f) == set(base) | {"vpa", "closed"},
+              f"DNR1: only the changed layer is read again: {a} {sorted(set(calls))} {f['cfl']}")
+        for k in ("cfl", "vpa", "closed"):
+            m.LAYER_REV = {k: 1}
+            down.add(k)
+            try:
+                county()
+                check(False, f"DNR1: {k} changed and can't be read: the county must fail, never use the old copy")
+            except OSError as e:
+                check(f"[layer {k}" in m.where(e), f"DNR1: the log names the layer that failed: {m.where(e)}")
+            down.discard(k)
+        m.LAYER_REV = {"fws": 1}
+        down.add("fws")
+        a, f, lg = county()
+        check("Test NWR, closed part" not in names(f) and "none on the map" in lg, f"DNR1: a changed FWS layer isn't taken from the copy: {names(f)} {lg}")
+        meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(m.DNR_MAX_AGE_DAYS + 1))), encoding="utf-8")
+        m.LAYER_REV = {}
+        try:
+            county()
+            check(False, "DNR1: a copy that is too old must not be used")
+        except OSError:
+            pass
+        # A first read that stops halfway leaves no folder: GitHub would save it under the month's key and never replace it.
+        shutil.rmtree(tmp / "dnr")
+        down.clear()
+        down.add(base[-1])
+        try:
+            county()
+            check(False, "DNR1: a county without a copy fails when a layer can't be read")
+        except OSError:
+            check(not (tmp / "dnr").exists(), "DNR1: a half-read copy must leave no map-cache/dnr folder to be saved")
+        down.clear()
+        m.LAYER_REV = {"cfl": 2}
+        county()
+        calls.clear()
+        county()
+        check(json.loads(meta.read_text())["rev"] == {"cfl": 2} and set(calls) == set(m.FRESH), f"DNR1: a new copy records its layer numbers: {calls}")
+        # get() says which host failed, never the path or the query.
+        uo, m.get = m.urllib.request.urlopen, saved
+
+        def refuse(*_, **__):
+            raise m.urllib.error.URLError(TimeoutError("timed out"))
+        m.urllib.request.urlopen = refuse
+        try:
+            m.get("https://maps.example/secret/path?where=x", 1)
+            check(False, "DNR1: get() must raise")
+        except OSError as e:
+            check(m.where(e).endswith("[maps.example]") and "secret" not in m.where(e), f"DNR1: the log names the host only: {m.where(e)}")
+        finally:
+            m.urllib.request.urlopen = uo
+        # Each layer's row as of its number: a changed row needs a new number in LAYER_REV (then update this table).
+        pinned = {"dnr": (0, "5f1464b7"), "closed": (0, "ce0485d6"), "cfl": (0, "d0fb5dde"), "bcpl": (0, "85384b6c"),
+                  "fed": (0, "e2186059"), "fws": (0, "26dd726a"), "vpa": (0, "27f7a5ee"), "dmu": (0, "7368b7e6"), "mfl": (0, "d8944095")}
+        import hashlib
+        got = {k: (m_rev.get(k, 0), hashlib.sha256(json.dumps([x for x in m.LAYERS if x[0] == k]).encode()).hexdigest()[:8])
+               for k in dict.fromkeys(x[0] for x in m.LAYERS)}
+        check(got == pinned, f"DNR1: a LAYERS row changed: raise that layer's LAYER_REV (not DNR_CACHE_VERSION), then pin: {got}")
     finally:
-        m.get = saved
+        m.get, m.LAYER_REV = saved, m_rev
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -28822,6 +28905,17 @@ def check_la4():
     check(all(m._in_rings(x, y, [w]) for y, x in ((44.2885, -90.7220), (44.3050, -90.7145), (44.3010, -90.7405)))
           and not any(m._in_rings(x, y, [w]) for y, x in ((44.2900, -90.7440), (44.26725, -90.74458), (44.30735, -90.73840), (44.2850, -90.7060)))
           and 600 < m.area_m2([[[list(p) for p in w]]]) / 1e4 < 650, "LA4: the Wazee Lake area is the county's (624 ha, both lakes in)")
+    # LA5: the five county parks. Points in the campground or the woods beside it, points across the road, river or line, size.
+    for name, ha, yes, no in (
+            ("East Arbutus", (101, 110), ((44.4150, -90.7080), (44.4210, -90.7020), (44.4085, -90.7090)),
+             ((44.4120, -90.6990), (44.4070, -90.7050), (44.4110, -90.7120))),
+            ("West Arbutus", (4.5, 5.5), ((44.4160, -90.7260), (44.4164, -90.7250), (44.4150, -90.7284)), ((44.4160, -90.7300), (44.4140, -90.7285), (44.4175, -90.7260))),
+            ("Merlin Lambert", (5.8, 7.5), ((44.3038, -90.5042), (44.3050, -90.5015)), ((44.3055, -90.5050), (44.3020, -90.5030))),
+            ("Crawford Hills", (9.3, 11), ((44.3430, -90.5715), (44.3420, -90.5703)), ((44.3405, -90.5715), (44.3430, -90.5685))),
+            ("Spaulding Pond", (6, 7.5), ((44.3430, -90.4235), (44.3445, -90.4210)), ((44.3425, -90.4205), (44.3430, -90.4260)))):
+        a = [h["ring"] for h in m.HAND_CLOSED["053"] if h["name"] == name + " County Park"]
+        check(len(a) == 1 and all(m._in_rings(x, y, a) for y, x in yes) and not any(m._in_rings(x, y, a) for y, x in no)
+              and ha[0] < m.area_m2([[[list(p) for p in a[0]]]]) / 1e4 < ha[1], f"LA5: {name} County Park is the county's closed area")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
@@ -28830,9 +28924,9 @@ def check_la4():
             f = m.with_hand_closed({"closed": old, "dnr": old}, "053", tmp)
             ln = f["closed"].read_text(encoding="utf-8").splitlines()
             none = m.with_hand_closed({}, "053", tmp)["closed"].read_text(encoding="utf-8")
-        check(ln[0] == '{"a":1}' and len(ln) == 2 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
+        check(ln[0] == '{"a":1}' and len(ln) == 7 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
                   ("name", "name"), ("rest", "rest"), ("url", "page"))} and old.read_text(encoding="utf-8") == '{"a":1}\n'
-              and f["dnr"] == old and none.count("\n") == 1 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
+              and f["dnr"] == old and none.count("\n") == 6 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
               and "    layers = with_hand_closed(layers, fips, work)\n" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
               "LA4: the hand-listed area joins the county's closed layer, the cached copy stays as it was, other counties are unchanged")
     finally:

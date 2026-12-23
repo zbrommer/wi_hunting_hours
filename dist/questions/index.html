@@ -86,6 +86,11 @@ summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rota
 details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
 .lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+/* Paper: dark text on white, the header's name too, whatever the screen shows (browsers leave the dark backgrounds out). chart.css has its own layout. */
+@media print{
+:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#bbb;--edge:#666;--sel:#eee;--north:#ddd;--hero:#fff;--on:#000;--soft:#333;--rail:#ddd;--tint:#eee;--org:#000;--go:#eee;--oi:#000}
+.ib{display:none}
+}
 @media(min-width:900px){
 :root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
 .hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
