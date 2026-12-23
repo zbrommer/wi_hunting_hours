@@ -366,7 +366,12 @@ const keepWhy=async(e,mb=true)=>{if(e&&e.message==='nodb'&&DBSLOW)return SLOWDB;
 // While it is shown, a file read from the device's own record (kp.db) isn't deleted: WebKit can't read a deleted record's blob.
 async function dropUnkept(c,show,had,kp){if(savedSet().has(c.fips))return;
   for(const f of filesOf(c)){if(show&&kp&&kp.db&&kp.db.has(f))continue;if(!show&&!had.has(f))PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
-async function saveCounty(c,auto){const dp=auto?null:demNeed(c),sp=auto?null:satNeed(c),only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0)+(sp?sp.size:0);
+// The list of saved counties made from the files on the phone (a map saved before there was a list: start()). When that failed at open (SLOWALL), a Save makes it first, or saves
+// nothing: a new list of only its own county would let the next open delete the others. They stay unopened (SLOWC) until then.
+async function firstList(){const ks=new Set(await tx(DB,'readonly',s=>s.getAllKeys())),sv=new Set(MAN.counties.filter(c=>hasData(c)&&ks.has(c.base)).map(c=>c.fips));setSaved(sv);return sv}
+async function lateList(){try{const sv=await firstList();for(const c of MAN.counties)if(sv.has(c.fips)&&!PACKS.has(c.base))SLOWC.add(c.fips);SLOWALL=false;return true}catch(e){console.warn('Save: the saved counties could not be listed');return false}}
+async function saveCounty(c,auto){if(SLOWALL&&DB&&!await lateList()){say(slowMsg([]));return false}
+  const dp=auto?null:demNeed(c),sp=auto?null:satNeed(c),only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0)+(sp?sp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await within(navigator.storage.estimate(),WAIT.est);
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
