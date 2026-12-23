@@ -5,13 +5,15 @@ function zoomHint(){if(!map)return;
   b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+2})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;document.documentElement.classList.toggle('checking',on);$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
-  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
+  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`;mkSay(CHECK_MSG)}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
-function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
+// kb: from the keyboard, the focus goes to the card's title, a few Tabs from Save spot; Esc there goes back to the map with the check still on (sheets.js).
+function checkCenter(kb){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair');if(!kb)return;const g=spotGen;
+  setTimeout(()=>{const h=$('sph').querySelector('h2');if(g===spotGen&&h){h.tabIndex=-1;h.focus({preventScroll:true})}},0)}
 // In Tools: on closes the panel and puts the keyboard on the map; × on the card, Esc or this row again ends it.
 $('check').addEventListener('click',()=>{const on=!checking;if(on)countEv('map-crosshair','Map check a spot');if(dlg)closeDlg(!on);setChecking(on)});
-$('checkgo').addEventListener('click',checkCenter);
-$('mapwrap').addEventListener('keydown',e=>{if(!checking||e.target.closest&&e.target.closest('.wtag'))return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
+$('checkgo').addEventListener('click',()=>checkCenter(VIRT));
+$('mapwrap').addEventListener('keydown',e=>{if(!checking||e.target.closest&&e.target.closest('.wtag'))return;if(e.key==='Enter'){e.preventDefault();checkCenter(true)}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
@@ -42,7 +44,7 @@ function meShow(){const f=FIX;MET=f.t;MEAWAY=fixAge()>=LV_OLD;show(f.lat,f.lng,'
 // goes to the panel first (the note there says what's happening). gpsNote writes that one note right after the panel's
 // hidden sentence (so the title row keeps belonging to the spot) and replaces an earlier one.
 function gpsNote(m,busy){const o=$('gpsnote');if(o)o.remove();const f=$('panel').firstElementChild;if(!f)return;
-  f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`)}
+  f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`);mkSay(m)}
 function gpsUpdate(){$('panel').focus();const ev=new MouseEvent('click');ev.fresh=true;$('loc').dispatchEvent(ev)}
 $('sph').addEventListener('click',e=>{if(e.target.closest('#gpsup'))gpsUpdate();else if(e.target.closest('#gpsoff')){liveOff(true);const b=$('gpsup');if(b)b.focus()}});
 $('panel').addEventListener('click',e=>{if(e.target.closest('#gpsretry'))gpsUpdate()});

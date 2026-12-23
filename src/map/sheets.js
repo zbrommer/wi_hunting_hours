@@ -159,7 +159,7 @@ document.addEventListener('keydown',e=>{
     if(!f.length)return;const i=f.indexOf(document.activeElement);
     if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&(i<0||i===f.length-1)){e.preventDefault();f[0].focus()}return}
   if(e.key!=='Escape'||e.defaultPrevented)return;
-  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
+  if(dlg){e.preventDefault();closeDlg()}else if(checking&&map&&!$('spot').hidden&&$('spot').contains(document.activeElement)){e.preventDefault();map.getCanvas().focus({preventScroll:true})}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // ---- the map's credits and notices ----
 // Open when the map loads (credMap), then folded into the "i" after the hunter's first move or tap (credBegin) or 8 seconds, not while the keyboard is in them, and at once
@@ -175,3 +175,16 @@ $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains(
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});
 // Land details, opened or closed; on a phone the card is made tall and the row goes to its top, as for the wind's hours.
 $('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
+
+// ---- the card, read aloud once ----
+// The card is written several times while its answer comes in, and again by Save, so it is no live region itself. #landsay says it once for every spot shown: a moment after the land's
+// answer is in (the last write). One that takes long is said as it stands. If the land's words change after that, only they are said again. A card without a land block (a message) is
+// said when its words change.
+let SAYT=0,SAYG=-1,SAYX='',SAYL=0;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
+// The words of a piece of the card, without its buttons.
+function cardWords(e){if(!e)return '';const d=document.createElement('div');d.innerHTML=e.innerHTML.replace(/<(button|svg)[\s\S]*?<\/\1>/g,'').replace(/<\/(?:p|div|h\d|li|b|small|summary)>/g,'$& ');return d.textContent.replace(/\s+/g,' ').trim()}
+// SAYL: the spot whose land is still being read has its timer running; other writes (the countdown) don't put it off.
+function cardSay(){const p=$('panel'),l=$('land'),g=spotGen,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:0;if(!p.firstChild){SAYX='';$('landsay').textContent='';return}
+  SAYT=setTimeout(()=>{SAYL=0;if(g!==spotGen)return;const n=$('landsay'),t=cardWords(l?$('lead'):p),again=!!l&&SAYG===g;if(!t||t===CHECK_MSG||t===SAYX&&(again||!l))return;SAYG=l?g:-1;SAYX=t;
+    n.textContent='';setTimeout(()=>{if(g===spotGen)n.textContent=l&&!again?`${cardWords(p.querySelector('.vh'))} ${t}`:t},60)},w?SAY_LATE:SAY_IN)}
+new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true});

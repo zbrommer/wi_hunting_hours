@@ -3568,8 +3568,8 @@ check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr
       "map page: the credits ('MapLibre', 'Protomaps © OpenStreetMap' linked, the parcels and land sources, Privacy) and the notices are open "
       "when a map loads, fold only after the hunter's first move or tap, 8 s or for a cross-hair, and are one tap away after that (the \"i\", Map credits in a card) (MP1)")
 # Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
-check('role="region" aria-label="Land map' in mp_src and 'id="panel" aria-live="polite"' in mp_src and 'id="check" aria-pressed="false"' in mp_src
-      and "e.key==='Enter'" in mp_src and "checkCenter()" in mp_src, "map page: labelled region, aria-live panel and keyboard Check a spot")
+check('role="region" aria-label="Land map' in mp_src and 'id="panel" tabindex="-1"' in mp_src and '<p class="vh" id="landsay" role="status"></p>' in mp_src and 'id="check" aria-pressed="false"' in mp_src
+      and "e.key==='Enter'" in mp_src and "checkCenter(true)" in mp_src, "map page: labelled region, one spoken line for the card (#landsay) and keyboard Check a spot")
 _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
 check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:56px!important;height:48px!important}" in mp_src
       and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
@@ -24097,14 +24097,14 @@ def check_lm1():
         ok = ok and bool(re.search(r'<button type="button" class="x" data-close aria-label="Close [^"]+">', sec(d)))
     check(ok and 'id="layers"' in lay and 'id="stylepick"' in sec("stysheet") and all(f'id="{i}"' in sec("spotsheet") for i in ("mklist", "bksave", "bkopen"))
           and all(x in men for x in ('id="save"', 'id="savesec"', 'id="saved"', 'id="iosnote"', 'id="asof"', 'id="covm"', "<b>Not an official Wisconsin DNR tool.</b>", 'href="../privacy.html"'))
-          and 'id="panel" aria-live="polite" tabindex="-1"' in spt and 'id="spotx" aria-label="Close spot details"' in spt
+          and 'id="panel" tabindex="-1"' in spt and "aria-live" not in spt and 'id="landsay" role="status"' in body.replace(spt, "") and 'id="spotx" aria-label="Close spot details"' in spt
           and 'id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="Show more"' in spt and 'class="sheet" id="spot" aria-label="Spot details" hidden' in spt
           and '<nav aria-label="Site"><a href="../">Hours</a><a aria-current="page">Land map</a></nav>' in body and body.count('href="../"') == 3
           and 'id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"' in body
           and 'aria-describedby="maphelp"' in body and "With a keyboard, turn on Check a spot" in sec("mapwrap") + body,
           "LM1, MP1: Layers, Mark, My spots, Tools and Map style are modal dialogs opened by labelled buttons (title, ×, aria-controls / -expanded); "
           "layers in one, the spots and their backup in another, Save, saved list, as-of, disclaimers and the privacy link in Tools; the tap card holds the "
-          "aria-live #panel with × and Show more; Hours, Land map and the night switch are in the header")
+          "#panel with × and Show more, and #landsay outside it says it once; Hours, Land map and the night switch are in the header")
     a, b = mp_src.index("// ---- LM1: full-screen layout"), mp_src.index("// ---- the map's credits and notices ----")
     blk = mp_src[a:b]
     men = sec("menusheet")
@@ -25807,6 +25807,26 @@ for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to pub
 console.log(JSON.stringify(r));"""
 
 
+MP2_SAY = r"""
+// The card read aloud once, and the keyboard's way into it: the page's own code on a made-up card, with a clock of its own.
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let NOW=0,Q=[],ID=0;const setTimeout=(f,ms)=>{Q.push({f,at:NOW+ms,id:++ID});return ID},clearTimeout=i=>{Q=Q.filter(q=>q.id!==i)};
+const run=ms=>{const e=NOW+ms;for(;;){const q=Q.filter(x=>x.at<=e).sort((a,b)=>a.at-b.at||a.id-b.id)[0];if(!q)break;Q=Q.filter(x=>x!==q);NOW=q.at;q.f()}NOW=e};
+const strip=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return strip(this._h)},set textContent(v){this._h=v},get firstChild(){return this._h||null}});
+let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};const document={createElement:node};
+const VH=node(),P=node(),SAID=[],H={focus(){FOC.push(this.tabIndex)}},FOC=[],EL={panel:P,land:null,lead:null,sph:{querySelector:()=>H},landsay:{set textContent(v){if(v)SAID.push(v)}}},$=id=>EL[id];P.querySelector=()=>VH;
+let spotGen=0,LANDW=false,map={getCenter:()=>({lat:44,lng:-90})};const CHECK_MSG='Move the map.',show=()=>{spotGen++};
+/*CODE*/
+const land=(h,w)=>{LANDW=!!w;EL.land=node();EL.lead=node();EL.land.innerHTML=EL.lead.innerHTML=h;P.innerHTML='x'+h;MO()},open=()=>{spotGen++;SAID.length=0;VH.innerHTML='Near Hayward: Zone D. Legal now.'},PRI='<p><b>Private land</b></p><p>Ask the owner.</p>';
+open();land('<p>Reading the land data for this spot…</p>');run(300);land('<p>Looking up the owner…</p>');run(300);land(PRI);run(500);t('one check, three writes: said once, with the answer ('+SAID.join('|')+')',SAID.length===1&&SAID[0]==='Near Hayward: Zone D. Legal now. Private land Ask the owner.');
+VH.innerHTML='Near Hayward: Zone D. Legal now. 3 min.';MO();run(500);land(PRI+'<button>Remove <b>it</b></button>');run(500);t('Save, the countdown, a new button: nothing said again ('+SAID.length+')',SAID.length===1);
+land('<p><b>Closed area</b></p>');run(500);t('land words that change are said, by themselves',SAID.length===2&&SAID[1]==='Closed area');
+open();land(PRI);run(500);t('the same words at another spot are said',SAID.length===1&&SAID[0].endsWith('Ask the owner.'));
+open();land('<p>The parcel map is still loading.</p>',true);for(let i=0;i<9;i++){run(900);MO()}t('a slow answer: said as it stands, whatever else is written ('+SAID+')',SAID.length===1&&SAID[0].endsWith('still loading.'));land(PRI);run(500);t('... then the answer',SAID.length===2&&SAID[1]==='Private land Ask the owner.');
+open();land(PRI);spotGen++;run(500);t('a spot already left is not said',SAID.length===0);
+open();EL.land=EL.lead=null;P.innerHTML='<p>That spot is outside Wisconsin.</p>';MO();run(500);MO();run(500);t('a card without land: its words, once',SAID.join()==='That spot is outside Wisconsin.');P.innerHTML='';MO();P.innerHTML='<p>That spot is outside Wisconsin.</p>';MO();run(500);t('... and again after it was closed',SAID.length===2);
+P.innerHTML='<p>'+CHECK_MSG+'</p>';MO();run(500);t('the cross-hair line is not the card’s to say',SAID.length===2);
+checkCenter();run(50);t('checked by tap: the focus stays',FOC.length===0);checkCenter(true);run(50);t('checked by keyboard: the focus is on the title',FOC.join()==='-1');checkCenter(true);spotGen++;run(50);t('... not once another spot is open',FOC.length===1);
+console.log(JSON.stringify(r));"""
 MP1_SMALL = r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)},box=(n,on=true)=>({n,cls:new Set(),classList:{contains:k=>false,add(k){},toggle(){}},setAttribute(){},getClientRects:()=>on?[1]:[],getBoundingClientRect:()=>({n})});
 const EL={hd:box('hd'),toprow:box('toprow'),cbar:box('cbar')},$=id=>EL[id],WIDE={matches:false},BEG=new Set();let dlg=null,F=0;
@@ -25937,6 +25957,18 @@ def check_mp1():
     check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
+    say = mp_src[mp_src.index("let SAYT=0"):mp_src.index("\n", mp_src.index("new MutationObserver(cardSay)"))] + "\n" + mp_src[mp_src.index("function checkCenter(kb)"):mp_src.index("// In Tools: on closes the panel")]
+    ym = [("said at every write", "||t===SAYX&&(again||!l)", "", "Save, the countdown"), ("a changed answer kept quiet", "if(!t||", "if(again||!t||", "land words that change"), ("the countdown puts it off", "if(w&&SAYL===g)return;", "", "a slow answer")]
+    yr = node_many(node, [MP2_SAY.replace("/*CODE*/", x) for x in [say] + [say.replace(a, b) for _, a, b, _ in ym]])
+    check(yr[0][1].strip() == "[]", f"MP2: the card said once, the keyboard's way into it: {yr[0][1][:600]} {yr[0][2][:300]}")
+    for (k, a, _, w), x in zip(ym, yr[1:]):
+        check(say.count(a) == 1 and w in x[1], f"MP2 mutant '{k}' must fail '{w}': {x[1][:300]} {x[2][:200]}")
+    check("else if(checking&&map&&!$('spot').hidden&&$('spot').contains(document.activeElement)){e.preventDefault();map.getCanvas().focus({preventScroll:true})}else if(checking){" in mp_src
+          and "at=m.label.toLowerCase().includes(tn.toLowerCase())?m.label:`${m.label} near ${tn}`" in mp_src and "'Go to '+at" in mp_src and "'Hours for '+at" in mp_src,
+          "MP2: Esc in a card checked by keyboard goes back to the map, the check still on; the buttons in My spots name the place")
+    css2 = css_of(mp_src)
+    check(re.search(r"\.grab\{[^}]*height:44px;margin:0 auto -20px", css2) is not None and re.search(r"\.wtag\{[^}]*min-height:44px", css2) is not None and ".panel .lc a{padding:13px 0}" in css2,
+          "MP2: the card's handle, the wind tag and the links in the land answer are 44 px to tap")
     run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
     srcs = [js(ll)] + [js(ll.replace(a, b)) for _, a, b, _ in lm] + [run(mp_src)] + [run(mp_src.replace(a, b)) if mp_src.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, a, b, _ in MP1_MUTS]
     res = node_many(node, srcs)
@@ -28041,13 +28073,13 @@ let MAN={files:{'b1.pmtiles':{bytes:4,sha256:SHA},'o1.pmtiles':{bytes:4,sha256:S
 const C=MAN.counties[0],C2=MAN.counties[1];let DB='db';const STORE=new Map();let PUTFAIL=null,ONFAIL=null,GETMOD=null,PUTDROP=null,PUTNULL=null,AFTERPUT=null,DELFAIL=null,REALTX=false;
 const ftx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),
   put:v=>{if(PUTNULL&&PUTNULL(v.file))throw null;const e=PUTFAIL&&PUTFAIL(v.file);if(e){if(ONFAIL)ONFAIL();throw e}if(!(PUTDROP&&PUTDROP(v.file)))STORE.set(v.file,v);if(AFTERPUT)AFTERPUT(v.file);return {}},
-  delete:k=>{if(DELFAIL&&DELFAIL(k))throw new Error('del');STORE.delete(k);return {}},
+  delete:k=>{const x=DELFAIL&&DELFAIL(k);if(x)throw x instanceof Error?x:new Error('del');STORE.delete(k);return {}},
   count:()=>({result:COUNT()}),getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 // A browser-like IndexedDB for the real tx: a put's error goes to the request first (t.onerror with the request as target,
 // t.error still null), then the transaction aborts.
 const later=f=>setTimeout(f,0);
 const NEVER=new Promise(()=>{});let START=async()=>{},PLAIN=false;const start=()=>START();
-let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async f=>{DROPS.push(f)},satDrop=demDrop;
+let HANG=null,GONE=0;const DROPS=[],secDropCounty=async()=>{},demDrop=async(f,no)=>{DROPS.push(no?'':f);return !!no},satDrop=demDrop;let DEMLOST=new Set(),SATLOST=new Set(),DEMWHY='',SATWHY='';
 const FDB={transaction(st,mode){const t={};t.objectStore=()=>({get:k=>{const q={result:GETMOD&&GETMOD(k)||STORE.get(k)};later(()=>t.oncomplete());return q},
   put:v=>{const q={},e=PUTFAIL&&PUTFAIL(v.file);if(HANG&&HANG(v.file)){t.abort=()=>{GONE++;later(()=>t.onabort())};return q}later(()=>{if(e){if(ONFAIL)ONFAIL();q.error=e;t.onerror({target:q});t.onabort()}else{STORE.set(v.file,v);t.oncomplete()}});return q},
   delete:k=>{STORE.delete(k);later(()=>t.oncomplete());return {}},getAllKeys:()=>{const q={result:[...STORE.keys()]};later(()=>t.oncomplete());return q}});return t}};
@@ -28269,6 +28301,15 @@ reset();await saveCounty(C,false);rec('layers/dem-0123456789ab/pack-053-01234567
 reset();await saveCounty(C,false);rec('layers/dem-0123456789ab/pack-081-0123456789ab.pmtiles','x');await quick(removeCounty(C));t('Remove, another county’s Topo file: removed',last()===REMD);
 reset();await saveCounty(C,false);DB=null;await quick(removeCounty(C));t('Remove with the storage not open: not called removed ('+last()+')',/hasn’t deleted all its files yet/.test(last())&&both()&&LS.get('wiMapSaved')==='[]');
 reset();await saveCounty(C,false);LSFAIL=()=>new Error('ls');await quick(removeCounty(C));t('Remove, the list can’t be written: nothing deleted, said ('+last()+')',last()==='Couldn’t remove the Jackson County map from this device. Try again.'&&both()&&PACKS.size===2&&LS.get('wiMapSaved')==='["053"]');
+// ... says at once that it is at it, with its button off and no Save offered meanwhile, and gives up at the first delete the phone never finishes.
+reset();await saveCounty(C,false);{let n=0;DROPS.length=0;DELFAIL=()=>{n++;return new Error('idb stuck')};const p=removeCounty(C);drawSaveReal();const s=last(),h=EL.saved.innerHTML,b=EL.save.hidden,off=PACKS.size;await quick(p);drawSaveReal();
+ t('Remove: "Removing" at once, the button off, no Save meanwhile ('+s+')',s==='Removing the Jackson County map…'&&/<button[^>]* disabled>Removing…<\/button>/.test(h)&&h.includes('Jackson County<')&&b);
+ t('Remove: one delete that hangs is the last one tried ('+n+','+DROPS+')',n===1&&DROPS.join()===','&&/hasn’t deleted all its files yet/.test(last())&&PACKS.size===0&&!EL.saved.innerHTML.includes('Jackson')&&!EL.save.hidden)}
+// What couldn't be read has no size and no "missing" extras.
+{const row=()=>{drawSaveReal();return EL.saved.innerHTML.includes('<span>Jackson County</span>')&&EL.save.hidden},on=f=>{reset();LS.set('wiMapSaved','["053"]');DP={size:5e6};f();const a=row();DEMLOST.clear();SATLOST.clear();DEMWHY=SATWHY='';return a};
+ t('Tools: storage not open: no size, no Save of what is there',on(()=>{DB=null;DBSLOW=true}));t('Tools: a county too slow to open: the same',on(()=>SLOWC.add('053')));t('Tools: the saved ones not known: the same',on(()=>{SLOWALL=true}));
+ for(const [n,f] of [['Topo file',()=>DEMLOST.add('053')],['photo file',()=>SATLOST.add('053')],['list of layers',()=>{DEMWHY='slow'}]])t('Tools: '+n+' too slow to read: no size',on(()=>{f();DP=null}));
+ t('Tools: all read: the size and the extras are there',!on(()=>{})&&EL.saved.innerHTML.includes('Jackson County · 0.0 MB')&&!EL.save.hidden)}
 // SV2: an error after the county is saved is logged as such and the saved list is still redrawn.
 reset();RTFAIL=true;ok=await saveCounty(C,false);
 t('retile throws after saved: saved line kept, labelled log, list redrawn',ok===true&&last()==='Jackson County map saved on this device (0.0 MB).'&&DS===1
@@ -28297,7 +28338,10 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "saved county's own line": ("say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:", "say(false?``:"),
         "saved county not marked": ("if(was)NEEDUP.add(c.fips);", ""),
         "mark not cleared": ("NEEDUP.delete(c.fips);for(const f of filesOf(c))", "for(const f of filesOf(c))"),
-        "no Update button": ("b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;", "b.hidden=!c||sv.has(c.fips)&&!dm&&!sm;"),
+        "no Update button": ("b.hidden=!c||REMV.has(c.fips)||sv.has(c.fips)&&!dm&&!sm&&!up;", "b.hidden=!c||REMV.has(c.fips)||sv.has(c.fips)&&!dm&&!sm;"),
+        "Save offered during a Remove": ("b.hidden=!c||REMV.has(c.fips)||", "b.hidden=!c||"),
+        "Remove waits for every hung delete": (".catch(e=>{hung=slowDb(e)});\n  hung=await demDrop", ".catch(e=>{});\n  hung=await demDrop"),
+        "size said of what couldn't be read": ("||any&&(DEMLOST.has(c.fips)", "||false&&(DEMLOST.has(c.fips)"),
         "no list mark": ("${NEEDUP.has(x.fips)?' · not up to date':''}", ""),
         "a download without IndexedDB": ("if(keep&&keep.stop&&!DB)throw keep.err=new Error('nodb');", ""),
         "no range reads not shown": ("show=auto||!RANGE,kp", "show=auto,kp"),
@@ -28309,7 +28353,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "being-updated wording lost": ("say(/ (size|checksum|404|410)$/.test(e&&e.message||'')?", "say(false?"),
         "best-effort write throws": ("if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}", "if(db)await tx(db,'readwrite',s=>s.put(rec));return blob}"),
         "refresh without keep": ("const kp={stale:true,open:true,until};try{await openPacks(c,upd,OPEN.file,kp)}", "const kp={};try{await openPacks(c)}"),
-        "Remove without the storage": ("let left=!DB;", "let left=false;"),
+        "Remove without the storage": ("let left=!DB,hung=false;", "let left=false,hung=false;"),
         "a late storage stays open": ("p.then(x=>{if(late)x.close()},()=>{});", ""),
         "no older copy offline": ("if(keep&&keep.stale&&have&&have.blob&&", "if(false&&keep&&keep.stale&&have&&have.blob&&"),
         "same-version broken record used": ("keep.stale&&have&&have.blob&&have.version!==info.sha256", "keep.stale&&have&&have.blob"),
@@ -30553,10 +30597,10 @@ def _off1_js(src):
     say = "\n".join(re.search(p_, src).group(0) for p_ in (r"const say=[^\n]*", r"const tileUrl=[^\n]*", r"function retile\(\)[^\n]*",
                                                            r"async function removeCounty\(c\)\{[\s\S]*?retile\(\);drawSave\(\)\}",
                                                            r"async function getFile\([\s\S]*?\n\}\n", r"async function openPacks\(c,onp,stall,keep\)\{[\s\S]*?throw keep\.err\}\}",
-                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c,slow\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"function plainLand\(lat,lng\)\{[^\n]*\n[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*"))
+                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const slowMsg=[^\n]*\n[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c,slow\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"function plainLand\(lat,lng\)\{[^\n]*\n[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*"))
     return _pl4_pre(src) + r"""
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
-const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{},satDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
+const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{},satDrop=async()=>{},REMV=new Set();let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
 // IndexedDB for getFile / openPacks (STORE) and the downloads they ask for (FETCHED; every download fails with a 500).
 const STORE=new Map(),FETCHED=[],tx=async(db,mode,fn)=>{const q=fn({get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},getAllKeys:()=>({result:[...STORE.keys()]})});return q&&q.result};
 globalThis.fetch=async u=>{FETCHED.push(String(u));return {ok:false,status:500}};const DATA='https://x.test/map/data/',filesOf=c=>[c.base,c.overlays];
@@ -30914,6 +30958,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     MST.textContent='';offNote();T('... and the status line ('+MST.textContent+')',MST.textContent===w+', so its land isn’t shown. Reload the page to try again.');
     MST.textContent=OFFLEAD='Showing your saved Pepin County map.';offNote();T('... in place of the saved line too',MST.textContent.startsWith(w)&&!MISS.test(MST.textContent));
     RANGE=true;T('... streamed, it is a county like any other',landState(VERNON,LAT0,LNG0)!=='slow')}
+  // Opened with no signal: the line start() put after the saved one says it already, so it is not said again in front.
+  for(const how of ['one','all']){reset();RANGE=false;MAN.fresh=false;savePepin();if(how==='one')SLOWC.add('123');else SLOWALL=true;await read();const L=savedMsg(['Pepin'],false),X=slowMsg(how==='one'?['Vernon']:[]);OFFLEAD=L;MST.textContent=L+' '+X;OFFCN=null;offNote();T('a slow county with no signal, said once ('+how+'): '+MST.textContent,MST.textContent===L+' '+X);MAN.fresh=true}
   reset();RANGE=false;savePepin();SLOWC.add('091');T('another county slow: this one is still just not saved',landState(VERNON,LAT0,LNG0)==='unsaved'&&plainLand(LAT0,LNG0)===PLAINLAND);
   console.log(JSON.stringify({n:N,fail:r}))})().catch(x=>console.log(JSON.stringify({n:N,fail:['threw '+x.stack]})));"""
 
@@ -31222,7 +31268,7 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);GEN++;{const F0=[...FAIL];FAIL.clear();await L.lostTile({url:`wi://base/1/1/1?g=${GEN}`}).catch(()=>{});F0.forEach(f=>FAIL.add(f))}WL.mmoveend({});T('MP2 tiles of an older map (a Save, Try again) are forgotten',B().hidden);
-   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(400);const n3=REQ.bD;await sleep(60);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
+   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');let n3=-1;for(let i=0;i<40&&REQ.bD!==n3;i++){n3=REQ.bD;await sleep(250)}T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
    rs();{const ac=new AbortController();ac.abort();FAIL.add('bD');FAIL.add('bW');await L.lostTile({url:`wi://base/0/0/0?g=${GEN}`},ac).catch(()=>{});await sleep(25);T('MP2 a tile the map gave up on isn’t missing',B().hidden)}
    // A long wait left over from tiles that came back, or from the map before Try again, never holds up the first new try.
    for(const how of ['healed','a new map']){rs();L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(40);FAIL.clear();if(how==='healed')await one('ov');else rs();FR.length=0;L.MS.splice(0,9,5,5e3,5e3);FAIL.add('oD');await one('ov');await sleep(60);T('MP2 an old wait doesn’t hold up a new gap: '+how,FR.length>0)}
