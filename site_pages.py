@@ -306,19 +306,23 @@ def deer(ctx: dict) -> Page:
     """/deer/: the rule, today's and tomorrow's times (src/site/deer.js, from the saved spot), and opening day of the gun season in the
     newest DNR chart's year in every zone. The date and whether it is only expected come from data/season-dates.json."""
     c, D, y = ctx["copy"]["deer"], ctx["data"], str(max(ctx["charts"]))
-    gun = [s for s in geo("season-dates.json") if s["season"] == "Gun deer" and s["area"] == "statewide" and s["open"][:4] == y]
+    deer_rows = [s for s in geo("season-dates.json") if s["kind"] == "big" and re.search(r"\bdeer\b", s["season"])]
+    gun = [s for s in deer_rows if s["season"] == "Gun deer" and s["area"] == "statewide" and s["open"][:4] == y]
     if len(gun) != 1:
         sys.exit(f"/deer/: data/season-dates.json needs one statewide Gun deer row for {y}, it has {len(gun)}")
     day, est = dt.date.fromisoformat(gun[0]["open"]), gun[0]["status"] != "published"
+    metro = next((s for s in deer_rows if s["season"] == "Gun deer (metro)" and s["open"][:4] == y and s["close"] > gun[0]["close"]), None)
+    md = metro and dt.date.fromisoformat(metro["close"])
+    later = f'<span id="metro"> {metro["label"].removesuffix(" only")} run to {MONTHS[md.month - 1]} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span>' if metro else ""
     times = lambda a, n: [clock(m + n) for m in D[y]["big"][a][day.month - 1][day.day - 1]]
     body = "".join(f'<tr><th scope="row">{z}</th>' + "".join(f"<td>{t}</td>" for a, _ in AREAS for t in times(a, n)) + "</tr>" for z, n, _ in zones())
     when = f"{day:%A}, {MONTHS[day.month - 1]} {day.day}, {y}"
     main = "\n".join([
         '<div><h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p></div>',
         '<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table>'
-        f'<p id="est" hidden></p>{row("../", "Set your spot on the hours page")}</section>',
+        f'<p id="est" hidden></p><p><span id="open"></span> Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p>{row("../", "Set your spot on the hours page")}</section>',
         f'<section><h2>Gun deer opening day, {y}</h2><p><b>{when}{" (expected)" if est else ""}.</b> '
-        + ("The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date.") + '</p><p id="past" hidden>This season is over.</p>'
+        + ("The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date.") + '</p><p id="past" hidden>The statewide season is over.' + later + '</p>'
         f'<table class="t open"><caption>Shooting hours that day, by area and zone</caption><thead><tr><td class="g"></td><th class="g" scope="colgroup" colspan="2">Northern area</th><th class="g" scope="colgroup" colspan="2">Southern area</th></tr>'
         f'<tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody>{body}</tbody></table>'
         '<p><a href="../zones/">Which zone am I in?</a></p></section>',
@@ -326,9 +330,10 @@ def deer(ctx: dict) -> Page:
         f'<section><h2>More</h2>{row("../chart/", ctx["copy"]["chart"]["link"])}{row("../map/", "Find public land on the hunting land map")}</section>',
         f'<p class="nt">Source: the Wisconsin DNR’s {y} <a href="https://dnr.wisconsin.gov/node/119961" target="_blank" rel="noopener">charts for deer, bear, small game and fall turkey</a>. This isn’t a DNR page.</p>'])
     js = src("deer.js")
-    for k, v in (("__DATA__", {yr: {a: packed(D[yr]["big"][a]) for a, _ in AREAS} for yr in D}), ("__EST__", [str(x) for x in ctx["estimated"]]), ("__ADD__", {z: n for z, n, _ in zones()})):
+    for k, v in (("__DATA__", {yr: {a: packed(D[yr]["big"][a]) for a, _ in AREAS} for yr in D}), ("__EST__", [str(x) for x in ctx["estimated"]]), ("__ADD__", {z: n for z, n, _ in zones()}),
+                 ("__SEASONS__", [[s["season"], s["label"], s["open"], s["close"], int(s["status"] == "published")] for s in deer_rows])):
         js = js.replace(k, json.dumps(v, separators=(",", ":")))
-    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).strip())
+    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
 
 
 MOVED = """<!DOCTYPE html>

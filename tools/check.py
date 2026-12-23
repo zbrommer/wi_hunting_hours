@@ -1425,8 +1425,52 @@ const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused})}
-  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
+def zone_map_problems(t, grid):
+    """What the zone map on /zones/ (t: the page) says wrong about the two areas: its area line and outline against data/, its shaded side
+    against grid (points as [lon west, lat, 1 = Northern, km to the area line] by the hours page's own functions), the names, the caption."""
+    bad, geo = [], lambda f: json.loads((ROOT / "data" / f).read_text(encoding="utf-8"))
+
+    def drawn(name):
+        """A path of the map as lines of (lon, lat)."""
+        out = []
+        for x, y, steps in re.findall(r"M(-?\d+) (-?\d+)l([-\d ]+)", re.search(rf'<path class="{name}" d="([^"]*)"', t).group(1)):
+            n, p = [int(v) for v in re.findall(r"-?\d+", steps)], [(int(x), int(y))]
+            for dx, dy in zip(n[::2], n[1::2]):
+                p.append((p[-1][0] + dx, p[-1][1] + dy))
+            out.append([(a / 113.6 - 92.95, 47.15 - b / 160) for a, b in p])
+        return out
+
+    def off(a, b):
+        """The farthest any point of a is from the nearest point of b, in degrees."""
+        return max(min(max(abs(x - u), abs(y - v)) for u, v in b) for x, y in a)
+
+    def inside(x, y, ring):
+        c = False
+        for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+            if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+                c = not c
+        return c
+    line, outline = geo("area-line.json")["line"], [p for r in geo("wi-outline.json")["rings"] for p in r]
+    al, land, north = drawn("al"), [p for r in drawn("ol") for p in r], drawn("north")
+    if len(al) != 1 or max(off(al[0], line), off(line, al[0])) > .01:
+        bad.append("the area line isn't data/area-line.json's")
+    if max(off(land, outline), off(outline, land)) > .01 or [p for r in drawn("land") for p in r] != land:
+        bad.append("the outline isn't data/wi-outline.json's")
+    wrong = sum(inside(-lon, lat, north[0]) != bool(n) for lon, lat, n, km in grid if km > .5)
+    if len(north) != 1 or wrong:
+        bad.append(f"the shaded side is wrong at {wrong} of {len(grid)} points")
+    names = {n: (int(x) / 113.6 - 92.95, 47.15 - int(y) / 160) for x, y, n in re.findall(r'<text class="in a" x="(\d+)" y="(\d+)">(\w+) area</text>', t)}
+    if set(names) != {"Northern", "Southern"} or not inside(*names["Northern"], north[0]) or inside(*names["Southern"], north[0]):
+        bad.append("an area name is on the wrong side")
+    cap = re.search(r'id="mapd">(.*?)</figcaption>', t, re.S).group(1)
+    if not all(s in cap for s in ("The shaded part is the Northern area: Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them. The rest is the Southern area.",
+                                  "into Zone F in the west to Zone A in the east", "The number under each letter is the minutes to add.")):
+        bad.append("the caption")
+    return bad
 
 
 def check_zones_deer():
@@ -1481,11 +1525,21 @@ def check_zones_deer():
         return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
     # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
     grab = lambda rx: re.search(rx, html, re.M).group(0)
-    own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
+    own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const inNorth=(?:.|\n)*?return c\};?$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
     check("zd<0.06)&&lon>87.5&&lon<92.5" in html and ":km<5;" in html, "/zones/: the hours page's limits for its two line warnings changed; change towns() in site_pages.py too")
-    r = subprocess.run([node, "-"], input=own + ";console.log(JSON.stringify(PLACES.map(([n,c,a,o,t,...l])=>[n,c,NORTH.has(c)?'N':'S',zoneFor(o),Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5?1:0,...l])))",
+    r = subprocess.run([node, "-"], input=own + ";const G=[];for(let o=86.8;o<92.95;o+=.04)for(let a=42.4;a<47.1;a+=.04)G.push([o,a,inNorth(a,o)?1:0,lineKm(a,o)]);console.log(JSON.stringify([G,PLACES.map(([n,c,a,o,t,...l])=>[n,c,NORTH.has(c)?'N':'S',zoneFor(o),Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5?1:0,...l])]))",
                        capture_output=True, text=True, encoding="utf-8", timeout=60)
-    check(r.returncode == 0 and json.loads(r.stdout) == towns, f"/zones/towns.json: a town's area, zone or warning differs from the hours page's {r.stderr[-200:]}")
+    if r.returncode:
+        return check(False, f"/zones/: the hours page's own functions failed in Node: {r.stderr[-300:]}")
+    grid, theirs = json.loads(r.stdout)
+    check(theirs == towns, "/zones/towns.json: a town's area, zone or warning differs from the hours page's")
+    got = zone_map_problems(zt, grid)
+    check(not got and 2000 < sum(g[2] for g in grid) < len(grid) - 2000, f"/zones/: the map: {got}")
+    down = lambda c, n: re.sub(rf'(<path class="{c}" d="M-?\d+ )(\d+)', lambda m: m[1] + str(int(m[2]) + n), zt, count=1)
+    swap = lambda a, b: zt.replace(a, "\0").replace(b, a).replace("\0", b)
+    for word, broken in (("shaded side", down("north", 80)), ("shaded side", down("north", 5)), ("area line", down("al", 5)), ("outline", down("ol", 5)), ("area name", swap(">Northern area</text>", ">Southern area</text>")),
+                         ("caption", swap("Zone F in the west", "Zone A in the west").replace("to Zone A in the east", "to Zone F in the east"))):
+        check(broken != zt and any(word in g for g in zone_map_problems(broken, grid)), f"/zones/: a broken map wasn't reported: {word}")
     i = {k: next(n for n, t in enumerate(towns) if f(t)) for k, f in (("plain", lambda t: t[0] == "Eau Claire"), ("zone", lambda t: t[4] and not t[5]), ("area", lambda t: t[5] and not t[4]), ("a", lambda t: t[3] == "A"), ("alias", lambda t: len(t) > 6))}
     steps = [{"focus": 1}, {"type": "e"}, {"type": "eau cl"}, {"pick": i["plain"]}, {"pick": i["zone"]}, {"pick": i["area"]}, {"pick": i["a"]}, {"type": towns[i["alias"]][6].split("|")[0]}, {"type": "zzzz"}, {"enter": 1}, {"type": "eau cl"}, {"enter": 1}]
     if not (got := play(zt, [{"towns": towns, "steps": steps}, {"towns": towns, "up": False, "steps": [{"type": "wausau"}, {"up": 1, "type": "wausau"}]}])):
@@ -1515,6 +1569,23 @@ def check_zones_deer():
     ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
     check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
+    # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
+    deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
+    marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
+    metro = next(s for s in deer if s["season"] == "Gun deer (metro)" and s["open"][:4] == new)
+    bare = lambda x: re.sub(r" \([^)]*\)", "", x)
+    for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
+        on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
+        head, _, tail = x["open"].partition("Expected to be open today, dates not yet published: ")
+        nxt = min((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"], default=None)
+        named = lambda text, rows: text.count("(to ") + text.count(", to ") == len(rows) and all(f"{bare(s['season'])} ({bare(s['label']) + ', ' * bool(s['label'])}" in text and f"to {date.fromisoformat(s['close']):%b} {int(s['close'][8:])}" in text for s in rows)
+        ok = named(head, on) and named(tail, exp) and ("Open today: " in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
+        if not on and not exp and nxt:
+            ok = ok and f"{date.fromisoformat(nxt['open']):%b} {int(nxt['open'][8:])}" in x["open"] and ("(expected)" in x["open"]) == (nxt["status"] != "published")
+        al = [s for s in on + exp if "ntlerless-only" in s["season"]]
+        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
+    md = date.fromisoformat(metro["close"])
+    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and "</span> Not every season is listed. <a" in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
     check("Over for today" in late.get("rows", "") and "Over for today" not in ex.get("rows", "x") and label(day) in after.get("rows", "") and gone.get("today") is True, "/deer/: after closing, just before midnight in Wisconsin, and past the last year")
     print(f"/zones/: {len(towns)} towns answer as the hours page does; /deer/: {len(sets)} days, areas and zones match the charts")
 
