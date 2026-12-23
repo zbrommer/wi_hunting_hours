@@ -263,6 +263,7 @@ __QUESTIONS____SITE_NOTICE__
 <dialog class="sh" id="settings" aria-labelledby="spott"><div class="st"><h2 id="spott" tabindex="-1" autofocus>Your spot</h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <label class="fd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg><input id="q" type="search" autocomplete="off" placeholder="Town or coordinates" aria-label="Town or coordinates" aria-describedby="found"></label>
   <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
+  <div id="qsay" role="status"></div>
   <div class="found" id="found" tabindex="-1"></div>
   <button type="button" class="r" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Use my location</span></button>
   <p class="note" id="winnote" role="status"></p>
@@ -1134,7 +1135,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
-  $('sugg').innerHTML='';renderZones();render();
+  $('sugg').innerHTML='';qSay('');renderZones();render();
   // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
   // that has to be read, so the window stays open, with today's times in it.
   if(!edge&&!areaEdge)showAnswer();
@@ -1146,18 +1147,22 @@ function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const
   h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+// What the search says when it lists no town. It is announced, so it is written only when it changes.
+function qSay(s){if($('qsay').textContent!==s)$('qsay').innerHTML=s&&`<p class="found">${s}</p>`}
 function suggest(){
-  const raw=$('q').value.trim(),f=$('found');
+  const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
+    if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
+    qSay('');
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
   // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
-  const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML=/[^a-z.'’\s-]/i.test(raw)?'<div class="found">Type a town name, or a latitude and longitude.</div>':'';return}
+  const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML='';qSay(/[^a-z.'’\s-]/i.test(raw)?'Type a town name, or a latitude and longitude.':'');return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
-  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
+  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('');
+  qSay(hits.length?'':'No match — try a nearby town, or adjust the area and zone below.');
 }
 // Room for the list above the phone's keyboard: the window grows to full height while a town is typed, until it closes.
 $('q').addEventListener('focus',()=>$('settings').classList.add('tall'));
