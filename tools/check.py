@@ -726,7 +726,7 @@ check(_org == {".go,.btn", ".br i", ".br #goose", ".legend i", "tr.sel button::b
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("tb.firstElementChild.hidden=first;" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
-      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot above to see your hours.`}`" in html
+      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`" in html
       and [x for x in re.findall(r'<p class="(exlbl|exs)" hidden></p>', html)] == ["exlbl", "exs", "exs"],
       "a first visit shows no countdown for the example spot, and every section with example times says 'Example', the first one with its hunt")
 # w1: a town / location / coordinates pick closes the window and scrolls to the times (HP3: every pick, the window covers them,
@@ -1027,6 +1027,70 @@ def check_hp3_questions():
 
 
 timed(check_hp3_questions)
+
+# HP3: the whole built page in Node on tools/page_dom.js. In: the newest chart's year, the page and its broken
+# copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
+HP3_JS = r"""const {page,Ev}=require(process.argv[1]),[Y,pages,plain]=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,8));
+const play=async H=>{const bad=[],t=(n,ok)=>{if(!ok)bad.push(n)};
+const mk=(now,o={})=>{const p=page(H,{now:Date.parse(now),...o});p.code.forEach(c=>p.run(c));return p};
+const seen=(p,id)=>{const e=p.$(id);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent};
+const type=(p,v)=>{p.$('q').value=v;p.$('q').dispatchEvent(new Ev('input'))},day=(p,d)=>{p.$('date').value=d;p.$('date').dispatchEvent(new Ev('change'))};
+const example=p=>p.$('share').hidden&&p.$('landrow').getAttribute('href')==='map/'&&!p.store.has('wiZone')&&!p.store.has('wiRegion')&&!p.store.has('wiPlace')&&p.$('spotbox').classList.contains('first');
+// The first visit's example is nobody's spot: not shared, saved or sent on by any button that doesn't pick one.
+const N='2026-12-22T18:27:00Z',X='#settings [data-x]';
+{const p=mk(N,{geo:{getCurrentPosition(f,e){setTimeout(()=>e({code:1}),0)}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
+p.$('asktown').click();t('share on a first visit',example(p));
+p.$('here').click();await wait();t('share after a refused location',example(p));
+if(!p.$('settings').open)p.$('asktown').click();
+p.$('pickbtn').click();p.$('mapsvg').dispatchEvent(new Ev('keydown',{key:'ArrowUp'}));t('share while the map is tried',example(p)&&!p.$('mapuse').hidden);
+p.root.querySelector(X).click();t('share after a map look',example(p));
+p.$('asktown').click();p.$('kinds').querySelector('[data-k="bird"]').click();type(p,'zzzz');p.root.querySelector(X).click();p.$('asktown').click();t('share after a hunt pick and a town not found',example(p));
+type(p,'wausau');p.$('sugg').querySelector('button').click();p.$('spotbtn').click();p.$('share').click();await wait();
+t('share of a picked town',!p.$('share').hidden&&sent.length===1&&/zone=C/.test(sent[0])&&/place=Wausau/.test(sent[0]))}
+// Lines that say a time isn't the plain one: each shown on its day, and not on a plain day.
+const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},B={...E,wiKind:'bird'},K={...B,wiMode:'turkey'};
+{const p=mk(N,{ls:E});day(p,`${Y+1}-10-05`);t('est',seen(p,'est')===`Estimated. The DNR hasn’t published its ${Y+1} chart yet.`);
+day(p,'2026-10-05');t('no note on a plain day',!['est','est14','teal','ended','tkline'].some(i=>seen(p,i)))}
+t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 1. The DNR hasn’t published its ${Y+1} chart yet.`);
+{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',/^Early teal \(Sept 1–9\): shooting starts at sunrise, \d+:\d\d AM, 30 min after geese/.test(seen(p,'teal')))}
+{const p=mk('2026-12-22T23:27:00Z',{ls:E});t('ended',p.$('date').value==='2026-12-23'&&/^Today ended at \d+:\d\d PM$/.test(seen(p,'ended')))}
+{const p=mk('2027-04-21T18:00:00Z',{ls:K});t('tkline',/^Deer hours would run to \d+:\d\d PM; spring turkey ends 20 min earlier\.$/.test(seen(p,'tkline')))}
+return bad};
+// Rows with a second box beside the name that .r>span would stretch.
+const wide=H=>page(H,{now:0}).root.querySelectorAll('.r').filter(e=>e.children.filter(c=>c.tagName==='SPAN'&&!c.classList.contains('tog')).length>1).map(e=>e.textContent.trim());
+(async()=>{const out=[];for(const p of pages)out.push(await play(p));out.push(plain.flatMap(wide));console.log(JSON.stringify(out));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
+def check_hp3_page():
+    """HP3 (review and QA of PR 223): "Share this spot" never sends the first visit's example, and the five lines that say a time isn't
+    the plain one (estimated, estimated from Jan 1, early teal, today ended, deer hours after a spring turkey close) are shown on their
+    days; each is hidden once in a broken copy, which must be reported. Also: no switch or icon in a row is stretched."""
+    new = int(max(y for y in years if y not in EST))
+    css = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
+    # What hides a line in the style: a rule with its id or class that turns it off.
+    off = [s for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"display:none|visibility:hidden|opacity:0(?!\.)|font-size:0", b)]
+    ids = ("est", "est14", "teal", "ended", "tkline")
+    tags = [re.search(rf'<\w+\b[^>]*\bid="{i}"[^>]*>', html).group(0) for i in ids]
+    cls = {c for g in tags for c in (re.findall(r'class="([^"]*)"', g) + [""])[0].split()}
+    hides = [s.strip() for s in off for x in [f"#{i}" for i in ids] + [f".{c}" for c in cls] if re.search(re.escape(x) + r"(?![\w-])", s)]
+    check(not hides, f"HP3: the style hides a line that must be seen: {hides}")
+    # Rows: a second box beside the name (a switch) keeps its own width on every page.
+    check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
+    muts = {"share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
+    r = subprocess.run([node, "-e", HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
+    if r.returncode:
+        return check(False, f"HP3: the page failed in Node: {r.stderr.strip()[-400:]}")
+    got, *broken, wide = json.loads(r.stdout)
+    check(not wide, f"HP3: a row with a second box that .r>span would stretch: {wide}")
+    check(not got, f"HP3: the hours page in Node: {got}")
+    check(all(k in b for k, b in zip(muts, broken)), f"HP3: a broken copy wasn't reported: {dict(zip(muts, broken))}")
+
+
+timed(check_hp3_page)
 
 
 HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"

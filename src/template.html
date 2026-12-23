@@ -111,7 +111,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 .ol li::before{content:counter(a);flex:none;width:24px;font:700 22px/1.1 var(--cond);color:var(--mute)}.ol li>span{flex:1}.sh .nt+.btn{margin-top:16px}
 .ico{display:inline-block;vertical-align:-3px;margin:0 2px}
 /* Your spot */
-#here{margin-top:8px;border-top:0}#landrow{margin-top:16px}
+#here{margin-top:8px;border-top:0}#pickbtn[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}#landrow{margin-top:16px}
 .fd{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;color:var(--mute);cursor:text}.fd svg{flex:none}
 .fd input{flex:1;width:100%;min-height:45px;padding:0;border:0;background:none;outline:0;color:var(--ink);line-height:1.5;text-overflow:ellipsis;-webkit-appearance:none;appearance:none}.fd input::placeholder{color:var(--mute);opacity:1}
 .fd:focus-within{outline:2px solid var(--ink)}
@@ -152,7 +152,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 .tog{flex:none;position:relative;width:44px;height:26px;border-radius:99px;background:var(--edge)}
 .tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--card)}
 .r[aria-pressed=true] .tog,.r[aria-checked=true] .tog{background:var(--ink)}.r[aria-pressed=true] .tog::after,.r[aria-checked=true] .tog::after{left:21px}
-#alertset{padding-bottom:12px}#leadbox{padding-bottom:4px}
+#alertset{padding-bottom:12px}#appoffer,#ahelp{padding-bottom:16px}#leadbox{padding-bottom:4px}
 /* How it's worked out */
 #math td{padding:12px 0;border-top:1px solid var(--line)}#math tr:first-child td{border-top:0}#math td:last-child{padding-left:12px;text-align:right}#math td span{white-space:nowrap}#math tr.sum{font-weight:600}
 #mathwin .nt{margin-top:12px}
@@ -375,8 +375,9 @@ const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.fi
 function showFirst(){
   $('spotbox').classList.toggle('first',first);for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);
   // The example is named in every section that shows it: in full on the times, in a short line under the heading of the seasons and the next days.
-  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot above to see your hours.`}`}
-  $('alertsw').hidden=first&&!alertOn;strip();
+  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`}
+  // The example is nobody's spot: it is never shared.
+  $('share').hidden=first;$('alertsw').hidden=first&&!alertOn;strip();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
 // Someone who types a town, taps the map or picks a spot has moved on from a location request: a fix that comes later changes nothing.
@@ -550,6 +551,8 @@ addEventListener('resize',()=>{fitTimes();fitRows();strip()});
 // The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
 // refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
 const refit=()=>{fitRows(true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
+// The phone's text size changed while the page is open: the heading over the next days gets taller or shorter, and nothing refit does changes it.
+if(window.ResizeObserver)new ResizeObserver(refit).observe($('t14'));
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
