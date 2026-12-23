@@ -6,13 +6,13 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
   try{if(HASHV)VGPS=true;v=HASHV||JSON.parse(localStorage.getItem('wiMapView')||'null');if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))v=null}catch(e){}
   if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   try{map=new maplibregl.Map({container:'map',style:style(),center:v?[v[0],v[1]]:[-89.8,44.6],zoom:v?v[2]:7.5,maxBounds:[-93.2,42.2,-86.4,47.4],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
-    locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;return}
+    locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;sentAuto();return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
-  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentShow);map.on('error',e=>console.error(e&&e.error||e));
+  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentAuto);map.on('error',e=>console.error(e&&e.error||e));
   map.on('moveend',viewSave);liveHooks();
   padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 // Try again (start) replaces it with the real map.
-function plainEnd(){if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
+function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
 async function start(){plainEnd();
   $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
@@ -75,14 +75,14 @@ async function start(){plainEnd();
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
-  catch(err){say('This device can’t draw the map (WebGL is off or not supported).');return}
+  catch(err){say('This device can’t draw the map (WebGL is off or not supported).');sentAuto();return}
   if(!view){
     // Open at least at PZ-0.95 (county center kept), so one press of + shows property lines (QA M9).
     if(map.getZoom()<PZ-.95)map.jumpTo({zoom:PZ-.95});
   }
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
-  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentShow);
+  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentAuto);
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night|photo)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(m[1]==='photo'?PHOTO.day.closed:COLORS[m[1]].closed))});
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.

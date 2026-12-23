@@ -178,7 +178,7 @@ async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
     if(err){unsaved(m,err);return}
     const y=m.acc==null?0:Math.round(m.acc*YD);
-    saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>markRemove(m,true),name:b=>nameSheet(m,b)})}
+    saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>{if(p.back)p.back();return markRemove(m,true)},name:b=>nameSheet(m,b)})}
   finally{MKBUSY=false}}
 async function markAgain(m){const x=markBy(m.id);if(!x)return;let err=null;try{await markPut(x)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
   if(err){clearSpot();markSelect(x);unsaved(x,err);return}
@@ -282,7 +282,7 @@ $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('k
 // ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
 const mkKeep=()=>'Kept only on this phone. Nobody else can see them, and '+(location.protocol==='capacitor:'?'deleting the app deletes them.':wiApp?'clearing the app’s data deletes them.':'clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
-function marksList(){goCheck();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};
+function marksList(){goCheck();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
   if(MKBAD)p(`${MKBAD===1?'1 spot':MKBAD+' spots'} on this phone couldn’t be read and ${MKBAD===1?'isn’t':'aren’t'} shown.`);
   if(!MARKS.length){if(MKREAD==='ok'&&!MKBAD)p('No spots yet. When you park, tap Mark, then Truck. It works with no signal.');return}

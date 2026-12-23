@@ -2897,15 +2897,19 @@ def _spot_name_leaks(src):
     # The spots code calls nothing of the owner-name, parcel or names API code (gpsHold only stops a request).
     if re.search(r"\b(?:napi\w*|NAPI|nameOf|ownerOf|namesOf|ensureNames|NAMES|pidAt|parcelAt|fipsOf|fipsAt|landAt|landHtml|SECS|sec[A-Z]\w*|queryRenderedFeatures|querySourceFeatures|setFilter)\b", spots):
         out.append("the spots code calls the owner-name or parcel code")
-    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request|navigator\.share", spots):
+    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request", spots):
         out.append("a request")
+    # FT3: the name leaves the page only when the hunter taps Send, in the text the phone's share sheet (or the clipboard) gets.
+    if re.findall(r"navigator\.share\([^)]*\)", spots) != ["navigator.share({text:t})"] or spots.count("const t=sendText(p);") != 1 or spots.count("sendText(") != 2 \
+            or "navigator.share" in rest or re.findall(r"clipboard\.writeText\([^\n;]*\)", spots) != ["clipboard.writeText($('mkll').textContent)", "clipboard.writeText(t)"]:
+        out.append("sent in another way")
     if re.search(r"countEv|goatcounter", spots):
         out.append("a count")
     # Addresses: the one link (hoursTo: area, zone, hunt type, nearest town) and clearing the fragment.
     if re.findall(r"encodeURIComponent\([^)]*\)", spots) != ["encodeURIComponent(p)"] or "p='Near '+PLACES[nearest(lat,lon)][0];return" not in spots \
             or spots.count(".href") != 5 or len(re.findall(r"a\.href=hoursTo\(m\.lat,m\.lon\)\.href", spots)) != 2 \
             or "go.href=go.getAttribute('href').replace(/([?&]type=)\\w+/,(x,q)=>q+kindNow());" not in spots \
-            or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] \
+            or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] * 2 \
             or re.search(r"location\s*=|location\.(?:assign|replace|href|hash\s*=|search\s*=)|URLSearchParams|new URL|window\.open|setAttribute\('href'", spots):
         out.append("an address")
     return out
@@ -2926,6 +2930,7 @@ for _k, (_x, _y, _w) in {
         "the name in a request": (_ns, _ns + "fetch('x?'+v);", "a request"),
         "the name in the hours link": ("&place=${encodeURIComponent(p)}`", "&place=${encodeURIComponent(p)}&n=${encodeURIComponent(m.label)}`", "an address"),
         "the name in the page's address": (_ns, _ns + "location.hash=v;", "an address"),
+        "the name shared by itself": (_ns, _ns + "navigator.share({text:v});", "sent in another way"),
         "the name counted": (_ns, _ns + "countEv('spot-'+v,'Spot');", "a count")}.items():
     _got = _spot_name_leaks(mp_src.replace(_x, _y, 1)) if mp_src.count(_x) == 1 else ["didn't apply"]
     check(_w in _got, f"FT1: the mutant '{_k}' must be reported as '{_w}': {_got}")
@@ -23517,7 +23522,7 @@ read('#44.3021,-90.8493,10,truck');t('a sent spot’s squares are held at any zo
 read('#44.3021,-90.8493,14');t('the hours page’s link is a view, not a spot',SPOTIN===null&&HELD());
 // ---- opening: nothing stored, asked, counted; on the plain map and on the real one
 const quiet=n=>{t(n+': nothing stored',LS.size===0&&IDB.length===0&&MARKS.length===2);t(n+': no owner asked, nothing counted, no view kept',owner()===0&&CNT.length===0&&WR.length===0&&CSEEN.has('053'));t(n+': its label squares are never asked for',L().every(p=>!NAPI.gh.has(p.slice(2)))&&HELD());t(n+': nothing logged',WRN.length===0)};
-const open=async(h,real)=>{await reset();WRN.length=0;IDB.length=0;SPOTIN=null;HASHV=undefined;location.hash=h;if(real){HASHV=hashView();location.hash='';VGPS=true;realMap();map.c=[HASHV[0],HASHV[1]];map.z=HASHV[2];map.once('style.load',sentShow)}else{map=null;padNow=null;const M0=maplibregl.Map;let n=0;maplibregl.Map=class extends M0{constructor(o){super(o);n=NAPI.gh.size}};plainMap();maplibregl.Map=M0;t('its squares are held before there is a map',n>2)}clear();LS.clear();map.fire('style.load');await tick();await idle();await idle()};
+const open=async(h,real)=>{await reset();WRN.length=0;IDB.length=0;SPOTIN=null;HASHV=undefined;location.hash=h;if(real){HASHV=hashView();location.hash='';VGPS=true;realMap();map.c=[HASHV[0],HASHV[1]];map.z=HASHV[2];map.once('style.load',sentAuto)}else{map=null;padNow=null;const M0=maplibregl.Map;let n=0;maplibregl.Map=class extends M0{constructor(o){super(o);n=NAPI.gh.size}};plainMap();maplibregl.Map=M0;t('its squares are held before there is a map',n>2)}clear();LS.clear();map.fire('style.load');await tick();await idle();await idle()};
 await open('#44.30210,-90.84930,15,truck');t('the plain map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&PLAIN&&!location.hash);quiet('the plain map');
 await open('#44.30210,-90.84930,15,truck',1);t('the map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&MKSEL==='');quiet('the map');
 clear();map.zoom(1);await idle();t('a zoom by hand asks around it, never for its own square',L().length>0&&L().every(p=>!NAPI.gh.has(p.slice(2)))&&owner()===0);
@@ -23525,6 +23530,11 @@ clear();map.zoom(1);await idle();t('a zoom by hand asks around it, never for its
 await open('#44.30210,-90.84930,15,other',1);t('a spot with no kind of its own is a Spot',title()==='Spot, sent to you');
 // ---- Save
 await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();{const m=MARKS[2]||{};t('Save puts it with the spots, as one marked from a phone',IDB.length>0&&MARKS.length===3&&m.kind==='camp'&&m.label==='Camp'&&m.lat===la0&&m.lon===lo0&&m.gps===true&&m.acc===null&&SPOTIN===null);t('and still asks no owner and counts nothing',owner()===0&&CNT.length===0)}
+// ---- not lost, and not in the way
+{const a=[],x={insertAdjacentHTML:(p,h)=>a.push(h)};await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();sentRow(x);const n0=a.length;const o=SPOTIN;
+ await open('#44.30210,-90.84930,15,camp',1);clearSpot();await tick();sentRow(x);t('until it is saved it is in Tools, then not',n0===0&&o===null&&a.length===1&&a[0].includes('Camp, sent to you'))}
+{await open('#44.30210,-90.84930,15,truck');clearSpot();await tick();plainEnd();realMap();sentAuto();await tick();const c=!lastShow;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();PLAIN=true;plainEnd();realMap();sentAuto();await tick();t('Try again opens it only if it was still open',c&&title()==='Truck, sent to you')}
+{await open('#44.30210,-90.84930,15,truck');clearSpot();map=null;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();t('no map: the sheet all the same',title()==='Truck, sent to you'&&!$('spot').hidden)}
 // ---- Send
 await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=snd('send');markShow(MARKS[1]);await tick();clear();LS.clear();click('panel',b);await tick();
  t('the first Send says who can see it, and sends nothing yet',dlg===$('sendsheet')&&$('sendnote').textContent==='Anyone with this link can see this spot.'&&!$('sendgo').hidden&&SH.length===0&&CB.length===0&&LS.size===0);
@@ -23538,7 +23548,7 @@ await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=sn
 {const add=[],g={querySelector:()=>null,insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));$('panel').querySelector=q0}
 // ---- a link opened in the same page
 const hc=async h=>{location.hash=h;CLEARED=0;for(const f of LI.hashchange||[])f();await tick();await idle()};
-await reset();LS.clear();clear();WRN.length=IDB.length=0;SPOTIN=null;await hc('#44.30210,-90.84930,15,truck');t('a link opened in the same page: held, then shown',title()==='Truck, sent to you'&&HELD()&&MOVES.length>0&&MOVES.every(m=>m.held)&&CLEARED===1&&!location.hash);quiet('the same page');
+await reset();LS.clear();clear();WRN.length=IDB.length=0;SPOTIN=null;HASHV=undefined;await hc('#44.3021,-90.8493,14');t('before the page has read its address a new one is left for it',CLEARED===0&&location.hash==='#44.3021,-90.8493,14'&&hashView().join()===lo0+','+la0+',14');HASHV=null;clear();await hc('#44.30210,-90.84930,15,truck');t('a link opened in the same page: held, then shown',title()==='Truck, sent to you'&&HELD()&&MOVES.length>0&&MOVES.every(m=>m.held)&&CLEARED===1&&!location.hash);quiet('the same page');
 {const v=HASHV;clear();await hc('#44.3021,-90.8493,15,oak');t('a bad one there changes nothing, and is cleared too',CLEARED===1&&!location.hash&&SPOTIN&&SPOTIN.kind==='truck'&&HASHV===v&&MOVES.length===0)}
 """
 FT3_MUTS = [
@@ -23552,8 +23562,8 @@ FT3_MUTS = [
     ("squares not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "a sent link opens where it was made"),
     ("opened like a tap", "show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}", "show(SPOTIN.lat,SPOTIN.lon,'',SENT_ID)}", "the map: no owner asked, nothing counted, no view kept"),
     ("saved by opening", "'saved GPS spot',SENT_ID)}", "'saved GPS spot',SENT_ID);sentSave()}", "the map: nothing stored"),
-    ("the link kept on the phone", "function sentShow(){if(!SPOTIN||!map)return;", "function sentShow(){if(!SPOTIN||!map)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
-    ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null}", "{lat:s.lat,lon:s.lon,gps:false,acc:null}", "Save puts it with the spots, as one marked from a phone"),
+    ("the link kept on the phone", "function sentShow(far){if(!SPOTIN)return;", "function sentShow(far){if(!SPOTIN)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
+    ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null,", "{lat:s.lat,lon:s.lon,gps:false,acc:null,", "Save puts it with the spots, as one marked from a phone"),
     ("the first Send skips its line", "if(ok)sendGo(p,b);else", "if(true)sendGo(p,b);else", "the first Send says who can see it, and sends nothing yet"),
     ("the text stored", "localStorage.setItem('wiSendOk','1')", "localStorage.setItem('wiSendOk',sendText(p))", "Send stores only that the line was read"),
     ("a cancelled share copies", "if(e&&e.name==='AbortError')return}", "}", "a share sheet closed without sending copies nothing"),
@@ -23572,8 +23582,8 @@ def check_ft3():
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check(pv.count("uninstalling deletes them. If you tap Send, your phone makes a link with that spot in it, and anyone who has the link can see the spot.</li>") == 1,
           "FT3: privacy.html has the approved Send sentence, word for word, at the end of the saved-spots paragraph")
-    check(mp_src.count("map.once('style.load',sentShow);") == 2 and mp_src.count("SPOTIN={") == 1,
-          "FT3: a sent spot is read in hashView only, and shown by each map once its style is there")
+    check(mp_src.count("map.once('style.load',sentAuto);") == 2 and mp_src.count("sentAuto();return}") == 2 and mp_src.count("SPOTIN={") == 1,
+          "FT3: a sent spot is read in hashView only, and shown by the first map once its style is there, or without one when none can be drawn")
     if not node:
         return
     runs = [_ft2_js(mp_src, FT3_TESTS)]

@@ -34,9 +34,16 @@ $('panel').addEventListener('click',e=>{const b=e.target.closest('[data-snd]');i
 // (hashView holds them before there is a map), its view and county never kept or counted.
 let SPOTIN=null;
 const sentMark=()=>SPOTIN&&{...SPOTIN,id:SENT_ID,label:`${kindName(SPOTIN.kind)}, sent to you`,gps:true,acc:null,sent:true};
-function sentShow(){if(!SPOTIN||!map)return;markGo(SPOTIN.lat,SPOTIN.lon,0,true);show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}
-async function sentSave(){const s=SPOTIN,n=MARKS.length;if(!s)return;await markSave(s.kind,{lat:s.lat,lon:s.lon,gps:true,acc:null});if(MARKS.length>n&&SPOTIN===s)SPOTIN=null}
+// By itself it opens once (sentAuto), and again on the map that Try again brings only if its sheet was still open (plainEnd),
+// so it never takes the place of the way back. With no map its hours, numbers and Save show all the same. Until it is saved
+// it is also in Tools (sentRow), so a closed sheet or a full list of spots doesn't lose it.
+function sentAuto(){if(SPOTIN&&!SPOTIN.shown)sentShow()}
+function sentShow(far){if(!SPOTIN)return;SPOTIN.shown=true;markGo(SPOTIN.lat,SPOTIN.lon,far||0,true);show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}
+function sentRow(box){if(SPOTIN)box.insertAdjacentHTML('beforeend',`<p class="fine" style="margin:8px 0 0">Not saved: <button type="button" class="qbtn" data-sent>${kindName(SPOTIN.kind)}, sent to you</button></p>`)}
+$('mklist').addEventListener('click',e=>{if(e.target.closest('[data-sent]')&&SPOTIN){closeDlg(false);folEnd(true);if(BAR)barHide();if(checking)setChecking(false);sentShow(2);$('panel').focus({preventScroll:true})}});
+// back: Undo right after Save.
+async function sentSave(){const s=SPOTIN,n=MARKS.length;if(!s)return;await markSave(s.kind,{lat:s.lat,lon:s.lon,gps:true,acc:null,back:()=>{SPOTIN=s}});if(MARKS.length>n&&SPOTIN===s){SPOTIN=null;marksList()}}
 // A sent link opened in a page that already shows the map: the browser changes only the part after the #. Any other link
-// there changes nothing; both are cleared from the address.
-addEventListener('hashchange',()=>{if(!location.hash)return;const was=SPOTIN;SPOTIN=null;const v=hashView();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  if(!v||!SPOTIN){SPOTIN=was;return}HASHV=v;if(!map)return;folEnd(true);if(dlg)closeDlg(false);if(BAR)barHide();if(checking)setChecking(false);markGo(SPOTIN.lat,SPOTIN.lon,2,true);sentShow()});
+// there changes nothing; both are cleared from the address. Before start() has read the address, it reads this one too.
+addEventListener('hashchange',()=>{if(!location.hash||HASHV===undefined)return;const was=SPOTIN;SPOTIN=null;const v=hashView();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  if(!v||!SPOTIN){SPOTIN=was;return}HASHV=v;if(!map)return;folEnd(true);if(dlg)closeDlg(false);if(BAR)barHide();if(checking)setChecking(false);sentShow(2)});
