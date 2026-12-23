@@ -53,11 +53,11 @@ async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
 async function manifest(db){
-  // FIRST (MW2): no manifest was kept here when the page opened. Asked before this open's own is written; no storage, or one that fails, is no first visit.
+  // FIRST (MW2): no manifest was kept here when the page opened. Asked before this open's own is written; no storage, or one that fails (full: it would never keep one), is no first visit.
   FIRST=false;if(db)tx(db,'readonly',s=>s.count('manifest.json')).then(n=>{FIRST=n===0},()=>{});
   try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
     const text=await r.text(),m=JSON.parse(text);
-    if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{});
+    if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{FIRST=false});
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(x=>{if(slowDb(x))DBSLOW=true;return null});if(have)return JSON.parse(await have.blob.text());throw e}
 }

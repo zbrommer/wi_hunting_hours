@@ -29104,9 +29104,9 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   location.protocol='capacitor:';REQ=[];const ap=streamed(U,'land');location.protocol='https:';await get(ap);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);
   // A first visit: the page's own store has no manifest yet, asked before this open writes one. No storage, or one that fails or is late, is not.
   {const f0=globalThis.fetch,KEPT=new Set();let mode='';globalThis.fetch=async()=>new Response('{"counties":[]}');
-   globalThis.tx=(db,m,f)=>mode==='fails'?Promise.reject(new Error('late')):mode==='late'?new Promise(()=>{}):Promise.resolve(f({count:k=>KEPT.has(k)?1:0,put:r=>KEPT.add(r.file)}));
+   globalThis.tx=(db,m,f)=>mode==='fails'?(m==='readonly'?Promise.reject(new Error('late')):Promise.resolve()):mode==='late'?new Promise(()=>{}):mode==='full'&&m==='readwrite'?Promise.reject(new Error('full')):Promise.resolve(f({count:k=>KEPT.has(k)?1:0,put:r=>KEPT.add(r.file)}));
    const open=async(db,how)=>{mode=how||'';await Promise.race([manifest(db),new Promise(r=>setTimeout(r,200))]);return FIRST};
-   o['first visit: storage fails, answers late or is not there: no']=!await open({},'fails')&&!await open({},'late')&&!await open(null);
+   o['first visit: storage fails, is full, answers late or is not there: no']=!await open({},'fails')&&!await open({},'full')&&!await open({},'late')&&!await open(null);
    o['first visit: yes with nothing kept, no on the next open']=await open({})===true&&await open({})===false;globalThis.fetch=f0}
   FIRST=true;
   // Base first: a big land piece waits for the base tile in flight, a header and a photo never; at most BASE_MS; then never again.
@@ -29141,6 +29141,7 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
                "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
                "the land doesn't wait": ("part==='land'&&FIRST&&BASEN&&n>16384", "false"),
+               "full storage makes every visit the first": (".catch(()=>{FIRST=false})", ".catch(()=>{})"),
                "storage that fails is a first visit": ("FIRST=n===0},()=>{}", "FIRST=n===0},()=>{FIRST=true}"),
                "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
                "the iPhone app gets an address per piece": ("||location.protocol==='capacitor:'", ""),
