@@ -26928,6 +26928,7 @@ OFF1_MUTANTS = {
     "a neighbour tile's parcel starts the lookup": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(f=>f.layer.id==='hit-parcel')"),
     "a spot with no parcel isn't waited for": ("some(f=>f.layer.id==='hit-parcel'&&own(f))", "some(own)"),
     "a shape that doesn't say its tile starts the lookup": ("!map.isMoving()&&!landWait(lat,lng)&&landHits", "!map.isMoving()&&landHits"),
+    "a finer tile from before a zoom out counts as its own": ("own=f=>f._z===landZ()&&landHere(", "own=f=>landHere("),
     "a lookup while the map moves": ("return !map.isMoving()&&!landWait(lat,lng)", "return !landWait(lat,lng)"),
     "the late same-owner source isn't waited for": ("&&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}", "}"),
     "a coarser same-owner shape counts as its own": ("{layers:['hit-own']}).some(own))}", "{layers:['hit-own']}).length>0)}"),
@@ -27005,7 +27006,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 195
+OFF1_MIN_CASES = 196
 
 
 def _off1_js(src):
@@ -27303,6 +27304,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
      await REN();FIRE();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();SRC=true;await REN();T(k+', later frames and the late tile: still one lookup',LOOK===1&&said().includes('MFL land closed'))}
     await go();OL=false;{const w=[];for(const h of [[OWNP()],[OWNP(),own(7,12)],[OWNP(),own(7,13,1)]]){HITS=h;await REN();w.push(WAITS())}T('the same-owner shape’s own tile not in: no lookup yet',w.every(x=>x))}
     HITS=[OWNP(),own(7,12),own(8,13)];await REN();T('its own tile in, a neighbour’s late in both sources: answered, the shape is highlighted',said().includes('MFL land closed')&&LOOK===1&&HL.own[2]===8&&HL.parcel[2]===null);
+    await go();HITS=[at(hit('parcel',P('mfl-closed','123000000001')),14)];await REN();T('zoomed out, a finer tile kept until its own is in: no lookup yet',WAITS());
     await go();HITS=[OWNP(),hit('dnr',HQ)];await REN();T('a shape that doesn’t say its tile, the tile not read: no lookup yet',WAITS());
     await go();napiTap=async p=>{LOOK++;HITS=[FARP()]};HITS=[OWNP()];await REN();T('zoomed in during the lookup, land tiles late: not answered at once',LOOK===1&&said().includes('Looking up the owner')&&HL.parcel[2]===null);T1(LOAD_WAIT);await tick();T('... then still loading, never the coarser parcel',NOD(said(),LATE)&&HL.parcel[2]===null);
     napiTap=LT;[map.on,map.off,map.loaded,map.getLayer,map.isSourceLoaded]=S0;delete map.isMoving;OWN='';OWNF.delete('123')}

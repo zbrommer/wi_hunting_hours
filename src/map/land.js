@@ -299,9 +299,10 @@ function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
 // LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
 // spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
+// Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
 // Without a parcel it is never so: "no parcel" and "no public land" need the whole land source. What a neighbour tile adds
 // comes later without a new lookup (LANDC).
-const landOwn=(lat,lng)=>{try{const own=f=>landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
+const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
   &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
