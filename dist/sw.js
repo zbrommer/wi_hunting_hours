@@ -26,7 +26,7 @@ const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-19
 // Pages kept for no signal besides the hours page: each by itself, given up after 10 seconds, and then the copy that was there
 // stays. A new worker asks for all of them; after that a visit to the hours page, once the page itself has come from the network,
 // asks for one that is missing or whose copy (x-kept: when it was put there) is over a day old, so a corrected time gets here.
-const EXTRA = ['questions/', 'chart/'];
+const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];
 const extras = all => Promise.all(EXTRA.map(async p => {
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 1e4);
   try {
