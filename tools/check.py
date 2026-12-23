@@ -25630,8 +25630,11 @@ def check_wx1():
     check(re.findall(r"console\.\w+\('([^']*)',e(?:&&e\.name)?\)", code) and len(re.findall(r"console\.", code)) ==
           len(re.findall(r"console\.\w+\('[^']*',e(?:&&e\.name)?\)", code)), "WX1: console lines hold fixed words and an error, never a spot")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check("<b>Wind and weather.</b> The land map downloads one forecast file for all of Wisconsin from our own domain. Every phone gets the same file" in pv
-          and "deletes it when the forecast runs out" in pv, "WX1: privacy.html says how the wind file works")
+    check(pv.count("<p><b>Wind and weather.</b> The land map downloads one forecast file for all of Wisconsin from our own domain. Every phone gets the same file, "
+                   "whichever part of the map you look at. Your device works out the wind for your spot by itself. Nothing about the spot is sent for it, to us or to "
+                   "any weather service. The file is based on public forecast data from NOAA’s National Weather Service, which we download ourselves. Your device keeps "
+                   "the latest copy so it works without signal, and deletes a forecast that has run out the next time you open the land map.</p>") == 1,
+          "WX1: privacy.html has the wind paragraph sent to the owner, word for word")
     check(not re.search(r"scent ?cone", mp_src, re.I), "WX1: no 'scent cone' on the page (a registered trademark)")
     if not node:
         return
@@ -25671,6 +25674,8 @@ const DISK=new Map();let IOFF=false,ALTER=false;globalThis.indexedDB={open:n=>{c
     x.objectStore=()=>({get:k=>rq(()=>{const v=DISK.get(k);return v&&ALTER&&k==='new'?{...v,buf:v.buf.slice(0,900)}:v}),put:v=>rq(()=>{W.push(()=>DISK.set(v.k,structuredClone(v)))}),delete:k=>rq(()=>{W.push(()=>DISK.delete(k))})});
     setImmediate(()=>{W.forEach(f=>f());x.oncomplete()});return x}};if(!DISK.made){DISK.made=1;q.onupgradeneeded()}q.onsuccess()});return q}};
 // The network. NET: a buffer, or a status, or 'down'.
+// The page opens with a copy that ran out 8 hours ago; no spot is open (EL has no #wind).
+DISK.made=1;DISK.set('cur',{k:'cur',buf:make({run:NOW-80*H}),fetched:NOW-80*H});LS.set('wiWindEnd',String(NOW-8*H));
 let NET='down';const SENT=[];globalThis.fetch=async(...a)=>{SENT.push(a);if(NET==='down')throw new TypeError('x');return typeof NET==='number'?{ok:false,status:NET}:{ok:true,arrayBuffer:async()=>NET.slice(0)}};
 const settle=async()=>{for(let i=0;i<60;i++)await new Promise(f=>setImmediate(f))};
 const open=async(lat,lng,zn='D',rg='N',k='big')=>{EL.wind=mkEl();EL.windmore=mkEl();MO();windAt(lat,lng,rg,zn,k);await settle()};
@@ -25682,7 +25687,10 @@ const text=h=>h.replace(/<span class="vh">.*?<\/span>/g,'').replace(/<[^>]+>/g,'
 const t0=Date.parse('2026-12-22T14:00:00Z'); // 8 AM Central
 await settle();t('nothing is asked for when the page starts',SENT.length===0);
 // Direction, against airports: the words say where the wind came FROM; the arrows point the other way.
-{const d=wxDecode(bin(SAMPLE)),off=(a,b)=>Math.abs((a-b+540)%360-180);t('sixteen airport reports',AIR.reports.length===16);
+{const d=wxDecode(bin(SAMPLE)),off=(a,b)=>Math.abs((a-b+540)%360-180);t('page opened, no spot: a copy that ran out is deleted',DISK.size===0&&!LS.size&&WXAT===null&&SENT.length===0);// Bars but no data: said once the try failed, not while it is on its way. Then on as if just opened.
+ {const p=open(44.98,-90.5);t('a copy ran out before the map opened: nothing said while a new one is asked for',EL.wind.hidden);const f=globalThis.fetch;let hid=null;globalThis.fetch=(...a)=>{hid=EL.wind.hidden;return f(...a)};await p;globalThis.fetch=f;
+  t('a copy ran out before the map opened, no data: said',hid===true&&text(EL.wind.innerHTML)==='No current forecast. Open the map with signal to get one.'&&!EL.wind.hidden&&arrow().length===0&&SENT.length===1);shut();SENT.length=0;WXTRY=0;WXRAN=WXGONE=WXREAD=false}
+ t('sixteen airport reports',AIR.reports.length===16);
  for(const a of AIR.reports){const q=d.at(a.lat,a.lon).find(x=>x.time===d.run+a.hour*H),v={r:q,when:'Now'},say=wxWords(v),ic=wxIcon(q),A=+(ic.match(/rotate\((\d+) 12 12\)/)||[])[1];
   const pts={N:0,NE:45,E:90,SE:135,S:180,SW:225,W:270,NW:315},word={north:0,northeast:45,east:90,southeast:135,south:180,southwest:225,west:270,northwest:315},n=a.station+' '+a.hour;
   t('airport '+n+': the letters say where it came from',off(pts[(say[0].match(/from the ([NSEW]+),/)||[])[1]],a.dir)<=45);
@@ -25699,6 +25707,7 @@ t('west wind: the line',!EL.wind.hidden&&text(EL.wind.innerHTML)==='Now: Wind fr
 t('west wind: read out',EL.wind.innerHTML.includes('<span class="vh">Now: Wind from the west, 9 miles an hour, gusts 16. Your scent goes east. </span>'));
 t('west wind: arrows east',EL.wind.innerHTML.includes('rotate(90 12 12)')&&EL.windmore.innerHTML.includes('rotate(90 12 12)')&&!/rotate\((?!90 )/.test(EL.windmore.innerHTML));
 t('west wind: map arrow east, at the spot, turning with the map',arrow().length===1&&arrow()[0].rot===90&&arrow()[0].p.join()==='-90.5,44.98'&&arrow()[0].o.rotationAlignment==='map'&&arrow()[0].o.element.innerHTML.includes('M48 3'));
+t('rain and snow: one heading, said in full',EL.windmore.innerHTML.includes('<span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span>')&&!/>Rain</.test(EL.windmore.innerHTML));
 t('both labels in the hours',text(EL.windmore.innerHTML).includes('Letters say where the wind comes from. Arrows show where your scent goes.'));
 t('credit, area and storm lines',['Based on NOAA/National Weather Service data.','Forecast for the area, not your tree.','Not for storm warnings'].every(x=>text(EL.windmore.innerHTML).includes(x)));
 EL.windbtn=mkEl();t('no hours until asked',EL.windmore.hidden);CLICK({target:{closest:()=>1}});t('a tap opens them, at full height',!EL.windmore.hidden&&FULL===1&&EL.windbtn.attr['aria-expanded']==='true');
@@ -25711,7 +25720,7 @@ CLICK({target:{closest:()=>1}});SHEET=false;CLICK({target:{closest:()=>1}});t('o
    t(k+' '+d.iso+': the right hours',want.length>2&&d.rows.map(q=>q.min).join()===want.join());t(k+' '+d.iso+': the right legal times',d.t.join()===[o,c].join())})}
  t('after 48 hours: every third hour, rain left blank',WX.at(44,-90).filter(q=>q.time>t0+48*H).every(q=>q.rain===null)&&EL.windmore.innerHTML.includes('not given'));
  const e=windView(WX,WXAT,t0+10*H+59*6e4);t('evening: the next morning, named',e.when==='7 AM tomorrow'&&e.days[0].iso==='2026-12-23');
- t('an hour the file does not have is never "now"',windView(WX,WXAT,t0+50*H).when==='11 AM'&&windView(WX,WXAT,t0+51.4*H).when==='Now');
+ t('an hour the file does not have is never "now"',(()=>{const g={...wxDecode(make({run:t0,hrs:[1,2,3,8]})),fetched:NOW},w=h=>windView(g,WXAT,t0+h*H).when;return w(3.4)==='Now'&&w(5)==='4 PM'&&w(7.6)==='Now'})());
  t('nothing past the last hour',!windView(WX,WXAT,t0+72*H).msg&&windView(WX,WXAT,t0+72*H+6e4).msg==='No current forecast. Open the map with signal to get one.')}
 // Light wind.
 {const v=windView({...wxDecode(make({run:t0,mph:4})),fetched:NOW},WXAT,NOW),y=wxRow(v.r);t('light: the words',wxWords(v)[0]==='Now: Light wind. Direction can’t be trusted.');t('light: a hollow circle, no arrow and no direction',!/rotate|>W</.test(wxIcon(v.r)+y)&&wxIcon(v.r).includes('<circle')&&y.includes('direction can’t be trusted'));
@@ -25721,6 +25730,9 @@ CLICK({target:{closest:()=>1}});SHEET=false;CLICK({target:{closest:()=>1}});t('o
 for(const [h,x] of [[1.5,'Forecast from 8 AM today.'],[11.9,'Forecast from 8 AM today.'],[12,'Forecast is 12 hours old. Open the map with signal to update.'],[23.9,'Forecast is 23 hours old. Open the map with signal to update.'],[24,'Old forecast, from Tuesday 8 AM. Open the map with signal to update.'],[71,'Old forecast, from Tuesday 8 AM. Open the map with signal to update.']])t('age '+h,wxAge(t0,t0+h*H).text===x);
 t('made last night',wxAge(t0-10*H,t0).text==='Forecast from 10 PM yesterday.');
 t('a clock that is behind: said, no wind',/clock looks wrong/.test(windView(WX,WXAT,t0-6e4).msg)&&!windView(WX,WXAT,t0-6e4).r);
+// A day old: not shown as the wind now, no orange edge, the map arrow faded.
+{const n0=NOW,net=NET,see=async h=>{NOW=t0+h*H;NET='down';await open(44.98,-90.5);const o=[text(EL.wind.innerHTML).split(' Wind')[0],/class="wl( old2?)?"/.exec(EL.wind.innerHTML)[1]||'',arrow()[0].o.element.innerHTML.includes('class="wf"'),arrow()[0].rot].join('|');return o};
+ NAV.onLine=false;const got=[];for(const h of [1.5,23.9,24.2,25.4])got.push(await see(h));t('24 hours and older doesn’t look current: '+got.join(' / '),got.join(' / ')==='Now:||false|90 / Now:| old|false|90 / 8 AM:| old2|true|90 / 9 AM:| old2|true|90'&&!/Now/.test(EL.wind.innerHTML));NAV.onLine=true;NOW=n0;NET=net;await open(44.98,-90.5);t('and a fresh one is solid again',!arrow()[0].o.element.innerHTML.includes('wf'))}
 // One kept copy, asked for again only after 3 hours; nothing about a spot sent or stored.
 {const cp=DISK.get('cur');t('one copy kept, whole',[...DISK.keys()].join()==='cur'&&cp.buf.byteLength===NET.byteLength&&LS.get('wiWindEnd')===String(t0+72*H))}
 NOW+=6e5;await open(43.07412,-89.38531,'C','S');await open(46.71234,-90.98765);t('other spots: nothing asked',SENT.length===1);
@@ -25782,7 +25794,10 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "no read-back": ("if(!o||wxDecode(o.buf).run!==d.run)throw new Error('readback');", "", "not read back whole: the old copy stays"),
         "run-out copy kept": ("WX=null;WXGONE=true;await windDrop()", "WX=null;WXGONE=true", "run out: said, no arrow, copy deleted"),
         "run-out copy not swept": ("!(+e>Date.now())", "false", "page start: a copy that ran out is deleted"),
-        "off ignored": ("if(d.off){WX=null;WXGONE=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
+        "a copy that ran out waits for a spot": ("\nwindSweep();", "", "page opened, no spot: a copy that ran out is deleted"),
+        "ran out before the open: nothing said": ("WXRAN=e!=='0';", "", "a copy ran out before the map opened, no data: said"),
+        "a day-old forecast called now": ("&&age.old<2", "", "24 hours and older doesn’t look current"),
+        "off ignored": ("if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
         "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)fitSheet();return", "if(!box.hidden){windHide();fitSheet()}return", "no file: hidden"),
         "one failed read is final": ("const k=await windKept();WXREAD=true;", "WXREAD=true;const k=await windKept();", "storage that failed once is asked again"),
         "a withdrawn copy shown again": ("if(wxEnd()==='0')return null;", "", "off, not deleted: never shown again"),

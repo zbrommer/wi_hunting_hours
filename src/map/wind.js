@@ -10,8 +10,9 @@
 const WXURL=location.protocol==='capacitor:'?'https://wishootinghours.com/map/wx/wi.bin':new URL('wx/wi.bin',location.href).href;
 const WXH=36e5,WX_STALE=3*WXH,WX_GAP=5*6e4,WX_WAIT=2e4,WX_LIGHT=5,WX_END='wiWindEnd';
 // WX: the forecast in use (wxDecode's answer + fetched). WXAT: the open spot, in memory only. WXGONE: the copy ran out and
-// was deleted. WXTRY: the last time the file was asked for. WXREAD: the kept copy was looked for, and storage answered. WXOPEN: the hours are open.
-let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXBUSY=null,WXOPEN=false,WXMK=null;
+// was deleted. WXTRY: the last time the file was asked for. WXRAN: a copy ran out before this open; it
+// is said once a newer file can't be had, never while one is on its way. WXREAD: the kept copy was looked for, and storage answered. WXOPEN: the hours are open.
+let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXRAN=false,WXBUSY=null,WXOPEN=false,WXMK=null;
 
 // The file's bytes: {off:true}, or {run, end, at(lat, lng)}; throws on anything that isn't exactly the layout, so a damaged
 // file or a sign-in page is never shown and never replaces the copy.
@@ -54,7 +55,7 @@ async function windKeep(buf,d){try{
     localStorage.setItem(WX_END,d.end)}
   catch(e){console.warn('Wind copy not kept:',e&&e.name)}}
 async function windDrop(){wxEnd(0);try{await wxDo(db=>tx(db,'readwrite',s=>{s.delete('cur');s.delete('new')},'f'));localStorage.removeItem(WX_END)}catch(e){console.warn('Wind copy not deleted:',e&&e.name)}}
-function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now()))windDrop()}catch(e){}}
+function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now())){WXRAN=e!=='0';windDrop()}}catch(e){}}
 
 // ---- getting it ----
 // Given up after 20 s without a byte, not 20 s in all: on one bar the file (about 150 KB) takes longer than that.
@@ -69,14 +70,14 @@ async function windOld(){if(!WX||Date.now()<=WX.end)return;let k;try{k=await win
 function windLoad(){return WXBUSY||(WXBUSY=(async()=>{
   if(!WXREAD)try{const k=await windKept();WXREAD=true;if(k&&(!WX||k.run>WX.run))WX=k}catch(e){console.warn('Wind copy not read:',e&&e.name)}
   await windOld();windPaint();
-  const now=Date.now(),old=WX?now-WX.fetched:Infinity;if((old>=0&&old<=WX_STALE)||Math.abs(now-WXTRY)<WX_GAP||navigator.onLine===false)return;
-  WXTRY=now;let buf,d;try{buf=await windFetch();d=wxDecode(buf)}catch(e){console.warn('Wind not loaded:',e&&e.name);return}
+  const none=()=>{if(!WX&&WXRAN)WXGONE=true},now=Date.now(),old=WX?now-WX.fetched:Infinity;if((old>=0&&old<=WX_STALE)||Math.abs(now-WXTRY)<WX_GAP||navigator.onLine===false)return none();
+  WXTRY=now;let buf,d;try{buf=await windFetch();d=wxDecode(buf)}catch(e){console.warn('Wind not loaded:',e&&e.name);return none()}
   // Off: the copy goes and wind hides until a real file is back.
-  if(d.off){WX=null;WXGONE=false;windPaint();await windDrop();return}
+  if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}
   // An edge that still has the file before ours: keep ours, and don't ask again for 3 hours.
   if(WX&&d.run<WX.run){WX.fetched=now;return}
   if(now>d.end){WXGONE=true;return}
-  WX={...d,fetched:now};WXGONE=false;windPaint();await windKeep(buf,WX)
+  WX={...d,fetched:now};WXGONE=WXRAN=false;windPaint();await windKeep(buf,WX)
 })().catch(e=>console.warn('Wind:',e&&e.name)).finally(()=>{WXBUSY=null;windPaint()}))}
 
 // ---- what it says ----
@@ -102,7 +103,7 @@ function windView(w,at,now,gone){
   for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
     const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
-  const r=days[0].rows[0],when=r.time<=now+WXH/2?'Now':wxHour(r.min)+(r.iso===td?'':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
+  const r=days[0].rows[0],when=r.time<=now+WXH/2&&age.old<2?'Now':wxHour(r.min)+(r.iso===td?'':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
   return{r,when,age,days,end:wxLocal(w.end)}}
 const WXLT='Light wind. Direction can’t be trusted.';
 // One hour in words: [shown, read out]. gusts only when they are above the wind.
@@ -113,8 +114,8 @@ const wxIcon=r=>`<svg class="wa" viewBox="0 0 24 24" aria-hidden="true">${wxLigh
 const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=v=>'<h3>Wind for your hours</h3><p class="fine">Letters say where the wind comes from. Arrows show where your scent goes.</p>'+
-  v.days.map(d=>`<table class="wt"><caption>${d.name} <small>legal ${plain(d.t[0])} to ${plain(d.t[1])}</small></caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col">Rain</th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`).join('')+
-  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Rain is the chance in the hour before each time.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
+  v.days.map(d=>`<table class="wt"><caption>${d.name} <small>legal ${plain(d.t[0])} to ${plain(d.t[1])}</small></caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span aria-hidden="true">Precip</span><span class="vh">Chance of rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`).join('')+
+  `<p class="fine">This forecast ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart.</p><p class="fine"><b>Forecast for the area, not your tree.</b> Hills, valleys, water and trees turn the wind. Check it where you sit. Precip is the chance of rain or snow in the hour before each time.</p><p class="fine">Based on NOAA/National Weather Service data. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`;
 
 // ---- on the page ----
 // Hooks in show(): windLine() puts the empty line above the buttons where there is room, else under them (a short phone's
@@ -131,23 +132,23 @@ function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!mor
     if(!v){const was=!box.hidden;windHide();if(was)fitSheet();return}
     let h,m='';if(v.msg)h=`<p class="wl old">${v.msg}</p>`;
     else{const [a,b]=wxWords(v);m=wxTable(v);
-      h=`<button type="button" class="wl${v.age.old?' old':''}" id="windbtn" aria-expanded="false" aria-controls="windmore">${wxIcon(v.r)}<span class="wx"><b${b?' aria-hidden="true"':''}>${a}</b>${b?`<span class="vh">${b} </span>`:''}<small>${wxLight(v.r)?'':'Arrow shows where your scent goes. '}${v.age.text}</small></span><svg class="wc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`}
+      h=`<button type="button" class="wl${['',' old',' old2'][v.age.old]}" id="windbtn" aria-expanded="false" aria-controls="windmore">${wxIcon(v.r)}<span class="wx"><b${b?' aria-hidden="true"':''}>${a}</b>${b?`<span class="vh">${b} </span>`:''}<small>${wxLight(v.r)?'':'Arrow shows where your scent goes. '}${v.age.text}</small></span><svg class="wc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`}
     // Written only when it changed, so nothing is read out twice; the button keeps the focus.
     const inBtn=document.activeElement&&document.activeElement.id==='windbtn',diff=box.innerHTML===''||box.wxh!==h;
     if(diff){box.innerHTML=h;box.wxh=h;if(inBtn&&$('windbtn'))$('windbtn').focus()}
     if(more.wxh!==m){more.innerHTML=m;more.wxh=m}
     const bt=$('windbtn');if(bt)bt.setAttribute('aria-expanded',!!m&&WXOPEN);
-    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r);if(diff||was)fitSheet()}
+    const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r,!v.msg&&v.age.old>1);if(diff||was)fitSheet()}
   catch(e){windHide(e)}}
 // Hours left open under a sheet that was made small again: the tap shows them, it doesn't close them.
 function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!(WXOPEN&&(WIDE.matches||$('spot').classList.contains('full')));windPaint();
   if(WXOPEN){if(!WIDE.matches)spotFull(true);$('windmore').scrollIntoView({block:'nearest'})}else fitSheet()}
 $('panel').addEventListener('click',windTap);
-// The arrow on the map, around the pin, turned with the map. Taps go through it.
-function windArrow(r){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!r||!map)return;
+// The arrow on the map, around the pin, turned with the map; faded for a forecast a day or more old. Taps go through it.
+function windArrow(r,fade){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!r||!map)return;
   if(!WXMK){const el=document.createElement('div');el.className='wmk';el.setAttribute('aria-hidden','true');WXMK={map,el,mk:new maplibregl.Marker({element:el,rotationAlignment:'map'}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)}}
-  const L=wxLight(r);WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]).setRotation(L?0:Math.round(wxTo(r)));if(WXMK.L!==L){WXMK.L=L;
-    WXMK.el.innerHTML=L?'<svg viewBox="0 0 96 96"><circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<svg viewBox="0 0 96 96"><path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>'}}
+  const L=wxLight(r);WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]).setRotation(L?0:Math.round(wxTo(r)));const s=`<svg${fade?' class="wf"':''} viewBox="0 0 96 96">`;if(WXMK.s!==s+L){WXMK.s=s+L;
+    WXMK.el.innerHTML=s+(L?'<circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>')}}
 // The spot closed, or something else is in the panel.
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windArrow(null)}}).observe($('panel'),{childList:true});
 addEventListener('online',()=>{WXTRY=0;if(WXAT)windLoad()});
