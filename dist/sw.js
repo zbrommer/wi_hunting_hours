@@ -1,10 +1,10 @@
 // Service worker: offline use and Android notifications.
 // Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
-// or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
+// or when the network takes over 4 s).
 // The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (questions/, chart/, privacy.html) under their own
 // path.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
-// The apps (iOS, Android TWA) never request Google Fonts or GoatCounter (wiApp in the page), so nothing reaches them via this worker.
+// The apps (iOS, Android TWA) never request GoatCounter (wiApp in the page), so nothing reaches it via this worker.
 // wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
 // Land map (/map/): the page is network-first like the others (stored as map/); its vendored code, glyphs and fonts
 // (/map/vendor/, pinned by hash in tools/check.py) are cache-first, cached when first used (not on install, so home-page
@@ -137,11 +137,6 @@ self.addEventListener('fetch', e => {
       net.then(r => (r.status >= 500 ? fromCache().catch(() => {}) : Promise.resolve()).then(k => { if (!done) { done = true; clearTimeout(timer); resolve(k || r); } }),
         () => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
     }));
-  } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => {
-      if (r.ok || r.type === 'opaque') { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(req, c))); }
-      return r;
-    })));
   }
 });
 

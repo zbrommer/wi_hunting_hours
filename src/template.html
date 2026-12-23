@@ -82,7 +82,7 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 /* Under the panel */
 .mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl)}
 .mn section>h2{margin-bottom:4px}
-.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
+.zn:empty{display:none}#calist{padding:0 0 8px}#calist li{margin:0}.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
 .sb{padding-top:16px;border-top:1px solid var(--line);font:600 15px/1.3 var(--sans);color:var(--mute)}.sb+.rows>.r:first-child{border-top:0;padding-top:4px}
 .example .r{color:var(--mute)}
 /* Next days: five rows on a phone until "Show 14 days", all of them on a computer */
@@ -223,6 +223,10 @@ __SITE_HEADER__<main>
   <h3 class="sb" id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul>
   <p class="zn" id="znote" hidden></p>
   <a class="r" href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener"><span class="in">Not every season is listed. <u>See the DNR’s dates</u></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></a>
+  <!-- Add to calendar (IN7): real links, because an iPhone opens a file made on the page only from a link that is tapped. The file is made on the tap. -->
+  <div id="cal" hidden><a class="r" id="calall" data-cal="*" href="#cal"><span>Add to calendar<small id="calsub"></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg></a>
+  <details id="calmore" hidden><summary><span>Add one season only</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul class="rows" id="calist"></ul></details>
+  <p class="zn" id="calsay" role="status"></p></div>
 </section>
 <section class="days" id="days" aria-labelledby="t14"><h2 id="t14">Next days</h2><p class="exs" hidden></p>
   <table><thead><tr><th><span class="vh">Date</span></th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
@@ -259,6 +263,7 @@ __QUESTIONS____SITE_NOTICE__
 <dialog class="sh" id="settings" aria-labelledby="spott"><div class="st"><h2 id="spott" tabindex="-1" autofocus>Your spot</h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <label class="fd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg><input id="q" type="search" autocomplete="off" placeholder="Town or coordinates" aria-label="Town or coordinates" aria-describedby="found"></label>
   <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
+  <div id="qsay" role="status"></div>
   <div class="found" id="found" tabindex="-1"></div>
   <button type="button" class="r" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Use my location</span></button>
   <p class="note" id="winnote" role="status"></p>
@@ -311,7 +316,7 @@ __QUESTIONS____SITE_NOTICE__
 <dialog class="sh" id="help" aria-labelledby="helpt"><div class="st"><h2 id="helpt" tabindex="-1" autofocus></h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><ol class="ol" id="helpsteps"></ol><p class="nt" id="helpnote"></p></dialog>
 <!-- Stand countdown (IN11): what is on screen is hidden from screen readers by the button's name; they get the state (#stsr) and, when they read on, the time left. -->
 <dialog class="sd" id="stand" aria-labelledby="standt" aria-describedby="stsr"><h2 class="vh" id="standt" tabindex="-1" autofocus>Stand countdown</h2><p class="vh" id="stsr" role="status"></p><p class="vh" id="stleft"></p>
-  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
+  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span><span class="q" id="sttip">Tap anywhere to leave</span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
 <p id="tbnote" role="status" hidden></p>
 <script>
 {
@@ -586,11 +591,14 @@ const estd=iso=>EST.has(iso.slice(0,4))?' (estimated)':'',starts=(tl,m)=>`${tl?'
 function stand(now,hero,sr,head,to,alt){
   const no=wakeNo?'Can’t keep the screen on here. It may go dark.':'',a=alt.filter(Boolean).join('. ');
   tbSet($('sthead'),head);tbSet($('stnum'),hero,true);tbSet($('stto'),to);tbSet($('stalt'),a);tbSet($('stspot'),$('spotsum').textContent);tbSet($('stnow'),`Now ${plain(now.min)}`);tbSet($('stwake'),no);
+  $('sttip').style.visibility=Math.abs(Date.now()-stAt)<6000?'':'hidden';// for the first seconds; its place stays, so nothing moves when it goes
   tbSet($('stsr'),[head,to,a,no].filter(Boolean).map(x=>x.replace(/\.$/,'')+'.').join(' '));tbSet($('stleft'),sr);
   if($('stnum').textContent.length!==fitStand.n)fitStand()}
 // The number as wide as the screen, and never taller than two fifths of it; again when it gets shorter, the phone turns or the text size changes.
 function fitStand(){const n=$('stnum');if(!$('stand').open)return;fitStand.n=n.textContent.length;n.style.fontSize='100px';
-  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':''}
+  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':'';
+  // With large text on a small phone the number can be below the edge: bring it into sight.
+  const d=$('stand'),b=n.getBoundingClientRect();if(b.top<0||b.bottom>d.clientHeight)d.scrollTop+=b.top-Math.max(0,(d.clientHeight-b.height)/2)}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;stand(now,'','','No times for today','Check the DNR’s shooting hours.',[]);return}
@@ -695,7 +703,7 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
-  openers(now);
+  openers(now);calDraw(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
@@ -834,10 +842,51 @@ function hereRows(iso){
 function zoneNote(rows){const s=spotFor();if(!s)return '';
   const k=new Set(rows.map(r=>r.near).filter(Boolean)),z=['duck','goose','grouse','rabbit'].filter(x=>k.has(x)),w=[z.length&&z.join(' and ')+' zone',k.has('deer')&&'deer unit'].filter(Boolean).join(' and ');
   return [w&&(s.town?`A ${w} line runs near ${s.town}, so dates for either side may be listed. Each row says which. To see only yours, use your location or pick a spot on the map.`:`Your spot is close to a ${w} line, so dates for either side may be listed. Each row says which.`),...hid].filter(Boolean).join(' ')}
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
+// IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
+// spot, not only the few listed above. Expected dates stay out: an entry in a calendar outlives this page, and nothing would tell the
+// hunter that the DNR's date came out different. Not in the iPhone app: its web view opens no file made on a page (Capacitor has no
+// download handling), so the row would do nothing there.
+const calRows=now=>first||NATIVE||location.protocol==='capacitor:'?[]:hereRows(now.iso).filter(r=>r.status==='published'&&r.open>=now.iso&&!begun(r,now));
+// A row's id in season-dates.json, so a season whose date moved keeps its calendar entry. A longer season in the hunter's deer unit has the
+// statewide one's: it stands for it (hereRows).
+const calId=r=>(r.was&&SEASONS.find(s=>!s.zone&&s.season===r.season&&s.open===r.open)||r).id;
+const calDay=iso=>`${sname(iso)}, ${iso.slice(0,4)}`;
+function calDraw(now){
+  const L=calRows(now),n=L.length;$('cal').hidden=!n;if(!n)return;
+  const day=iso=>calDay(iso).replace(/^\w+, /,''),a=L[0],z=L[n-1];
+  put('calsub',n===1?`${a.season}, ${day(a.open)}`:`${n} season openers, ${day(a.open)} to ${day(z.open)}`);
+  $('calmore').hidden=n===1;put('calist',L.map(r=>`<li><a class="r" data-cal="${esc(r.id)}" href="#cal"><span>${esc(r.season)}${r.label?`<small>${esc(r.label)}</small>`:''}</span><i>${day(r.open)}</i></a></li>`).join(''),1)}
+// The file. All-day events carry no time zone, so the clock change can't move them; the hours are words, in the page's own times. SEQUENCE
+// (minutes since 2026) grows with every file, so a calendar that knows the entry takes the newer one.
+function calFile(L){
+  const T=s=>String(s).replace(/[\\;,]/g,'\\$&').replace(/\n/g,'\\n'),D=iso=>iso.replace(/-/g,''),t=new Date(),st=t.toISOString().replace(/[-:]|\.\d+/g,''),enc=new TextEncoder(),
+    // 75 bytes a line at most, never cutting a letter; the next line starts with a space.
+    fold=l=>{let o='',n=0;for(const c of l){const b=enc.encode(c).length;if(n+b>75){o+='\r\n ';n=1}o+=c;n+=b}return o};
+  const ev=r=>{const h=get(r.open),tl=teal(r.open),at=`${region==='N'?'Northern':'Southern'} area, Zone ${zone}${EST.has(r.open.slice(0,4))?' (estimated)':''}`;
+    return ['BEGIN:VEVENT','UID:'+calId(r)+'@wishootinghours.com','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+D(r.open),'DTEND;VALUE=DATE:'+D(addDays(r.open,1)),'SEQUENCE:'+Math.max(0,Math.floor((t-Date.UTC(2026,0,1))/6e4)),
+      'SUMMARY:'+T(`${r.season} opens${r.opens_9am?' at 9:00 AM':''}${r.label&&!r.yours?` (${r.label})`:''}`),
+      'DESCRIPTION:'+T([r.label&&r.label+'.',`Last day: ${calDay(r.close)}.`,
+        h&&(r.opens_9am?`Opening day starts at 9:00 AM, not at legal light. Shooting hours end at ${plain(h[1])} (${at}).`:`Shooting hours on opening day: ${plain(h[0])} to ${plain(h[1])} (${at}).`),
+        h&&tl&&`${tl==='yes'?'Teal shooting starts':'If early teal is open that day, teal shooting starts'} at sunrise, ${plain(h[0]+30)}.`,
+        'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html',`Made ${calDay(chi().iso)} with wishootinghours.com.`].filter(Boolean).join('\n')),
+      'URL:https://wishootinghours.com/','TRANSP:TRANSPARENT','END:VEVENT']};
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WI Shooting Hours//Season openers//EN','CALSCALE:GREGORIAN',...L.flatMap(ev),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
+let calUrl='';
+$('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const id=a.dataset.cal,L=calRows(chi()).filter(r=>id==='*'||r.id===id),say=$('calsay');say.textContent='';
+  if(!L.length){e.preventDefault();render();return}
+  try{const u=URL.createObjectURL(new Blob([calFile(L)],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
+  catch(x){e.preventDefault();say.textContent='The calendar file couldn’t be made. Try again.';return}
+  say.textContent='Calendar file made. If it didn’t open, look for wi-season-openers.ics in your downloads. Google Calendar takes it on a computer: Settings, then Import & export.'});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
+// What is typed for a town, without a ZIP and the state after it ("Eau Claire, WI 54701"). "wi" by itself is the start of Wild Rose or Winter,
+// unless a ZIP came with it; "Wisconsin" goes only after a comma, with a ZIP or after a town's whole name, not from "Lake Wisconsin". src/site/zones.js has the same function.
+const typed=s=>{const zip=/\d/.test(s);s=s.replace(/^[\s,]*wisc?\.?[\s,]*(?=\d)/i,'').replace(/\d[\d-]*/g,' ').replace(/[\s,]+$/,'');
+  const m=/^(.*[^\s,])(\s*,\s*|\s+)([a-z]+)\.?$/i.exec(s);if(m&&'wisconsin'.startsWith(m[3].toLowerCase())&&(zip||m[2].includes(',')||/^wis?c?$/i.test(m[3])||isTown(m[1])))s=m[1];
+  return zip?s.replace(/^[\s,]*(wisc?|wi|wisconsin)[\s,.]*$/i,'').replace(/^[\s,]*wi[\s,.]+/i,''):s};
 // Search names: the town plus its USPS short spellings (PLACES[i][5], "|"-joined; QA Q2), so "Wisc Dells" still finds it.
 const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));
+const isTown=s=>{const q=norm(s);return NP.some(n=>n.includes(q))};
 // Small map: state outline, Northern Area shaded, area line, zone lines A–F (the bold one is the cross-hair's zone while
 // it's shown inside the state, else the saved zone; QA B26), a dot at the picked spot (spotPt) and a
 // cross-hair at a tapped spot (probe). Both [lat, lon °W]. Map units: x = (92.95 − lon)·0.71·40, y = (47.15 − lat)·40.
@@ -1087,7 +1136,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:'')+
     (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
-  $('sugg').innerHTML='';renderZones();render();
+  $('sugg').innerHTML='';qSay('');renderZones();render();
   // Show the answer (w1): close the window and bring the times into view. Not when the result warns about a zone or area line:
   // that has to be read, so the window stays open, with today's times in it.
   if(!edge&&!areaEdge)showAnswer();
@@ -1099,18 +1148,22 @@ function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const
   h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+// What the search says when it lists no town. It is announced, so it is written only when it changes.
+function qSay(s){if($('qsay').textContent!==s)$('qsay').innerHTML=s&&`<p class="found">${s}</p>`}
 function suggest(){
-  const raw=$('q').value.trim(),f=$('found');
+  const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
+    if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
+    qSay('');
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
   // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
-  const q=norm(raw);if(q.length<2){$('sugg').innerHTML=/[^a-z.'’\s-]/i.test(raw)?'<div class="found">Type a town name, or a latitude and longitude.</div>':'';return}
+  const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML='';qSay(/[^a-z.'’\s-]/i.test(raw)?'Type a town name, or a latitude and longitude.':'');return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
-  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
+  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('');
+  qSay(hits.length?'':'No match — try a nearby town, or adjust the area and zone below.');
 }
 // Room for the list above the phone's keyboard: the window grows to full height while a town is typed, until it closes.
 $('q').addEventListener('focus',()=>$('settings').classList.add('tall'));
@@ -1191,7 +1244,7 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];near=choose(p[0],p[1],p[2],p[3],false)}
   // Focus: the result when it warns about a line, else the spot button (showAnswer).
   if(near)$('found').focus({preventScroll:true})});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
 function setHunt(k){
   if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}
   hunt=k;kind=KINDS[k].data;try{saveKind()}catch(e){}renderZones();render()}

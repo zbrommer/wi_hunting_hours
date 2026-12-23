@@ -19,7 +19,7 @@ ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_asci
 
 @dataclass
 class Page:
-    path: str      # its folder under the site, with the slash: "questions/" is https://wishootinghours.com/questions/
+    path: str      # its folder under the site, with the slash: "questions/" is https://wishootinghours.com/questions/; or a file ("privacy.html")
     title: str     # plain text, 60 characters at most
     desc: str      # plain text, 155 characters at most
     link: str      # what a link to it says, and its name in the breadcrumb data (plain text)
@@ -113,8 +113,8 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": SITE},
         {"@type": "ListItem", "position": 2, "name": p.link, "item": url}]}
-    links = ([row(up, "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path != p.path]
-             + [row(up + "map/", "Hunting land map"), row(up + "privacy.html", "Privacy")])
+    links = ([row(up or "./", "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
+             + [row(up + "map/", "Hunting land map")] + [row(up + o.path, o.link) for o in live if o.path == "privacy.html" != p.path])
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
              "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
              "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up), "__MAIN__": p.main,
@@ -337,13 +337,25 @@ def deer(ctx: dict) -> Page:
     return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
 
 
+def privacy(ctx: dict) -> Page:
+    """/privacy.html: the words are src/privacy.html, its long parts in rows that are open in the HTML (privacy.js folds them). The app stores
+    and old links have this address, so it stays a file at the root. Its sitemap date is the page's own "Updated" line."""
+    main = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8").strip()
+    upd = re.search(r"<br>Updated (\w+ \d+, \d{4})</p>", main)
+    if not upd:
+        sys.exit("src/privacy.html: no “Updated <month day, year>” line under the title")
+    return Page("privacy.html", "Privacy · WI Shooting Hours", "Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you type is sent to us.",
+                "Privacy", dt.datetime.strptime(upd.group(1), "%B %d, %Y").date().isoformat(), main.replace("</summary>", src("arrow-down.svg").strip() + "</summary>"),
+                days=False, css=src("privacy.css"), script=src("privacy.js").strip())
+
+
 MOVED = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>__TITLE__</title>
 <link rel="canonical" href="__URL__"><meta http-equiv="refresh" content="0;url=__TO__">
 </head><body><p><a href="__TO__">__TITLE__</a></p></body></html>
 """
 
-PAGES = [chart, zones_page, deer, questions]   # in the order of the footer's links
+PAGES = [chart, zones_page, deer, questions, privacy]   # in the order of the footer's links (the land map comes before privacy)
 
 
 def pages(ctx: dict) -> list:
@@ -351,15 +363,17 @@ def pages(ctx: dict) -> list:
 
 
 def build(ctx: dict, live: list) -> None:
-    """Write every page to dist/<path>/index.html and add its line to dist/sitemap.xml (copied from src/ before this). ctx: "copy"
+    """Write every page to dist/<path>/index.html (a file to dist/<path>) and add its line to dist/sitemap.xml (copied from src/ before this). ctx: "copy"
     (seo_copy), "data" (the hours: D[year][kind][area][month][day] = [open, close], Zone A minutes), "places" (build_places()), "charts" (the years with a
     DNR chart), "estimated" (the years without one); live = pages(ctx)."""
     for p in live:
-        out = ROOT / "dist" / p.path / "index.html"
+        out = ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(frame(p, live, ctx["copy"]["image_alt"]), encoding="utf-8")
         for f, text in p.files.items():
             (out.parent / f).write_text(text, encoding="utf-8", newline="\n")
+        if not p.path.endswith("/"):
+            continue
         # Its address without the last slash: CloudFront answers /questions with questions.html (only /map has a redirect there).
         (ROOT / "dist" / (p.path.rstrip("/") + ".html")).write_text(MOVED.replace("__TITLE__", esc(p.title)).replace("__URL__", SITE + p.path)
                                                                     .replace("__TO__", p.path.rstrip("/").rsplit("/", 1)[-1] + "/"), encoding="utf-8")
