@@ -24026,7 +24026,7 @@ def check_in3_1():
           and "#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}" in css
           and ".spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}" in css
           and "try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}" in mp_src
-          and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}}" in mp_src,
+          and "try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}\n  windTick()}" in mp_src,
           "IN3-1: the phone peek is max(45dvh / 60dvh, --peekh) set by fitSheet() -> peekFit(); .spot-tall hides the upper "
           "buttons, zoom, help chip and zoom hint; peekFit and a tick's refit run in their own try (an error resets --peekh)")
     pm = re.search(r"\nlet zoomH=90,mbH=0;\nfunction peekFit\(.*?\n(?=function fitSheet\()", mp_src, re.S)
@@ -25622,7 +25622,7 @@ def check_wx1():
     check(len(rest) == len(mp_src) - len(w) and mp_src.count("windAt(") == 2 and mp_src.count("windTick()") == 2
           and "windAt(lat,lng,rg,zn,kind);" in rest and "windLoad" not in rest and "wx/wi.bin" not in rest and "wiWind" not in rest,
           "WX1: the wind file is asked for by wind.js only, from show() and the minute tick of an open spot, never at page start")
-    check(code.count("fetch(") == 1 and "fetch(WXURL,{cache:'no-store',credentials:'omit',signal:ac.signal})" in code
+    check(code.count("fetch(") == 1 and "fetch(WXURL,{credentials:'omit',cache:'no-store',signal:ac.signal})" in code
           and code.count("WXURL") == 2 and "new URL('wx/wi.bin',location.href).href" in code
           and not re.search(r"countEv|sendBeacon|XMLHttpRequest|napi|geolocation|FIX\b|wiMarks|markBy|sessionStorage|caches\.", code)
           and set(re.findall(r"https?://[^'\"`\s>]+", code)) == {"https://wishootinghours.com/map/wx/wi.bin", "https://www.weather.gov"},
@@ -25661,7 +25661,7 @@ const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf
 const EL={},mkEl=()=>({hidden:true,innerHTML:'',attr:{},setAttribute(k,v){this.attr[k]=String(v)},focus(){},scrollIntoView(){}}),$=id=>EL[id]||null;let CLICK=null,FITS=0,FULL=0,MO=null;
 EL.panel={addEventListener:(k,f)=>{CLICK=f}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
 globalThis.document={activeElement:null,hidden:false,createElement:()=>({setAttribute(){},innerHTML:''})};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
-const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++};
+const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++;SHEET=true};let SHEET=false;EL.spot={classList:{contains:()=>SHEET}};
 globalThis.location={protocol:PROTO,href:'https://wishootinghours.com/map/?styles=1#44.98,-90.5'};
 const MK=[];const map={},maplibregl={Marker:class{constructor(o){this.o=o;MK.push(this);this.on=false}setLngLat(p){this.p=p;return this}setRotation(a){this.rot=a;return this}addTo(){this.on=true;return this}remove(){this.on=false}}};
 const LS=new Map();globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
@@ -25702,7 +25702,8 @@ t('west wind: map arrow east, at the spot, turning with the map',arrow().length=
 t('both labels in the hours',text(EL.windmore.innerHTML).includes('Letters say where the wind comes from. Arrows show where your scent goes.'));
 t('credit, area and storm lines',['Based on NOAA/National Weather Service data.','Forecast for the area, not your tree.','Not for storm warnings'].every(x=>text(EL.windmore.innerHTML).includes(x)));
 EL.windbtn=mkEl();t('no hours until asked',EL.windmore.hidden);CLICK({target:{closest:()=>1}});t('a tap opens them, at full height',!EL.windmore.hidden&&FULL===1&&EL.windbtn.attr['aria-expanded']==='true');
-CLICK({target:{closest:()=>1}});t('and closes them',EL.windmore.hidden&&EL.windbtn.attr['aria-expanded']==='false');delete EL.windbtn;
+CLICK({target:{closest:()=>1}});t('and closes them',EL.windmore.hidden&&EL.windbtn.attr['aria-expanded']==='false');
+CLICK({target:{closest:()=>1}});SHEET=false;CLICK({target:{closest:()=>1}});t('open, sheet made small, tapped: shown again',!EL.windmore.hidden&&SHEET);CLICK({target:{closest:()=>1}});delete EL.windbtn;
 // The hours that matter: an hour before opening to an hour after closing, this zone, this hunt, three days, none past.
 {const oc=(day,k,add)=>D[2026][k].N[11][day-1].map(x=>x+add);
  for(const [k,zn,add,la,lo] of [['big','D',12,44.98,-90.5],['bird','F',20,45.9,-92.2]]){const v=windView(WX,{lat:la,lng:lo,rg:'N',zn,kind:k},NOW);t(k+': three days',v.days.map(d=>d.iso).join()==='2026-12-22,2026-12-23,2026-12-24');
@@ -25740,6 +25741,18 @@ NET=make({run:NOW-H});NOW+=6e5;await open(44.98,-90.5);t('a new file after that'
 // The off file.
 NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
 NOW+=9e5;await open(44,-90);t('off: stays hidden',EL.wind.hidden);
+// Off while the hunter opens another spot, and a phone that can't delete the copy.
+NOW+=H;NET=make({run:NOW-H});await open(44.98,-90.5);t('on once more',arrow().length===1&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);IOFF=true;{const p=open(44.98,-90.5);await open(44,-90);await p;t('off while another spot opens: no arrow left',arrow().length===0&&EL.wind.hidden)}
+IOFF=false;t('off, not deleted: marked',DISK.size===1&&LS.get('wiWindEnd')==='0');WX=null;WXREAD=false;NAV.onLine=false;await open(44,-90);t('off, not deleted: never shown again',!WX&&arrow().length===0);windSweep();await settle();t('and swept at the next open',DISK.size===0&&!LS.size);NAV.onLine=true;
+// Storage that fails once, with a good copy and no signal.
+NOW+=H;NET=make({run:NOW-H});await open(44.98,-90.5);WX=null;WXREAD=false;NAV.onLine=false;IOFF=true;await open(44.98,-90.5);t('storage failed: not called "no forecast"',EL.wind.hidden);IOFF=false;windTick();await settle();t('storage that failed once is asked again',WX&&!EL.wind.hidden&&arrow().length===1);
+// Another tab kept a newer file; this one's ran out.
+NOW+=80*H;{const b=make({run:NOW-H});DISK.set('cur',{k:'cur',buf:b,fetched:NOW});LS.set('wiWindEnd',String(NOW+71*H));windTick();await settle();t('ran out here, another tab kept a newer one: used, not deleted',WX&&WX.run===NOW-H&&DISK.size===1&&!EL.wind.hidden&&!/No current/.test(EL.wind.innerHTML))}
+await windDrop();WX=null;NAV.onLine=true;
+// A slow line: 5 pieces, 15 s apart. Then one that stops.
+{const sT=globalThis.setTimeout,cT=globalThis.clearTimeout,f0=globalThis.fetch;let CL=0,Q=[],id=0;globalThis.setTimeout=(f,ms)=>{Q.push({f,at:CL+ms,id:++id});return id};globalThis.clearTimeout=i=>{Q=Q.filter(q=>q.id!==i)};
+ const by=new Uint8Array(NET),n=Math.ceil(by.length/5);let stop=9;globalThis.fetch=async(u,o)=>{let i=0;return{ok:true,body:{getReader:()=>({read:async()=>{const j=i++;if(j>5)return{done:true};CL+=j>=stop?1e5:15e3;const due=Q.filter(q=>q.at<=CL);Q=Q.filter(q=>q.at>CL);due.forEach(q=>q.f());if(o.signal.aborted)throw new Error('AbortError');return j<5?{done:false,value:by.slice(j*n,(j+1)*n)}:{done:true}}})}}};
+ let g=null;try{g=await windFetch()}catch(e){}t('a slow download that keeps coming is not given up',g&&g.byteLength===by.length&&wxDecode(g).run>0);stop=2;g=1;try{await windFetch()}catch(e){g=0}t('one that stops for 20 s is',g===0);globalThis.setTimeout=sT;globalThis.clearTimeout=cT;globalThis.fetch=f0}
 // Never any file: hidden, not broken. Only a browser that says it has no signal gets the line.
 NET='down';NOW+=9e5;await open(44.98,-90.5);t('no file: hidden',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0);NAV.onLine=false;await open(44.98,-90.5);
 t(PROTO==='https:'?'no signal, no copy: said':'iPhone app, no signal, no copy: hidden',PROTO==='https:'?text(EL.wind.innerHTML)==='No current forecast. Open the map with signal to get one.':EL.wind.hidden);NAV.onLine=true;
@@ -25767,9 +25780,14 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "never asked again": ("WX_STALE=3*WXH", "WX_STALE=99*WXH", "over 3 hours: the new file, same address"),
         "an older file wins": ("if(WX&&d.run<WX.run){WX.fetched=now;return}", "", "an older file: asked, the copy stays"),
         "no read-back": ("if(!o||wxDecode(o.buf).run!==d.run)throw new Error('readback');", "", "not read back whole: the old copy stays"),
-        "run-out copy kept": ("WX=null;WXGONE=true;return windDrop()", "WX=null;WXGONE=true", "run out: said, no arrow, copy deleted"),
+        "run-out copy kept": ("WX=null;WXGONE=true;await windDrop()", "WX=null;WXGONE=true", "run out: said, no arrow, copy deleted"),
         "run-out copy not swept": ("!(+e>Date.now())", "false", "page start: a copy that ran out is deleted"),
-        "off ignored": ("if(d.off){WX=null;WXGONE=false;await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
+        "off ignored": ("if(d.off){WX=null;WXGONE=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),
+        "arrow left when wind goes away": ("const was=!box.hidden;windHide();if(was)fitSheet();return", "if(!box.hidden){windHide();fitSheet()}return", "no file: hidden"),
+        "one failed read is final": ("const k=await windKept();WXREAD=true;", "WXREAD=true;const k=await windKept();", "storage that failed once is asked again"),
+        "a withdrawn copy shown again": ("if(wxEnd()==='0')return null;", "", "off, not deleted: never shown again"),
+        "another tab's newer copy deleted": ("if(k&&k.end>=Date.now()){WX=k;return}", "", "ran out here, another tab kept a newer one: used, not deleted"),
+        "given up after 20 s in all": ("for(;;){arm();", "for(;;){", "a slow download that keeps coming is not given up"),
         "arrow left on the map": ("WXAT=null;windArrow(null)}}).observe", "WXAT=null}}).observe", "closed: no arrow"),
         "hours past the file": ("if(!w||now>w.end)", "if(!w)", "nothing past the last hour"),
         "wrong hunt or zone": ("hoursFor(at.kind,iso,at.rg,at.zn)", "hoursFor('big',iso,at.rg,'A')", "big 2026-12-22: the right legal times"),

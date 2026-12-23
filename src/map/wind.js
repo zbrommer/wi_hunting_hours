@@ -10,7 +10,7 @@
 const WXURL=location.protocol==='capacitor:'?'https://wishootinghours.com/map/wx/wi.bin':new URL('wx/wi.bin',location.href).href;
 const WXH=36e5,WX_STALE=3*WXH,WX_GAP=5*6e4,WX_WAIT=2e4,WX_LIGHT=5,WX_END='wiWindEnd';
 // WX: the forecast in use (wxDecode's answer + fetched). WXAT: the open spot, in memory only. WXGONE: the copy ran out and
-// was deleted. WXTRY: the last time the file was asked for. WXREAD: the kept copy was looked for. WXOPEN: the hours are open.
+// was deleted. WXTRY: the last time the file was asked for. WXREAD: the kept copy was looked for, and storage answered. WXOPEN: the hours are open.
 let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXBUSY=null,WXOPEN=false,WXMK=null;
 
 // The file's bytes: {off:true}, or {run, end, at(lat, lng)}; throws on anything that isn't exactly the layout, so a damaged
@@ -35,12 +35,16 @@ function wxDecode(buf){const b=new Uint8Array(buf),v=new DataView(buf),no=w=>{th
 
 // ---- the one kept copy ----
 // Its own small database: key 'cur', and 'new' only while a new file is read back. The time it runs out also sits in
-// localStorage, so the next open of the page deletes an old copy without reading it (windSweep).
+// localStorage, so the next open of the page deletes an old copy without reading it (windSweep). It is 0 from before a copy is
+// deleted until it is gone: a copy that couldn't be deleted (an "off" file came) is never shown and is swept at the next open.
 const wxDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiWind',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'k'});
-  r.onblocked=()=>no(new Error('blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
+  r.onblocked=()=>no(new Error('wind blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
 async function wxDo(fn){let db=null,to=0;try{return await Promise.race([(async()=>{db=await wxDb();return fn(db)})(),new Promise((_,no)=>{to=setTimeout(()=>no(new Error('wait')),6e3)})])}finally{clearTimeout(to);if(db)db.close()}}
 const wxGet=(db,k)=>tx(db,'readonly',s=>s.get(k),'f');
-async function windKept(){const o=await wxDo(db=>wxGet(db,'cur'));if(!o)return null;const d=wxDecode(o.buf);return d.off?null:{...d,fetched:+o.fetched||0}}
+const wxEnd=v=>{try{if(v===undefined)return localStorage.getItem(WX_END);localStorage.setItem(WX_END,v)}catch(e){}return null};
+// null: no copy, or one that is damaged or withdrawn; throws when the phone's storage didn't answer (asked again then).
+async function windKept(){if(wxEnd()==='0')return null;const o=await wxDo(db=>wxGet(db,'cur'));if(!o)return null;
+  let d;try{d=wxDecode(o.buf)}catch(e){console.warn('Wind copy damaged:',e&&e.name);return null}return d.off?null:{...d,fetched:+o.fetched||0}}
 // The old copy is replaced only after the new one was read back whole.
 async function windKeep(buf,d){try{
     if(!localStorage.getItem(WX_END))localStorage.setItem(WX_END,d.end);
@@ -49,21 +53,26 @@ async function windKeep(buf,d){try{
       await tx(db,'readwrite',s=>{s.put({k:'cur',buf:o.buf,fetched:d.fetched});s.delete('new')},'f')});
     localStorage.setItem(WX_END,d.end)}
   catch(e){console.warn('Wind copy not kept:',e&&e.name)}}
-async function windDrop(){try{await wxDo(db=>tx(db,'readwrite',s=>{s.delete('cur');s.delete('new')},'f'));localStorage.removeItem(WX_END)}catch(e){console.warn('Wind copy not deleted:',e&&e.name)}}
+async function windDrop(){wxEnd(0);try{await wxDo(db=>tx(db,'readwrite',s=>{s.delete('cur');s.delete('new')},'f'));localStorage.removeItem(WX_END)}catch(e){console.warn('Wind copy not deleted:',e&&e.name)}}
 function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now()))windDrop()}catch(e){}}
 
 // ---- getting it ----
-async function windFetch(){const ac=new AbortController(),to=setTimeout(()=>ac.abort(),WX_WAIT);
-  try{const r=await fetch(WXURL,{cache:'no-store',credentials:'omit',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.arrayBuffer()}finally{clearTimeout(to)}}
-function windOld(){if(WX&&Date.now()>WX.end){WX=null;WXGONE=true;return windDrop()}}
+// Given up after 20 s without a byte, not 20 s in all: on one bar the file (about 150 KB) takes longer than that.
+async function windFetch(){const ac=new AbortController();let to=0;const arm=()=>{clearTimeout(to);to=setTimeout(()=>ac.abort(),WX_WAIT)};arm();
+  try{const r=await fetch(WXURL,{credentials:'omit',cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);
+    if(!r.body||!r.body.getReader)return await r.arrayBuffer();
+    const rd=r.body.getReader(),parts=[];for(;;){arm();const{done,value}=await rd.read();if(done)break;parts.push(value)}return await new Blob(parts).arrayBuffer()}finally{clearTimeout(to)}}
+// The forecast in use ran out: another tab may have kept a newer one since; only a copy that ran out too is deleted.
+async function windOld(){if(!WX||Date.now()<=WX.end)return;let k;try{k=await windKept()}catch(e){WX=null;WXGONE=true;return}
+  if(k&&k.end>=Date.now()){WX=k;return}WX=null;WXGONE=true;await windDrop()}
 // Shows the kept copy first, then asks for a newer one when it is over 3 hours old. One at a time, at most every 5 minutes.
 function windLoad(){return WXBUSY||(WXBUSY=(async()=>{
-  if(!WXREAD){WXREAD=true;try{WX=await windKept()}catch(e){console.warn('Wind copy not read:',e&&e.name)}}
+  if(!WXREAD)try{const k=await windKept();WXREAD=true;if(k&&(!WX||k.run>WX.run))WX=k}catch(e){console.warn('Wind copy not read:',e&&e.name)}
   await windOld();windPaint();
   const now=Date.now(),old=WX?now-WX.fetched:Infinity;if((old>=0&&old<=WX_STALE)||Math.abs(now-WXTRY)<WX_GAP||navigator.onLine===false)return;
   WXTRY=now;let buf,d;try{buf=await windFetch();d=wxDecode(buf)}catch(e){console.warn('Wind not loaded:',e&&e.name);return}
   // Off: the copy goes and wind hides until a real file is back.
-  if(d.off){WX=null;WXGONE=false;await windDrop();return}
+  if(d.off){WX=null;WXGONE=false;windPaint();await windDrop();return}
   // An edge that still has the file before ours: keep ours, and don't ask again for 3 hours.
   if(WX&&d.run<WX.run){WX.fetched=now;return}
   if(now>d.end){WXGONE=true;return}
@@ -119,7 +128,7 @@ function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windArrow(null)}
 function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!more)return;
   try{const off=!WX&&WXREAD&&!WXBUSY&&navigator.onLine===false&&location.protocol!=='capacitor:',v=windView(WX,WXAT,Date.now(),WXGONE||off);
-    if(!v){if(!box.hidden){windHide();fitSheet()}return}
+    if(!v){const was=!box.hidden;windHide();if(was)fitSheet();return}
     let h,m='';if(v.msg)h=`<p class="wl old">${v.msg}</p>`;
     else{const [a,b]=wxWords(v);m=wxTable(v);
       h=`<button type="button" class="wl${v.age.old?' old':''}" id="windbtn" aria-expanded="false" aria-controls="windmore">${wxIcon(v.r)}<span class="wx"><b${b?' aria-hidden="true"':''}>${a}</b>${b?`<span class="vh">${b} </span>`:''}<small>${wxLight(v.r)?'':'Arrow shows where your scent goes. '}${v.age.text}</small></span><svg class="wc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`}
@@ -130,7 +139,8 @@ function windPaint(){const box=$('wind'),more=$('windmore');if(!WXAT||!box||!mor
     const bt=$('windbtn');if(bt)bt.setAttribute('aria-expanded',!!m&&WXOPEN);
     const was=box.hidden;box.hidden=false;more.hidden=!m||!WXOPEN;windArrow(v.msg?null:v.r);if(diff||was)fitSheet()}
   catch(e){windHide(e)}}
-function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!WXOPEN;windPaint();
+// Hours left open under a sheet that was made small again: the tap shows them, it doesn't close them.
+function windTap(e){if(!e.target.closest('#windbtn'))return;WXOPEN=!(WXOPEN&&(WIDE.matches||$('spot').classList.contains('full')));windPaint();
   if(WXOPEN){if(!WIDE.matches)spotFull(true);$('windmore').scrollIntoView({block:'nearest'})}else fitSheet()}
 $('panel').addEventListener('click',windTap);
 // The arrow on the map, around the pin, turned with the map. Taps go through it.
