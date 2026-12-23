@@ -23064,7 +23064,8 @@ t('a pin already clear stays',run(159,low,{x:200,y:80})===null);
 // WX1c: room for the wind arrow under the pin, on the first look at a spot only (rows as at 390 x 844).
 const row=[B(8,243,107,291),B(115,243,163,291),B(171,243,268,291)],q0={x:160,y:212};
 t('no wind: just above the buttons is clear',run(330,row,q0)===null);WD=48;const wp=run(330,row,q0);
-t('wind arrow: 48 px free under the pin, in the middle',!!wp&&wp.x===160&&wp.y+48<=243&&wp.y-16>=56);
+t('wind arrow: 48 px free under the pin, in the middle',!!wp&&wp.x===160&&wp.y+48<=243&&wp.y-48>=56);
+const nr=[B(8,146,312,194)],n0=run(230,nr,{x:160,y:140});WD=12;const n1=run(230,nr,{x:160,y:140});WD=48;t('no room for both above and under: as without wind',!!n0&&!!n1&&n0.y===n1.y);run(330,row,q0);
 Q=q0;MV=[];panPin();t('looked at again (the sheet grew): not moved for the arrow',MV.length===0);
 WD=12;run(330,row,q0);WD=48;panPin();t('wind that comes late moves nothing',MV.length===0);
 Q={x:160,y:260};panPin();t('covered later: moved, with the room',MV.length===1&&330/2+MV[0][1]+48<=243);
@@ -26032,11 +26033,12 @@ NET='down';NOW=t2+72*H+6e4;await open(44.98,-90.5);t('run out: said, no arrow, c
 // The next open of the page deletes a copy that ran out, without a spot and without a request.
 NET=make({run:NOW-H});NOW+=6e5;await open(44.98,-90.5);t('a new file after that',WX&&DISK.size===1&&!EL.wind.hidden);{const s=SENT.length;windSweep();await settle();t('page start: a good copy stays',DISK.size===1);NOW+=80*H;windSweep();await settle();t('page start: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s)}
 // The page looked at again after days, no spot open: a copy that ran out goes, a good one stays.
-WXTRY=0;NET=make({run:NOW-H});await open(44.98,-90.5);shut();{const s=SENT.length;VIS();await settle();t('back in front: a good copy stays',DISK.size===1);NOW+=80*H;document.hidden=true;VIS();await settle();t('hidden: nothing done',DISK.size===1);document.hidden=false;VIS();await settle();t('back in front, no spot: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s)}
+WXTRY=0;NET=make({run:NOW-H});await open(44.98,-90.5);shut();{const s=SENT.length;VIS();await settle();t('back in front: a good copy stays',DISK.size===1);NOW+=80*H;document.hidden=true;VIS();await settle();t('hidden: nothing done',DISK.size===1);document.hidden=false;WXRAN=false;VIS();await settle();t('back in front, no spot: a copy that ran out is deleted',DISK.size===0&&!LS.size&&SENT.length===s&&WXRAN);LS.set('wiWindEnd','0');VIS();await settle();t('swept again after a deletion that failed: still said as run out',WXRAN);WXRAN=false}
 // Room under the pin while an arrow is shown or may still come.
-t('no spot: no room asked',windDn()===12);WXTRY=0;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48);await p;t('arrow shown: room',windDn()===48)}
+t('no spot: no room asked',windDn()===12);WXTRY=0;NET=make({run:NOW-H});{const p=open(44.98,-90.5);t('wind on its way: room',windDn()===48);await p;t('arrow shown: room',windDn()===48);const w=EL.wind;delete EL.wind;t('spot just closed, arrow not yet gone: no room asked',windDn()===12);EL.wind=w}
+{const w=WX;WX=null;windPaint();NAV.onLine=false;WXTRY=0;t('no signal, no copy: no room asked',windDn()===12);NAV.onLine=true;WXTRY=NOW;t('asked a moment ago: no room asked',windDn()===12);WX=w;windPaint();WXTRY=0}
 // The off file.
-NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);t('off: no room asked',windDn()===12);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
+NOW+=H;WX=null;NET=make({run:NOW-H});await open(44.98,-90.5);t('back on',!EL.wind.hidden&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);await open(44.98,-90.5);NOW+=9e5;t('off: no room asked, also when it is time to ask again',windDn()===12);t('off: hidden, no arrow, copy deleted',EL.wind.hidden&&EL.windmore.hidden&&arrow().length===0&&DISK.size===0&&!LS.size&&WX===null);
 NOW+=9e5;await open(44,-90);t('off: stays hidden',EL.wind.hidden);
 // Off while the hunter opens another spot, and a phone that can't delete the copy.
 NOW+=H;NET=make({run:NOW-H});await open(44.98,-90.5);t('on once more',arrow().length===1&&DISK.size===1);NOW+=4*H;NET=bin(OFFB);IOFF=true;{const p=open(44.98,-90.5);await open(44,-90);await p;t('off while another spot opens: no arrow left',arrow().length===0&&EL.wind.hidden)}
@@ -26080,7 +26082,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "run-out copy kept": ("WX=null;WXGONE=true;await windDrop()", "WX=null;WXGONE=true", "run out: said, no arrow, copy deleted"),
         "run-out copy not swept": ("!(+e>Date.now())", "false", "page start: a copy that ran out is deleted"),
         "a copy that ran out waits for a spot": ("\nwindSweep();", "", "page opened, no spot: a copy that ran out is deleted"),
-        "ran out before the open: nothing said": ("WXRAN=e!=='0';", "", "a copy ran out before the map opened, no data: said"),
+        "ran out before the open: nothing said": ("if(e!=='0')WXRAN=true;", "", "a copy ran out before the map opened, no data: said"),
         "not swept when looked at again": ("if(!document.hidden&&!WXAT&&!WXBUSY)windSweep()", "", "back in front, no spot: a copy that ran out is deleted"),
         "a day-old forecast called now": ("&&age.old<2", "", "24 hours and older doesn’t look current"),
         "off ignored": ("if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}", "if(d.off)return;", "off: hidden, no arrow, copy deleted"),

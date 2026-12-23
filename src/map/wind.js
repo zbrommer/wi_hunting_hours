@@ -11,8 +11,9 @@ const WXURL=location.protocol==='capacitor:'?'https://wishootinghours.com/map/wx
 const WXH=36e5,WX_STALE=3*WXH,WX_GAP=5*6e4,WX_WAIT=2e4,WX_LIGHT=5,WX_END='wiWindEnd';
 // WX: the forecast in use (wxDecode's answer + fetched). WXAT: the open spot, in memory only. WXGONE: the copy ran out and
 // was deleted. WXTRY: the last time the file was asked for. WXRAN: a copy ran out before this open; it
-// is said once a newer file can't be had, never while one is on its way. WXREAD: the kept copy was looked for, and storage answered. WXOPEN: the hours are open.
-let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXRAN=false,WXBUSY=null,WXOPEN=false,WXMK=null;
+// is said once a newer file can't be had, never while one is on its way. WXREAD: the kept copy was looked for, and storage answered.
+// WXNET: the file is being asked for. WXOFF: the last answer was the "off" file. WXOPEN: the hours are open.
+let WX=null,WXAT=null,WXGONE=false,WXTRY=0,WXREAD=false,WXRAN=false,WXNET=false,WXOFF=false,WXBUSY=null,WXOPEN=false,WXMK=null;
 
 // The file's bytes: {off:true}, or {run, end, at(lat, lng)}; throws on anything that isn't exactly the layout, so a damaged
 // file or a sign-in page is never shown and never replaces the copy.
@@ -55,7 +56,7 @@ async function windKeep(buf,d){try{
     localStorage.setItem(WX_END,d.end)}
   catch(e){console.warn('Wind copy not kept:',e&&e.name)}}
 async function windDrop(){wxEnd(0);try{await wxDo(db=>tx(db,'readwrite',s=>{s.delete('cur');s.delete('new')},'f'));localStorage.removeItem(WX_END)}catch(e){console.warn('Wind copy not deleted:',e&&e.name)}}
-function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now())){WXRAN=e!=='0';windDrop()}}catch(e){}}
+function windSweep(){try{const e=localStorage.getItem(WX_END);if(e!==null&&!(+e>Date.now())){if(e!=='0')WXRAN=true;windDrop()}}catch(e){}}
 
 // ---- getting it ----
 // Given up after 20 s without a byte, not 20 s in all: on one bar the file (about 150 KB) takes longer than that.
@@ -71,7 +72,7 @@ function windLoad(){return WXBUSY||(WXBUSY=(async()=>{
   if(!WXREAD)try{const k=await windKept();WXREAD=true;if(k&&(!WX||k.run>WX.run))WX=k}catch(e){console.warn('Wind copy not read:',e&&e.name)}
   await windOld();windPaint();
   const none=()=>{if(!WX&&WXRAN)WXGONE=true},now=Date.now(),old=WX?now-WX.fetched:Infinity;if((old>=0&&old<=WX_STALE)||Math.abs(now-WXTRY)<WX_GAP||navigator.onLine===false)return none();
-  WXTRY=now;let buf,d;try{buf=await windFetch();d=wxDecode(buf)}catch(e){console.warn('Wind not loaded:',e&&e.name);return none()}
+  WXTRY=now;WXNET=true;let buf,d;try{buf=await windFetch();d=wxDecode(buf);WXOFF=d.off}catch(e){console.warn('Wind not loaded:',e&&e.name);return none()}finally{WXNET=false}
   // Off: the copy goes and wind hides until a real file is back.
   if(d.off){WX=null;WXGONE=WXRAN=false;windPaint();await windDrop();return}
   // An edge that still has the file before ours: keep ours, and don't ask again for 3 hours.
@@ -149,8 +150,10 @@ function windArrow(r,fade){if(WXMK&&(!r||WXMK.map!==map)){WXMK.mk.remove();WXMK=
   if(!WXMK){const el=document.createElement('div');el.className='wmk';el.setAttribute('aria-hidden','true');WXMK={map,el,mk:new maplibregl.Marker({element:el,rotationAlignment:'map'}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)}}
   const L=wxLight(r);WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]).setRotation(L?0:Math.round(wxTo(r)));const s=`<svg${fade?' class="wf"':''} viewBox="0 0 96 96">`;if(WXMK.s!==s+L){WXMK.s=s+L;
     WXMK.el.innerHTML=s+(L?'<circle class="wo" cx="48" cy="48" r="25"/><circle class="wi" cx="48" cy="48" r="25"/></svg>':'<path d="M48 3 62 20h-8v13H42V20h-8z"/></svg>')}}
-// The room panPin leaves under the pin: 48 px while the arrow is on the map, or may still come for the spot just opened.
-const windDn=()=>WXMK||WXAT&&!(WX&&Date.now()<=WX.end)&&(!WXREAD||WXBUSY)?48:12;
+// The room panPin leaves under the pin: 48 px while the open spot's arrow is on the map or on its way (a kept copy still
+// to be read, or the file being asked for or about to be), else 12.
+function windDn(){const now=Date.now();if(!WXAT||!$('wind'))return 12;if(WX&&now<=WX.end)return WXMK?48:12;
+  return!WXREAD&&+wxEnd()>now||WXNET||!WXOFF&&navigator.onLine!==false&&Math.abs(now-WXTRY)>=WX_GAP?48:12}
 // The spot closed, or something else is in the panel.
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windArrow(null)}}).observe($('panel'),{childList:true});
 addEventListener('online',()=>{WXTRY=0;if(WXAT)windLoad()});
