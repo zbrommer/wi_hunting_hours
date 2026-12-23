@@ -43,7 +43,8 @@ const extras = all => Promise.all(EXTRA.map(async p => {
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r)) : c.add(p)).catch(() => {})))).catch(() => {}));  // each by itself: an icon that fails doesn't cost the hours page its copy
+  const n = ++visits;
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r, n)) : c.add(p)).catch(() => {})))).catch(() => {}));  // each by itself: an icon that fails doesn't cost the hours page its copy
   // Not waited for: a stalled answer must not keep this worker, and so the hours page, from working with no signal.
   extras(true);
 });
@@ -69,40 +70,47 @@ const have = async (c, p) => {
   if (f && await c.match(p)) return;
   await limited(async signal => { const r = await fetch(p, { signal }); if (!r.ok) throw new Error('HTTP ' + r.status); await c.put(p, r); });
 };
+// Visits are numbered as they start, so a slow page that ends after a newer visit's was kept never takes its place.
+let visits = 0;
+const LAST = { home: 0, map: 0 };  // the visit whose page is kept
 // Keep the map page (r: its answer from the network; none = the page asked) with what it needs to open offline. The page is
 // put last: when a file can't be fetched or stored, the copy that was there stays, whole, and the next visit tries again.
 // When the page asks, a whole copy already there is left alone; else mode says how to ask: 'force-cache' = the browser's own
 // copy of the load just done, when the visit was to the plain address; 'no-cache' = checked with the server, when it had a
 // query (the browser's plain copy can be old). Only the plain address is asked for and nothing of the visit's own address
 // (?…) is stored. One at a time.
-async function keepNow(r, mode) {
+async function keepNow(r, mode, n) {
   const c = await caches.open(CACHE), old = await c.match('map/'), was = old ? mapFiles(await old.text()) : [];
   if (!r) {
     if (was.length && (await Promise.all(was.map(p => c.match(p)))).every(Boolean)) return;
     r = await limited(async signal => { const x = await fetch('map/', { cache: mode, signal }); return new Response(await x.text(), { status: x.status, headers: x.headers }); });
   }
   const html = r.ok ? await r.text() : '', files = mapFiles(html);
-  if (!files.length) return;
+  if (!files.length || n < LAST.map) return;
   for (const p of files) await have(c, p);
   await c.put('map/', new Response(html, { headers: r.headers }));
+  LAST.map = n;
   for (const p of was) if (!files.includes(p)) await c.delete(p);
   for (const p of GLYPHS) await have(c, p);
 }
 // The hours page, only when it is ours and whole: a sign-in page some network answers with never takes the copy's place.
 // The other pages are asked for after it, so on a weak signal they never slow it down.
 // The day is written into the copy (data-kept), so an old one can say so by its season dates; a page from the network never has it.
-async function putHome(r) {
+async function putHome(r, n) {
   const t = await r.text(), mark = '<div id="card"';
   if (!t.includes(mark)) return false;
-  await (await caches.open(CACHE)).put('./', new Response(t.replace(mark, mark + ' data-kept="' + Date.now() + '"'), { headers: r.headers }));
+  const c = await caches.open(CACHE);
+  if (n < LAST.home) return false;
+  LAST.home = n;
+  await c.put('./', new Response(t.replace(mark, mark + ' data-kept="' + Date.now() + '"'), { headers: r.headers }));
   return true;
 }
-const keepHome = async r => { if (await putHome(r)) await extras(); };
+const keepHome = async (r, n) => { if (await putHome(r, n)) await extras(); };
 let keeping = Promise.resolve();
 // The page's body is read before it joins the queue: a load that stalls must not keep a later one from being stored.
-const keepMap = async (r, mode) => {
+const keepMap = async (r, mode, n = ++visits) => {
   if (r) r = await r.text().then(t => new Response(t, { headers: r.headers })).catch(() => null);
-  if (r || mode) await (keeping = keeping.then(() => keepNow(r, mode)).catch(() => {}));
+  if (r || mode) await (keeping = keeping.then(() => keepNow(r, mode, n)).catch(() => {}));
 };
 const keepFonts = () => keeping = keeping.then(async () => { const c = await caches.open(CACHE); for (const p of FONTS) await have(c, p); }).catch(() => {});
 const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache'], ['keep-fonts', 'fonts']]);
@@ -137,8 +145,8 @@ self.addEventListener('fetch', e => {
     }
     const key = p === root || p === root + 'index.html' ? './' : p === root + 'map/' || p === root + 'map/index.html' ? 'map/' : p;
     // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
-    const net = fetch(req, { cache: 'no-cache' }).then(r => {
-      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c) : key === './' ? keepHome(c) : caches.open(CACHE).then(x => x.put(key, c))); }
+    const n = ++visits, net = fetch(req, { cache: 'no-cache' }).then(r => {
+      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c, null, n) : key === './' ? keepHome(c, n) : caches.open(CACHE).then(x => x.put(key, c))); }
       return r;
     });
     e.waitUntil(net.catch(() => {}));
@@ -151,7 +159,7 @@ self.addEventListener('fetch', e => {
       net.then(async r => {
         const k = r.status && await kept();
         if (!k) return show(r);
-        if (key === './' ? !r.ok : r.status >= 500) return show(k);
+        if (key === './' ? !r.ok : r.status >= 500 || key === 'map/' && (r.status === 403 || r.status === 429)) return show(k);
         show(new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers }));
       }).catch(async () => show(await kept() || Response.error()));
     }));
