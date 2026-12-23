@@ -285,7 +285,7 @@ button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mu
   :root{--hd0:calc(64px + var(--st));--barh:0px;--topb:calc(var(--hdh) + 64px)}
   .hd>div{padding:0 calc(var(--sr) + 24px) 0 calc(var(--sl) + 24px)}.logo{font-size:22px}.logo i{display:inline}.hd nav a{padding:0 16px;font-size:17px}.moon{margin-left:8px}
   .toprow{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 16px);right:auto;width:380px}
-  .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:min-content;min-width:84px;min-height:0;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
+  .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:max(84px,2.9em);min-height:0;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
   .bar-place .bar{display:grid}
   .col{right:calc(var(--sr) + 16px);bottom:calc(var(--sb) + 126px);align-items:center;min-width:84px}.col #checkgo{align-self:flex-end}.fab.sty{min-width:84px;height:72px}
   .maplibregl-ctrl-top-right{display:block!important;top:auto;bottom:calc(var(--sb) + 16px);right:calc(var(--sr) + 32px)}
