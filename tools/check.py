@@ -1373,7 +1373,10 @@ t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.t
 const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of the shore',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
 // Open water for a spot by the lake kept as its nearest town, which may be farther from the shore.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
-for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;n++;for(const [i] of kept(la,lo)){
+// Far out on the lake, in no county: always. In a county on the bay and far inland: not.
+const out=[[43,-87.55],[45.05,-86.8],[45.23,-88.01],[45,-88.37]].map(([la,lo])=>{type(p,la.toFixed(4),lo.toFixed(4));return ow(p)}).join();t('open water far out on the lake',out==='true,true,false,false',out);
+// Beside Wausaukee and Amberg it is land in Michigan that is in no county of ours: those two are far inland themselves.
+for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;n++;for(const [i] of kept(la,lo)){if(/^(Wausaukee|Amberg)$/.test(PL[i][0]))continue;
   seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}}
 t('open water spots were tried',n>100,n)}
 // Cottontail in Milwaukee County is the South Zone's: Oct 17 at 9:00 AM to Feb 28 (NR 10.01 (2) (c) 2.; the DNR's 2026 regulations, pages 3 and 19).
@@ -1448,7 +1451,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("(s.town?25:16+s.km)/111.2", "(s.town?12:16+s.km)/111.2"), "open water within reach of the shore": ("(s.town?25:16+s.km)/111.2", "(s.town?25:16.3)/111.2"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("(s.town?25:16+s.km)/111.2", "(s.town?12:16+s.km)/111.2"), "open water far out on the lake": ("!(co||countyAt(la,lo))||shore()", "shore()"), "open water within reach of the shore": ("(s.town?25:16+s.km)/111.2", "(s.town?25:16.3)/111.2"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
@@ -2590,13 +2593,13 @@ def check_open1():
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
     def rows_of(page):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next(q for q in pl_ if q[0] == p.replace("Near ", ""))]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [("Open Water Duck Zone" in str(x[1]), "Not in Clark, Marathon or Taylor" in str(x[1])) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Near Lena": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False),
-             "Superior": (False, False), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
+             "Superior": (False, False), "43.0000, -87.5500": (True, True), "45.0500, -86.8000": (True, True), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
     shown_ = rows_of(t)
     check(shown_ == list(lake_.values()), f"/seasons/: Open Water ducks and partridge's county note by town: {dict(zip(lake_, shown_))}")
-    for w, a_, b_ in (("ducks on the lake for a town far inland", "(s.town?25:16+s.km)/111.2", "99"), ("no ducks on the lake by the lake", "(s.town?25:16+s.km)/111.2", "0"), ("partridge's counties told everywhere", "?{...r,label:''}:r)", "?r:r)"), ("partridge's counties never told", "n=>r.closed_counties.includes(n))?{", "n=>false)?{")):
+    for w, a_, b_ in (("ducks on the lake for a town far inland", "(s.town?25:16+s.km)/111.2", "99"), ("no ducks far out on the lake", "!(co||countyAt(la,lo))||shore()", "shore()"), ("no ducks on the lake by the lake", "(s.town?25:16+s.km)/111.2", "0"), ("partridge's counties told everywhere", "?{...r,label:''}:r)", "?r:r)"), ("partridge's counties never told", "n=>r.closed_counties.includes(n))?{", "n=>false)?{")):
         check(t.count(a_) == 1 and rows_of(t.replace(a_, b_)) != shown_, f"/seasons/: a broken copy wasn't told: {w}")
     check((x_ := "?'later':'earlier'") in t and beside(t.replace(x_, "?'earlier':'later'"), ("2026-12-20", "Cedarburg", "B", "S"))[0][0] == [by_("Cedarburg", 88, "later")], "/seasons/: a line warning with the wrong direction wasn't told")
     # A spot within 10 miles of the shore is kept as "Near" its nearest town (by the town's place now, by its ZIP area before Dec 2026): that town is within 15.
