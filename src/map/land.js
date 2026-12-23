@@ -454,8 +454,9 @@ function landHtml(lat,lng){
   if(!parcel){const st=landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng);
     if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
     // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
-    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
-    if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(ok?by('closed'):[],closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
+    // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it, also while
+    // other land tiles in view load: it was read off the spot's own tile (landWait, above).
+    if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(by('closed'),closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
@@ -656,7 +657,7 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){folEnd(true);viewAway();countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){folEnd(true);viewAway();countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),LOTZ)});
     if(map.isMoving())map.once('moveend',go);else go()}
   // OFF1 "Try again": the land tiles are asked for again when that can change this spot's answer (relandRe), then the spot
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).

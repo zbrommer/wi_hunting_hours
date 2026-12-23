@@ -23690,7 +23690,8 @@ def check_in2():
     check(bool(_sh) and "countEv('cwd-show'" in _sh.group(1) and "if(map.isMoving())map.once('moveend',go);else go()" in _sh.group(1)
           and _sh.group(1).index("map.easeTo(") < _sh.group(1).index("map.isMoving()")
           and 'const cw=`<div id="cwdbox">${cwdHtml(lat,lng)}</div>`;' in mp_src and "${cwdHit?cw:''}<button type=\"button\" class=\"row\" id=\"landbtn\"" in mp_src and "${cwdHit?'':cw}</div>`+" in mp_src
-          and "if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);" in mp_src,
+          and "if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);" in mp_src
+          and "zoom:Math.max(map.getZoom(),LOTZ)" in _sh.group(1),   # MW1: close enough that the card can say what land it is
           "IN2c: Show it on the map shows at once when easeTo jumped (Reduce Motion), else on its own moveend; the CWD toggle redraws an open panel")
     if _co:
         _nc = dict(re.findall(r"(\w+):'(#[0-9a-fA-F]{6})'", _co.group(2)))
@@ -24249,6 +24250,7 @@ EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
 // Like a browser: a panel nobody can see (empty, its card closed, or under another panel on a phone) keeps its scroll whatever is written to it.
 let PST=0;const panel=mk('panel',{childNodes:[],querySelector:()=>null});Object.defineProperty(panel,'scrollTop',{get:()=>PST,set(v){if(panel.childNodes.length&&!EL.spot.hidden&&(WIDE_ON||!document.documentElement.classList.contains('dlg-open')))PST=v}});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
+const LOTZ=13;   // style.js: a station is shown at this zoom or closer (MW1)
 // The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
 // padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
 let DX=0,DY=0,MOVING=false,CW=390,CH=844,VW=390,VH=844,PEND=null;const ONCE={moveend:[],idle:[]},ON={},landIdle=f=>map.once('idle',f);
@@ -30462,7 +30464,8 @@ OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}", "if(false){}"),
     "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(false){const ok=ovLoaded();"),
     "zoom 12 answers from a tile without its small lots (MW1)": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(map.getZoom()<12){const ok=ovLoaded();"),
-    "a closed area with no parcel in the tile isn't said": ("closedOnly(ok?by('closed'):[],", "closedOnly([],"),
+    "a closed area with no parcel in the tile isn't said": ("closedOnly(by('closed'),closer", "closedOnly([],closer"),
+    "a closed area waits for every land tile in view (MW1)": ("closedOnly(by('closed'),closer", "closedOnly(ok?by('closed'):[],closer"),
     "past every county's outline a closed area isn't said (MW1)": ("landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')", "[]"),
     "past every county's outline, land tiles on their way: no second look (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded()||landWait(lat,lng));else z="),
     "past every county's outline a coarser tile's closed area is read (MW1)": ("if(!ovLoaded()||landWait(lat,lng))LANDC=true;else z=", "if(!ovLoaded())LANDC=true;else z="),
@@ -30720,7 +30723,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   for(const [z,tz] of [[10,10],[10.9,10],[11.99,11],[12,12],[12.99,12]])for(const hs of [[],[hit('fed',{name:'TEST REFUGE'})],[hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]]){reset();Z=z;await read(tz);HITS=hs;T('z'+z+', no parcel, '+(hs.length?'a land card':'nothing')+': zoom in closer',CLOSER(txt()));SRC=false;T('z'+z+', the same still loading: says so',NOD(txt(),'still loading'))}
   reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'}),hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})];T('z11, no parcel, a closed area: said, with zoom in closer and nothing open',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt())&&!/No parcel|No public land|Open to|DNR land/i.test(txt()));
   reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'})];T('z11, no parcel, an area that closes only some trapping: zoom in closer',CLOSER(txt())&&!/Closed|Trapping/.test(txt()));
-  reset();Z=12.5;await read(12);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'})];T('z12.5, no parcel, a closed area: said, with zoom in closer',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt()));
+  reset();Z=12.5;await read(12);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'})];{const CL=/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/;T('z12.5, no parcel, a closed area: said, with zoom in closer',CL.test(txt()));
+    SRC=false;T('z12.5, no parcel, a closed area while another land tile in view is still loading: said just the same',CL.test(txt()));SRC=true}
   reset();Z=13;await read(13);T('z13, no parcel: the full answer',EMPTY(txt()));
   // 6c. MW1: past every county's outline (CN '': Green Bay's water) a refuge is said before "No land data here"; not off a coarser tile or before the tiles are in (then once more, LANDC).
   {const NL="No land data here. Check the DNR's maps.",RF={name:'TEST REFUGE AREA',entry:'N'},out=(z,hs)=>{reset();CN='';Z=z;HITS=hs;LANDC=false;return txt()};
