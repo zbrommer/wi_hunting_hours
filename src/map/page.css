@@ -185,7 +185,8 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 /* The details: what it is on the left, the answer beside it. */
 #land,.facts{display:grid;grid-template-columns:minmax(112px,max-content) minmax(0,1fr);column-gap:14px;font-size:15px}#land>*,.facts>*{grid-column:2}#land>h3,.facts>h3{grid-column:1;margin:0;padding:9px 0;font-weight:400}#land>h3+*,.facts>h3+*{margin:0;padding:9px 0;border-top:1px solid var(--line)}#land>:is(details:not(.rmhow),.warn,.warn+.qbtn){grid-column:1/-1}.facts p{margin:0}
 @container (max-width:17em){#land,.facts{display:block}#land>h3+*,.facts>h3+*{border-top:0;padding-top:0}}
-.panel{scroll-padding-bottom:84px}.panel:has(#svbox:not([hidden])){scroll-padding-bottom:190px}
+/* The panel is the container of the details above: with large text a name stands over its value. */
+#panel{container-type:inline-size}.panel{scroll-padding-bottom:84px}.panel:has(#svbox:not([hidden])){scroll-padding-bottom:190px}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
 /* The hours: one row per hunt type, Opens and Closes said over the first row (every row has the words, for a screen reader); the zone / area-line warnings sit
    under them as notes. The live line first: a chip, then "Ends in 12 min · 4:46 PM". Only a legal chip is filled; "Closed now" is outlined, so closed never looks like go. */
@@ -284,7 +285,7 @@ button.wl{cursor:pointer}.wl svg{flex:none;width:20px;height:20px;color:var(--mu
   :root{--hd0:calc(64px + var(--st));--barh:0px;--topb:calc(var(--hdh) + 64px)}
   .hd>div{padding:0 calc(var(--sr) + 24px) 0 calc(var(--sl) + 24px)}.logo{font-size:22px}.logo i{display:inline}.hd nav a{padding:0 16px;font-size:17px}.moon{margin-left:8px}
   .toprow{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 16px);right:auto;width:380px}
-  .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:84px;min-height:0;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
+  .bar{z-index:21;left:auto;right:calc(var(--sr) + 16px);top:calc(var(--hdh) + 16px);bottom:auto;width:min-content;min-width:84px;min-height:0;padding:0;grid-template-columns:1fr;border-radius:14px;overflow:hidden}.bar button{min-height:66px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
   .bar-place .bar{display:grid}
   .col{right:calc(var(--sr) + 16px);bottom:calc(var(--sb) + 126px);align-items:center;min-width:84px}.col #checkgo{align-self:flex-end}.fab.sty{min-width:84px;height:72px}
   .maplibregl-ctrl-top-right{display:block!important;top:auto;bottom:calc(var(--sb) + 16px);right:calc(var(--sr) + 32px)}

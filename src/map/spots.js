@@ -217,7 +217,7 @@ const notChanged=(m,e)=>{console.warn('My spots: not changed:',e&&e.name);if(e&&
   return e&&e.name==='gone'?`${m.label} was removed in another tab.`:`The change isn’t saved: ${markWhy(e)}. ${m.label} is as it was.`};
 // A spot shown as not kept is deleted too: a write that timed out may still have landed.
 // card: Undo in the tap card, which stays open, and so does another place's card opened since.
-async function markRemove(m,undo,card){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
+async function markRemove(m,undo,card){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){if(!card||SVID===m.id)clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
   MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);if(card&&(SVID===m.id||MKSEL!==m.id)){const on=SVID===m.id;if(on){SVID=MKSEL='';pinAt=null;document.documentElement.classList.remove('mk-open')}marksDraw();marksList();mkSay(`${savedAs(m)} removed`);if(on){svDraw();$('savespot').focus({preventScroll:true})}return}
   clearSpot();MKSEL='';marksDraw();marksList();
   if(undo){mkSay(`${m.label} removed`);if($('mark').getClientRects().length)$('mark').focus({preventScroll:true});return}
