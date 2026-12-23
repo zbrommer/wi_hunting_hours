@@ -29696,11 +29696,12 @@ def check_la4():
     cb = [h["ring"] for h in m.HAND_CLOSED["075"] if h["name"] == "Camp Bird Youth Center"]
     check(all(m._in_rings(x, y, cb) for y, x in ((45.2680, -88.2624), (45.2645, -88.2600), (45.2702, -88.2567)))
           and not any(m._in_rings(x, y, cb) for y, x in ((45.2720, -88.2550), (45.2645, -88.2700))), "LA6: Camp Bird is what the county's code describes")
-    # Rock Dam's west loops and far north loop, Smith Lake's drain field, firewood stop and last campsites: on the county's maps.
+    # Rock Dam's west loops and far north loop, Smith Lake's drain field, firewood stop, last campsites, canoe
+    # site and beach: on the county's maps.
     part = {n: [h["ring"] for f in ("019", "099") for h in m.HAND_CLOSED[f] if h["name"] == n] for n in ("Rock Dam County Park", "Smith Lake County Park")}
     check(all(m._in_rings(x, y, part[n]) for n, pts in (
         ("Rock Dam County Park", ((44.73409, -90.85326), (44.73396, -90.85423), (44.73389, -90.85194), (44.73345, -90.85137), (44.73463, -90.85105))),
-        ("Smith Lake County Park", ((45.9030, -90.5011), (45.90387, -90.50112), (45.9012, -90.5022)))) for y, x in pts),
+        ("Smith Lake County Park", ((45.9030, -90.5011), (45.90387, -90.50112), (45.9012, -90.5022), (45.90048, -90.50111), (45.90314, -90.49843)))) for y, x in pts),
           "LA6: the campsites and facilities on the county's map are inside the area that says part of it is closed")
     # Land that stays out: Tower Ridge (hunting in season), forest south of Big Falls, private land north-west of Wilderness, the
     # farm by Kennedy, the private lot by Perch Lake, the woods off Enterprise's corner, Dexter's open part and west of Park Rd;
