@@ -1310,6 +1310,11 @@ def check_pages():
     code = re.sub(r"(?m)^\s*//.*$", "", gate)
     check("var wiApp=location.protocol==='capacitor:'" in code and code.count("if(!wiApp)") == 1 and "@font-face" not in code.split("if(!wiApp)")[0]
           and "http" not in code, "src/site/head.html: the app check comes before the website's own lettering, and it asks no other site for anything")
+    # Another site's address (with or without https:) or a counter; and every key a page stores ("?" = one this can't read).
+    outside = lambda s: re.findall(r"""https?://(?!www\.w3\.org)[^"'\s]*|["'`(=]\s*//[\w-]+(?:\.[\w-]+)+|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon""", s)
+    stored = lambda s: [m or "?" for m in re.findall(r"""Storage(?:\.setItem\(\s*(?:["'`](\w+)["'`])?|\[|\.\w+\s*=(?!=))""", s)]
+    check(outside('<img src="//example.com/a.png">') and stored('localStorage.setItem("wiOther",1)') == ["wiOther"],
+          "check_pages misses an address written //host/ or a stored key in double quotes")
     for path, t in H.items():
         up, url, w = sp.root(path), sp.SITE + path, f"/{path}"
         title, desc = unesc(one(r"<title>(.*?)</title>", t)), unesc(one(r'<meta name="description" content="([^"]*)">', t))
@@ -1323,9 +1328,9 @@ def check_pages():
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
         check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
-        check(not re.search(r"https?://(?!www\.w3\.org)|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon", own)
-              and re.findall(r"(?:local|session)Storage\.setItem\('(\w+)'", own.replace(gate.replace("__ROOT__", up), "")) == ["wiNight"],
-              f"{w}: asks no other site for anything, counts nothing and stores only night mode")
+        check(not outside(own), f"{w}: asks another site for something or counts something: {outside(own)}")
+        kept = stored(own.replace(gate.replace("__ROOT__", up), ""))
+        check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
         for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
             if h and not re.match(r"https://|mailto:", h):
                 f = (ROOT / "dist" / path / h).resolve()
@@ -1345,8 +1350,6 @@ def check_pages():
     for off in (False, True):
         a = build.fill_seo(tp, {**copy, "home_drops_both": off})
         check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
-    check("for (const p of ['questions/', 'chart/']) e.waitUntil(caches.open(CACHE).then(c => c.add(p)).catch(() => {}));" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8"),
-          "sw.js keeps /questions/ and /chart/ for no signal, each by itself and apart from CORE (a page missing in mid-deploy mustn't cost the hours page its copy)")
     css = sp.src("site.css")
     root = {k: v for k, v in re.findall(r"--([\w-]+):((?:light-dark\([^)]*\)|[^;}])+)", re.search(r":root\{([^}]*)\}", css).group(1))}
     night = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})", re.search(r":root\.night\{([^}]*)\}", css).group(1)))
@@ -24491,8 +24494,8 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 2 and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
-          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files")
+          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 2 and "const EXTRA = ['questions/', 'chart/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files, /questions/ and /chart/")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -24518,7 +24521,7 @@ const H={},WAIT=[];globalThis.self={registration:{scope:O+'/'},skipWaiting(){},c
 const settle=async()=>{await tick();while(WAIT.length)await Promise.race([WAIT.shift().catch(()=>{}),(async()=>{for(let i=0;i<9;i++)await tick()})()]);await tick()};
 const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()};
 // The worker's time limit runs out when expire() is called.
-const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
+const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4&&ms!==1e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
 const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
 const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
 const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
@@ -24559,6 +24562,12 @@ await fresh('');HOLD='/map/vendor/gl-1.js';get('/map/vendor/gl-1.js').catch(()=>
 // An older worker's cache has the same name: taking over drops other caches only.
 await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
+// /questions/ and /chart/ (HP3a, SEO2a): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
+await fresh('');NET.set('/','home');NET.set('/questions/','stall');NET.set('/chart/','chart');{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
+t('a page that never answers does not hold up the install',done&&has('/','/chart/')&&!has('/questions/'));
+const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&await a.text()==='home');
+const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
+ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1)}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -24582,6 +24591,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
+        "a page that never answers does not hold up the install": ("  extras(true);", "  e.waitUntil(extras(true));"),
         "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
@@ -24589,7 +24599,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 21, f"FT1b: {len(res)} of 21 worker runs")
+    check(len(res) == 22, f"FT1b: {len(res)} of 22 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
