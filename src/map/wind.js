@@ -153,14 +153,14 @@ function windTap(e){const d=e.target.closest('[data-wxd]');if(d){WXDAY=d.dataset
 function windShow(){if(!WIDE.matches)spotFull(true);$('wind').scrollIntoView({block:'start'})}
 $('panel').addEventListener('click',windTap);
 // The tag beside the pin, a button that opens the hours: "Wind from N, 10 mph" (under 5 mph no direction; the hour when it isn't this one; an old forecast says so).
-// Right of the pin; left of it, or under it, where that has no room or a button is there (windPlace, after every move). It keeps clear of the pin, or a saved spot's plate, with its whole touch area.
+// Right of the pin; left of it, under it or over it, where that has no room or a button is there (windPlace, after every move). It keeps clear of the pin, or a saved spot's plate, with its whole touch area.
 function windTag(v){if(WXMK&&(!v||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if(!v||!map)return;
   if(!WXMK){const el=document.createElement('button');el.type='button';el.className='wd';el.setAttribute('aria-label','Wind');el.addEventListener('click',e=>{e.stopPropagation();WXOPEN=true;windPaint();windShow();const b=$('windbtn');if(b)b.focus({preventScroll:true})});el.addEventListener('dblclick',e=>e.stopPropagation());
     WXMK={map,el,mk:new maplibregl.Marker({element:el}).setLngLat([WXAT.lng,WXAT.lat]).addTo(map)};if(!map.wxOn){map.wxOn=true;map.on('moveend',windPlace)}}
   const r=v.r,L=wxLight(r),s=`${mkSvg(WINDP)}<span>${L?'Light wind':'Wind from '+wx8(r.from)[0]}<small>${L?'under 5 mph':Math.round(r.mph)+' mph'}${v.when==='Now'?'':' at '+v.when}${v.age.old?', old':''}</small></span>`,t=`${wxWords(v)[2]}${v.age.old?' '+v.age.text:''} Hour by hour.`;
   WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]);if(WXMK.s!==s){WXMK.s=s;WXMK.el.innerHTML=s}if(WXMK.t!==t){WXMK.t=t;WXMK.el.setAttribute('aria-label',t)}windPlace()}
-function windPlace(){if(!WXMK||!WXAT)return;const w=WXMK.el.offsetWidth,h=WXMK.el.offsetHeight,p=map.project([WXAT.lng,WXAT.lat]),pd=padNow||{left:0,right:0,bottom:0},W=map.getContainer().clientWidth-pd.right,R=lowRects(),sv=!!pinAt,gx=(sv?34:22)+w/2,dy=sv?-26:0,
-    free=(x,y)=>x-w/2>=pd.left+4&&x+w/2<=W-4&&!R.some(r=>x+w/2+6>r.left&&x-w/2-6<r.right&&y-h/2-6<r.bottom&&y+h/2+6>r.top),at=[[gx,dy],[-gx,dy],[Math.max(pd.left+4+w/2-p.x,Math.min(W-4-w/2-p.x,0)),(sv?34:22)+h/2]],o=at.find(q=>free(p.x+q[0],p.y+q[1]))||at[2];
+function windPlace(){if(!WXMK||!WXAT)return;const w=WXMK.el.offsetWidth,h=WXMK.el.offsetHeight,p=map.project([WXAT.lng,WXAT.lat]),pd=padNow||{left:0,right:0,bottom:0},W=map.getContainer().clientWidth-pd.right,R=lowRects(),sv=!!pinAt,gx=(sv?34:22)+w/2,dy=sv?-26:0,mx=Math.max(pd.left+4+w/2-p.x,Math.min(W-4-w/2-p.x,0)),
+    free=(x,y)=>x-w/2>=pd.left+4&&x+w/2<=W-4&&!R.some(r=>x+w/2+6>r.left&&x-w/2-6<r.right&&y-h/2-6<r.bottom&&y+h/2+6>r.top),at=[[gx,dy],[-gx,dy],[mx,(sv?34:22)+h/2],[mx,-(sv?66:22)-h/2]],o=at.find(q=>free(p.x+q[0],p.y+q[1]))||at[2];
   WXMK.mk.setOffset(o)}
 // The room panPin leaves around the pin: 30 px while the open spot's tag is on the map or on its way (a kept copy still
 // to be read, or the file being asked for or about to be), else 12.

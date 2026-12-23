@@ -19,7 +19,7 @@ let BAR='',barEnd=null,dlgEnd=null,pinAt=null;
 // "marked" bar, in that order); otherwise it is the pill #gopill in the search box's place. Only Stop and Turn off end it.
 let GOID='';
 const goUp=()=>!!GOID&&!BAR&&!checking&&!dlg&&$('spot').hidden;
-function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;$('cross').hidden=k==='said'&&!checking;fitSheet();panPin()}
+function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;if(k!=='said')credSet(false);$('cross').hidden=k==='said'&&!checking;fitSheet();panPin()}
 function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hidden=true;$('cross').hidden=!checking;if(f)f();fitSheet()}
 // The bottom of what stands at the top: the search box's row, or the header where that row is hidden (a cross-hair on a short screen).
 const topY=()=>$('toprow').getBoundingClientRect().bottom||$('hd').getBoundingClientRect().bottom;
@@ -114,7 +114,8 @@ document.addEventListener('keydown',e=>{
   if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('menubtn').focus()}else if(BAR){e.preventDefault();if(BAR==='measure')folEnd(true);barHide();$('mark').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // ---- the map's credits and notices ----
-// Open when the map loads (credMap), then folded into the "i" after the hunter's first move of the map or 8 seconds, not while the keyboard is in them;
+// Open when the map loads (credMap), then folded into the "i" after the hunter's first move of the map or 8 seconds, not while the keyboard is in them, and at once
+// when a cross-hair needs the room;
 // one tap on the "i" shows them again, and the full card, which covers it, has "Map credits".
 let CREDT=0;
 function credSet(on){clearTimeout(CREDT);$('cbar').classList.toggle('open',on);$('credbtn').setAttribute('aria-expanded',on)}

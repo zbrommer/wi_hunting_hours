@@ -111,7 +111,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .sheet.tbar{bottom:var(--barh);max-height:60vh;max-height:60dvh;padding:12px calc(var(--sr) + 16px) 14px calc(var(--sl) + 16px);overflow:auto}
 .bar-place{--barh:0px}.bar-place .bar,.bar-place .col.low,.low-tight .sty{display:none}.bar-place .sheet.tbar{padding-bottom:calc(var(--sb) + 14px)}
 .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--topb) - var(--barh) - 84px));max-height:max(120px,calc(100dvh - var(--topb) - var(--barh) - 84px))}
-.place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--topb) + 28px))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--topb) + 28px))))}.place-top .lcol{visibility:hidden}.place-low .lbot{clip-path:inset(50%)}
+.place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--topb) + 28px))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--topb) + 28px))))}.place-top .lcol{visibility:hidden}.place-low .mbot{clip-path:inset(50%)}
 .tbr{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.tbt{flex:1 1 130px;min-width:0;outline:none}.tbt b{display:block;font:700 20px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:14px;line-height:1.3;color:var(--mute)}
 .tbr .btn{padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
 /* A spot's plate: the map marker's square, in the sheets. */
