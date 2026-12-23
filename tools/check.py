@@ -2829,7 +2829,7 @@ check([k for k, _ in _keys] == ["dnr", "cfl", "fed", "mfl", "vpa", "closed", "pa
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why,acc\)\{.*?\n\}", mp_src, re.S)
 _spv = re.search(r"\nfunction spotView\(rg,zn\)\{.*?\n  return v\}", mp_src, re.S)
-check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "spotView(rg,zn)", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "spotHours(rg,zn)", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src
       and bool(_spv) and _spv.group(0).count("hoursFor(k,") == 2,
       "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
 _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
@@ -22929,7 +22929,7 @@ def check_lm1():
           "LM1: the as-of disclaimer (#asof, in the menu sheet, one tap from the map) keeps its dates and says signs and postings "
           "on the ground override the map and private land needs the owner's permission")
     _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
-    _sw = re.search(r"\nfunction show\(lat,lng,why,acc\)\{spotGen\+\+;SPOTLV=null;\n.*?\n\}\n", mp_src, re.S)
+    _sw = re.search(r"\nfunction show\(lat,lng,why,acc\)\{spotGen\+\+;SPOTLV=null;.*?\n\}\n", mp_src, re.S)
     _ph = re.search(r"\n\$\('panel'\)\.addEventListener\('click',e=>\{.*?\}\}\);\n(?=function zoomHint)", mp_src, re.S)
     _lc = _loc_js(mp_src)
     _onm = re.search(r"map\.on\('resize',mapResized\);map\.on\('movestart',e=>\{[^{}]*\}\);", mp_src)
@@ -23400,7 +23400,7 @@ const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
-const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
+const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
                 + cut(src, "function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
                 + cut(src, "function landAt(", "// OFF1c: after Try again") + cut(src, "function markOpen(", "// A camera move of ours") + ln("function markShow(") + r"""
@@ -23474,7 +23474,7 @@ def _ft2_js(src, tests, wind=False, q=""):
     ln = lambda x: cut(x, "\n") + "\n"
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     hooks = cut("  map.on('moveend',e=>{if(!folMove(e))SECN=4;", "map.on('moveend',offNote)") + "\n" + ln("  map.on('moveend',offNote)").replace("offNote();", "")
-    wx = "const windBox='',windAt=()=>{},windTick=()=>{},windPlace=()=>{},windDn=()=>12;" if not wind else ""
+    wx = "const windBox='',windAt=()=>{if(map&&map.wbad)throw new Error('boom')},windTick=()=>{},windPlace=()=>{},windDn=()=>12;" if not wind else ""
     wj = "" if not wind else ("location.href='https://wishootinghours.com/map/?styles=1#44.30210,-90.84930,15,truck';const hoursFor=()=>[300,1200],addDays=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),sname=()=>'Sat';\n"
                               + cut("// ---- WX1: wind at the spot ----", "\nwindSweep();") + "\nwindSweep();\n")
     return (r"""
@@ -23539,12 +23539,12 @@ globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.boom)throw new Error('boom');if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
-            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
+            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
             + ln("const lblWorld=") + cut("let LBL={type", "// World pixel cell").replace(",LBLG=0,LBLN=0,LBLR=null", "")
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
@@ -24566,6 +24566,13 @@ t('a failed Undo keeps the spot, says so, and leaves the other card open',MARKS.
 await fresh();await tapPx(195,300);F={open:"UnknownError"};MKDB=null;$('panel').fire('click',{target:{closest:q=>q==='#savespot'?EL.savespot:null}});await other();
 t('a failed save says so and leaves the other card open',MARKS.length===1&&MARKS[0].kept===false&&DISK.size===0&&/isn’t saved/.test(said())&&mine()&&MKSEL==='');
 F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}});for(let i=0;i<9;i++)await tick();t('Try again saves it, the other card still open',DISK.size===1&&!MARKS[0].kept&&mine());
+// IN3b: a card that can't be made never leaves the last spot's answer under the new pin; a part that fails leaves the rest.
+{const E=console.error,P=PLACES.slice();console.error=()=>{};await fresh();await tapPx(195,300);t('the first spot has its land',$('land').innerHTML==='<p>LAND</p>');
+ PLACES.length=0;await tapPx(250,320);const h=$('panel').innerHTML+$('sph').innerHTML;t('a spot that can’t be shown: nothing of the last one, said plainly',!/Eleva|legal|id="land"|class="hours"/.test(h)&&/Couldn’t show this spot/.test(h)&&/DNR/.test(h)&&SPOTLV===null&&!!pin);
+ PLACES.push(...P);await tapPx(195,300);t('the next tap works again',$('land').innerHTML==='<p>LAND</p>');
+ map.boom=true;await tapPx(250,320);t('land that can’t be worked out: said, the hours stay',/couldn’t be checked/.test($('land').innerHTML)&&!/LAND|Looking up|Reading/.test($('land').innerHTML)&&/class="hours"/.test($('panel').innerHTML));map.boom=false;
+ map.wbad=true;await tapPx(195,300);t('no wind: the land and the hours are there',$('land').innerHTML==='<p>LAND</p>'&&/class="hours"/.test($('panel').innerHTML));map.wbad=false;
+ OUT=badView();await tapPx(250,320);t('no hours: the land is there',$('land').innerHTML==='<p>LAND</p>');OUT=null;console.error=E}
 // The search box's town and typed coordinates, through the real moveend hook: no county is counted, not for the flight, one cut short, or a nudge after it.
 PLACES.push(['Loyal','Clark',44.7,90.5]);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
 await fresh();town();map.end();await tick();const c0=CNT.length,z0=map.getZoom(),a0=map.getCenter().lat;nudge();t('a town picked counts nothing',c0===0&&CNT.length===0&&z0===12&&a0===44.7);
@@ -25079,6 +25086,14 @@ t('tick: missing nodes, no throw',!thrown&&EL.hchip.textContent==='Closed now');
 render(`${YMAX}-06-01T12:00:00-05:00`);{const f0=FS;tick(`${YMAX}-06-01T12:01:00-05:00`);t('tick: refits the peek',FS===f0+1)}
 render(`${YMAX}-06-01T12:00:00-05:00`);delete EL.hlive;WR=0;tick(`${YMAX}-06-01T19:00:00-05:00`);
 t('tick: no hours block, nothing written',WR===0);
+// IN3b: a tick that fails takes every time and "legal" word away (chip, rows, the spoken sentence, the other hunt's close), and the next good one writes them all again.
+{let BN=0;const S=m=>`${YMAX}-06-01T12:${m}:00-05:00`,DY=D[YMAX],bad=on=>Object.defineProperty(D,YMAX,{configurable:true,enumerable:true,...(on?{get(){if(BN++)throw new Error('boom');return DY}}:{value:DY,writable:true})}),said=()=>['hchip','hline','hday','hsr','halt','hrs0','hrs1','hend'].filter(i=>!(i==='hchip'||i==='hline')||!EL.hlive.hidden).map(i=>EL[i]&&!EL[i].hidden?EL[i].textContent:'').join('|')+EL.hrows.innerHTML+EL.hmore.innerHTML,CLAIM=/legal|\d:\d\d|left|closes?\b/i,E=console.error;console.error=()=>{};
+  const v=render(S('00'));mkEl('halt',{text:altLine(v)});EL.hrows.innerHTML=rowsHtml(v);EL.hmore.innerHTML=moreRows(v);t('before: the card says legal and the times',CLAIM.test(said()));
+  bad(true);at(S('01'));try{liveTick()}catch(e){liveFail(e)}
+  t('a failed tick: no time and no "legal" left, the DNR’s charts named',!CLAIM.test(said())&&/DNR/.test(EL.hrows.innerHTML)&&/DNR/.test(EL.hsr.textContent)&&EL.hlive.hidden);
+  t('a failed tick leaves the hunt picked as it was',kind==='big');bad(false);kind='big';console.error=E;at(S('02'));liveTick();
+  t('the next good tick: all there again',!EL.hlive.hidden&&EL.hchip.textContent==='Legal now'&&EL.hrows.innerHTML===rowsHtml(spotView('S','D'))&&/Legal now/.test(EL.hsr.textContent)&&EL.hmore.innerHTML.includes(' to '));
+  bad(true);BN=1;console.error=()=>{};let b=null;try{b=spotHours('S','D')}catch(e){}bad(false);kind='big';console.error=E;t('a card opened while the hours fail: no hours, not an old card’s',!!b&&!CLAIM.test(rowsHtml(b)+b.sr+b.chip+altLine(b)+moreRows(b).replace(/<p class="wide">.*/,''))&&/DNR/.test(rowsHtml(b)))}
 // chiOff fails soft: Intl throwing, or no offset part, reads 0 and warns.
 {const IDT=Intl.DateTimeFormat,W=console.warn;let warned=0;console.warn=()=>{warned++};
   Intl.DateTimeFormat=function(){throw new Error('no tz')};const a0=chiOff(new REAL());
@@ -25118,6 +25133,7 @@ GEO[4][1]({code:2});t('update failed: spot kept, reason and Try again',P.innerHT
 P._h.forEach(f=>f({target:{closest:s=>s==='#gpsretry'?{}:null}}));GEO[5][0]({coords:{latitude:45,longitude:-91,accuracy:8}});
 t('try again: a new fix shows the spot',SHOWN&&SHOWN[0]===45&&SHOWN[2]==='your location'&&SHOWN[3]===8&&OPT[5].maximumAge===0);
 console.log(JSON.stringify({fail:r,n}));""")
+    FAILED = "a failed tick: no time and no \"legal\" left, the DNR’s charts named"
     muts = {
         "no roll to tomorrow": ("if(th.length){", "if(0){", ["at the later close: tomorrow", "after the later close", "after the later close, waterfowl first",
                                                           "near midnight: still tomorrow", "other close: both closed, tomorrow", "other close: teal tomorrow",
@@ -25132,9 +25148,10 @@ console.log(JSON.stringify({fail:r,n}));""")
         "no teal": ("if(L===0&&geese[0]){", "if(0){", ["teal: geese legal, teal in 20 min"]),
         "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first", "other close: teal, before the open and while only geese are legal"]),
         "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
-        "tick never re-rolls": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(0){", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today"]),
+        "tick never re-rolls": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=false;", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today", FAILED]),
         "tick never refits the peek": ("try{fitSheet()}catch", "try{0}catch", ["tick: refits the peek"]),
-        "tick rewrites rows every minute": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(1){", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
+        "a failed tick hides only the live line": ("if(SPOTLV&&h){", "if(0){", [FAILED]),
+        "tick rewrites rows every minute": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=true;", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
     }
     if not y26:
         muts = {}
@@ -25165,7 +25182,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     for (k, (_, _, want)), (rc, so, se) in zip(allm, res[3:]):
         o = _out(so)
         check(rc == 0 and o["fail"] == want, f"IN3 mutant '{k}' should turn exactly {want} red: {o['fail']} {se[:200]}")
-    check(len(res) == 3 + len(allm) == (3 + 12 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
+    check(len(res) == 3 + len(allm) == (3 + 13 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
 
 timed(check_in3)
 
@@ -26920,7 +26937,7 @@ def check_wx1():
     rest = mp_src.replace(w, "")
     code = "\n".join(re.sub(r"//.*$", "", ln) if ln.lstrip().startswith("//") else ln for ln in w.splitlines())
     check(len(rest) == len(mp_src) - len(w) and mp_src.count("windAt(") == 2 and mp_src.count("windTick()") == 2
-          and "windAt(lat,lng,rg,zn,kind);" in rest and "windLoad" not in rest and "wx/wi.bin" not in rest and "wiWind" not in rest,
+          and "windAt(lat,lng,rg,zn,kind)" in rest and "windLoad" not in rest and "wx/wi.bin" not in rest and "wiWind" not in rest,
           "WX1: the wind file is asked for by wind.js only, from show() and the minute tick of an open spot, never at page start")
     check(code.count("fetch(") == 1 and "fetch(WXURL,{credentials:'omit',cache:'no-store',signal:ac.signal})" in code
           and code.count("WXURL") == 2 and "new URL('wx/wi.bin',location.href).href" in code
