@@ -55,8 +55,12 @@ let DBSLOW=false;const SLOWDB='this device’s storage didn’t open; reload the
 async function openDb(){let late=false,d=null;DBSLOW=false;const p=idb();p.then(x=>{if(late)x.close()},()=>{});
   try{d=await within(p,WAIT.open);await within(tx(d,'readonly',s=>s.count()),WAIT.open);return d}
   catch(e){late=true;DBSLOW=!!d||!!e&&e.message==='late';console.warn('Saved maps not opened:',e&&(e.name+' '+e.message));if(d)try{d.close()}catch(x){}return null}}
-async function manifest(db){const ac=new AbortController(),off=limit(()=>ac.abort(new Error('manifest late')),db&&savedSet().size?OPEN.kept:OPEN.man);
-  try{let text;try{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);text=await r.text()}finally{off()}
+// The page's first read takes the request the head has already made (wiEarly), once. The whole read, answer and body, has the one limit (within), whoever asked, and what is late is
+// also ended. One that fails while the page waits for it is the page's own failure: straight to the kept copy, not a second wait. A head
+// script that didn't run is no early answer.
+async function manifest(db){const w=typeof wiEarly==='undefined'?null:wiEarly,ac=new AbortController(),early=!!w&&!w.bad&&Math.abs(Date.now()-w.at)<3e4;if(w)wiEarly=null;
+  const ask=async()=>{const r=await fetch(DATA+'manifest.json',{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('manifest '+r.status);return r.text()};
+  try{const text=await within(early?w.text:ask(),db&&savedSet().size?OPEN.kept:OPEN.man).catch(e=>{ac.abort(e);if(w)w.off(e);throw e});
     const m=JSON.parse(text);
     if(db)await within(tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})),WAIT.open).catch(()=>{});
     m.fresh=true;return m}
@@ -258,10 +262,11 @@ const lowOf=m=>{const l=m&&m.low;return l&&typeof l==='object'&&Number.isInteger
 const tileUrl=k=>`wi://${k}/{z}/{x}/{y}?g=${GEN}`;
 const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;return [lon(x),lat(y+1),lon(x+1),lat(y)]};
 const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+// p.note (a test read, lostTry): what was read goes there ([county, read]) and not into the marks; the map's own request takes both over.
 async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac);if(/^wi:\/\/photo/.test(p.url))return satFetch(p,ac);
   const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
   const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];let gave=null;
-  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
+  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],bad=[],mark=(f,ok)=>{if(p.note)p.note.push([f,ok]);else ovMark(g,f,z+'/'+x+'/'+y,ok)},lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
@@ -288,15 +293,15 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
       if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}if(slow)badSay(c,true)}}
-    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(!gave)gave=err;continue}
-    if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
+    if(err){bad.push(c.fips);if(k==='ov'){mark(c.fips,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(!gave)gave=err;continue}
+    if(k==='ov'){mark(c.fips,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
   // OFF1d, MP2: a base or ownership tile with nothing in it because a file couldn't be read is an error, never an empty tile MapLibre would
-  // keep as loaded. part: drawn without a county that failed (its land, or its property lines), for lostTile, which asks again.
+  // keep as loaded. part: drawn without a county that failed (its land, or its property lines; bad: which), for lostTile, which asks again.
   if(gave&&k!=='ov'&&!got.length)throw gave;
-  const part=!!gave&&k!=='base';if(got.length<2)return {data:got[0]||new Uint8Array(0),part};
+  const part=!!gave&&k!=='base';if(got.length<2)return {data:got[0]||new Uint8Array(0),part,bad};
   // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
-  try{return {data:mergeMVT(got),part}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
+  try{return {data:mergeMVT(got),part,bad}}catch(e){if(k==='ov')for(const f of rd)mark(f,false);throw e}}
 // OFF1d: a county file (streamed or saved) whose header read stalls with no failure is given up after READ_MS and fails
 // like any other read (TimeoutError), so its open object is dropped (reopen) and Try again, the next tile or the range
 // fallback asks afresh. Only the header read is limited: the library makes it without the caller's signal and keeps it
