@@ -28312,7 +28312,7 @@ def check_in3_1():
     if not node or not pm:
         return
     pf = pm.group(0)
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v},getPropertyValue:()=>CUT},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v},getPropertyValue:()=>CUT},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,ruleOne=()=>0,peekRows=p=>p.querySelectorAll('');
 let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},SP={top:0};let BOX={hidden:true};const $=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC,getBoundingClientRect:()=>({top:SP.top})};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
@@ -28348,6 +28348,29 @@ console.log(JSON.stringify(r));""")
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 6, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
+    # ISL6: the lines are counted, not a paragraph's box: the page's own functions on stand-in boxes (a range gives what a browser's does: the lines of the text in it, and the box of every element in it).
+    ln = re.search(r"\nfunction peekRows\(p\)\{.*?(?=\nlet PEEKX=0)", mp_src, re.S)
+    check(bool(ln), "IN3-1: the counting of the card's lines isn't found")
+    if ln:
+        ls = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=568,V='';const checking=false,topY=()=>120,RS={setProperty:(k,v)=>{if(k==='--peekh')V=parseInt(v)}};
+const R=(top,bottom,width=200)=>({top,bottom,width,height:bottom-top}),T=(...q)=>({q}),E=(cls,...k)=>{const e={cls,k,classList:{contains:c=>c===cls},closest(s){return '.'+cls===s?e:e.parentNode?e.parentNode.closest(s):null},getBoundingClientRect:()=>{const q=all(e);return R(Math.min(...q.map(x=>x.top)),Math.max(...q.map(x=>x.bottom)))},querySelectorAll:s=>s==='.lc p'?under(e).filter(x=>x.cls==='sub'||x.p):s==='button'?under(e).filter(x=>x.cls==='button'):[],querySelector:s=>under(e).find(x=>x.cls==='rl')||null};for(const x of k)x.parentNode=e;return e};
+const under=e=>e.k?e.k.flatMap(x=>x.k?[x,...under(x)]:[]):[],texts=e=>e.k?e.k.flatMap(texts):[e],all=e=>texts(e).flatMap(x=>x.q);
+const document={createTreeWalker:e=>{const l=texts(e);return {nextNode:()=>l.shift()}},createRange:()=>{let n;return {selectNodeContents(x){n=x},getClientRects:()=>n.q||[...all(n),...under(n).map(x=>x.getBoundingClientRect())]}}};
+const GO={getBoundingClientRect:()=>({top:V-70})},PN={scrollTop:0,querySelector:()=>GO,querySelectorAll:()=>[],getBoundingClientRect:()=>({bottom:9999})};let L=null,LOW=false;const $=id=>id==='lead'?L:id==='panel'?PN:id==='svbox'?null:{classList:{contains:k=>k==='golow'&&LOW,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}}};
+""" + ln.group(0) + pf[:pf.index("\n// The \"Spot saved\" box")] + r"""
+// A closed area's card: its name for screen readers, the bold answer with their full stop, the rule plain under it, n lines from y on.
+const card=(bold,y,n)=>{const h=E('t',T(R(100,101,150)));h.p=1;h.classList={contains:c=>c==='vh'};h.closest=s=>s==='.vh'?h:null;return E('lead',h,E('sub',E('b',T(...bold),E('vh',T(R(bold[0].top,bold[0].bottom,4)))),...(n?[E('rl',T(...Array.from({length:n},(_,i)=>R(y+21*i,y+21*i+18))))]:[])))},seen=()=>leadLines().filter(q=>q.bottom<=V-70).length,go=l=>{L=l;peekFit(true,false);return V};
+go(card([R(150,172)],175,6));t('a rule of six lines: seven lines, the full stop not one of them ('+leadLines().length+')',leadLines().length===7);t('320x568: the rule shows as far as the card goes, not the bold line alone ('+V+', '+seen()+')',V===328&&seen()===5);
+go(card([R(225,247)],250,3));t('the rule would start under the buttons: its first line still shows ('+V+')',V===340&&seen()===2);
+go(card([R(178,200),R(201,223),R(224,246)],290,3));t('never more than 40 px for it ('+V+')',V===328);go(card([R(225,247)],0,0));t('an answer with no rule under it: as before ('+V+')',V===328);
+L=E('lead',E('x',T(R(150,168),R(171,189))),E('button',T(R(200,218))));t('no card yet: its lines and its button',leadLines().length===4);
+console.log(JSON.stringify(r));"""
+        lm = {"320x568: the rule shows": ("function txtLines(e){", "function txtLines(e){const g0=document.createRange();g0.selectNodeContents(e);return [...g0.getClientRects()];"), "the full stop not one of them": ("if(n.parentNode.closest('.vh'))continue;", ""),
+              "its first line still shows": ("if(n>0&&n<=40&&", "if(false&&"), "never more than 40 px": ("n<=40", "n<=400")}
+        res = node_many(node, [ls] + [ls.replace(x, y) if ls.count(x) == 1 else "console.log('anchor missing')" for x, y in lm.values()])
+        check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: the card's lines: {res[0][1][:400]} {res[0][2][:300]}")
+        for k, (rc, so, se) in zip(lm, res[1:]):
+            check(rc == 0 and so.startswith("[") and any(k in x for x in json.loads(so)), f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
