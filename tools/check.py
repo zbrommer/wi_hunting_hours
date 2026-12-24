@@ -2008,7 +2008,7 @@ for(const [hash,saved,clicks,now='2027-06-15T17:00Z',o={}] of runs){
       heads:M.map(m=>q('thead th',m).map(T)),rows:q('tbody',a).map(cells),dst:q('.dst',a).map(T),same:q('tbody').map((b,i)=>b.innerHTML===built[i]).slice(a.id==='areaN'?0:12).slice(0,12).every(Boolean)}};
   const s=[snap()];for(const c of clicks){const m=/^m(\d+)$/.exec(c),a=q('.ar').find(e=>!e.hidden);
     if(m)q('.ms a',a)[m[1]-1].click();else if(c[0]==='#'){L.hash=c;for(const f of g.doc.L.whashchange)f({})}else if(c==='print')g.$('pr').click();else if(c==='td')g.$('td').click();
-    else if(c[0]==='@'){g.clock.t=+new Date(c.slice(1));for(const f of g.doc.L.visibilitychange)f({})}else q('.sg button').find(b=>Object.values(b.attrs).includes(c)).click();s.push(snap())}out.push(s)}
+    else if(c[0]==='@'){g.clock.t=+new Date(c.slice(1));for(const f of g.doc.L.visibilitychange)f({})}else if(c[0]==='='){g.store.set('wiRegion',c[1]).set('wiZone',c[2]);for(const f of g.doc.L.wpageshow)f({})}else q('.sg button').find(b=>Object.values(b.attrs).includes(c)).click();s.push(snap())}out.push(s)}
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -2123,6 +2123,9 @@ def check_chart():
     check(st(o0) == ("N", "A", new) and "Pick your area and zone." in o0["now"] and st(o1) == ("N", "D", new) and (o2["on"], o2["cur"], o2["hash"], o2["said"]) == ([5], [5], f"#north-d-{new}-5", f"May {new}") and (o2b["on"], o2b["hash"]) == ([5], f"#north-f-{new}-5")
           and (st(o3), o3["on"]) == (("S", "B", ys[0]), [7]) and all(rows(o3, m) == want(ys[0], "S", m, 4) for m in range(12)) and not labels(o3, ys[0], "S", "B", 4)
           and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month picked, a changed address or the Print button")
+    # The spot changed on the hours page shows when the reader comes back, unless something was picked here.
+    bk = play(t, [["", {"wiZone": "E", "wiRegion": "S"}, ["=NB", "C", "=SF"]]])
+    check(bool(bk) and [st(x) for x in bk[0]] == [("S", "E", new), ("N", "B", new), ("N", "C", new), ("N", "C", new)] and "saved spot" in bk[0][1]["now"], "/chart/: a changed spot after going back, or a pick that didn't stay")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
     # too, and marked anew after midnight; "Go to today" from another year and month. The line by the year buttons says where today's times are.
     if len(ys) > 1:
@@ -2145,23 +2148,23 @@ timed(check_chart)
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
 ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
 const CL=()=>({s:new Set(),toggle(k,v){v?this.s.add(k):this.s.delete(k)},add(k){this.s.add(k)},remove(k){this.s.delete(k)}}),el=()=>({style:{},parentNode:{classList:CL()},classList:CL(),innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:'',style:{}},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},removeAttribute(k){delete this.at[k]},querySelector(s){if(s==='p'){const m=/<p>(.*?)<\/p>/.exec(this.innerHTML);return m&&{textContent:m[1]}}if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m?{dataset:{i:m[1]}}:/data-again/.test(this.innerHTML)?{dataset:{again:''}}:null}});
-(async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
+(async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false,back;
   const cells=['N','S',''].flatMap(a=>[...'ABCDEF'].map(z=>Object.assign(el(),{dataset:{z:a+z}}))),doc={documentElement:{classList:CL()},querySelectorAll:()=>cells,getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const TM=new Map();let tn=0;const later=(f,ms)=>{TM.set(++tn,[f,ms]);return tn},drop=i=>TM.delete(i),pass=ms=>{for(const [i,[f,m]] of [...TM])if(m<=ms){TM.delete(i);f()}};
   const fetch=async(u,o)=>{asks.push(u);if(r.stall&&!up)return{ok:true,json:()=>new Promise((k,no)=>o.signal.addEventListener('abort',()=>no(new Error('AbortError'))))};if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
-  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,()=>{},later,drop);
+  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,(k,f)=>{if(k==='pageshow')back=f},later,drop);
   // The answer in the panel of /zones/: the town, its county (or whose it is), zone, area, minutes, warnings, the column and the row marked, the key.
   const g=k=>E[k]||el(),said=()=>!doc.documentElement.classList.s.has('kept')||!E.zn?'':[g('who').textContent,g('own').textContent,g('zn').textContent,g('ar').textContent,g('mi').innerHTML.replace(/<[^>]*>/g,''),['wz','wa'].filter(k=>!g(k).hidden).map(k=>g(k).innerHTML||g(k).textContent).join(' '),[...'ABCDEF'].filter(z=>g('z'+z).classList.s.has('on')).join(''),cells.slice(0,6).flatMap((c,i)=>c.classList.s.has('me')&&c.at['aria-current']==='true'?['ABCDEF'[i]]:[]).join(''),g('kz').hidden?'':g('kz').kid.textContent].join(' | ');
-  const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
-  for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+  const tick=()=>new Promise(f=>setImmediate(f)),shown=[],start=said();const before=asks.length;
+  for(const s of r.steps||[]){if(s.up)up=true;if(s.back){r.saved=s.back;back()}if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
     if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pass){pass(s.pass);await tick();await tick()}if(s.again){E.list.on.click({target:{closest:()=>({dataset:{again:''}})}});await tick();await tick()}
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({told:E.say?E.say.textContent:'',list:E.list.innerHTML,ans:said(),href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:g('ans').focused,box:g('q').value,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
-  out.push({shown,before,first:said(),asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').kid.innerHTML,change:!g('change').hidden,kept:doc.documentElement.classList.s.has('kept'),open:g('open').innerHTML,metro:g('metro').hidden,day:g('day').textContent+', '+g('date').textContent,ended:!g('ended').hidden,o:g('o').innerHTML,c:g('c').innerHTML,light:g('lt').hidden?'':g('lt').at['aria-label']+' '+g('lt').kid.style.width,yo:g('yo').hidden?'':g('yo').innerHTML,own:cells.filter(c=>c.classList.s.has('own')).map(c=>c.dataset.z).join(),est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
+  out.push({shown,before,first:start,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').kid.innerHTML,change:!g('change').hidden,kept:doc.documentElement.classList.s.has('kept'),open:g('open').innerHTML,metro:g('metro').hidden,day:g('day').textContent+', '+g('date').textContent,ended:!g('ended').hidden,o:g('o').innerHTML,c:g('c').innerHTML,light:g('lt').hidden?'':g('lt').at['aria-label']+' '+g('lt').kid.style.width,yo:g('yo').hidden?'':g('yo').innerHTML,own:cells.filter(c=>c.classList.s.has('own')).map(c=>c.dataset.z).join(),est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -2337,12 +2340,15 @@ def check_zones_deer():
            or [w for w in ("zone line</b>", "Northern and Southern areas") if w in x["first"]] != [w for w, on_ in zip(("zone line</b>", "Northern and Southern areas"), first[k][4:6]) if on_] or first[k][4] and f"({first[k][4]}° W)" not in x["first"] or x["asks"] or x["wrote"]]
     check(not bad and sum(bool(t[4] or t[5]) for t in first.values()) > 100, f"/zones/: the saved spot's answer or its line warnings, or something asked for before the search is used: {len(bad)} {bad[:3]}")
     look = "If your spot is close to a line on the map, check which side of it you hunt."
-    odd = play(zt, [keep("Near Wausau", "N", "C"), keep("Around Wausau", "N", "C"), {"saved": {"wiRegion": "S", "wiZone": "A"}}, {}, {"saved": {"wiZone": "x", "wiRegion": "N"}}, {"saved": {"wiZone": "B"}}, {**keep("Wausau", "N", "C"), "blocked": True}, keep("constructor", "N", "C")]) or [{"first": "failed"}] * 8
-    check([x["first"].split(" | ")[0] for x in odd] == ["Near Wausau", "Around Wausau", "Your saved spot", "", "", "", "", "constructor"] and all(look in x["first"] for x in odd[:3]) and not any(x["first"] for x in odd[3:7]) and "undefined" not in odd[7]["first"], f"/zones/: a saved spot that isn't a town, or none: {[x['first'] for x in odd]}")
+    odd = play(zt, [keep("Near Wausau", "N", "C"), keep("Around Wausau", "N", "C"), {"saved": {"wiRegion": "S", "wiZone": "A"}}, {}, {"saved": {"wiZone": "x", "wiRegion": "N"}}, {"saved": {"wiZone": "B"}}, {**keep("Wausau", "N", "C"), "blocked": True}, keep("constructor", "N", "C"), keep("44.9000, -89.9900", "N", "C")]) or [{"first": "failed"}] * 9
+    check([x["first"].split(" | ")[0] for x in odd] == ["Near Wausau", "Around Wausau", "Your saved spot", "", "", "", "", "constructor", "44.9000, -89.9900"] and all(look in x["first"] for x in odd[:3] + odd[8:]) and not any(x["first"] for x in odd[3:7]) and "undefined" not in odd[7]["first"], f"/zones/: a saved spot that isn't a town, or none: {[x['first'] for x in odd]}")
+    # A spot changed on the hours page shows when the reader comes back; a town picked here stays.
+    b = play(zt, [{**keep("Milwaukee", "S", "A"), "towns": towns, "steps": [{"back": {"wiPlace": "Superior", "wiRegion": "N", "wiZone": "F"}}, {"focus": 1}, {"pick": i["plain"]}, {"back": {"wiPlace": "Milwaukee", "wiRegion": "S", "wiZone": "A"}}]}])
+    check(bool(b) and [b[0]["first"].split(" | ")[0]] + [x["ans"].split(" | ")[0] for x in b[0]["shown"]] == ["Milwaukee", "Superior", "Superior", "Eau Claire", "Eau Claire"] and "| F | F | Zone F" in b[0]["shown"][0]["ans"], "/zones/: a changed spot after going back, or a picked town that didn't stay")
     # The column of each zone on the map stands between its lines.
     hi = {q: (lon(a), lon(b)) for q, a, b in re.findall(r'<g id="z(\w)"><path class="hi" d="M-?(\d+) -88H(\d+)V842H-?\d+z"/>', zt)}
     check(sorted(hi) == list("ABCDEF") and all(abs(hi[q][0] - (92 - i)) < .01 for i, q in enumerate("EDCBA")) and all(abs(hi[q][1] - (92 - i)) < .01 for i, q in enumerate("FEDCB")), f"/zones/: a zone's column isn't between its lines: {hi}")
-    check('html:not(.kept) #ans,.kept .lead{display:none}' in zt and '@media print{#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
+    check('html:not(.kept) #ans,.js.kept .lead{display:none}' in zt and '@media print{:root,:root.night,:root[data-theme]{--nf:#ddd}.night .zmap .hi{fill-opacity:.1}#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])

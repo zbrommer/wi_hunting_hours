@@ -37,7 +37,8 @@ function show(n,by,a,z,line,near){
   const c=$('tochart');c.setAttribute('href',c.getAttribute('href').split('#')[0]+`#${AREA[a].slice(0,5).toLowerCase()}-${z.toLowerCase()}`);c.querySelector('span').textContent=`See the chart for ${AREA[a]} area, Zone ${z}`;
   document.documentElement.classList.add('kept')}
 // A town picked: it takes the place of the saved spot until the page is left. The box is empty again, and the focus goes to the answer.
-function pick(t){const [name,county,a,z,line,near]=t;q.value='';list.innerHTML='';say(0);show(name,county+' County',a,z,line,near);$('ans').focus()}
+let picked=false;
+function pick(t){const [name,county,a,z,line,near]=t;picked=true;q.value='';list.innerHTML='';say(0);show(name,county+' County',a,z,line,near);$('ans').focus()}
 // A row: a town, or "Try again" (the button goes, so the focus is put back in the box; the words said are cleared, so a second failure is heard too).
 const go=b=>{if(b.dataset.i)return pick(T[+b.dataset.i]);$('say').textContent='';q.focus();load();look()};
 q.addEventListener('focus',load);q.addEventListener('input',look);
@@ -45,9 +46,12 @@ q.addEventListener('keydown',e=>{if(e.key==='Escape'&&q.value){e.preventDefault(
 list.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b)});
 // Arrow keys go through the list, and up from the first town back to the box.
 for(const el of [q,list])el.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,b=[...list.querySelectorAll('button')],i=b.indexOf(document.activeElement)+d;if(!d||!b.length||i<-1)return;e.preventDefault();(i<0?q:b[Math.min(i,b.length-1)]).focus()});
-// The saved spot. "Near Wausau" and "Around Wausau" are places picked on the hours page's map, not the town: how close those are to a line isn't known here.
-document.documentElement.classList.remove('kept');
-try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion'),p=localStorage.getItem('wiPlace')||'';
-  if(/^[A-F]$/.test(s)&&/^[NS]$/.test(r)){const k=p+r+s,e=Object.prototype.hasOwnProperty.call(EDGE,k)?EDGE[k]:[0,0];show(p||'Your saved spot',p&&'Your saved spot',r,s,e[0],e[1]);
-    if(!e[0]&&!e[1]&&/^$|^(Near|Around) /.test(p)){$('wz').hidden=false;$('wz').textContent='If your spot is close to a line on the map, check which side of it you hunt.'}}}catch(e){}
+// The saved spot, read again when the page comes back into view (the hours page may have changed it), until a town is picked here. A place that is no town ("Near Wausau",
+// "Around Wausau", coordinates, or a zone picked by hand): how close it is to a line isn't known here.
+function saved(){
+  if(picked)return;document.documentElement.classList.remove('kept');
+  try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion'),p=localStorage.getItem('wiPlace')||'';
+    if(/^[A-F]$/.test(s)&&/^[NS]$/.test(r)){const k=p+r+s,e=Object.prototype.hasOwnProperty.call(EDGE,k)?EDGE[k]:[0,0];show(p||'Your saved spot',p&&'Your saved spot',r,s,e[0],e[1]);
+      if(!e[0]&&!e[1]&&/^$|^(Near|Around) |\d/.test(p)){$('wz').hidden=false;$('wz').textContent='If your spot is close to a line on the map, check which side of it you hunt.'}}}catch(e){}}
+saved();addEventListener('pageshow',saved);document.addEventListener('visibilitychange',()=>{if(!document.hidden)saved()});
 }

@@ -1,5 +1,5 @@
 /* The panel: the zone of the town picked, or of the saved spot; without either there is no letter and the search leads */
-html:not(.kept) #ans,.kept .lead{display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
+html:not(.kept) #ans,.js.kept .lead{display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
 .tm .m{font-size:32px;line-height:1.1}.tm .m u{font-size:17px}.tm .m+small{margin-top:8px}
 #find{position:relative}#find label{display:block;font-weight:600}
 /* The whole field is the box to tap, its icon too. Its edge shows in night mode, where the field is nearly as dark as the panel. */
@@ -28,4 +28,4 @@ figure{margin:0}.zmap{display:block;width:100%;max-width:560px;height:auto;margi
 @media(min-width:900px){.zmap{max-width:600px;margin:0}#list{position:absolute;z-index:5;left:0;right:0;top:100%;box-shadow:0 8px 24px rgba(0,0,0,.35)}}
 @media(forced-colors:active){.zt .me,.key i,.qt{border:2px solid}}
 /* Paper: the zone found, not the box; and the counties */
-@media print{#find,.qt{display:none}.key i{print-color-adjust:exact;-webkit-print-color-adjust:exact}.zmap{max-width:400px}summary>svg{display:none}details::details-content{content-visibility:visible;block-size:auto}}
+@media print{:root,:root.night,:root[data-theme]{--nf:#ddd}.night .zmap .hi{fill-opacity:.1}#find,.qt{display:none}.key i{print-color-adjust:exact;-webkit-print-color-adjust:exact}.zmap{max-width:400px}summary>svg{display:none}details::details-content{content-visibility:visible;block-size:auto}}

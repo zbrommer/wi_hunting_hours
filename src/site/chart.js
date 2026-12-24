@@ -37,15 +37,16 @@ function read(){
   if(p){area=p[1][0].toUpperCase();zone=p[2].toUpperCase();year=Y[p[3]]?p[3]:NEW;month=+(p[4]||0);from=''}else if(q){area=q[1].toUpperCase();month=+q[2];from=''}
   render()}
 const keep=()=>{try{history.replaceState(null,'',link(month))}catch(e){}};
-// The area and zone saved on the hours page (this phone only) are picked at the start
-try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;from=' This is your saved spot’s area and zone.'}}catch(e){}
+// The area and zone saved on the hours page (this phone only) are picked at the start, and again when the page comes back into view, until something is picked here (the address has it then)
+const saved=()=>{try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;from=' This is your saved spot’s area and zone.'}}catch(e){}};saved();
 if(!from)from=' Pick your area and zone.';
 for(const b of all('.sg button'))b.addEventListener('click',()=>{const d=b.dataset;if(d.area)area=d.area;if(d.zone)zone=d.zone;if(d.year)year=d.year;from='';render();keep()});
 for(const a of all('.ms a'))a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();month=+a.getAttribute('href').split('-').pop();render();keep();say()});
 $('td').addEventListener('click',()=>{year=String(today()[2]);month=0;render();keep();const r=$('area'+area).querySelector('.me');r.scrollIntoView({block:'center'});r.querySelector('th').focus({preventScroll:true})});
 addEventListener('hashchange',read);three.addEventListener?.('change',render);
-// A page left open past midnight marks the new day when it is looked at again
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&today().join()!==day)render()});
+// Back in view: the spot may have changed, and past midnight there is a new day to mark
+const back=()=>{const w=area+zone;if(!location.hash)saved();if(area+zone!==w||today().join()!==day)render()};
+addEventListener('pageshow',back);document.addEventListener('visibilitychange',()=>{if(!document.hidden)back()});
 // The iPhone app can't print
 if(location.protocol==='capacitor:'||!window.print)$('pr').hidden=true;$('pr').addEventListener('click',()=>print());
 read();
