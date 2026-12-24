@@ -128,8 +128,13 @@ def header(up: str = "", home: bool = False) -> str:
             .replace("__HERE__", ' aria-current="page"' if home else ""))
 
 
-def frame(p: Page, live: list, image_alt: str) -> str:
-    """A page in the frame. live = every page in this build, for the footer's links."""
+MOVED_SAY = "if(window.wiMoved){const e=document.createElement('p');e.id='mvline';e.className='lead';e.textContent=wiMoved[1];document.querySelector('h1').parentNode.append(e)}\n"
+
+
+def frame(p: Page, live: list, image_alt: str, moves: str = "") -> str:
+    """A page in the frame. live = every page in this build, for the footer's links; moves = town_moves(), for a page that reads the saved zone: it
+    says under its heading what it changed (TC2)."""
+    moves = moves if "wiZone" in p.script else ""
     up, url = root(p.path), SITE + p.path
     crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": SITE},
@@ -137,11 +142,11 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     links = ([row(up or "./", "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
              + [row(up + "map/", "Hunting land map")] + [row(up + o.path, o.link) for o in live if o.path == "privacy.html" != p.path])
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
-             "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
+             "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html").replace("__TOWN_MOVES__", moves), "__SITE_CSS__": src("site.css"),
              "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up), "__MAIN__": p.main,
              "__SITE_FOOTER__": src("footer.html").replace("__LINKS__", "\n".join(links))}
     out = re.sub("|".join(parts), lambda m: parts[m.group(0)], src("page.html")).replace("__ROOT__", up)
-    return out.replace("</body></html>", (f"<script>\n{p.script}\n</script>\n" if p.script else "") + "</body></html>")
+    return out.replace("</body></html>", (f"<script>\n{MOVED_SAY if moves else ''}{p.script}\n</script>\n" if p.script else "") + "</body></html>")
 
 
 def questions(ctx: dict) -> Page:
@@ -289,30 +294,51 @@ def zone_of(lon: float) -> str:   # zoneFor() in src/shared.js
     return "ABCDEF"[max(0, min(5, int(lon) - 87))]
 
 
-def really(p: list) -> tuple:
-    """A town's county and longitude at its real place (townAt() in src/shared.js); its hours are for the middle of its ZIP area."""
-    _, county, _, lon, _, *more = p
-    return (county, lon) if len(more) < 3 or more[4:] == [1] else ((more[3:4] or [county])[0], round(lon + more[2] / 1000, 3))
+def points(p: list) -> list:
+    """A town's two points, (county, lat, lon): [where its hours are from, the other one] (otherAt() in src/shared.js)."""
+    _, county, lat, lon, _, *more = p
+    return [(county, lat, lon), ((more[3:4] or [""])[0] or county, round(lat + more[1] / 1000, 3), round(lon + more[2] / 1000, 3)) if len(more) > 2 else (county, lat, lon)]
 
 
 def north_counties() -> set:
     return set(re.findall(r"'([^']+)'", re.search(r"const NORTH=new Set\(\[(.*?)\]\)", (ROOT / "src" / "template.html").read_text(encoding="utf-8")).group(1)))
 
 
+def two_sides(p: list) -> list:
+    """The area and zone of a town's two points."""
+    north = north_counties()
+    return [("N" if c in north else "S") + zone_of(x) for c, _, x in points(p)]
+
+
 def across(places: list) -> dict:
-    """The towns that are really across a zone or area line from where their hours are for (TC1), for /deer/: {name + area + zone as saved:
-    [the zone line's degree or 0, 1 = across the area line]}. Of two towns with one name, area and zone the first counts, as on the hours page."""
-    north, out = north_counties(), {}
+    """The towns with a zone or area line between them and the middle of their ZIP area, for /deer/ (townOff() in src/seasons.js, TC1): {name + area + zone
+    as saved: [the zone line's degree or 0, 1 = across the area line]}, for the hours it has now and those a phone may still have. Of two towns with
+    one name, area and zone the first counts, as on the hours page."""
+    out, old = {}, {}
     for p in places:
-        (there, real), zone = really(p), zone_of(p[3])
-        out.setdefault(p[0] + ("N" if p[1] in north else "S") + zone, [int(max(p[3], real)) if zone_of(real) != zone else 0, int((there in north) != (p[1] in north))])
-    return {k: v for k, v in out.items() if any(v)}
+        a, b = two_sides(p)
+        said = [87 + max("ABCDEF".index(a[1]), "ABCDEF".index(b[1])) if a[1] != b[1] else 0, int(a[0] != b[0])]
+        out.setdefault(p[0] + a, said)
+        old.setdefault(p[0] + b, said)
+    return {k: v for k, v in (old | out).items() if any(v)}
+
+
+def town_moves(places: list) -> str:
+    """src/site/moved.js for the head script of the pages that read the saved zone: the towns whose hours moved with build.py's HOURS_AT_CENTRES (their rows end in 1 and lead back
+    to the ZIP area). "" while it is off. Stops on a name that wouldn't tell which town a phone has saved."""
+    out, sides = [], [(p[0], *two_sides(p)) for p in places if p[9:] == [1]]
+    for name, now, was in sides:
+        if now != was:
+            if any(s[:2] == (name, was) for s in sides) or any(m[:2] == [name, was] for m in out):
+                sys.exit(f"{name}: two towns by that name had the same area and zone")
+            out.append([name, was, now])
+    return src("moved.js").replace("__MOVES__", json.dumps(out, ensure_ascii=False, separators=(",", ":"))) if out else ""
 
 
 def towns(places: list) -> list:
     """The town list for /zones/' search, answered here by the hours page's rules for a town (choose() in src/template.html): [name, county,
-    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]. A town that is really across a line from
-    the middle of its ZIP area counts as close to it."""
+    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]. Close = the town or the middle of its ZIP
+    area is, or the line runs between them."""
     north = north_counties()
     area, k = geo("area-line.json")["line"], 0.71
 
@@ -325,12 +351,11 @@ def towns(places: list) -> list:
             best = min(best, ((px - ax - t * dx) ** 2 + (lat - y0 - t * dy) ** 2) ** .5)
         return best * 111
     out = []
-    for name, county, lat, lon, _, *more in places:
-        alias = [a for a in more[:1] if a]
-        zone, near = zone_of(lon), int(lon + .5)
-        there, real = really([name, county, lat, lon, _, *more])
-        line = int(max(lon, real)) if zone_of(real) != zone else near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0
-        out.append([name, county, "N" if county in north else "S", zone, line, int(km(lat, lon) < 5 or (there in north) != (county in north)), *alias])
+    for p in places:
+        (county, lat, lon), (there, lat2, lon2) = points(p)
+        zone, near = zone_of(lon), [int(x + .5) for x in (lon, lon2) if abs(x - int(x + .5)) < 0.06 and 87.5 < x < 92.5]
+        line = int(max(lon, lon2)) if zone_of(lon2) != zone else (near + [0])[0]
+        out.append([p[0], county, "N" if county in north else "S", zone, line, int(min(km(lat, lon), km(lat2, lon2)) < 5 or (there in north) != (county in north)), *[a for a in p[5:6] if a]])
     return out
 
 
@@ -495,7 +520,7 @@ def build(ctx: dict, live: list) -> None:
     for p in live:
         out = ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(plain_colors(frame(p, live, ctx["copy"]["image_alt"])), encoding="utf-8")
+        out.write_text(plain_colors(frame(p, live, ctx["copy"]["image_alt"], town_moves(ctx["places"]))), encoding="utf-8")
         for f, text in p.files.items():
             (out.parent / f).write_text(text, encoding="utf-8", newline="\n")
         if not p.path.endswith("/"):

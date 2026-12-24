@@ -32,7 +32,7 @@ const teal=iso=>{if((typeof hunt==='undefined'?kind:hunt)!=='bird')return null;c
 const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
 // A town has two points: the middle of its ZIP area, which can be 18 miles off, and where it really is. The first fields of its PLACES row decide its
-// hours (the ZIP area's, until build.py's HOURS_AT_CENTRES is on: then p[9] is 1), and p[6], p[7] lead to the other: otherAt().
+// hours (the town's own, p[9] is 1; the ZIP area's while build.py's HOURS_AT_CENTRES was off), and p[6], p[7] lead to the other: otherAt().
 // townAt(): where the town really is, [name, its county there, lat, lon]: for places on a map and "Near <town>", never for hours.
 const otherAt=p=>p.length>6?[p[0],p[8]||p[1],+(p[2]+p[6]/1e3).toFixed(3),+(p[3]+p[7]/1e3).toFixed(3)]:p,townAt=p=>p[9]?p:otherAt(p);
 const dist2=(p,lat,lon)=>{const k=p[6]===undefined||p[9]?0:1e-3;return (p[2]+(k&&p[6]*k)-lat)**2+((p[3]+(k&&p[7]*k)-lon)*0.7)**2};
