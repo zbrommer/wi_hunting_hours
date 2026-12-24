@@ -14,14 +14,16 @@ const chicago=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{t
 const noon=iso=>new Date(iso+'T12:00:00Z'),next=iso=>new Date(+noon(iso)+864e5).toISOString().slice(0,10);
 const name=iso=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const hours=(iso,a,z)=>{const s=Y[iso.slice(0,4)]?.[a],i=Math.round((noon(iso)-noon(iso.slice(0,4)+'-01-01'))/864e5)*4;return s?[parseInt(s.substr(i,2),36)+ADD[z],parseInt(s.substr(i+2,2),36)+ADD[z]]:null};
-const short=(iso,now)=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',...(iso.slice(0,4)!==now.slice(0,4)?{year:'numeric'}:{})});
+const short=(iso,now)=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',...(iso.slice(0,4)!==now.slice(0,4)&&noon(iso)-noon(now)>60*864e5?{year:'numeric'}:{})}).replace(' ','\u00a0');
 // What the list has open today, one season a line (never "open" for a date the DNR hasn't published), then what it has next: within 30 days, or when nothing is open.
 function seasons(d,over){   // over: today's hours have ended, and with them a season on its last day
   const on=p=>S.filter(s=>s[4]===p&&s[2]<=d&&(over?d<s[3]:d<=s[3])).sort((a,b)=>!!a[1]-!!b[1]||(a[3]<b[3]?-1:1)),bare=x=>x.replace(/ \([^)]*\)/g,''),a=on(1),e=on(0),all=a.concat(e),
     row=(n,small,at)=>`<li class="r"><span>${n}${small.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`,
-    say=(h,l)=>l.length?`<h2>${h}</h2><ul class="rows">${l.map(([n,u,,c])=>row(u?bare(n):n,[bare(u)],`to ${short(c,d)}`)).join('')}</ul>`:'',
+    key=s=>s[1]?bare(s[0]):s[0],to=s=>`to\u00a0${short(s[3],d)}`,
+    // A season once: the statewide row's last day at the right, a unit with another one on a line under the name, as on /seasons/.
+    say=(h,l)=>l.length?`<h2>${h}</h2><ul class="rows">${[...new Set(l.map(key))].map(n=>{const [m,...x]=l.filter(s=>key(s)===n);return row(n,[bare(m[1]),...x.map(s=>`${bare(s[1]).replace(/ only$/,'')}: ${to(s)}`)],to(m))}).join('')}</ul>`:'',
     al=all.filter(s=>/antlerless-only/i.test(s[0])).length,later=S.filter(s=>s[2]>d).sort((x,y)=>x[2]<y[2]?-1:x[2]>y[2]?1:0),
-    ahead=later.filter(s=>s[2]===later[0][2]&&(!all.length||noon(s[2])-noon(d)<=30*864e5));
+    ahead=later.filter(s=>s[2]===later[0][2]&&!(s[1]&&later.some(m=>!m[1]&&m[2]===s[2]&&m[0]===key(s)))&&(!all.length||noon(s[2])-noon(d)<=30*864e5));
   return say('Open today',a)+say('Expected to be open today, dates not yet published',e)+(al&&all.length>al?'<p class="nt">No bucks where an antlerless-only hunt is open.</p>':'')+
     (all.length?'':'<h2>Open today</h2><p>No deer season in our list is open today.</p>')+
     (ahead.length?`<h3 class="gl">Opens next</h3><ul class="rows">${ahead.map(([n,u,o,,p])=>row(u?bare(n):n,[bare(u),!p&&'Expected, not yet published'],o===next(d)?'Tomorrow':short(o,d))).join('')}</ul>`:'')}
