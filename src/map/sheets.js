@@ -39,10 +39,14 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
 // The land's first line is never one of them: the card doesn't end over that one (golow).
 function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
-// The lines of the land's answer, as they stand on the screen.
-function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
+// The lines of a text, as they stand on the screen. Each piece of text is asked by itself: a range over a whole paragraph also gives the box of a block in it (.rl), and six lines would count as one.
+function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
+// The lines of the land's answer (where it is no card yet, its buttons too).
+function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return a.length||!l?a.flatMap(txtLines):[...txtLines(l),...[...l.querySelectorAll('button')].map(b=>b.getBoundingClientRect())]}
 // Where the first line of the land's answer ends, in px from the top of the screen.
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
+// Where the first line of the rule under a bold answer ends ("No hunting here", then why); 0: there is none.
+function ruleOne(){const e=$('lead')&&$('lead').querySelector('.lc .rl'),q=e?txtLines(e):[];return q.length?Math.min(...q.map(x=>x.bottom)):0}
 let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
 // top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
 // leaves free. cap: what it takes by itself: in Check a spot also what keeps the cross-hair in the clear; only the land's first line goes past that.
@@ -52,7 +56,9 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
   // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
-  const y=edge(),q=row(y);if(!q)return;
+  // Never the bold answer alone when up to 40 px more show the first line of its rule (past cap too, as for the first line).
+  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
+  if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
   // Taller by what that row needs, if no other row is cut then; else it ends over the row.
   const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}

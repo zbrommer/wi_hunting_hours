@@ -2179,7 +2179,7 @@ def check_pages():
     # The title and the opening line of each page, word for word (DX gaps): a misspelled word there was in no check. New words on a page: change them here too.
     new = max(y for y in years if y not in EST)
     say = lambda x: re.sub(r"\s+", " ", unesc(re.sub(r"<[^>]+>", "", x))).strip()
-    opening = lambda t: tuple(map(say, (re.findall(r'<div class="hi">\s*<h1>(.*?)</h1><p class="lead(?: still)?">(.*?)</p>', t, re.S) + [("", "")])[0]))
+    opening = lambda t: tuple(map(say, (re.findall(r'<div class="hi">\s*<h1[^>]*>(.*?)</h1>\s*<p class="lead[^>]*>(.*?)</p>', t, re.S) + [("", "")])[0]))
     lines = {
         "zones/": ("Wisconsin shooting hours zone map", "Your county decides the Northern or Southern chart. How far west you are decides the minutes to add."),
         "seasons/": ("What’s open today", "Wisconsin hunting seasons and their dates, from the DNR."),
@@ -26331,7 +26331,7 @@ class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
   append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}scrollIntoView(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
 const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr'||/^wind/.test(id))return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
-globalThis.document={hidden:false,activeElement:null,createRange:()=>({selectNodeContents(){},getClientRects:()=>[]}),documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
+globalThis.document={hidden:false,activeElement:null,createRange:()=>({selectNodeContents(){},getClientRects:()=>[]}),createTreeWalker:()=>({nextNode:()=>null}),documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
 for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','sendsheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
 const esc0=k=>{const e={key:k,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},target:{}};for(const f of LI.keydown||[])f(e)};
@@ -27436,7 +27436,7 @@ const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
 const C=(b,s,stop)=>`<div class="lc${stop?' stop':''}"><p><b>${b}</b></p><p class="sub">${s}</p></div>`,go=h=>{EL.lead=new N();EL.sph=new N();EL.land.innerHTML=h;landLead();return [EL.lead.className,EL.sph.querySelector('h2').textContent]};
 for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to public hunting.'),'open','Oak WMA'],['DNR land with a warning',C('DNR land: Oak WMA','No hunting here.',1),'stop','Oak WMA'],['a state park, open in parts',C('DNR land: Oak Park','Open. State park: hunting only in open areas and set seasons.'),'info','Oak Park'],
   ['county forest, open',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
-  ['DNR land in a closed area',C('Closed or restricted area: Marsh','Refuge.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
+  ['DNR land in a closed area',C('Closed or restricted area: Marsh','Restricted area: check the rules before you hunt.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
   ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
@@ -27589,7 +27589,7 @@ def check_mp1():
     check(not re.search(r">Send\b|'Send\b|\bSend (?:it|this)|send one\b|sent to you", re.sub(r"(?m)^\s*//.*$", "", words)), "MP1: the button and its window say Share, not Send")
     if not node:
         return
-    ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
+    ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     js = lambda code: MP1_LEAD.replace("/*CODE*/", code)
     lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "federal land: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
           ("a card that asks for permission ticked", "&&!ask&&", "&&", "a DNR easement over closed MFL: the picture"), ("the same, inside a reservation", "&&!ask&&", "&&", "DNR land inside a reservation: the picture"),
@@ -28312,7 +28312,7 @@ def check_in3_1():
     if not node or not pm:
         return
     pf = pm.group(0)
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v},getPropertyValue:()=>CUT},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,peekRows=p=>p.querySelectorAll('');
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=844,TB=120,checking=false,V='';let CUT='',DK=false,LOW=false,L1=0;const RS={setProperty:(k,v)=>{if(k==='--cutw')CUT=v;else V=k+' '+v},getPropertyValue:()=>CUT},topY=()=>TB,DOCK={get matches(){return DK}},SC={contains:k=>k==='golow'?LOW:FULL,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}},lineOne=()=>L1,ruleOne=()=>0,peekRows=p=>p.querySelectorAll('');
 let G=null,ST=0,FULL=false,ROWS=[];const PN={get scrollTop(){return ST},querySelector:()=>G,querySelectorAll:()=>ROWS.map(([a,b])=>({getBoundingClientRect:()=>({top:a,bottom:b,height:b-a})})),getBoundingClientRect:()=>({bottom:9999})},SP={top:0};let BOX={hidden:true};const $=id=>id==='panel'?PN:id==='svbox'?BOX:{classList:SC,getBoundingClientRect:()=>({top:SP.top})};
 """ + pf + r"""
 const go=(h,o=true,w=false)=>{innerHeight=h;peekFit(o,w);return V};
@@ -28348,6 +28348,29 @@ console.log(JSON.stringify(r));""")
     check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: peekFit: {res[0][1][:300]} {res[0][2][:300]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         check(rc == 0 and k in json.loads(so if so.startswith("[") else "[]") and len(json.loads(so)) <= 6, f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
+    # ISL6: the lines are counted, not a paragraph's box: the page's own functions on stand-in boxes (a range gives what a browser's does: the lines of the text in it, and the box of every element in it).
+    ln = re.search(r"\nfunction peekRows\(p\)\{.*?(?=\nlet PEEKX=0)", mp_src, re.S)
+    check(bool(ln), "IN3-1: the counting of the card's lines isn't found")
+    if ln:
+        ls = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=568,V='';const checking=false,topY=()=>120,RS={setProperty:(k,v)=>{if(k==='--peekh')V=parseInt(v)}};
+const R=(top,bottom,width=200)=>({top,bottom,width,height:bottom-top}),T=(...q)=>({q}),E=(cls,...k)=>{const e={cls,k,classList:{contains:c=>c===cls},closest(s){return '.'+cls===s?e:e.parentNode?e.parentNode.closest(s):null},getBoundingClientRect:()=>{const q=all(e);return R(Math.min(...q.map(x=>x.top)),Math.max(...q.map(x=>x.bottom)))},querySelectorAll:s=>s==='.lc p'?under(e).filter(x=>x.cls==='sub'||x.p):s==='button'?under(e).filter(x=>x.cls==='button'):[],querySelector:s=>under(e).find(x=>x.cls==='rl')||null};for(const x of k)x.parentNode=e;return e};
+const under=e=>e.k?e.k.flatMap(x=>x.k?[x,...under(x)]:[]):[],texts=e=>e.k?e.k.flatMap(texts):[e],all=e=>texts(e).flatMap(x=>x.q);
+const document={createTreeWalker:e=>{const l=texts(e);return {nextNode:()=>l.shift()}},createRange:()=>{let n;return {selectNodeContents(x){n=x},getClientRects:()=>n.q||[...all(n),...under(n).map(x=>x.getBoundingClientRect())]}}};
+const GO={getBoundingClientRect:()=>({top:V-70})},PN={scrollTop:0,querySelector:()=>GO,querySelectorAll:()=>[],getBoundingClientRect:()=>({bottom:9999})};let L=null,LOW=false;const $=id=>id==='lead'?L:id==='panel'?PN:id==='svbox'?null:{classList:{contains:k=>k==='golow'&&LOW,toggle:(k,on)=>{LOW=on},remove:()=>{LOW=false}}};
+""" + ln.group(0) + pf[:pf.index("\n// The \"Spot saved\" box")] + r"""
+// A closed area's card: its name for screen readers, the bold answer with their full stop, the rule plain under it, n lines from y on.
+const card=(bold,y,n)=>{const h=E('t',T(R(100,101,150)));h.p=1;h.classList={contains:c=>c==='vh'};h.closest=s=>s==='.vh'?h:null;return E('lead',h,E('sub',E('b',T(...bold),E('vh',T(R(bold[0].top,bold[0].bottom,4)))),...(n?[E('rl',T(...Array.from({length:n},(_,i)=>R(y+21*i,y+21*i+18))))]:[])))},seen=()=>leadLines().filter(q=>q.bottom<=V-70).length,go=l=>{L=l;peekFit(true,false);return V};
+go(card([R(150,172)],175,6));t('a rule of six lines: seven lines, the full stop not one of them ('+leadLines().length+')',leadLines().length===7);t('320x568: the rule shows as far as the card goes, not the bold line alone ('+V+', '+seen()+')',V===328&&seen()===5);
+go(card([R(225,247)],250,3));t('the rule would start under the buttons: its first line still shows ('+V+')',V===340&&seen()===2);
+go(card([R(178,200),R(201,223),R(224,246)],290,3));t('never more than 40 px for it ('+V+')',V===328);go(card([R(225,247)],0,0));t('an answer with no rule under it: as before ('+V+')',V===328);
+L=E('lead',E('x',T(R(150,168),R(171,189))),E('button',T(R(200,218))));t('no card yet: its lines and its button',leadLines().length===4);
+console.log(JSON.stringify(r));"""
+        lm = {"320x568: the rule shows": ("function txtLines(e){", "function txtLines(e){const g0=document.createRange();g0.selectNodeContents(e);return [...g0.getClientRects()];"), "the full stop not one of them": ("if(n.parentNode.closest('.vh'))continue;", ""),
+              "its first line still shows": ("if(n>0&&n<=40&&", "if(false&&"), "never more than 40 px": ("n<=40", "n<=400")}
+        res = node_many(node, [ls] + [ls.replace(x, y) if ls.count(x) == 1 else "console.log('anchor missing')" for x, y in lm.values()])
+        check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: the card's lines: {res[0][1][:400]} {res[0][2][:300]}")
+        for k, (rc, so, se) in zip(lm, res[1:]):
+            check(rc == 0 and so.startswith("[") and any(k in x for x in json.loads(so)), f"IN3-1 mutant for '{k}' must turn it red: {so[:200]} {se[:200]}")
     linux = sys.platform.startswith("linux")
     on_gh_linux = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
     if not linux and os.environ.get("IN3_1_LAYOUT") != "1":
@@ -31164,7 +31187,7 @@ def _pl4d_js(src):
 const CF={name:'TEST COUNTY FOREST'},CFH=(q=CF)=>hit('cfl',q),CLEADP=CFL_LEAD.priv,CLEADM=CFL_LEAD.mfl,CHEDGEM='Maps disagree: not county forest';
 const CSAME=l=>l.includes(cflCard(CF,''))&&OPEN.test(l)&&!l.includes(HEDGE)&&!l.includes(CHEDGEM)&&!Object.values(CFL_SOFT).some(x=>l.includes(esc(x)));
 const CSOFT=(l,k)=>l.includes(esc(CFL_SOFT[k]))&&!OPEN.test(l)&&l.includes('<b>County forest</b>')&&l.includes('Test County Forest')&&!l.includes(HEDGE);
-const CPRIV=l=>l.includes(HEDGE)&&l.includes(esc(CLEADP))&&!OPEN.test(l)&&strip(l).includes('On the county forest layer: Test County Forest.')&&l.includes("Ask the owner's permission");
+const CPRIV=l=>l.includes(HEDGE)&&l.includes(esc(CLEADP))&&!OPEN.test(l)&&strip(l).includes('On the county forest layer: Test County Forest.')&&l.includes("Ask the owner’s permission");
 // 1. County forest + cfl / county / state: the card as it was. Federal or a public-words placeholder: soft, never open.
 for(const c of ['cfl','county','state']){const [l]=tap([CFH(),PA(c)]);t('CFL + '+c+': unchanged',CSAME(l))}
 {const [l]=tap([CFH(),PA('fed')]);t('CFL + fed: soft fed',CSOFT(l,'fed'))}
@@ -31176,7 +31199,7 @@ for(const c of [null,undefined,'','mfl-closed','exempt','private','weird','const
   t('CFL + class '+k+': owner block is ownerHtml',o.startsWith(ownerHtml('035000000001',c===undefined?undefined:c,false)))}
 {const [l]=tap([CFH(),PA('mfl-open')]),s=strip(l);
   t('CFL + mfl-open (card shown): the MFL lead, MFL card below',l.includes(CHEDGEM)&&l.includes(esc(CLEADM))&&!l.includes(esc(CLEADP))&&!OPEN.test(l)
-    &&s.indexOf(CHEDGEM)<s.indexOf('Likely open MFL land')&&!s.includes("Ask the owner's permission"))}
+    &&s.indexOf(CHEDGEM)<s.indexOf('Likely open MFL land')&&!/Ask the owner.s permission/.test(s))}
 {const [l]=tap([CFH(),PA('cfl'),PA('mfl-open','035000000002')]);t('cfl on top, mfl-open under it (no MFL card): private lead',CPRIV(l)&&!l.includes(CHEDGEM))}
 for(const ps of [[P(null,'035000000002'),P('cfl')],[P('cfl'),P(null,'035000000002')]]){
   const [l]=tap([CFH(),...ps.map(x=>hit('parcel',x))]);t('CFL stacked '+JSON.stringify(ps.map(x=>x.cls))+': hedged',CPRIV(l))}
@@ -31264,7 +31287,7 @@ def check_la1():
         check(False, "LA1: Node is needed for the open-MFL distance tests")
         return
     js = _pl4_pre(mp_src) + r"""
-const MF=(...at)=>hit('mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},at),BIG4=(cls,half=400,pid)=>({...PA(cls,pid),half}),LK=/Likely open MFL land/,DISAG='the two official lists disagree',ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const MF=(...at)=>hit('mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},at),BIG4=(cls,half=400,pid)=>({...PA(cls,pid),half}),LK=/Likely open MFL land/,DISAG='the two official lists disagree',ACT="Treat it as closed: get the owner’s permission, or ask the DNR first.";
 const ZS=[10,11,12,13,14,15,16,16.9];
 W=H=4000;for(const z of ZS){Z=z;let l;
   // Off the parcel: 40 m counts, 60 m doesn't, at every zoom; the same with no parcel at the tap.
@@ -31330,7 +31353,7 @@ console.log(JSON.stringify(r));"""
 const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=>D({...HQ,name:n}),FE=hit('fed',{name:'TEST REFUGE',agency:'USFWS'}),CL=e=>hit('closed',{name:'Marsh',entry:e}),CF=hit('cfl',{name:'TEST FOREST'}),MA=hit('closed',{name:'Test Fishery Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'});
 {const U=(name,unit)=>{HITS=[hit('fed',{name,agency:'USFS',unit})];const m=landHtml(LAT0,LNG0).match(/Unit: ([^<]*)/);return m?m[1]:''},CN='CHEQUAMEGON-NICOLET NATIONAL FOREST';
 t('a federal unit is named only when it says more than the title ('+[U(CN,'CNNF'),U(CN,'Chequamegon Nicolet'),U(CN,'MEDFORD UNIT')]+')',[[CN,'CNNF'],[CN,'cnnf '],[CN,'CHEQUAMEGON-NICOLET NATIONAL FOREST'],[CN,'Chequamegon Nicolet'],[CN,''],[CN,null],[CN,'N/A'],['OTTAWA NATIONAL FOREST','ONF'],[null,'NWR']].every(([n,u])=>U(n,u)==='')&&U(CN,'MEDFORD UNIT')==='Medford Unit'&&U('HORICON NWR','DIKE ROAD')==='Dike Road')}
-const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner’s permission, or ask the DNR first.";
 const PLU=u=>hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:u}),APM=hit('closed',{name:'Apostle Islands Marten Protection Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'}),PMT=/permit/;
 for(const [n,hs] of [['Detroit Island, the same refuge',[PLU('Detroit Island'),PA('fed')]],['a Plum Island of another refuge',[hit('fed',{name:'TEST REFUGE',agency:'USFWS',unit:'Plum Island'}),PA('fed')]],['other federal land',[PA('fed')]],['federal land in another marten area',[MA,PA('fed')]],['private land in the islands’ marten area',[APM,PA(null)]],['the islands’ water',[APM]]]){HITS=hs;t('no permit line: '+n,!PMT.test(landHtml(LAT0,LNG0).split('<details>')[0]))}
 // ISL3: the park's card on the real card builder, at the islands' own places (AT), with and without a parcel, and with the map data's own closed area for them.
@@ -31352,25 +31375,32 @@ for(const [n,q] of [['Eagle Island',EA],['Gull Island',GU]]){for(const [w,hs] of
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
 console.log(JSON.stringify([r,[
- O('private land',[PA(null)],'stop','Private land',"Ask the owner's permission"),O('DNR land, open',[D(),PA('state')],'open','Test HQ'),
+ O('private land',[PA(null)],'stop','Private land',"Ask the owner’s permission"),O('DNR land, open',[D(),PA('state')],'open','Test HQ'),
  O('a hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery','No hunting here.'),O('a rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station','check with the DNR before you hunt here'),
  O('the lists disagree',[PA('mfl-closed'),MF('O',10,0)],'stop','MFL land: the two official lists disagree',ACT),O('they may disagree',[PA('mfl-closed'),MF('B',10,0)],'stop','MFL land: the two official lists may disagree',ACT),
  O('DNR land where the lists disagree',[D(),PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),O('county forest where the lists disagree',[CF,PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),
  // CZ1: an area that closes only some trapping: the land's own answer first and unchanged, then its card; a real closed area with it still leads.
  ...[MA].flatMap(z=>[O('trapping area on federal land',[z,FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.','Trapping limits: marten protection area',"Hunting isn’t closed by this area."),
-  O('trapping area on open DNR land',[z,D(),PA('state')],'open','Test HQ','open to hunting','Trapping limits: marten protection area'),O('trapping area on private land',[z,PA(null)],'stop','Private land',"Ask the owner's permission",'Trapping limits: marten protection area'),
-  O('trapping area in a refuge',[z,CL('N'),D(),PA('state')],'stop','Marsh','No hunting here.','No hunting here: closed area (see above).','Trapping limits: marten protection area'),O('trapping area, nothing else',[z],'stop','No public land here','Treat it as private','Trapping limits: marten protection area')]),
- O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
- O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
+  O('trapping area on open DNR land',[z,D(),PA('state')],'open','Test HQ','open to hunting','Trapping limits: marten protection area'),O('trapping area on private land',[z,PA(null)],'stop','Private land',"Ask the owner’s permission",'Trapping limits: marten protection area'),
+  O('trapping area in a refuge',[z,CL('N'),D(),PA('state')],'stop','Marsh','No hunting here','No hunting here: closed area (see above).','Trapping limits: marten protection area'),O('trapping area, nothing else',[z],'stop','No public land here','Treat it as private','Trapping limits: marten protection area')]),
+ O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner’s permission"),
+ O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner’s permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
  // ISL2: Plum Island by the refuge's unit, no other unit of it; the Apostle Islands by federal land in their own marten area, nothing else there, and no other federal land.
  O('Plum Island',[PLU('Plum Island'),PA('fed')],'info','Green Bay National Wildlife Refuge','Federal rules for this unit apply. Deer hunting here is by permit only.','U.S. Fish and Wildlife Service','Unit: Plum Island'),
  O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','Trapping limits: marten protection area'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
- ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
-  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on state grant land',[z,PA('exempt'),hit('grant',{})],'stop','Marsh',w,'Bought with state grant money: check the rules first'),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
+ ...[['closed',CL('N'),'No hunting here','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
+  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner’s permission before you hunt here."),O(n+' area on state grant land',[z,PA('exempt'),hit('grant',{})],'stop','Marsh',w,'Bought with state grant money: check the rules first'),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner’s permission"),
   O(n+' area on open MFL',[z,PA('mfl-open')],'stop','Marsh',w,'Likely open MFL land',over),O(n+' area on private land with an open MFL point',[z,PA(null),MF('O',10,0)],'stop','Marsh',w,'Likely open MFL land',over),
-  O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
+  O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad’s permission")]),
+ // ISL6: one closed card of each kind, whose name the title already says.
+ ...[['DNR no-entry area',{entry:'N',rest:'No entry'}],['DNR closure with dates',{entry:'Y',rest:'No hunting',closed:NEST(1).properties.closed}],['DNR refuge outside its dates',{entry:'L',rest:'No entry wildlife refuge',closed:NEST(0).properties.closed}],
+  ['DNR fur farm',{entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}],['DNR area that says check the rules',{entry:'Y'}],['county trail',{rest:'No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)'}],
+  ['state trail on the county list',{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'}],
+  ['land trust place',{rest:'No hunting, the owner says'}],['land trust place, by boat',{rest:'No hunting on this land, the owner says; hunting only from a boat or the water'}],['land trust place, deer',{rest:'No hunting or trapping, the owner says; deer control by its permission'}]].map(([n,q])=>O('ISL6 '+n,[hit('closed',{name:'Marsh',...q}),PA('state')],'stop','Marsh')),
+ O('ISL6 two closed areas',[CL('N'),hit('closed',{name:'Second Marsh',entry:'N',rest:'No entry'}),PA('state')],'stop','Marsh','Closed or restricted area: Second Marsh'),
+ ['ISL6 Gull Island',(h=>h.slice(h.indexOf('<div class="land">'))+'</div>')(AT(...GU,APM,PA('fed'))),'stop','Apostle Islands National Lakeshore',[]]]]));"""
     # ISL3: each broken copy of the park's card must fail on its own line.
     muts = {"the October bow ban": (" No bow hunting in October.", "", "Sand Island: the permit, the weapons"), "the marten card on a closed island": ("if(!(bird&&apisMar(q)))", "", "federal land: closed all year, once"),
             "every trapping card gone there": ("if(!(bird&&apisMar(q)))", "if(!bird)", "its card stays"), "a no-entry area with dates": ("&&!timed(x))}", ")}", "a no-entry area with dates"), "dates set each year": ("!/\\bdates\\b/i.test(x)&&(", "(", "a no-entry area in the seasons")}
@@ -31382,15 +31412,33 @@ console.log(JSON.stringify([r,[
         bad = json.loads(out)[0] if out.startswith("[") else []
         check(any(w in b for b in bad), f"ISL3 mutant '{k}' was not caught: {bad[:3]} {err[:200]}")
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 34, f"LA1 / MP1: the cards of each state: {got[0]}")
-    ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
+    check(got[0] == [] and len(got[1]) == 46, f"LA1 / MP1: the cards of each state: {got[0]}")
+    ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
-for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
-  t(n+': its words in the first lines, in order ('+w.slice(0,200)+')',at.every((x,i)=>x>=0&&(!i||x>at[i-1])));t(n+': every word of the cards',w===strip(h));
+const nz=x=>x.replace(/[\s.]/g,''),ADD=/^ISL6 (DNR refuge outside|DNR fur farm|county trail)/;for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
+  t(n+': its words in the first lines, in order ('+w.slice(0,200)+')',at.every((x,i)=>x>=0&&(!i||x>at[i-1])));t(n+': every word of the cards',nz(w.replace(ADD.test(n)?'Hunting restricted here':'',''))===nz(strip(h)));
   if(/^(closed|restricted) area/.test(n))t(n+': whose land it is, over the card too ('+EL.sph.querySelector('p').textContent+')',/^Closed or restricted area on private land near /.test(EL.sph.querySelector('p').textContent)===!/open MFL/.test(n))}
+// ISL6: under a title that is the area's name, the name isn't shown again (it stays for screen readers) and the bold line is the answer; the rest of the sentence is plain under it.
+// at: the cards after landLead, each line as [its class, its text, its HTML] (the HTML read back from what was written).
+const at=n=>{go(S.find(x=>x[0]==='ISL6 '+n)[1]);const w=new N();w.innerHTML=EL.lead.innerHTML;const H=w.querySelectorAll('.lc');return EL.lead.querySelectorAll('.lc').map((c,i)=>c.children.map((p,j)=>({className:p.className,textContent:p.textContent,innerHTML:H[i].children[j].innerHTML})))};
+const F=(n,first,more)=>{const [a,b]=at(n)[0],m=/^<b>(.*?)<span class="vh">\.<\/span><\/b>(?: <span class="rl">(.*)<\/span>)?$/.exec(b.innerHTML)||[];
+  t('ISL6 '+n+': the answer leads ('+[a.className,b.innerHTML.slice(0,200)]+')',a.className==='vh'&&/^(Closed or restricted area|Federal land): /.test(a.textContent)&&(first.test?first.test(m[1]):m[1]===first)&&(more?(m[2]||'').startsWith(more):!m[2]))},HR='Hunting restricted here';
+F('DNR no-entry area','No hunting here','No public entry.');F('DNR closure with dates',/^No hunting here now, until [A-Z][a-z]{2} \d+$/,'(Closed to hunting ');F('DNR refuge outside its dates',HR,'Refuge ');F('DNR fur farm',HR,'No hunting or trapping of furbearing animals here');
+F('county trail',HR,'No hunting or shooting with a rifle');F('state trail on the county list','The DNR lists this state trail as closed to hunting and trapping all year','The county also bans rifles and shotgun slugs on it');F('land trust place','No hunting here, the owner says');F('land trust place, by boat','No hunting on this land, the owner says','The owner allows hunting only from a boat');
+F('land trust place, deer','No hunting or trapping here, the owner says','Deer are hunted only');F('Gull Island','No hunting here','The park closes this island to hunting and trapping all year. <a ');
+{const x=at('DNR area that says check the rules')[0];t('ISL6 an area with no answer of its own keeps its first line',!x[0].className&&!/<b>/.test(x[1].innerHTML));
+ const y=at('two closed areas');t('ISL6 a second closed area keeps its name',y[0][0].className==='vh'&&!y[1][0].className&&!/<b>/.test(y[1][1].innerHTML));
+ for(const [w,f,g] of [['a saved spot',()=>{MKSEL='a'},()=>{MKSEL=''}],['You are here',()=>{lastShow=[44,-90,'gps']},()=>{lastShow=[44,-90,'']}]]){f();const z=at('DNR no-entry area')[0];g();t('ISL6 '+w+' has a title of its own: the area keeps its name',!z[0].className&&!/<b>/.test(z[1].innerHTML))}}
 console.log(JSON.stringify(r));"""
-    rc, so, se = node_many(node, [lead])[0]
+    six = {"a trail the DNR closes read as restricted": ("|The DNR lists this state trail as closed)", ")", "state trail on the county list: the answer leads"), "no full stop after the answer": ('<span class="vh">.</span></b>`', '</b>`', "the answer leads"),
+           "the name shown twice": ("if(!m||!stop||v1)b.parentNode", "if(!m||!stop)b.parentNode", "the answer leads"), "an area that says check the rules read as restricted": ("&&!Object.values(ENTRY).includes(y1)", "", "keeps its first line"),
+           "a rule with no answer over it": ("['','Hunting restricted here',y1]", "null", "county trail: the answer leads"), "a dated closure without its date": ("\\b[^.]*)\\. ?(.*)$/", ")(.*)$/", "DNR closure with dates")}
+    for k, (x, _, _) in six.items():
+        check(lead.count(x) == 1, f"ISL6 mutant '{k}' no longer applies (update it)")
+    (rc, so, se), *mr = node_many(node, [lead] + [lead.replace(x, y, 1) for x, y, _ in six.values()])
     check(rc == 0 and so == "[]", f"LA1 / MP1: the short verdict of each state: {so[:900]} {se[:300]}")
+    for (k, (_, _, w)), (_, out, err) in zip(six.items(), mr):
+        check(any(w in b for b in (json.loads(out) if out.startswith("[") else [])), f"ISL6 mutant '{k}' was not caught: {out[:200]} {err[:200]}")
 
 
 timed(check_la1)
@@ -33199,7 +33247,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     for(const [st,w] of [['failed',WORD.failed],['loading','The land data for this spot is still loading.']]){const h=await go(st,[OWNP('mfl-open')],'Vernon',0);T('in a county that is '+st+', on the neighbor’s parcel: no land answer, the owner',h.includes(w)&&!OPN.test(h)&&!h.includes(AT)&&h.includes('Owner'))}}
    // Private land by the loaded county's roll, the spot in that county: said, with nothing that calls the land unknown. Not when the spot's own county is the missing one, nor on
    // water past the outlines, nor for state, MFL or grant land (cases above and here).
-   {const PO=OWNP(null),PR=/Private land Ask the owner's permission before you hunt here\./;
+   {const PO=OWNP(null),PR=/Private land Ask the owner’s permission before you hunt here\./;
     for(const st of ['failed','loading']){const h=await go(st,[PO]);T('line, private land, '+st+': said, and that county’s land isn’t in',PR.test(h)&&h.indexOf('Private land')<h.indexOf(AT)&&h.includes(AT+WORD[st])&&!/can.t tell/.test(h)&&h.includes('Try again')&&h.includes('Owner')&&!OPN.test(h)&&LANDK===null);
      const cl=await go(st,[RF,PO]);T('line, private land in a closed area, '+st+': the closed area, then private, then that',cl.indexOf('TEST REFUGE')>=0&&cl.indexOf('TEST REFUGE')<cl.indexOf('Private land')&&cl.indexOf('Private land')<cl.indexOf(AT));
      const own=await go(st,[PO],'Vernon',0);T('in a county that is '+st+', on the neighbor’s private parcel: not private land',!own.includes('Private land')&&/can.t tell/.test(own));
@@ -33743,6 +33791,10 @@ OFF1C_MUTANTS = {
     "MP2: sleep counts as silence": ("if(clock()-due>5e3)t=clock();", ""),
     "MP2: the wait between new tries never grows": ("LOST_MS[Math.min(LOSTN,LOST_MS.length-1)]", "LOST_MS[0]"),
     "MP2: the last wait is 90 s": ("2e4,4e4,6e4],LOST_MAX", "2e4,4e4,9e4],LOST_MAX"),
+    "MP2: a silent test read is given up after 3 min": ("LOST_QUIET={ms:2e4,", "LOST_QUIET={ms:2e5,"),
+    "MP2: a tapped test read is given up after 12 s": ("tap:12e4}", "tap:12e3}"),
+    "MP2: a slow map is said after 100 s": ("SLOW={ms:1e4}", "SLOW={ms:1e5}"),
+    "MP2: a slow map is said after 1 s": ("SLOW={ms:1e4}", "SLOW={ms:1e3}"),
     "MP2: a request that hangs is said after 5 minutes": ("LOST_HUNG={ms:6e4}", "LOST_HUNG={ms:3e5}"),
     "OFF1d: a county file that hangs is given up after 5 minutes": ("let READ_MS=60e3;", "let READ_MS=300e3;"),
     "the statewide file is left alone for 10 minutes": ("Date.now()-LOWBAD>6e4", "Date.now()-LOWBAD>6e5"),
@@ -33757,7 +33809,7 @@ OFF1C_MUTANTS = {
     "MP2: sources are asked about before they are there": ("!map.getSource(k)||map.isSourceLoaded(k)", "map.isSourceLoaded(k)"),
     "MP2: land that never comes isn't said": ("['base','ov'].every(k=>!map.getSource(k)", "['base'].every(k=>!map.getSource(k)"),
     "MP2: a tap waits no longer than the page": ("now==='tap'?LOST_QUIET.tap:", ""),
-    "MP2: a silent line is never given up": ("if(left<=0)no(new Error('quiet'));else{due=", "{due="),
+    "MP2: a silent line is never given up": ("if(left<=0)no(new Error('quiet'));else{due=", "if(left>0){due="),
     "MP2: a changed file is read as the same one": ("||tag&&e&&e!==tag||", "||"),
     "LINE1: the next tile's repair doesn't reach the card": ("!around(lastShow[0],lastShow[1]).some(", "![[lastShow[0],lastShow[1]]].some("),
     "LINE1: a point still left out keeps the card from healing": ("relandRe(lastShow[0],lastShow[1],true)", "relandRe(lastShow[0],lastShow[1])"),
@@ -33785,7 +33837,7 @@ OFF1C_MUTANTS = {
     "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
     "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 139
+OFF1C_MIN_CASES = 143
 
 
 def _off1c_js(src):
@@ -34003,11 +34055,14 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
     T('MP2 moving away ends a silent test read ('+[i2,i3,i4]+')',i2===1&&i3===1&&i4===0&&FR.some(id=>id.startsWith('base/2/'))&&B2().hidden);HANG.clear();L2.MS.splice(0,9,15,15,15);
     st();BADT.add('base/0/0/0');await ask('base/0/0/0');BADT.clear();WAITT=60;const p2=L2.lostTry();WAITT=0;await ask('base/0/0/0');await p2;await sleep(10);T('MP2 a tile that came back during its test is not asked for again',FR.length===0&&B2().hidden);L2.HUNG.ms=6e4;st();
     // 7. The waits as the page has them (nothing shortened; the test clock jumps over them): each new try later than the one before, 60 s apart at the end, then none; and a request that hangs is said after a minute.
-    const E3={},AT=[],DEAD=new Set(['base/0/0/0']),HG=new Set(),FL=[];let L3;const read3=async(p,ac)=>{const id=p.url.slice(5).split('?')[0];AT.push(Date.now());if(HG.has(id))await new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason)));if(DEAD.has(id))throw new TypeError('net');return {data:new Uint8Array([1])}},
+    const E3={},AT=[],CUT=[],DEAD=new Set(['base/0/0/0']),HG=new Set(),FL=[];let L3;const read3=async(p,ac)=>{const id=p.url.slice(5).split('?')[0];AT.push(Date.now());if(HG.has(id)){const t0=Date.now();await new Promise((_,no)=>ac.signal.addEventListener('abort',()=>{CUT.push((Date.now()-t0)/1e3);no(ac.signal.reason)}))}if(DEAD.has(id))throw new TypeError('net');return {data:new Uint8Array([1])}},
      ask3=id=>L3.lostTile({url:`wi://${id}?g=0`}).catch(()=>{}),M3={...M,getZoom:()=>.4,getSource:()=>({maxzoom:15}),refreshTiles:(k,t)=>{for(const q of t){const id=[k,q.z,q.x,q.y].join('/');FL.push(Date.now());ask3(id)}}},
      new3=()=>{AT.length=FL.length=0;L3=env(read3,new Map(),()=>true,id=>id in E3?E3[id]:E3[id]=btn(),M3,()=>0,()=>true,tileBox,limit,within,{hidden:false,addEventListener(){}},()=>{},null,()=>true,()=>{},()=>{},quiet);L3.hooks()};
     new3();await ask3('base/0/0/0');await sleep(9e5);{const gap=AT.slice(1).map((t,i)=>(t-AT[i])/1e3),due=[3,10,20,40,60,60,60,60,60,60];T('MP2 the waits between the new tries grow to a minute, then they stop ('+gap.map(Math.round)+')',gap.length===due.length&&gap.every((g,i)=>g>due[i]-.5&&g<due[i]+2.5));L3.hooks()}   // hooks(): nothing is missing any more, so no try goes on
-    new3();DEAD.add('base/0/1/0');await ask3('base/0/0/0');await ask3('base/0/1/0');DEAD.clear();HG.add('base/0/1/0');await sleep(6e3);const h0=FL.length;await sleep(48e3);const h1=E3.lostbtn.hidden;await sleep(22e3);T('MP2 a request that hangs is said after a minute, not before ('+[h0,h1,E3.lostbtn.hidden]+')',h0===2&&h1&&!E3.lostbtn.hidden);L3.hooks()}
+    new3();DEAD.add('base/0/1/0');await ask3('base/0/0/0');await ask3('base/0/1/0');DEAD.clear();HG.add('base/0/1/0');await sleep(6e3);const h0=FL.length;await sleep(48e3);const h1=E3.lostbtn.hidden;await sleep(22e3);T('MP2 a request that hangs is said after a minute, not before ('+[h0,h1,E3.lostbtn.hidden]+')',h0===2&&h1&&!E3.lostbtn.hidden);L3.hooks();
+    // A test read from which nothing comes is given up after 20 s, after a tap 2 minutes; a map that isn't in is said to be slow after 10 s, not before.
+    for(const [n,tap,s] of [['by itself',false,20],['after a tap',true,120]]){HG.clear();DEAD.add('base/0/0/0');new3();await ask3('base/0/0/0');DEAD.clear();HG.add('base/0/0/0');CUT.length=0;if(tap)L3.lostTry('tap');await sleep(s*1e3+5e3);T('MP2 a silent test read '+n+' is given up after '+s+' s ('+CUT.map(Math.round)+')',CUT.length===1&&CUT[0]>s-.5&&CUT[0]<s+2.5);HG.clear();L3.hooks();await sleep(3e5)}
+    {const IN=M3.isSourceLoaded;M3.isSourceLoaded=()=>false;new3();const w=()=>E3.slownote.textContent;await sleep(8e3);const a=w();await sleep(4e3);const b=w();T('MP2 a map that takes long says so after 10 s, not before ('+[a,b]+')',!a&&/^The map is still loading/.test(b));M3.isSourceLoaded=()=>true;L3.hooks();T('... and it is gone once the map is in, at the next look',w()==='');M3.isSourceLoaded=IN}}
    rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='');
    LANDIN=false;WL.mmoveend({});await sleep(35);T('MP2 the base map is in, one county’s land never comes: said too',/^The map is still loading/.test(EL.slownote.textContent));WL.midle({});T('... as long as it is so',EL.slownote.textContent!=='');LANDIN=true;WL.midle({});T('... and no longer',EL.slownote.textContent==='');
    NOSRC=true;L.hooks();await sleep(35);T('MP2 a map without its sources yet isn’t asked about them ('+ASKED+')',ASKED===0&&EL.slownote.textContent==='');NOSRC=false}
@@ -34257,16 +34312,16 @@ timed(check_isl2)
 
 
 ISL4_JS = r"""const {page}=require(process.argv[1]),r=[],H=require('fs').readFileSync(0,'utf8'),p=page(H.replace("$('slow').remove();",m=>m+"window.T=(a,o)=>{probe=[a,o];mapResult();return [$('maptxt').innerHTML,$('mapuse').hidden]};window.Q=x=>{$('adjust').open=false;$('q').value=x;suggest();return [$('qsay').textContent,$('sugg').innerHTML,$('adjust').open]};"),{now:Date.parse('2026-11-25T12:00:00-06:00')});p.code.forEach(c=>p.run(c));
-const t=(n,ok,x)=>{if(!ok)r.push(n+': '+String(x).slice(0,160))},OUT='That’s outside Wisconsin. Tap a spot in the state.',WATER='That’s on or by the water. Tap a spot on land for its hours.';
+const t=(n,ok,x)=>{if(!ok)r.push(n+': '+String(x).slice(0,160))},OUT='That’s outside Wisconsin. Tap a spot in the state.',WATER='That’s on or by the water. Tap a spot on land for its hours.',TYPE='That’s on or by the water. Type a town for its hours.';
 for(const [n,a,o,w] of [['Lake Michigan off Kenosha',42.6,87.5,WATER],['off Milwaukee',43.03,87.5,WATER],['off Manitowoc',44.1,87.3,WATER],['off Door County',45.0,86.8,WATER],['Green Bay',44.85,87.75,WATER],['Lake Superior by the Apostle Islands',47.0,90.3,WATER],['off Port Wing',46.9,91.4,WATER],
   ['Michigan’s side of Lake Michigan',43.5,86.7,OUT],['Lake Michigan off Chicago',42.2,87.5,OUT],['Minnesota’s side of Lake Superior',47.25,91.0,OUT],['Michigan’s side of Lake Superior',47.0,89.6,OUT],['Duluth',46.8,92.13,OUT],['Dubuque',42.5,90.7,OUT],['Minneapolis',44.98,93.2,OUT]]){const g=p.w.T(a,o);t(n,g[0]===w&&g[1]===true,g)}
 for(const [n,a,o] of [['Madison',43.07,89.4],['Milwaukee',43.04,87.93],['Bayfield',46.81,90.83],['Washington Island',45.38,86.9]]){const g=p.w.T(a,o);t(n+': its hours',/° N, /.test(g[0])&&g[1]===false,g)}
-// ISL5: typed in the town box, past its rough limits: the state's own water has the same words and no hours; elsewhere is still outside.
-for(const [n,x,w] of [['Lake Superior, far north','47.2, -90.3',WATER],['far off Door County','45.2, -86.4',WATER],['Michigan','46.5, -86.0','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.'],['Minnesota’s far north','47.3, -91.2','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.']]){const g=p.w.Q(x);t(n+', typed',g[0]===w&&g[1]===''&&g[2]===(w!==WATER),g)}
+// ISL5, ISL6: typed in the town box, past its rough limits: the state's own water is on or by the water, with no hours and no word of a tap (no map there); elsewhere is still outside.
+for(const [n,x,w] of [['Lake Superior, far north','47.2, -90.3',TYPE],['far off Door County','45.2, -86.4',TYPE],['Michigan','46.5, -86.0','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.'],['Minnesota’s far north','47.3, -91.2','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.']]){const g=p.w.Q(x);t(n+', typed',g[0]===w&&g[1]===''&&g[2]===(w!==TYPE),g)}
 // ISL5: Use my location there: the same words, and the hours shown stay the hunter's own; in Michigan it still says not in Wisconsin.
 const loc=(la,lo,ls)=>{const q=page(H,{now:Date.parse('2026-11-25T12:00:00-06:00'),ls,geo:{getCurrentPosition:f=>f({coords:{latitude:la,longitude:lo,accuracy:20}})}});q.code.forEach(c=>q.run(c));if(ls.wiZone)q.$('spotbtn').click();q.$(ls.wiZone?'here':'loc').click();
   return [[q.$('winnote').innerHTML,q.$('herenote').innerHTML].join('').replace(/<button.*?<\/button>/g,'').replace(/<[^>]*>/g,''),[...q.store].filter(([k])=>/^wi(Zone|Region|Place)$/.test(k)).sort().join()]};
-const MINE={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'};for(const [n,la,lo,a] of [['far Lake Superior',47.2,-90.3,WATER],['far off Door County',45.2,-86.4,WATER],['Michigan',46.5,-86,'']]){
+const MINE={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'};for(const [n,la,lo,a] of [['far Lake Superior',47.2,-90.3,TYPE],['far off Door County',45.2,-86.4,TYPE],['Michigan',46.5,-86,'']]){
   const f=loc(la,lo,{}),s=loc(la,lo,MINE);t(n+', located on a first visit',f[0]===(a||'You don’t appear to be in Wisconsin.')&&f[1]==='',f);
   t(n+', located with a saved spot',s[0]===(a?a+' Your hours still show Eau Claire.':'You don’t appear to be in Wisconsin, so your hours still show Eau Claire.')&&s[1]==='wiPlace,Eau Claire,wiRegion,N,wiZone,E',s)}
 {const g=p.w.Q('43.07, -89.4');t('Madison, typed: its row',g[0]===''&&/near Madison/.test(g[1])&&!g[2],g)}
@@ -34279,7 +34334,7 @@ def check_isl4():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL4: Node is missing on the runner")
     lakes = re.compile(r"^const LAKES=(\[.*?\]);$", re.S | re.M)
     check(json.loads(lakes.search(html)[1]) == json.loads(lakes.search(mp_src)[1]), "ISL4: the two maps' lake shapes differ (build.py copies src/map/hours.js's)")
-    muts = {"the lakes read outside": ("=>inLand(lat,lon,LAKES)?", "=>false?"), "every place outside is water": ("=>inLand(lat,lon,LAKES)?", "=>true?"), "typed water reads outside": ("qSay(lake?offW(lat,lon):", "qSay(false?'':"), "located on the water: not in Wisconsin": ("fail(inLand(lat,lon,LAKES)?", "fail(false?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
+    muts = {"the lakes read outside": ("=>inLand(lat,lon,LAKES)?", "=>false?"), "every place outside is water": ("=>inLand(lat,lon,LAKES)?", "=>true?"), "typed water reads outside": ("qSay(lake?offW(lat,lon,1):", "qSay(false?'':"), "told to tap where there is no map": ("typed?'Type a town':", "false?'':"), "located on the water: not in Wisconsin": ("fail(inLand(lat,lon,LAKES)?", "fail(false?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
     for k, (x, _) in muts.items():
         check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
     res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])

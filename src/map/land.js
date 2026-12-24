@@ -230,8 +230,8 @@ function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const e0=easeLine(q.ease
 // (a closed area under it replaces the open line, as on the DNR card); a CFL_SOFT key: a warning card with that line in place
 // of the open line (and the closed-area line above it, if any); anything else ('priv', 'mfl', or a verdict with no line here): the private hedge, so it fails closed.
 const CFL_LINK='<a href="https://dnr.wisconsin.gov/topic/CountyForests" target="_blank" rel="noopener">County forests (DNR)</a>';
-const CFL_LEAD={priv:"The map's county forest layer shows county forest here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.",
-  mfl:"The map's county forest layer shows county forest here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the county forest's."};
+const CFL_LEAD={priv:"The map’s county forest layer shows county forest here, but the county tax map shows a parcel that isn’t public land. Treat it as private until you check.",
+  mfl:"The map’s county forest layer shows county forest here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the county forest’s."};
 const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check before hunting.',
   pub:'On the tax roll as public land, but not county forest. Check before hunting.',
   phpub:'Listed on the tax map as public land, but not as county forest. Check who manages it before hunting.',
@@ -243,7 +243,7 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
 const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.':'';
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
-    'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+    'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner’s permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
   if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 // ISL2: two federal places whose own pages ask for a permit (read Dec 23 2026). Plum Island: by the refuge's unit name; the rest of that refuge has other rules. The Apostle Islands: federal
@@ -570,19 +570,19 @@ function landHtml(lat,lng){
   if(mo){
     L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
-    'Treat it as closed: get the owner\'s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR’s ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
+    'Treat it as closed: get the owner’s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
+  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner’s permission."]));
   const pk=pidKind(parcel&&parcel.pid);
-  if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad's permission."]):
-    pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
-    card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
+  if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad’s permission."]):
+    pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner’s permission before you hunt."]):
+    card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner’s permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
   if(trl)L.unshift(tribalCard(ta.n));
   // gl: the parcels of a state grant card, for the link in the owner block; not in a closed area, nor without a land answer (gap), nor where a reservation's note takes the card's place.
   let priv=false,gl=null;
   const ap=L.length===nc?apisIs(parcel?cls||'none':'',by('closed'),lat,lng):'';if(ap){if(ap==='open')L.push(apisCard(cz))}
   else if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner’s permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
@@ -608,7 +608,7 @@ function landHtml(lat,lng){
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||shut?'private':'unknown';
   // No public layer and no parcel here: never reads as public.
-  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
+  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner’s permission before you hunt."]));
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   if(mgap)LANDK=null;return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''));
@@ -727,7 +727,13 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
   // The title goes back to what it was when a redraw has no land to name any more (landGap): never "DNR land near…" over a card that can't tell.
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
-    if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
+    if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;
+    // A closed area's card, or a closed Apostle island's, whose name is the title now: the name isn't shown again (screen readers still get it), and the answer leads in bold, as the card's own first
+    // sentence says it; a restricted area whose text starts with its rule gets "Hunting restricted here" over it. An area that only says "check the rules" (ENTRY) has no answer to lead with and stays as it is.
+    // The full stop is for screen readers: "No hunting here. No public entry."
+    const c1=q&&m&&/^[CF]/.test(m[1])&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
+      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|The DNR lists this state trail as closed)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
+    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1)b.parentNode.className='vh';if(cf)n.className='vh'}
   // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}
