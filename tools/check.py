@@ -1118,9 +1118,11 @@ TOWN_TYPED = {"WI 54701": "", "54701 WI": "", "54701, wi": "", "Wisconsin 54701"
               "wisconsin r": "Wisconsin Rapids", "St. Croix Falls, WI": "Saint Croix Falls", "zzzz, wi": None}
 
 
-HP3_JS = r"""const {page,Ev}=require(process.argv[1]),[Y,pages,plain]=JSON.parse(require('fs').readFileSync(0,'utf8')),wait=()=>new Promise(r=>setTimeout(r,8));
-const play=async H=>{const bad=[],t=(n,ok)=>{if(!ok)bad.push(n)};
-const mk=(now,o={})=>{const p=page(H,{now:Date.parse(now),...o});p.code.forEach(c=>p.run(c));return p};
+HP3_JS = r"""const {page,Ev}=require(process.argv[1]),[Y,pages,plain]=JSON.parse(require('fs').readFileSync(0,'utf8'));
+// As in IN11: the pages' timers run on their own clocks, never in real time. wait(): what is due on any page of this copy, until nothing is.
+let all=[];const wait=async()=>{for(;;){await new Promise(r=>setImmediate(r));const p=all.find(p=>[...p.due].some(x=>x[1][1]<=p.clock.t));if(!p)return;const d=[...p.due].sort((a,b)=>a[1][1]-b[1][1]||a[0]-b[0])[0];p.due.delete(d[0]);d[1][0]()}};
+const play=async H=>{all=[];const bad=[],t=(n,ok)=>{if(!ok)bad.push(n)};
+const mk=(now,o={})=>{const p=page(H,{now:Date.parse(now),...o});let id=0;all.push(p);p.due=new Map();p.w.setTimeout=(f,ms)=>{p.due.set(++id,[f,p.clock.t+(ms||0)]);return id};p.w.clearTimeout=i=>p.due.delete(i);p.code.forEach(c=>p.run(c));return p};
 const seen=(p,id)=>{const e=p.$(id);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent};
 const type=(p,v)=>{p.$('q').value=v;p.$('q').dispatchEvent(new Ev('input'))},day=(p,d)=>{p.$('date').value=d;p.$('date').dispatchEvent(new Ev('change'))};
 const example=p=>p.$('share').hidden&&p.$('landrow').getAttribute('href')==='map/'&&!p.store.has('wiZone')&&!p.store.has('wiRegion')&&!p.store.has('wiPlace')&&p.$('spotbox').classList.contains('first');
@@ -1130,7 +1132,7 @@ const N='2026-12-22T18:27:00Z',X='#settings [data-x]';
 {const p=page(H,{now:Date.parse(N)}),c=p.$('card'),s=p.$('slow');t('before the script: no time, and a line for a slow network',!/\d:\d\d/.test(c.textContent)&&!!s&&/^The hours are slow to load\./.test(s.textContent)&&c.parentNode===s.parentNode);p.code.forEach(x=>p.run(x));t('the line goes with the times',/\d:\d\d/.test(c.textContent)&&!!s&&!s.parentNode)}
 // A screen reader hears each time whole, with its name, when only the number changed.
 {const p=mk(N,{});for(const i of ['open','close']){const w=p.$(i).parentNode;t('a new time is read with its name',w.getAttribute('aria-atomic')==='true'&&w.closest('[aria-live]')?.id==='card'&&!w.querySelector('button')&&/^(Opens|Closes)/.test(w.textContent))}}
-{const p=mk(N,{geo:{getCurrentPosition(f,e){setTimeout(()=>e({code:1}),0)}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
+{const p=mk(N,{geo:{getCurrentPosition(f,e){setImmediate(()=>e({code:1}))}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
 p.$('asktown').click();t('share on a first visit',example(p));
 p.$('here').click();await wait();t('share after a refused location',example(p));
 if(!p.$('settings').open)p.$('asktown').click();
@@ -1150,7 +1152,7 @@ for(const b of ['#regions [data-r="S"]','#zones [data-z="C"]']){type(q,'48.5, -8
 type(q,'44.5, -89');t('a match clears the answer',seen(q,'qsay')===''&&!!q.$('sugg').querySelector('button'));for(const [x,w] of Object.entries(TOWNS)){type(q,x);const b=q.$('sugg').querySelector('button'),g=b?b.innerHTML.split('<')[0]:/^Type a town name/.test(seen(q,'qsay'))?'':null;t('a town typed with its state or ZIP: '+x,g===w,g)}
 type(q,'e');t('one letter',seen(q,'sugg')+seen(q,'qsay')==='');
 type(q,'eau');q.$('q').focus();const at=['ArrowDown','ArrowDown','ArrowUp','ArrowUp','ArrowUp'].map(k=>(key(k),on()));t('the arrow keys in the town list',JSON.stringify(at)==='[0,1,0,"q","q"]',JSON.stringify(at))}
-{const q=mk(N),pause=()=>new Promise(r=>setTimeout(r,60)),said=[];q.$('asktown').click();for(const w of [['w','wa','wau','wausau'],['eau clai'],['eau clair'],['wa'],['zzzz'],['wausau']]){for(const x of w){type(q,x);if(x!==w[w.length-1]&&seen(q,'qn'))said.push('early '+x)}await pause();said.push(seen(q,'qn'))}
+{const q=mk(N),pause=()=>{q.clock.t+=2000;return wait()},said=[];q.$('asktown').click();for(const w of [['w','wa','wau','wausau'],['eau clai'],['eau clair'],['wa'],['zzzz'],['wausau']]){for(const x of w){type(q,x);q.clock.t+=100;await wait();if(x!==w[w.length-1]&&seen(q,'qn'))said.push('early '+x)}await pause();said.push(seen(q,'qn'))}
 type(q,'44.5, -89');await pause();const spot=seen(q,'qn');type(q,'eau cl');q.$('sugg').querySelector('button').click();await pause();said.push(seen(q,'qn'));t('a place from typed coordinates is announced',spot==='1 place found.',spot);const n=q.$('qn');t('the towns found are announced once the typing pauses',n.getAttribute('role')==='status'&&!n.hidden&&said.length===7&&said[0]==='2 towns found.'&&said[1]==='1 town found.'&&said[2]===said[1]&&/^\d\d+ towns found\. The first 6 are listed\.$/.test(said[3])&&said[4]===''&&said[5]==='2 towns found.'&&said[6]==='',JSON.stringify(said))}
 {const q=mk(N);q.$('asktown').click();q.root.querySelector('#regions [data-r="S"]').click();q.$('q').value='wausau';q.$('q').dispatchEvent(new Ev('input'));q.$('sugg').querySelector('button').click();t('an area, then a town',q.store.get('wiRegion')==='N'&&q.store.get('wiZone')==='C'&&seen(q,'need')==='')}
 {const q=mk(N,{ls:{wiZone:'B',wiRegion:'N'}});q.$('spotbtn').click();q.root.querySelector('#regions [data-r="S"]').click();t('a saved spot changes by one tap',q.store.get('wiRegion')==='S'&&q.store.get('wiZone')==='B'&&seen(q,'need')==='')}
