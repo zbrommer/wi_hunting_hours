@@ -1746,11 +1746,12 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   row:'On a road right-of-way here, not a county forest parcel. Road shooting rules apply; check posted signs before you hunt.',
   water:DNR_SOFT.water,near:'County forest lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
-function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
+const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
+function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
-  return card('County forest',['Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs. '+CFL_LINK,nm])}
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -1867,7 +1868,7 @@ function grantCard(){
   return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
 const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
 function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${q.adm} ${q.tt} ${hatchLine(q.name)?q.name:''}`;if(l==='hit-vpa')return 'vpa '+q.prog;if(l==='hit-fed')return `fed ${q.agency} ${q.name}`;
-  return l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
+  return l==='hit-cfl'?l+cflRule(q):l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
 function lineNear(p,hits,mo,lat,lng,lot,pts){const got=hits.filter(f=>LINE_L.includes(f.layer.id)),r=LINE_PX,box=[[p.x-r,p.y-r],[p.x+r,p.y+r]],here=new Set(got.map(landKey)),own=new Set(got.map(f=>(f.properties||{}).pid)),pt=mo&&!here.has('lot mfl-open '),
     lots=[...here].filter(k=>k.startsWith('lot ')),over=[...here].filter(k=>k&&(lots.length>1||!lots.includes(k))),tr=(a,b)=>{const t=tribalAt(a,b);return t?[t.n,t.k,!!t.h].join():''},t0=tr(lat,lng),mp=NEAR_M/nearPx(lat),near=map.queryRenderedFeatures(box,{layers:LINE_L});
   if(near.some(f=>{const k=landKey(f);return k&&(!here.has(k)||pt&&f.layer.id==='hit-parcel'&&!own.has(f.properties.pid))})||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length)return true;
@@ -1985,8 +1986,9 @@ function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
-function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=new Set();
+let LTAP=null;
+function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=tap.asked;
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
   const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;try{highlight({})}catch(x){}}
@@ -1997,11 +1999,12 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;if(!heal)NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
     if(tok!==landTok||!$('land'))return;if(ovLoaded()||landOwn(lat,lng))return end();if(!own||!$('land').textContent)$('land').innerHTML=READING;
     let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)};
-  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
-    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask)napiWait(pid,false)}};
+  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tap.tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
+    if(heal)NAPI.mine=tap.own||!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid));
+    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask){if(napiKnown(pid))tap.got.add(pid);napiWait(pid,false)}}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML=READING;landIdle(run,false,()=>landOwn(lat,lng))}}
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
@@ -2022,7 +2025,7 @@ function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.te
   if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
   const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
 function landHeal(q){const on=()=>{const l=$('land');return !!lastShow&&!!l&&!!l.querySelector('[data-reland]')},g=spotGen;if(!map||!on()||!around(lastShow[0],lastShow[1]).some(([a,b])=>tileXY(b,a,q.z).join()===[q.x,q.y].join()))return;
-  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
+  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true,true);if(kb)landFocus()},true)}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
@@ -2166,7 +2169,7 @@ const demOpen=(file,blob)=>new pmtiles.PMTiles(new pmtiles.FileSource(new File([
 const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.version==='string'&&HEX64.test(rec.version)&&rec.version.startsWith(m[2])&&!!rec.blob&&rec.blob.size>0};
 async function demPurge(why,keep){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();demForget();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;const T=[],P=[];
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){const t=PACKK.exec(k),p=NPACKK.exec(k);if(keep&&(p||k===LIXK))continue;if(t)T.push(t[1]);if(p)P.push(p[1]);await tx(DB,'readwrite',s=>s.delete(k))}
-  if(T.length+P.length)DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off on this site')}
+  if(T.length+P.length)DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off for everyone')}
 function goneMsg(T,P,how){const n=new Set([...T,...P]).size,two=P.length>0;
   return `${[T.length&&'Topo',P.length&&(T.length?'aerial photos':'Aerial photos')].filter(Boolean).join(' and ')} ${how==='off for this browser'?two?'are':'is':two?'were':'was'} ${how}: removed ${two?'their':'its'} saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 const DEMLOST=new Set();
@@ -2198,7 +2201,7 @@ async function demSetup(sv,listed=true){
     const rev=new Set(ix&&typeof ix==='object'&&ix.v===1&&Array.isArray(ix.revoked)?ix.revoked.filter(x=>typeof x==='string'&&DSET.test(x)):[]);
     let keys=DB?await tx(DB,'readonly',s=>s.getAllKeys()):[],dem=demOf(ix);if(dem&&rev.has(dem.set))dem=null;
     if(DB&&fresh&&dem&&rev.size){const gone=new Set();for(const k of keys)if(PACKK.test(k)&&rev.has(k.split('/')[1]))try{await tx(DB,'readwrite',s=>s.delete(k));gone.add(PACKK.exec(k)[1])}catch(e){console.warn('Topo: revoked pack not removed (never drawn):',e&&e.name)}
-      if(gone.size){const n=gone.size;keys=await tx(DB,'readonly',s=>s.getAllKeys());DEMMSG=`Topo was replaced on this site: removed its old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`}}
+      if(gone.size){const n=gone.size;keys=await tx(DB,'readonly',s=>s.getAllKeys());DEMMSG=`Topo was replaced for everyone: removed its old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`}}
     const open=new Map(),rd=(f,k)=>tx(DB,'readonly',s=>s.get(k)).catch(e=>{if(!slowDb(e))throw e;DEMLOST.add(f);return null});
     if(dem&&DB)for(const f of sv){const p=dem.packs[f],cur=p&&'layers/'+p.file;let rec=cur&&keys.includes(cur)?await rd(f,cur):null;
       if(rec&&rec.version===p.sha256&&rec.blob&&rec.blob.size===p.size){open.set(f,{pm:demOpen(p.file,rec.blob),file:p.file,size:p.size});continue}
@@ -2365,9 +2368,9 @@ async function satSetup(sv,ix,fresh,why,listed=true){SAT=null;SATFRESH=false;SAT
     let sat=offd?null:satOf(o);if(sat&&rev.has(sat.set))sat=null;
     let keys=DB?(await tx(DB,'readonly',s=>s.getAllKeys())).filter(k=>NPACKK.test(k)):[];const del=async ks=>{const P=[];for(const k of ks)try{await tx(DB,'readwrite',s=>s.delete(k));P.push(NPACKK.exec(k)[1])}
       catch(e){console.warn('Photos: a saved pack not removed (not drawn):',e&&e.name)}keys=keys.filter(k=>!ks.includes(k));return P},msg=t=>{DEMMSG=[DEMMSG,t].filter(Boolean).join(' ')};
-    if(fresh&&offd){const P=await del(keys);if(P.length)msg(goneMsg([],P,'switched off on this site'))}
+    if(fresh&&offd){const P=await del(keys);if(P.length)msg(goneMsg([],P,'switched off for everyone'))}
     if(!sat)return;
-    if(rev.size){const old=keys.filter(k=>rev.has(k.split('/')[1]));if(fresh){const n=new Set(await del(old)).size;if(n)msg(`Aerial photos were replaced on this site: removed their old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`)}
+    if(rev.size){const old=keys.filter(k=>rev.has(k.split('/')[1]));if(fresh){const n=new Set(await del(old)).size;if(n)msg(`Aerial photos were replaced for everyone: removed their old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`)}
       else keys=keys.filter(k=>!old.includes(k))}
     const open=new Map();
     for(const f of sv){const p=sat.packs[f],mine=[];for(const k of keys)if(NPACKK.exec(k)[1]===f){const r=await tx(DB,'readonly',s=>s.get(k)).catch(e=>{if(!slowDb(e))throw e;SATLOST.add(f);return null});if(satRec(k,r))mine.push([k,r])}
