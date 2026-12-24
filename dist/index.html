@@ -101,7 +101,7 @@ details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}
 .dy{display:flex;align-items:center;margin:12px -8px 0}
 .dpick{position:relative;flex:1;min-height:44px;display:flex;flex-direction:column;justify-content:center;border-radius:10px;font-weight:600;line-height:1.3;text-align:center}
 .dpick small{font-weight:400;font-size:13px;color:var(--soft)}
-.dpick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;cursor:pointer}
+.dpick input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;border:0;cursor:pointer}
 .dpick:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .back{text-align:center}
 .times{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:12px}.times.stack{grid-template-columns:minmax(0,1fr)}
@@ -147,7 +147,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 .w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w1 th{width:auto}.w2 td{white-space:normal}.w3 td{font-size:calc(var(--fit)*17px)}.w3 th,.w3 td small{font-size:calc(var(--fit)*13px)}
 .promo .btn{min-height:44px;font-size:15px}.promo .ib{margin-right:-10px;color:var(--mute)}
 dialog{display:block}dialog:not([open]){display:none}
-.sh{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;scroll-padding-top:80px;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
+.sh{position:fixed;top:auto;right:0;bottom:0;left:0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;scroll-padding-top:80px;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
 .app .sh{max-height:min(92dvh,calc(100dvh - 8px - env(safe-area-inset-top)))}
 .sh::backdrop{background:rgba(6,12,9,.6)}.night .sh{box-shadow:0 0 0 1px var(--line)}
 .sh h2:focus,.sh h3:focus,.found:focus{outline:none}
@@ -194,7 +194,7 @@ dialog{display:block}dialog:not([open]){display:none}
 .tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--card)}
 .r[aria-pressed=true] .tog,.r[aria-checked=true] .tog{background:var(--ink)}.r[aria-pressed=true] .tog::after,.r[aria-checked=true] .tog::after{left:21px}
 #alertset{padding-bottom:12px}#appoffer,#ahelp{padding-bottom:16px}#leadbox{padding-bottom:4px}
-.sd{--sbg:#050807;--sfg:#9aa79f;--sq:#838f88;position:fixed;inset:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;border:0;padding:0;overflow-y:auto;overscroll-behavior:contain;background:var(--sbg);color:var(--sfg);--focus:var(--sfg)}
+.sd{--sbg:#050807;--sfg:#9aa79f;--sq:#838f88;position:fixed;top:0;right:0;bottom:0;left:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;border:0;padding:0;overflow-y:auto;overscroll-behavior:contain;background:var(--sbg);color:var(--sfg);--focus:var(--sfg)}
 .night .sd{--sbg:#000;--sfg:var(--on);--sq:var(--soft)}
 .sd::backdrop{background:#000}
 .sx{display:flex;flex-direction:column;justify-content:space-between;gap:12px;width:100%;min-height:100%;border:0;padding:max(16px,calc(8px + env(safe-area-inset-top))) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:none;color:inherit;font-size:17px;line-height:1.3;text-align:center;overflow-wrap:anywhere;cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -216,7 +216,7 @@ dialog{display:block}dialog:not([open]){display:none}
 .bn{margin-top:32px}.bl{padding:0 24px 6px}.mini{display:none}html,html.app{scroll-padding-top:16px}
 .mn{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(5,auto) 1fr;gap:32px 64px;padding-top:32px;align-items:start}.mn>*{grid-column:2}.mn>.days{grid-column:1;grid-row:1/span 6}
 .days th{width:140px}#all14{display:none}
-.sh{inset:0;margin:auto;width:480px;height:fit-content;border-radius:16px;padding:0 24px 24px}.sh.tall{height:fit-content}.st{padding-top:24px}.zones{grid-template-columns:repeat(6,minmax(0,1fr))}
+.sh{top:0;right:0;bottom:0;left:0;margin:auto;width:480px;height:fit-content;border-radius:16px;padding:0 24px 24px}.sh.tall{height:fit-content}.st{padding-top:24px}.zones{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 </style></head><body>
 <header class="hd"><a class="logo" href="./"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
@@ -533,8 +533,7 @@ const HELP={
    'The switch turns on by itself once alerts are allowed.'],
  blocked:['Allow notifications',['Tap the icon left of the address.','Set <b>Notifications</b> to <b>Allow</b>.','Reload, then tap <b>Notify me</b>.'],
    'Installed as an app? Long-press its icon → App info → Notifications.']};
-function help(k){const [title,steps,nt]=HELP[k],d=$('help'),A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k,'Help: '+k);
-  if(!A&&!d.showModal){note(title);return}
+function help(k){const [title,steps,nt]=HELP[k],A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k,'Help: '+k);
   $(T).textContent=title;$(L).innerHTML=steps.map(s=>`<li><span>${s}</span></li>`).join('');$(N).innerHTML=nt;
   if(A){$('ahelp').hidden=false;$('useweb').hidden=true;$('ast').focus()}else winOpen('help')}
 function openAlerts(){if(!$('alertwin').open)countEv('alerts-open','Alerts panel opened');const can='Notification' in window,ios=appOffer&&!alertOn;
