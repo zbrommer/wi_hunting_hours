@@ -1864,7 +1864,7 @@ def check_pages():
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
-        check(sp.header(up) in t and sp.src("site.css") in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        check(sp.header(up) in t and sp.plain_colors(sp.src("site.css")) in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
         if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
             check(own.count("fetch('towns.json',{signal:ac.signal})") == 1, "/zones/: the town search asks for towns.json and nothing else")

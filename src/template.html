@@ -424,7 +424,7 @@ function picked(h){moveOn();if(first&&h&&half.add(h).size<2)return;saveSpot();if
 // outline there) and closes with ✕, Esc or a tap outside it; the browser puts the focus back on the button that opened it.
 function winOpen(id){const d=$(id);if(!d.open){if(d.showModal)d.showModal();else d.setAttribute('open','')}d.scrollTop=0;d.querySelector('h2').focus()}
 function winClose(id){const d=$(id);if(!d.open)return;if(d.close)d.close();else{d.removeAttribute('open');d.dispatchEvent(new Event('close'))}}
-// An iPhone before iOS 15.4 has no <dialog>: winOpen and winClose work by the attribute there, and .open has to tell it.
+// An iPhone before iOS 15.4 knows no dialog element: winOpen and winClose work by the attribute there, and .open has to tell it.
 for(const d of document.querySelectorAll('dialog')){if(!d.showModal)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open')});let down=null;const out=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
   d.addEventListener('pointerdown',e=>{down=out(e)});
   d.addEventListener('click',e=>{if(e.target.closest('[data-x]')||down&&out(e))winClose(d.id);down=false});
