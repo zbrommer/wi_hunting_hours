@@ -395,14 +395,14 @@ def deer(ctx: dict) -> Page:
     table = ('<table class="t"><thead><tr class="gr"><td></td>' + "".join(f'<th scope="colgroup" colspan="2">{n} area</th>' for _, n in AREAS) + '</tr><tr><th scope="col">Zone</th>'
              + '<th scope="col"><b>Opens</b> AM</th><th scope="col"><b>Closes</b> PM</th>' * 2 + "</tr></thead><tbody>"
              + "".join(f'<tr><th scope="row" data-z="{z}">{z}</th>' + "".join(f'<td data-z="{a}{z}">{hour(m)}</td>' for a, _ in AREAS for m in at(a, n)) + "</tr>" for z, n, _ in zones()) + "</tbody></table>")
-    rule = "Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30."
+    rule = "Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not&nbsp;30."
     panel = "\n".join([
         f'<h1>Wisconsin deer hunting hours</h1><p class="lead still">{rule}</p>',
-        '<div class="live" id="today"><p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area). Set your spot to see your own times.</p>'
+        '<div class="live" id="today"><p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area).</p>'
         '<p class="wn" id="est" hidden></p><p class="wn" id="edge" hidden></p><p class="wn" id="ended" hidden>Hours are over for today.</p>'
         '<p class="dy"><b id="day"></b><small id="date"></small></p>'
-        '<div class="tm"><div><small>Opens</small><b id="o"></b><small>30 min before sunrise</small></div><div><small>Closes</small><b id="c"></b><small>20 min after sunset, not 30</small></div></div></div>',
-        f'<div class="live">{spot_link("Set your spot<small>On the hours page, to see your own times</small>")}</div>'])
+        '<div class="tm"><div><small>Opens</small><b id="o"></b><small>30 min before sunrise</small></div><div><small>Closes</small><b id="c"></b><small>20 min after sunset, not&nbsp;30</small></div></div></div>',
+        f'<div class="rt sp live">{spot_link("Set your spot<small>On the hours page, to see your own times</small>")}</div>'])
     tag = '<span class="tg">Expected</span>' if est else ""
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
@@ -469,7 +469,7 @@ def seasons_page(ctx: dict) -> Page:
     night = {r["hours_url"] for r in geo("season-dates.json") if r.get("hours") == "none"}
     if len(night) != 1:
         sys.exit(f"/seasons/: the seasons with no set hours need one DNR source, they have {len(night)}")
-    day = lambda iso, year=True: f"{(d := dt.date.fromisoformat(iso)):%b} {d.day}" + f", {d.year}" * year
+    day = lambda iso, year=True: f"{(d := dt.date.fromisoformat(iso)):%b}&nbsp;{d.day}" + f", {d.year}" * year
     dates = lambda r: "All year" if r["close"] > "9" else f'{day(r["open"], r["open"][:4] != r["close"][:4])} to {day(r["close"])}'
     line = lambda r: (f'<li class="r" data-to="{r["close"]}"><span>{esc(r["season"])}'
                       + "".join(f"<small>{esc(x)}</small>" for x in (r["label"], "Permit needed" if r.get("permit") and "permit" not in r["label"] else "", "Expected, not yet published" if r["status"] != "published" else "") if x)
@@ -479,7 +479,7 @@ def seasons_page(ctx: dict) -> Page:
     panel = "\n".join([
         f'<h1><span id="head">{esc(c["h1"])}</span></h1><p class="lead still">{esc(c["lead"])}</p>',
         '<div class="live"><div id="warn"></div><p class="lead" id="day">&nbsp;</p><p class="lead" id="own" hidden></p></div>',
-        f'<div class="live">{spot_link("Set your spot<small>For today’s hours and your own zones</small>")}</div>'])
+        f'<div class="rt sp live">{spot_link("Set your spot<small>For today’s hours and your own zones</small>")}</div>'])
     main = "\n".join([
         '<div class="col">', '<div id="today" hidden><div id="list"></div></div>',
         f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>', "</div>", '<div class="aside">',

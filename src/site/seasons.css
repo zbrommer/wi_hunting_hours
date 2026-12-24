@@ -1,6 +1,6 @@
 /* Green marks what is open (the owner's picture, NP1): a bar from today to the last day, always with that day in words beside it. */
-:root{--ok:light-dark(#2f7d4f,#7cc79a);--ok2:light-dark(#a9c9b3,#3f6b52)}
-:root.night{--ok:#d8402f;--ok2:#6b1a10}
+:root{--ok:light-dark(#2f7d4f,#7cc79a);--ok2:light-dark(#74a386,#4a7d60)}
+:root.night{--ok:#d8402f;--ok2:#8a2417}
 /* One season: its name with a line for each zone, unit or period, its last day, and how much of it is left */
 .s{display:flex;flex-wrap:wrap;gap:0 12px;padding:10px 0;border-top:1px solid var(--line);line-height:1.3}.rows>.s:first-child{border-top:0}
 .l{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.l b{font-weight:600}.s small{display:block;font-size:15px;color:var(--mute)}.s .h{color:var(--ink)}

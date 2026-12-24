@@ -1,10 +1,10 @@
 /* The day is the headline, so the title is the smaller of the two. Without a saved spot the times are an example: the words say so, and the numbers are dimmed as on the hours page. */
-.hi h1{font-size:22px;line-height:1.2}.kept #eg{display:none}html:not(.kept) .tm b{color:var(--soft)}
+.hi h1{font-size:22px;line-height:1.2}.kept #eg{display:none}#eg{font-weight:400;color:var(--soft)}html:not(.kept) .tm b{color:var(--soft)}
 /* Opening day: its date, the saved spot's hours, then every zone */
 .dt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 4px;font:700 32px/1.1 var(--cond)}
 .yo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;margin-top:16px;padding:12px 0;border-top:1px solid var(--line);line-height:1.25}
 .yo span{font-weight:600}.yo small{display:block;font-size:15px;font-weight:400;color:var(--mute)}.yo b{font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums}
-#gun .sc{margin:16px 0 8px}#gun .t{table-layout:fixed;min-width:264px}#gun .t tr:last-child>:first-child,#gun .t .gr>:first-child{width:15%}
+#gun .sc{margin:16px 0 8px}#gun .t{table-layout:fixed;min-width:16em}#gun .t tr:last-child>:first-child,#gun .t .gr>:first-child{width:15%}
 .gr :is(td,th){font-size:15px;font-weight:600;color:var(--ink)}#gun tbody tr>:nth-child(4),#gun .gr>:nth-child(3),#gun .gr+tr>:nth-child(4){border-left:1px solid var(--line)}
 .t .me>:not(.own){font-weight:400}
-.nt+.r,.r+.nt,p+.gl{margin-top:8px}
+.nt+.r,.r+.nt,p+.gl{margin-top:8px}.aside p+p:not(.nt){margin-top:12px}.aside p:not(.nt)+.r{margin-top:16px}

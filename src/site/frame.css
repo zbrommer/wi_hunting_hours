@@ -13,9 +13,9 @@ h1{font-size:32px;line-height:1.1}
 /* Night mode's reds are too close to tell the current page by its color */
 .night .sn a[aria-current]{box-shadow:inset 0 0 0 2px var(--edge)}
 @media(max-width:349.98px){.sn a{padding:0 4px}}
-/* The panel. .rt goes under the answer on a phone and beside it on a computer. */
+/* The panel. .rt goes under the answer on a phone and beside it on a computer (.sp: the spot, close under the times on a phone). */
 .hero{background:var(--hero);color:var(--on);--focus:var(--on)}.hi{padding:16px var(--gr) 20px var(--gl)}
-.hero :is(.lead,.nt){margin-top:4px;font-size:15px;line-height:1.4;color:var(--soft)}.rt{margin-top:16px}
+.hero :is(.lead,.nt){margin-top:4px;font-size:15px;line-height:1.4;color:var(--soft)}.rt{margin-top:16px}.rt.sp{margin-top:0}
 .exlbl{margin-top:12px;font-size:15px;line-height:1.4;font-weight:600}
 .wn{margin-top:8px;font-size:15px;line-height:1.4}
 /* Lines of about 75 characters at most */
@@ -52,7 +52,7 @@ footer{padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl)
 @media(max-width:349.98px){.tm b{font-size:62px}}
 @media(min-width:900px){
 .sn{gap:4px;padding:8px calc(var(--gr) - 14px) 0 calc(var(--gl) - 14px)}.sn a{flex:none;padding:0 14px}
-.hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(8,auto) 1fr;gap:0 64px;align-items:start;padding-top:24px;padding-bottom:32px}.hi>*{grid-column:1}.hi>.rt{grid-column:2;grid-row:1/span 9;margin-top:0}
+.hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(8,auto) 1fr;gap:0 64px;align-items:start;padding-top:24px;padding-bottom:32px}.hi>*{grid-column:1}.hi>.rt{grid-column:2;grid-row:1/span 9;margin-top:0}html .hi>.sp .wh{margin-top:0}
 .dy{margin-top:16px}.tm b{font-size:112px}.tm u{font-size:32px}
 .mn{gap:40px;padding-top:40px;padding-bottom:64px}.two,footer{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;align-items:start}
 footer{padding-top:32px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}.ff{margin:0}

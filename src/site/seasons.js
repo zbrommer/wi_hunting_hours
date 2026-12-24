@@ -10,11 +10,12 @@ __SEASONS_JS__
   D[y].big[a]=m;D[y].bird[a]=m.map(x=>x.map(([o,c])=>[o,c-20]))}}}
 const get=iso=>hoursAt(iso,region,zone),$=i=>document.getElementById(i),GROUPS=__GROUPS__;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const day=(iso,now)=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.slice(0,4)&&iso>addDays(now,60)?', '+iso.slice(0,4):''),span=(a,b)=>`${plain(a)} to ${plain(b)}`.replace(/ (?=[AP]M)/g,'\u00a0');   // a time and its AM or PM stay together
+const list=(a,w)=>a.length>1?`${a.slice(0,-1).join(', ')} ${w} ${a[a.length-1]}`:a.join('');
+const day=(iso,now)=>sname(iso).replace(/^\w+, /,'').replace(' ','\u00a0')+(iso.slice(0,4)!==now.slice(0,4)&&iso>addDays(now,60)?', '+iso.slice(0,4):''),span=(a,b)=>`${plain(a)} to ${plain(b)}`.replace(/ (?=[AP]M)/g,'\u00a0');   // a time and its AM or PM stay together
 // "to Jan 3"; in its last week, the days left to hunt too (today counts until its hours are over), at the right of a name (own) on a line of their own.
 function till(r,now,own){if(r.close>'9')return 'All year';
   const d=Math.round((Date.parse(r.close)-Date.parse(now.iso))/864e5),end=hoursOf(r,now.iso),n=d+(end&&now.min>=end[1]?0:1);
-  return d>6?`to ${day(r.close,now.iso)}`:`<span class="soon">${d===0?'Last day today':d===1?'Last day tomorrow':n+' days left'}</span>${d>1?`${own?'<span class="vh">, </span>':', '}to ${day(r.close,now.iso)}`:''}`}
+  return d>6?`to\u00a0${day(r.close,now.iso)}`:`<span class="soon">${d===0?'Last day today':d===1?'Last day tomorrow':n+' days left'}</span>${d>1?`${own?'<span class="vh">, </span>':', '}to\u00a0${day(r.close,now.iso)}`:''}`}
 // Today's hours of a row that is open: [from, to], or null without a spot or without set hours. A 9:00 AM opener starts at 9 on its first day.
 const hours=(r,now)=>{const h=!first&&r.hours!=='none'&&hoursOf(r,now.iso);return h?[r.nine.length===r.label.length?540:h[0],h[1]]:null};
 // Today's deer hours, told once in the panel, but only while an open season has just these: in April and May they would be 20 minutes too late for
@@ -26,6 +27,7 @@ function beside(now){const y=now.iso.slice(0,4),t=!first&&townOff();
     t&&t.line&&`${esc(place)} is by a zone line (${t.line}° W). On its other side, times are 4 minutes ${t.line===88+'ABCDEF'.indexOf(zone)?'later':'earlier'}.`,t&&t.area&&`${esc(place)} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`,
     keptSay(+$('today').dataset.kept||0)].filter(Boolean)}
 // One season. Its last day at the right is the statewide row's (or its only row's); a zone, unit or period with another one has its line under the name.
+// Without a statewide row every zone has its line, and the right has all their last days ("to Jan 2 or Jan 5").
 // The bar is dark to the day the first part closes and light to the last one's: pct() gives a day its place on the view's one scale.
 function season({name,rows},now,usual,pct){
   const many=rows.length>1,main=many?rows.find(r=>!r.where):rows[0],ends=rows.map(r=>r.close).sort(),from=main?main.close:ends[0],to=ends[ends.length-1],
@@ -35,11 +37,12 @@ function season({name,rows},now,usual,pct){
       where=r.where?many?r.where.replace(/^DNR’s /,'').replace(/ only\b/,''):r.where.replace(/^Runs longer in your metro/,'Your metro'):at?'Statewide':'',
       more=[r.permit&&!/permit/.test(r.where)&&'Permit needed',r.nine.length&&r.nine.length<r.label.length&&`${r.nine.join(' and ').replace(/ only$/,'')}: from 9:00 AM today`].filter(Boolean);
     return where||more.length?`<small>${[where&&esc(where)+(at?`: <span class="to">${at}</span>`:''),...more.map(esc)].filter(Boolean).join('. ')}</small>`:''}).join('')+(rows[0].buck?`<small>${rows[0].buck}</small>`:'');
-  return `<li class="s"><div class="l"><b>${esc(name)}</b>${one&&H[0]?`<small class="h">${H[0]}</small>`:''}${lines}</div>${main?`<i class="to">${till(main,now,1)}</i>`:''}<span class="bar" aria-hidden="true">${to>from?`<i class="x" style="width:${pct(to)}%"></i>`:''}<i style="width:${pct(from)}%"></i></span></li>`}
+  return `<li class="s"><div class="l"><b>${esc(name)}</b>${one&&H[0]?`<small class="h">${H[0]}</small>`:''}${lines}</div><i class="to">${main?till(main,now,1):'to\u00a0'+list([...new Set(ends)].map(c=>day(c,now.iso)),'or')}</i>${pct?`<span class="bar" aria-hidden="true">${to>from?`<i class="x" style="width:${pct(to)}%"></i>`:''}<i style="width:${pct(from)}%"></i></span>`:''}</li>`}
 // The scale of the bars: from today to a little past the last day of the season that is open longest, so only "All year" fills a bar; two weeks at least,
 // so a season's last day is a short bar and never a full or an empty one. Above them, where the months start.
 function scale(on,now){
   const left=c=>(Date.parse(c)-Date.parse(now.iso))/864e5+1,all=Math.max(14,Math.ceil(Math.max(0,...on.filter(r=>r.close<'9').map(r=>left(r.close)))*1.08)),pct=c=>c>'9'?100:+(left(c)/all*100).toFixed(1);
+  if(!on.some(r=>r.close<'9'))return {pct:null,ax:''};   // only seasons open all year: nothing to compare
   let ax='<span style="left:0">Today</span>',last=0;
   for(let d=1;d<all;d++){const iso=addDays(now.iso,d),x=d/all*100;if(iso.endsWith('-01')&&x>=last+14&&x<90){ax+=`<span style="left:${x.toFixed(1)}%">${sname(iso).split(' ')[1]}</span>`;last=x}}
   return {pct,ax:`<div class="ax" aria-hidden="true">${ax}</div>`}}
@@ -52,7 +55,7 @@ function bowLine(now){
 function note(rows){
   const s=spotFor(),k=[...new Set(rows.map(r=>r.near).filter(Boolean))].map(x=>x==='deer'?'deer unit':x+' zone');
   return [first||s?'':/^Around /.test(place)?'Your saved spot is a rough one, so every zone is listed.':place?`${esc(place)} isn’t in your saved area and zone, so every zone is listed. Pick your spot again.`:'No town or spot is set, so every zone is listed.',
-    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${k.join(' and ')} line, so both sides are listed.`,spent.length&&`No more dates in our list for ${spent.length>2?spent.slice(0,-1).join(', ')+' or '+spent[spent.length-1]:spent.join(' or ')}.`].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
+    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${list(k,'and')} line, so both sides are listed.`,spent.length&&`No more dates in our list for ${list(spent,'or')}.`].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
 const plainRow=(name,small,at)=>`<li class="s"><div class="l"><b>${esc(name)}</b>${small.filter(Boolean).map(x=>`<small>${esc(x)}</small>`).join('')}</div><i class="to">${at}</i></li>`;
 let was='';
 function show(){
@@ -69,7 +72,7 @@ function show(){
   // Animals with no set hours stand under a heading of their own, so what it says of a bow or crossbow is true of every row there.
   const none=x=>x.rows[0].hours==='none',group=(g,G,extra='')=>G.length?`<div class="g"><h3 class="gl">${g}</h3>${extra}<ul class="rows">${G.map(x=>season(x,now,u,pct)).join('')}</ul></div>`:'';
   $('list').innerHTML=`<section><h2>Open today</h2>${ax}${GROUPS.map((g,i)=>group(g,L.filter(x=>!none(x)&&x.rows[0].g===i))).join('')}${group('No set hours',L.filter(none),bow&&`<p class="nt bow">${bow}</p>`)}</section>`+
-    (exp.length?`<section class="exp"><h2>Expected today, not yet published</h2><ul class="rows">${exp.map(r=>plainRow(r.season,[r.label],`to ${day(r.close,now.iso)}`)).join('')}</ul></section>`:'');
+    (exp.length?`<section class="exp"><h2>Expected today, not yet published</h2><ul class="rows">${exp.map(r=>plainRow(r.season,[r.label],`to\u00a0${day(r.close,now.iso)}`)).join('')}</ul></section>`:'');
   $('next').hidden=!next.length;$('next').querySelector('ul').innerHTML=next.map(r=>{const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r);
     return plainRow(r.season,[r.label,r.permit&&!/permit/.test(r.label)&&'Permit needed',r.opens_9am&&d>0&&'From 9:00 AM on opening day',r.status!=='published'&&'Expected, not yet published'],
       d===0?'Today'+(t&&(!first||r.opens_9am)?', '+plain(t):''):d===1?'Tomorrow':day(r.open,now.iso))}).join('');

@@ -2246,7 +2246,7 @@ def check_zones_deer():
     got = [(r_[0], *(f"{c} {m}" for c, (_, m) in zip(r_[1:], half))) for r_ in (re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", x) for x in re.findall(r"<tr>(.*?)</tr>", tb[3]))]
     check(got == want and re.findall(r">(\w+) area</th>", tb[1]) == ["Northern", "Southern"] and [x for x, _ in half] == ["Opens", "Closes"] * 2 and tb[2].startswith('<th scope="col">Zone</th>') and said in dt_
           and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"), f"/deer/: the opening day table or its date ({said}) isn't the data's: {got[:2]}")
-    check(dt_.count("20 minutes after sunset, not 30") == 2 and '<small>20 min after sunset, not 30</small>' in dt_ and all(x in dt_ for x in ('<div class="live" id="today">', '<b id="day"></b>', '<small id="date"></small>', '<b id="o"></b>', '<b id="c"></b>', '<div id="open"></div>')), "/deer/: the rule, with script and without, and no dated 'today' in the built HTML")
+    check(dt_.count("20 minutes after sunset, not&nbsp;30") == 2 and '<small>20 min after sunset, not&nbsp;30</small>' in dt_ and all(x in dt_ for x in ('<div class="live" id="today">', '<b id="day"></b>', '<small id="date"></small>', '<b id="o"></b>', '<b id="c"></b>', '<div id="open"></div>')), "/deer/: the rule, with script and without, and no dated 'today' in the built HTML")
     # "The same hours" names these; each has its row (kind big) in the season data.
     big = " / ".join(s["season"].lower() for s in seasons if s["kind"] == "big")
     check(all(w in big for w in ("archery and crossbow", "gun deer", "muzzleloader", "youth deer", "december 4-day antlerless-only", "holiday")), "/deer/: a season it names has no deer row in data/season-dates.json")
@@ -2370,7 +2370,7 @@ def check_zones_deer():
     utc_ = lambda m: f"{d0}T{m // 60 + 6}:{m % 60:02d}Z"
     ex, blocked, junk, late, before, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": utc_(shut)}, {"now": utc_(shut - 1)}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
-    check('<p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area). Set your spot to see your own times.</p>' in dt_ and ".kept #eg{display:none}" in dt_
+    check('<p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area).</p>' in dt_ and ".kept #eg{display:none}" in dt_
           and all(x.get("spot") == "Set your spot<small>On the hours page, to see your own times</small>" and not x["kept"] and not x["change"] and not x["yo"] and not x["own"] and shows(x) == hours(day, "N", 16) for x in (ex, blocked, junk)), f"/deer/: without a saved spot the times are marked as an example: {ex}")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
@@ -2385,12 +2385,15 @@ def check_zones_deer():
         up = sorted((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"])
         up = [s for s in up if s["open"] == up[0]["open"] and (not on + exp or (date.fromisoformat(s["open"]) - d).days <= 30)]
         # A line each: the season, its units under it, its last day (with the year when it is another one), or its first.
-        when = lambda iso: f"{(c := date.fromisoformat(iso)):%b} {c.day}" + f", {c.year}" * (c.year != d.year)
+        when = lambda iso: f"{(c := date.fromisoformat(iso)):%b} {c.day}" + f", {c.year}" * (c.year != d.year and (c - d).days > 60)
         line = lambda s, *more: "".join([bare(s["season"]) if s["label"] else s["season"], *(f"<small>{m}</small>" for m in (bare(s["label"]), *more) if m)])
-        rows_ = lambda text: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>(.*?)</i></li>', text)) if text.count("<li") == text.count('<li class="r"') else None
-        named = lambda text, rows: rows_(text) == sorted((line(s), f"to {when(s['close'])}") for s in rows)
+        rows_ = lambda text: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>(.*?)</i></li>', text.replace("\u00a0", " "))) if text.count("<li") == text.count('<li class="r"') else None
+        name_ = lambda s: bare(s["season"]) if s["label"] else s["season"]
+        # A season once: a unit's row stands under the statewide one of the same name, with its own last day.
+        top_ = lambda s, rows: s["label"] and next((m for m in rows if not m["label"] and m["season"] == name_(s)), None)
+        named = lambda text, rows: rows_(text) == sorted((line(s, *(f"{bare(x['label']).removesuffix(' only')}: to {when(x['close'])}" for x in rows if top_(x, rows) is s)), f"to {when(s['close'])}") for s in rows if not top_(s, rows))
         ok = named(head, on) and named(tail, exp) and ("<h2>Open today</h2>" in head) == bool(on or not exp) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in head) == (not on and not exp)
-        ok = ok and rows_(ahead) == sorted((line(s, "Expected, not yet published" if s["status"] != "published" else ""), "Tomorrow" if (date.fromisoformat(s["open"]) - d).days == 1 else when(s["open"])) for s in up)
+        ok = ok and rows_(ahead) == sorted((line(s, "Expected, not yet published" if s["status"] != "published" else ""), "Tomorrow" if (date.fromisoformat(s["open"]) - d).days == 1 else when(s["open"])) for s in up if not top_(s, up))
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
         check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (end > metro["close"]) and x["past"] == (end <= gun["close"]), f"/deer/ on {d}{', after hours' * late_}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
@@ -2452,7 +2455,9 @@ def shore_km(lat, lon):
 
 def bar_problems(bars, ends):
     """The bars of /seasons/ (NP1a): on one scale from today, dark to the day the first part of a season closes and light to its last one. ends = {season: [days
-    left to the first close, to the last], None = all year}. A season with a last day never fills its bar, one that is open never has an empty one, and only a season open all year is full."""
+    left to the first close, to the last], None = all year}; with only such ones there are no bars. A season with a last day never fills its bar, one that is open never has an empty one, and only a season open all year is full."""
+    if not any(ends.values()):
+        return [f"bars with nothing to compare: {bars}"] if any(bars.values()) else []
     bad = [f"seasons without a bar, or bars without a season: {set(bars) ^ set(ends)}"] if set(bars) != set(ends) else []
     last = max((e[1] for e in ends.values() if e), default=0)
     unit = next((bars[n][-1] / e[1] for n, e in ends.items() if e and e[1] == last and bars.get(n)), 0)
@@ -2524,7 +2529,7 @@ def check_open1():
     on = date.fromisoformat
     say = lambda iso, y=True: f"{(d := on(iso)):%b} {d.day}" + f", {d.year}" * y
     # As built: every season with its dates, readable without the script, and no word on what is open today.
-    dates = re.findall(r'<li class="r" data-to="(\S+)"><span>([^<]*)(.*?)</span><i>(.*?)</i></li>', t)
+    dates = re.findall(r'<li class="r" data-to="(\S+)"><span>([^<]*)(.*?)</span><i>(.*?)</i></li>', t.replace("&nbsp;", " "))
     goose = lambda s: s.replace("Canada goose", "Goose")
     full = sorted((goose(r["season"]), "All year" if r.get("all_year") else f"{say(r['open'], r['open'][:4] != r['close'][:4])} to {say(r['close'])}", r["status"] != "published") for r in ALL_SEASONS)
     check(sorted((htmllib.unescape(n), w, "Expected, not yet published" in x) for _, n, x, w in dates) == full and all(k in t for k in ('<details id="dates" open>', '<div id="today" hidden>', '<div id="list"></div>', '<h1><span id="head">What’s open today</span></h1>', '<p class="lead" id="day">&nbsp;</p>', '<div id="warn"></div>')),
@@ -2626,6 +2631,9 @@ def check_open1():
                     d = (on(end) - on(iso)).days
                     to = f"to {say(end, end[:4] != iso[:4] and d > 60)}"
                     tills.append("All year" if end > "9" else to if d > 6 else "Last day today" if d == 0 else "Last day tomorrow" if d == 1 else f"{d + (mn < c)} days left, {to}")
+                if len(R) > 1 and all(r["label"] for r in R):   # no statewide row: every last day at the right too
+                    last_ = [say(c_, c_[:4] != iso[:4] and (on(c_) - on(iso)).days > 60) for c_ in sorted({r["close"] for r in R})]
+                    tills.append("to " + " or ".join([", ".join(last_[:-1])] * (len(last_) > 1) + last_[-1:]))
                 h = "No set hours" if no(R[0]) else " to ".join(map(clock, own[name])) if s and own[name] != usual else ""
                 words = ["ermit needed" for r in R if r.get("permit")] + ([] if s or name in ("Cottontail rabbit", "Raccoon") and len(R) > 1 else [re.sub(r"^DNR’s | only\b", "", r["label"]) for r in R])
                 line = f"Bow or crossbow{'' if any(bow) else ' where archery deer is open'}: {' to '.join(map(clock, hours(iso, 'big', s))) if s else 'deer hours'}" if no(R[0]) and bow else ""
