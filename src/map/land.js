@@ -491,8 +491,8 @@ function landHtml(lat,lng){
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     // A refuge can reach over water past every county's outline (Green Bay): its card comes first, read off the spot's own tile; with any
     // land tile in view still on the way, drawn once more (LANDC). A county near by whose land isn't in: landGap.
-    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;const cl=apisOne(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),lat,lng);
-      if(!far)z=closedOnly(cl,cl.some(q=>q.rest===APIS_NO)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng),cl=apisOne(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),lat,lng);
+      if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(cl,cl.some(q=>q.rest===APIS_NO)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
       if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
