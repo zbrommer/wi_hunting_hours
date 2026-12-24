@@ -36,11 +36,13 @@ const say=()=>{const [f,l]=shown();$('say').textContent=`${MONTH[f-1]}${l>f?' to
 // The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11, #southern-2027-11 without a zone, #south-2027-11 without either (or #s11, the built page's own month links)
 function read(){
   const h=location.hash.toLowerCase(),p=/^#(north|south)(ern)?(?:-([a-f]))?(?:-(20\d\d))?(?:-(1[0-2]|[1-9]))?$/.exec(h),q=/^#([ns])(1[0-2]|[1-9])$/.exec(h);
-  if(p){if(p[3]||p[2]||!known)area=p[1][0].toUpperCase();if(p[3]){zone=p[3].toUpperCase();known=true;pin=2}else if(p[2])pin=1;year=Y[p[4]]?p[4]:NEW;month=+(p[5]||0)}else if(q){area=q[1].toUpperCase();month=+q[2];pin=1}
+  // An address without a zone, also one opened over a pick, is the saved spot's again; with nothing saved the pick stays
+  const n=p?.[3]?2:q||p?.[2]?1:0;if((p||q)&&(n>1||saved()||pin<n))pin=n;
+  if(p){if(p[3]||p[2]||!known)area=p[1][0].toUpperCase();if(p[3]){zone=p[3].toUpperCase();known=true}year=Y[p[4]]?p[4]:NEW;month=+(p[5]||0)}else if(q){area=q[1].toUpperCase();month=+q[2]}
   render()}
 const keep=()=>{try{history.replaceState(null,'',link(month))}catch(e){}};
 // The area and zone saved on the hours page (this phone only) are picked at the start, and again when the page comes back into view, until a zone is picked here (the address has it then); an area picked here stays
-const saved=()=>{try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;known=true}}catch(e){}};saved();
+const saved=()=>{try{const z=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(z)&&/^[NS]$/.test(r)){zone=z;area=r;return known=true}}catch(e){}return false};saved();
 for(const b of all('.sg button'))b.addEventListener('click',()=>{const d=b.dataset;if(d.area){area=d.area;if(known&&!pin)pin=1}if(d.zone){zone=d.zone;known=true;pin=2}if(d.year)year=d.year;render();keep()});
 for(const a of all('.ms a'))a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();month=+a.getAttribute('href').split('-').pop();render();keep();say()});
 $('td').addEventListener('click',()=>{year=String(today()[2]);month=0;render();keep();const r=$('area'+area).querySelector('.me');r.scrollIntoView({block:'center'});r.querySelector('th').focus({preventScroll:true})});

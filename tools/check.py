@@ -2443,7 +2443,8 @@ def check_chart():
     # An area picked beside it stays (#southern-...) while the zone follows the spot; a zone picked here or in a link stays, and so does an address made before (#north-e-...).
     E_, B_, y0 = {"wiZone": "E", "wiRegion": "S"}, {"wiZone": "B", "wiRegion": "N"}, ys[0]
     runs = [["", E_, ["m5", "=NB"]], [f"#south-{new}-5", B_, []], ["", E_, [y0, "td", "=NB"], f"{y0}-12-23T18:00Z"], ["", E_, ["N", "m5", "=SF"]], [f"#northern-{new}-5", {"wiZone": "F", "wiRegion": "S"}, ["m7"]], [f"#northern-{new}-5", {}, ["=SF"]],
-            ["", E_, ["C", "N", "=SF"]], [f"#north-e-{new}-5", {**B_, "wiRegion": "S"}, ["m7", "=SF"]], ["#n7", E_, ["m5", "=SB"]]]
+            ["", E_, ["C", "N", "=SF"]], [f"#north-e-{new}-5", {**B_, "wiRegion": "S"}, ["m7", "=SF"]], ["#n7", E_, ["m5", "=SB"]],
+            ["", E_, ["C", f"#south-{new}-11", "=NB"]], ["", E_, ["N", f"#south-{new}-11"]], ["", {}, ["C", f"#south-{new}-11", "m7"]]]
     tell = lambda page: [[(*st(x)[:2], x["on"], x["hash"]) for x in r] for r in play(page, runs) or []]
     due = [[("S", "E", [6], ""), ("S", "E", [5], f"#south-{new}-5"), ("N", "B", [5], f"#south-{new}-5")], [("N", "B", [5], f"#south-{new}-5")],
            [("S", "E", [12 if y0 == new else 1], ""), ("S", "E", [12], f"#south-{y0}"), ("S", "E", [12], f"#south-{y0}"), ("N", "B", [12], f"#south-{y0}")],
@@ -2451,9 +2452,12 @@ def check_chart():
            [("N", "F", [5], f"#northern-{new}-5"), ("N", "F", [7], f"#northern-{new}-7")], [("N", "A", [5], f"#northern-{new}-5"), ("N", "F", [5], f"#northern-{new}-5")],
            [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [6], f"#north-c-{new}")],
            [("N", "E", [5], f"#north-e-{new}-5"), ("N", "E", [7], f"#north-e-{new}-7"), ("N", "E", [7], f"#north-e-{new}-7")],
-           [("N", "E", [7], "#n7"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "B", [5], f"#northern-{new}-5")]]
+           [("N", "E", [7], "#n7"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "B", [5], f"#northern-{new}-5")],
+           [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("S", "E", [11], f"#south-{new}-11"), ("N", "B", [11], f"#south-{new}-11")],
+           [("S", "E", [6], ""), ("N", "E", [6], f"#northern-{new}"), ("S", "E", [11], f"#south-{new}-11")],
+           [("N", "A", [6], ""), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [11], f"#south-{new}-11"), ("N", "C", [7], f"#north-c-{new}-7")]]
     check((g_ := tell(t)) == due, f"/chart/: the saved spot's zone in the address, or a pick that didn't stay: {[(a, b) for a, b in zip(g_, due) if a != b][:2]}")
-    for a_, b_ in (("${pin>1?'-'", "${known?'-'"), (":pin?'ern':''}", ":''}"), ("if(pin<2)saved()", "if(!pin)saved()"), ("if(pin)area=a;", "")):
+    for a_, b_ in (("${pin>1?'-'", "${known?'-'"), (":pin?'ern':''}", ":''}"), ("if(pin<2)saved()", "if(!pin)saved()"), ("if(pin)area=a;", ""), ("(n>1||saved()||pin<n)", "(pin<n)")):
         check(t.count(a_) == 1 and tell(t.replace(a_, b_)) != due, f"/chart/: a broken copy of the address wasn't reported: {b_}")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
     # too, and marked anew after midnight; "Go to today" from another year and month.
