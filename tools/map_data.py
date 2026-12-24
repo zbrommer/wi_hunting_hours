@@ -4428,12 +4428,16 @@ ONEIDA_PARK = {
 # Wrenshall Grade (DG2): section IV.C bans rifles and shotgun slugs, nothing else, on four trails' right-of-way. This one is a strip of the county's own
 # tax parcels (28 to 32 m wide, 60 m west of -92.270) from the state line to the junction with Corridor 2, named and drawn so on the county's winter
 # trail map: the strip's own lines, no margin.
-# The Saunders Grade, Wild Rivers and Gandy Dancer trails (DG3), the other three it names: the DNR's layer already closes most of their length to all
-# hunting, so only the gaps are here, where the trail leaves the DNR's strip by more than 10 m: 15 m to each side of the DNR's own trail line, an
-# estimate, without the DNR's strip and other people's lots (open MFL land by the Gandy Dancer stays in); the Saunders Grade's own state parcel is used
-# where it has one. The page's words say the edge is approximate. Left out: 46.270 to 46.288 on the Wild Rivers, where the DNR's line and its strip
-# disagree, stretches on private lots, and the Gandy Dancer's road stretches.
+# The Saunders Grade, Wild Rivers and Gandy Dancer trails (DG3), the other three it names, are state trails, and the DNR's closed layer lists each as closed to
+# hunting and trapping all year. Its strip isn't always on the trail: at the Wild Rivers pieces it is drawn 18 to 150 m to the side (medians; on the lanes of
+# US 53 at the longest two), at the Gandy Dancer's 27 m, and on the Saunders Grade it stops at 46.619 while the DNR's trail layer has the state trail go on. So the
+# trail itself read as if nothing closed it. These seven pieces are the trail where the DNR's own trail line runs more than 10 m from that strip: 15 m to
+# each side of the line, an estimate, without the DNR's strip and other people's lots (open MFL land by the Gandy Dancer stays in); the Saunders Grade's
+# own state parcel is used where it has one. Their words give the DNR's closure first, then the county's, and never say other hunting isn't closed;
+# "within" keeps the text "restricted", also in a page that doesn't know it, because the edge is ours. Left out: 46.270 to 46.288 on the Wild Rivers, where
+# the DNR's line and its strip are apart and we didn't settle which is the trail, stretches on private lots, and the Gandy Dancer's road stretches.
 DOUGLAS_TRAIL_REST = "No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)"
+DOUGLAS_STATE_TRAIL_REST = "Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)"
 DOUGLAS_LANDING = "Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)"
 # Eagle and Gull Islands (DG2): the park's hunting page, "Hunting and trapping are not allowed on Gull and Eagle Islands". The edge is the shore in the
 # air photos, about 10 m outward (8 at the least), and all of the federal tax parcel: on the photos the DNR's own shape for them (the marten area) leaves
@@ -4450,8 +4454,8 @@ DOUGLAS_PARK = {
     "rest": "No hunting or trapping (Douglas County Ordinance 7.2)",
     "page": "https://www.douglascountywi.gov/DocumentCenter/View/115", "checked": "2026-12-23",
 }
-DOUGLAS_TRAIL = {
-    **DOUGLAS_PARK, "rest": DOUGLAS_TRAIL_REST, "map_date": "2026-12-23",   # a live layer: the day it was read
+DOUGLAS_STATE_TRAIL = {
+    **DOUGLAS_PARK, "rest": DOUGLAS_STATE_TRAIL_REST, "map_date": "2026-12-23",   # a live layer: the day it was read
     "source": "https://dnrmaps.wi.gov/arcgis/rest/services/LF_DML/LF_DNR_REC_OPPS_WTM_Ext/MapServer/1",
 }
 HAND_CLOSED = {"053": [{
@@ -5072,7 +5076,7 @@ HAND_CLOSED = {"053": [{
             (-92.28229, 46.59913), (-92.29063, 46.59977), (-92.29071, 46.59923),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Saunders Grade Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Saunders Grade Recreational Trail",
     "ring": [
             (-92.11138, 46.63478), (-92.11201, 46.63337), (-92.11204, 46.63334), (-92.11218, 46.63334),
             (-92.11225, 46.63323), (-92.11493, 46.62725), (-92.11495, 46.62717), (-92.11489, 46.62715),
@@ -5087,7 +5091,7 @@ HAND_CLOSED = {"053": [{
             (-92.11029, 46.63724), (-92.11095, 46.63569), (-92.11138, 46.63478),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Wild Rivers Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Wild Rivers Recreational Trail",
     "ring": [
             (-91.79602, 46.21315), (-91.79614, 46.21385), (-91.79630, 46.21438), (-91.79651, 46.21491),
             (-91.79677, 46.21540), (-91.79675, 46.21544), (-91.79656, 46.21545), (-91.79656, 46.21552),
@@ -5107,7 +5111,7 @@ HAND_CLOSED = {"053": [{
             (-91.79599, 46.21225), (-91.79602, 46.21315),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Wild Rivers Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Wild Rivers Recreational Trail",
     "ring": [
             (-91.79991, 46.25650), (-91.79996, 46.25664), (-91.80021, 46.25704), (-91.80027, 46.25722),
             (-91.80023, 46.25735), (-91.80034, 46.25762), (-91.80039, 46.25763), (-91.80044, 46.25759),
@@ -5116,7 +5120,7 @@ HAND_CLOSED = {"053": [{
             (-91.79984, 46.25620), (-91.79983, 46.25631), (-91.79991, 46.25650),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Wild Rivers Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Wild Rivers Recreational Trail",
     "ring": [
             (-91.79956, 46.26151), (-91.79926, 46.26078), (-91.79942, 46.26074), (-91.79950, 46.26067),
             (-91.79950, 46.26054), (-91.79936, 46.25993), (-91.79961, 46.25987), (-91.79975, 46.25972),
@@ -5128,7 +5132,7 @@ HAND_CLOSED = {"053": [{
             (-91.79993, 46.26274), (-91.79998, 46.26267), (-91.79992, 46.26227), (-91.79956, 46.26151),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Wild Rivers Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Wild Rivers Recreational Trail",
     "ring": [
             (-91.83351, 46.34115), (-91.83411, 46.34234), (-91.83578, 46.34682), (-91.83634, 46.34803),
             (-91.83620, 46.34835), (-91.83603, 46.34901), (-91.83602, 46.34977), (-91.83592, 46.35033),
@@ -5161,7 +5165,7 @@ HAND_CLOSED = {"053": [{
             (-91.83351, 46.34115),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Wild Rivers Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Wild Rivers Recreational Trail",
     "ring": [
             (-91.82059, 46.38771), (-91.82062, 46.38744), (-91.82118, 46.38617), (-91.82274, 46.38293),
             (-91.82298, 46.38269), (-91.82354, 46.38149), (-91.82372, 46.38082), (-91.82371, 46.38075),
@@ -5171,7 +5175,7 @@ HAND_CLOSED = {"053": [{
             (-91.82053, 46.38856), (-91.82057, 46.38835), (-91.82057, 46.38783), (-91.82059, 46.38771),
     ],
 }, {
-    **DOUGLAS_TRAIL, "name": "Gandy Dancer Recreational Trail",
+    **DOUGLAS_STATE_TRAIL, "name": "Gandy Dancer Recreational Trail",
     "ring": [
             (-92.18355, 46.54839), (-92.18333, 46.54798), (-92.18306, 46.54768), (-92.18292, 46.54749),
             (-92.18258, 46.54731), (-92.18254, 46.54731), (-92.18251, 46.54751), (-92.18260, 46.54764),

@@ -5767,6 +5767,7 @@ for(const [q,k,lead] of [
   [{rest:'Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas (Douglas County Ordinance 7.2)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)'},'restricted',GEN],   // DG2
   [{rest:'No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)'},'restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn't closed by this area."],
+  [{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'},'restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   [{rest:'No hunting or trapping (Apostle Islands National Lakeshore)'},'no','No hunting here. The park closes this island to hunting and trapping all year.'],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
@@ -5859,6 +5860,7 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
   ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.'],
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)','','restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn't closed by this area."],
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)','','restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   // LA3a: land trust places (data/closed-trust.json).
   ['No hunting, the owner says','','no','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
@@ -30688,7 +30690,7 @@ CZ3_TEXTS = [(e, r, c, k) for k, rows in {
     ("04-01", "08-24"): [("L", "No entry wildlife refuge, rookeries, special areas when posted with department signs", "Apr 1 - Aug 24")],
 }.items() for e, r, c in rows]
 # The texts map_data.py writes itself, by how they start: every one must be here (a new text needs its own judgement).
-CZ3_HAND = (("No hunting of migratory birds", 0), ("No rifles or shotgun slugs on this trail", 0), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
+CZ3_HAND = (("No hunting of migratory birds", 0), ("No rifles or shotgun slugs on this trail", 0), ("Closed to hunting and trapping all year within the state trail", 2), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
             ("Firearm discharge prohibited; hunting limited to turkey and deer", 2))
 
 
@@ -32523,7 +32525,7 @@ DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     # DG2: on the trail; 40 m to each side of it, and past the junction with Corridor 2
     "Wrenshall Grade Recreational Trail": (40.0, ((46.5994, -92.2892), (46.6010, -92.2752), (46.6103, -92.2595), (46.6256, -92.2147), (46.6383, -92.1782), (46.6434, -92.1622)),
                                            ((46.6107, -92.2600), (46.6099, -92.2590), (46.6260, -92.2149), (46.6252, -92.2145), (46.6457, -92.1550))),
-    # DG3: the other trails' gaps in the DNR's strip, from south to north by trail: on the trail; 40 m to each side
+    # DG3: the state trails where the DNR's strip is drawn beside them, from south to north by trail: on the trail; 40 m to each side
     "Saunders Grade Recreational Trail": (7.26, ((46.63540, -92.11089), (46.62812, -92.11425), (46.62087, -92.11757)), ((46.62801, -92.11375), (46.62823, -92.11474))),
     "Wild Rivers Recreational Trail": (2.82, ((46.21040, -91.79643), (46.21459, -91.79651), (46.21842, -91.79848)), ((46.21452, -91.79702), (46.21465, -91.79600))),
     "Wild Rivers Recreational Trail 2": (0.45, ((46.25625, -91.79994), (46.25680, -91.80026), (46.25735, -91.80041)), ((46.25665, -91.80080), (46.25695, -91.79971))),
@@ -32533,6 +32535,8 @@ DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     "Gandy Dancer Recreational Trail": (0.43, ((46.54744, -92.18267), (46.54795, -92.18309), (46.54849, -92.18342)), ((46.54777, -92.18354), (46.54814, -92.18264)))}
 # Wild Rivers: not where the DNR's line and strip disagree, nor on private lots (lat from, to).
 DG3_NOT = (46.2635, 46.2885)
+# The trails the DNR's closed layer lists as closed to all hunting, all year: never the county's words alone, which say other hunting isn't closed.
+DG3_STATE = ("Saunders Grade", "Wild Rivers", "Gandy Dancer")
 
 
 def dg1_red(m, areas):
@@ -32548,9 +32552,21 @@ def dg1_red(m, areas):
         if abs(m.area_m2([[[list(p) for p in r]]]) / 1e4 / ha - 1) > .03 or not all(m._in_rings(x, y, [r]) for y, x in yes) or any(m._in_rings(x, y, [r]) for y, x in no):
             red.append(n)
         if got.get(n, {}).get("rest", "").startswith("Part of this area is closed: ") != part or "Ordinance 7.2" not in got.get(n, {}).get("rest", "") or (
-                got.get(n, {}).get("rest", "").startswith("No rifles or shotgun slugs on this trail (") != ("Trail" in n)):
-            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole; on the trail only rifles and slugs
+                got.get(n, {}).get("rest", "").startswith("No rifles or shotgun slugs on this trail (") != n.startswith("Wrenshall")) or (
+                got.get(n, {}).get("rest", "").startswith("Closed to hunting and trapping all year within the state trail (DNR list); no rifles") != n.startswith(DG3_STATE)):
+            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole; rifles and slugs on the trails, three of them closed whole by the DNR
     return red
+
+
+def dg3_page_red(page, areas):
+    """The state trails whose card, by the page's own CZ_RULE, says less than the DNR's closure."""
+    red = []
+    for h in areas:
+        if h["name"].startswith(DG3_STATE):
+            row = re.search(r"\['" + re.escape(h["rest"]) + r"\|'\]:\['(\w*)','','([^\n]*)", page)
+            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2] or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
+                red.append(h["name"])
+    return sorted(set(red))
 
 
 def _dg1_set(k, **v):
@@ -32568,7 +32584,8 @@ DG1_MUTANTS = [   # what must go red, the broken list
     ("Wrenshall Grade Recreational Trail: words", "the trail closed to all hunting", _dg1_set("Wrenshall", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
     ("Wrenshall Grade Recreational Trail", "the trail 40 m off", _dg1_set("Wrenshall", ring=lambda h: [(x, y + .00036) for x, y in h["ring"]])),
     ("Saunders Grade Recreational Trail", "another trail 40 m off", _dg1_set("Saunders", ring=lambda h: [(x + .00055, y) for x, y in h["ring"]])),
-    ("Wild Rivers Recreational Trail 2: words", "a trail's gap closed to all hunting", _dg1_set("Wild Rivers", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
+    ("Wild Rivers Recreational Trail 2: words", "a state trail with the county's words only", _dg1_set("Wild Rivers", rest="No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)")),
+    ("Gandy Dancer Recreational Trail: words", "a state trail with an edge of ours closed whole", _dg1_set("Gandy", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
     ("the list", "the Wild Rivers trail over the stretch left out", _dg1_set("Wild Rivers", ring=lambda h: [(x, 46.28 if y == max(q for _, q in h["ring"]) and y < 46.3 else y) for x, y in h["ring"]])),
     ("Minnesuing boat landing", "the whole county lot by the landing", _dg1_set("Minnesuing boat", ring=[(-91.7488, 46.4802), (-91.7466, 46.4802), (-91.7466, 46.4779), (-91.7488, 46.4779), (-91.7488, 46.4802)])),
     ("North Flowage boat landing", "drawn on a photo with a taller box", _dg1_set("North Flowage", ring=lambda h: hand_squash(h["ring"]))),
@@ -32735,6 +32752,14 @@ def check_la4():
     for w, k, f in DG1_MUTANTS:
         got = dg1_red(m, f([dict(h) for h in m.HAND_CLOSED["031"]]))
         check(w in got, f"DG1 mutant '{k}' must fail '{w}': {got}")
+    # DG3: a trail the DNR closes to all hunting never says other hunting isn't closed.
+    red = dg3_page_red(mp_src, m.HAND_CLOSED["031"])
+    check(not red, f"DG3: a state trail's card says less than the DNR's closure: {red}")
+    end = "The edge drawn here is approximate.'],"
+    check(mp_src.count(end) == 1, "DG3 mutant no longer applies (update it)")
+    for k, pg, l in (("other hunting isn't closed", mp_src.replace(end, end[:-3] + " '+NOTOTHER,1],"), m.HAND_CLOSED["031"]),
+                     ("the county's words", mp_src, _dg1_set("Saunders", rest=m.DOUGLAS_TRAIL_REST)(m.HAND_CLOSED["031"]))):
+        check(dg3_page_red(pg, l) != [], f"DG3 mutant '{k}' was not caught")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"

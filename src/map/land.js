@@ -122,6 +122,8 @@ const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't
   ['No hunting of migratory birds (Clark County Code 28-81)|']:['restricted','','No hunting of migratory birds here at any time (Clark County Code 28-81). '+NOTOTHER,1],
   // DG2: the county's rule names rifles and slugs only (section IV.C).
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)|']:['restricted','','No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. '+NOTOTHER,1],
+  // DG3: three of the trails it names are state trails the DNR's list closes to all hunting. 'restricted', not 'no': the edge is ours.
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)|']:['restricted','','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   [APIS_NO+'|']:['no','',APIS_SAY],
   // Land trust places their owners close (data/closed-trust.json): the owner's rule in our words, no link.
   ['No hunting, the owner says|']:['no','','No hunting here, the owner says.'],

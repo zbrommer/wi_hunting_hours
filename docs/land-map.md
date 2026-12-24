@@ -323,7 +323,7 @@ then "Closed or restricted area: <name>" (`closedCard`; `closedState(q)` / `clos
 
 **Order** (CZ3, `czOrder(list)`): closed areas over one spot stand strictest first for today, whatever order the data has, also below zoom 13 and past the county outlines. By `CZ_RANK`: closed now; closed except for the refuge's deer hunts; restricted (a dated closure outside its dates stays here); a refuge or no-entry rule outside its dates; then areas that limit one kind of hunting (the `1` in `CZ_RULE`: "Other hunting isn't closed by this area" and the dove rule). Areas that close no hunting come after the land's own cards. A tie keeps the data's order. `check_cz3` runs every pair of the real texts in both orders on four days of the year; a new hand-listed text needs a strictness there.
 
-**What the area closes** (CZ1, `CZ_RULE`, `closedRule(q)`): some of the DNR's areas close no hunting, or one kind, and their short names don't say so ("Marten protection area", "Closed: Jan 1 - Dec 31" over 404,000 acres of forest). For nine exact RESTRICTIONS + CLOSED texts, each read against its rule on Dec 23, 2026, the card says what the rule closes in place of the DNR's text:
+**What the area closes** (CZ1, `CZ_RULE`, `closedRule(q)`): some of the DNR's areas close no hunting, or one kind, and their short names don't say so ("Marten protection area", "Closed: Jan 1 - Dec 31" over 404,000 acres of forest). For ten exact RESTRICTIONS + CLOSED texts, each read against its rule on Dec 23, 2026, the card says what the rule closes in place of the DNR's text:
 
 | Text (areas) | Rule | State |
 |---|---|---|
@@ -333,7 +333,8 @@ then "Closed or restricted area: <name>" (`closedCard`; `closedState(q)` / `clos
 | Horicon Marsh Fur Farm (1) | NR 11.09: no hunting or trapping of furbearers without a permit | restricted |
 | Early waterfowl closed area (1) | NR 11.12: no waterfowl hunting before the duck season | restricted |
 | No hunting of migratory birds (Winx Flowage, ours) | Clark County Code 28-81 (b) | restricted |
-| No rifles or shotgun slugs on this trail (Wrenshall Grade and three more trails' gaps, ours; the words say the edge is approximate) | Douglas County Ordinance 7.2 IV.C | restricted |
+| No rifles or shotgun slugs on this trail (Wrenshall Grade, ours; the words say the edge is approximate) | Douglas County Ordinance 7.2 IV.C | restricted |
+| Closed to hunting and trapping all year within the state trail (seven pieces of three trails, ours, where the DNR's strip isn't on the trail; the words give the DNR's closure, then the county's, and say the edge is approximate) | the DNR's closed layer; Douglas County Ordinance 7.2 IV.C | restricted |
 | Closed to jump shooting dove hunting (1) | NR 10.24 (10): doves only from assigned spots; the card says nothing about other hunting (NR 10.24 has more rules) | restricted |
 | Waterfowl closed area with yearly dates (3) | NR 11.14: every animal, not only waterfowl, during the waterfowl seasons (statewide from Sept 1: teal and Canada geese, NR 10.01 (1)), except gun and muzzleloader deer (NR 10.01 (3)(e) and (es); the October youth and disabled hunt is (ev), so not excepted) | restricted |
 
