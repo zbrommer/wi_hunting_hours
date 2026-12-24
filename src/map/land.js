@@ -243,17 +243,17 @@ function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRul
 // ISL2: two federal places whose own pages ask for a permit (read Dec 23 2026). Plum Island: by the refuge's unit name; the rest of that refuge has other rules. The Apostle Islands: federal
 // land by the tax roll inside the DNR's marten area for them, which on the map files is the National Lakeshore and nothing else (3,011 points, all in the park's own boundary); not its mainland or Long Island, which need no permit.
 // Eagle and Gull Islands (BIRDI: a box around each) are closed to all hunting and trapping there, for the birds that nest on them: said also with no parcel under the tap, on what the marten area covers
-// (most of Gull). apisIs: '' not the park, 'shut' or 'open'. The one closed card: where the map data's own closed area says no hunting all year, this one isn't added (shutSay; it stands with the closed areas, so also where a county's land isn't in and below LOTZ). The weapons are the page's for deer and bear (bows are banned on the islands in the October muzzleloader hunt); it gives none for turkey.
+// (most of Gull). apisIs: '' not the park, 'shut' or 'open'. The one closed card: where the map data's own closed area says no hunting all year, this one isn't added (shutSay; it stands with the closed areas, so also where a county's land isn't in and below LOTZ). The weapons are the page's for deer and bear, and it gives none for turkey; its ban on bow hunting in the October muzzleloader hunt names no species, so it's a sentence of its own.
 const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
   PLUM='Federal rules for this unit apply. Deer hunting here is by permit only. <a href="https://www.fws.gov/refuge/green-bay/visit-us/activities/hunting" target="_blank" rel="noopener">Refuge hunting page</a>',
   BIRDI=[[-91.041,46.939,-91.031,46.948],[-90.448,46.904,-90.439,46.909]],apisShut=(lat,lng)=>BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n),
-  apisIs=(cls,cl,lat,lng)=>{const m=cl.some(q=>/^apostle islands marten/i.test(q.name||'')),f=cls==='fed';return apisShut(lat,lng)?f||m&&!cls?'shut':'':f&&m?'open':''},
+  apisMar=q=>/^apostle islands marten/i.test(q.name||''),apisIs=(cls,cl,lat,lng)=>{const m=cl.some(apisMar),f=cls==='fed';return apisShut(lat,lng)?f||m&&!cls?'shut':'':f&&m?'open':''},
   APISP='<a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>',APIST='Federal land: Apostle Islands National Lakeshore',
-  APIS_OPEN=['You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only, no bows in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite. '],
-  apisCard=cz=>(cz?stopCard:card)(APIST,[...cz?[warnTxt(esc(CZ_LINE[cz]))]:[],...cz==='no'?[APISP]:[APIS_OPEN[0],APIS_OPEN[1],APIS_OPEN[2]+APISP],'National Park Service']),
-  // shutYear: the area says no hunting with no dates. A dated one, or one that only restricts, leaves the park's card in place.
-  shutYear=q=>{const c=closedRule(q);return c?c[0]==='no':/^\s*N\s*$/i.test(String(q.entry||''))||closedInfo(q).no},
-  shutSay=(cls,cl,lat,lng)=>apisIs(cls,cl,lat,lng)==='shut'&&!cl.some(shutYear)?stopCard(APIST,['No hunting here. The park closes this island to hunting and trapping all year. '+APISP,'National Park Service']):'';
+  APIS_OPEN=['You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite. '],
+  apisCard=cz=>(cz?stopCard:card)(APIST,[...cz?[warnTxt(esc(CZ_LINE[cz]))]:[],...cz==='no'?[APISP]:[APIS_OPEN[0],APIS_OPEN[1],APIS_OPEN[2]+APISP]]),
+  // shutYear: the area says no hunting with no dates. A dated one (entry code N too, and "dates established annually"), or one that only restricts, leaves the park's card in place.
+  shutYear=q=>{const c=closedRule(q),x=undate((val(q.rest)?q.rest:'')+' '+(val(q.closed)?q.closed:''));return c?c[0]==='no':!/\bdates\b/i.test(x)&&(closedInfo(q).no||/^\s*N\s*$/i.test(String(q.entry||''))&&!timed(x))},
+  shutSay=(cls,cl,lat,lng)=>apisIs(cls,cl,lat,lng)==='shut'&&!cl.some(shutYear)?stopCard(APIST,['No hunting here. The park closes this island to hunting and trapping all year. '+APISP]):'';
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -523,7 +523,9 @@ function landHtml(lat,lng){
   const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
   const dmu=by('dmu').map(q=>card(`<span class="vh">Deer unit </span>${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
-  let cz='';const after=[];for(const q of czOrder(by('closed'))){if(!closedState(q)){after.push(closedCard(q));continue}if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
+  // On Eagle and Gull the marten card isn't shown: its "Hunting isn't closed by this area" would stand under "No hunting here".
+  const bird=apisIs(parcel?cls||'none':'',by('closed'),lat,lng)==='shut';
+  let cz='';const after=[];for(const q of czOrder(by('closed'))){if(!closedState(q)){if(!(bird&&apisMar(q)))after.push(closedCard(q));continue}if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
   {const s=shutSay(parcel?cls||'none':'',by('closed'),lat,lng);if(s){L.unshift(s);cz='no'}}
   // A closed or restricted area says nothing about whose land it is: the parcel's own card (private: ask) still follows its card (nc: how many of those), and a
   // card that reads as an invitation (open MFL, public access, trust land) says the closed line first (lim).
