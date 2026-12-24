@@ -1,5 +1,5 @@
 {
-  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given; Door and Marinette give one reaching east to their Green Bay islands, which the ~100 m outline drops; Outagamie and Winnebago one reaching over their STATEID-prefix parcels in Calumet, which their builds hold, LAST3). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
+  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given; Door and Marinette give one reaching east to their Green Bay islands, some of which the outline lacks; Outagamie and Winnebago one reaching over their STATEID-prefix parcels in Calumet, which their builds hold, LAST3). islets (ISL1): boxes around small islands the Census outline doesn't have, with the record that covers each; the build's county cut reaches there too (islet_rings), nothing else reads them. build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
   "counties": [
     {"fips": "053", "name": "Jackson", "bbox": [-91.204, 44.0439, -90.2747, 44.624]},
     {"fips": "081", "name": "Monroe"},
@@ -73,6 +73,18 @@
     {"fips": "078", "name": "Menominee"},
     {"fips": "015", "name": "Calumet"},
     {"fips": "139", "name": "Winnebago", "bbox": [-88.926, 43.866, -88.355, 44.271]}
+  ],
+  "islets": [
+    {"fips": "029", "name": "Pilot Island", "source": "USFWS refuge units: Green Bay NWR, not huntable", "box": [-86.922, 45.282, -86.917, 45.287]},
+    {"fips": "029", "name": "Hog Island", "source": "USFWS refuge units: Green Bay NWR, not huntable", "box": [-86.853, 45.356, -86.85, 45.36]},
+    {"fips": "029", "name": "Spider Island", "source": "USFWS refuge units: Gravel Island NWR, no hunting", "box": [-86.979, 45.206, -86.972, 45.212]},
+    {"fips": "029", "name": "Gravel Island", "source": "USFWS refuge units: Gravel Island NWR, no hunting", "box": [-86.965, 45.251, -86.959, 45.256]},
+    {"fips": "029", "name": "Sister Islands", "source": "DNR managed lands: Sister Islands Habitat Presv", "box": [-87.151, 45.221, -87.14, 45.226]},
+    {"fips": "009", "name": "Cat Island chain", "source": "DNR closed areas: Lower Green Bay", "box": [-88.017, 44.559, -87.993, 44.579]},
+    {"fips": "009", "name": "Renard Island", "source": "DNR closed areas: Lower Green Bay", "box": [-87.989, 44.537, -87.98, 44.541]},
+    {"fips": "009", "name": "Long Tail Point, north end", "source": "DNR closed areas: Lower Green Bay; DNR managed lands: Green Bay West Shores Wildlife Area", "box": [-88.01, 44.618, -88.006, 44.625]},
+    {"fips": "075", "name": "Seagull Bar", "source": "DNR managed lands: Seagull Bar State Natural Area", "box": [-87.591, 45.072, -87.578, 45.081]},
+    {"fips": "003", "name": "Gull Island (Apostle Islands)", "source": "DNR closed areas: Apostle Islands Marten Protection Area", "box": [-90.446, 46.906, -90.441, 46.908]}
   ],
   "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031",
             "037", "067", "069", "075", "083", "119", "107", "129", "013", "095", "005", "019", "017", "073", "115", "109", "093", "033", "035", "029", "141", "057", "001",

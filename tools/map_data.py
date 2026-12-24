@@ -205,12 +205,14 @@ ROOM_CELL_M = 100   # grid_room's edge index cell (metres); public_grid's is ROO
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
 # the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
 # (clip_sql): cut to the county outline in data/wi-counties.json (~100 m simplified), plus CLIP_PAD degrees (~300-450 m)
-# only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc. Not dmu:
+# only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc; and, for the
+# islands the outline file lacks, the boxes of islet_rings() (ISL1). Not dmu:
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
 # Not mfla (MFL1 review): it comes only from this county's own parcels (CROSS_PREFIX ones included), so a cut on the
 # ~100 m county outline would leave a strip no neighbor draws.
 CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "grant")
 CLIP_PAD = 0.004
+ISLET_MAX = 0.03   # ISL1: the widest box islet_rings() takes, in degrees
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
 # Sanity check after tiling (count-only log; QA M2: tippecanoe once kept about one parcel per tile): one dense z15 tile per
@@ -4927,6 +4929,22 @@ def county_rings(name, path=None):
     return _rings_of(c, _arcs(d))
 
 
+def islet_rings(fips, path=None):
+    """Pure (reads data/map-counties.json, "islets"; ISL1): one closed ring per box around the small islands the county
+    outline lacks (the Census file has no such islands), for the county cut only: never the outline, an area or the page.
+    A box lies past every outline (check_isl1), so clip_sql's shapes don't overlap. Raises Fail on a malformed box."""
+    out = []
+    for i in json.loads((path or COUNTY_LIST).read_text(encoding="utf-8")).get("islets") or []:
+        b = i.get("box")
+        if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) and round(v, 3) == v for v in b)
+                and 0 < b[2] - b[0] <= ISLET_MAX and 0 < b[3] - b[1] <= ISLET_MAX):
+            raise Fail("data/map-counties.json: an islet's box must be a small [west, south, east, north] in thousandths")
+        if i.get("fips") == fips:
+            w, s, e, n = b
+            out.append([(w, s), (e, s), (e, n), (w, n), (w, s)])
+    return out
+
+
 def neighbor_rings(name, pad=CLIP_PAD, path=None):
     """Pure: [rings, ...] of every other county whose outline box comes within pad of this county's box (the counties a
     padded clip could reach). Shared borders are the same arcs in data/wi-counties.json, so neighbors' lines match exactly."""
@@ -6819,7 +6837,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             print(f"land merge: {name} {n_in} pieces -> {n_out} features")
     # Clip the land layers to the county (CLIP, shared-arc clipping), so neighbors' tiles never hold the same land twice.
     if any(name in layers and layers[name].stat().st_size for name in CLIP):
-        rings, others = county_rings(cfg["name"]), neighbor_rings(cfg["name"])
+        rings, others = county_rings(cfg["name"]) + islet_rings(fips), neighbor_rings(cfg["name"])
         for name in CLIP:
             if name in layers and layers[name].stat().st_size:
                 layers[name], n_in, n_out = clip(name, layers[name], work, rings, others)

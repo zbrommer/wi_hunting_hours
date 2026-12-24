@@ -5337,7 +5337,7 @@ if node:
     _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
-           + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
+           + (_ist.group(0) if (_ist := re.search(r"\nconst landUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
               else "const inState=()=>false;\n") + mp_src[mp_src.index("let EDGEQ=false;"):mp_src.index("// A date with no hours for either hunt type")])
     _js = """let map=null,OV=true,ST='ok';const PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 landGap=()=>ST==='ok'?null:['Iron',ST,true];\n""" + _js + r"""
@@ -32852,6 +32852,127 @@ def check_off1c():
 
 
 timed(check_off1c)
+
+
+# ISL1: small islands belong to their county: the Census ones by the outline, the rest by the boxes in data/map-counties.json ("islets"), which only the
+# county cut reads. The state's line in the lakes (Census TIGER 2024 states, simplified to ~300 m), closed over land: a box and the cut's reach stay inside.
+ISL_SEA = [[(-87.592, 45.095), (-87.443, 45.076), (-87.406, 45.202), (-87.315, 45.241), (-87.171, 45.353), (-87.101, 45.444), (-86.754, 45.444),
+            (-86.25, 45.236), (-86.5, 45.081), (-86.686, 44.881), (-86.855, 44.5), (-88.5, 44.5), (-88.5, 45.095), (-87.592, 45.095)],
+           [(-92.089, 46.749), (-92.02, 46.704), (-91.5, 46.913), (-90.655, 47.31), (-89.957, 47.291), (-90.0, 47.215), (-90.418, 46.566),
+            (-92.089, 46.5), (-92.089, 46.749)]]
+ISL_IN = {"Door": ((45.4161, -86.8194), (45.3079, -86.9522), (45.1788, -87.2099), (45.159, -87.2653), (45.187, -87.355), (45.38, -86.9)),
+          "Marinette": ((45.0589, -87.4979),), "Bayfield": ((46.9745, -90.7954), (46.9836, -90.8628), (46.9435, -91.0361)),
+          "Ashland": ((47.0711, -90.7265), (47.0162, -90.5603), (46.9664, -90.6548), (46.9963, -90.6936), (47.0356, -90.6789), (46.8873, -90.6849), (46.937, -90.582))}
+# A spot on each islet, where a source record covers it (lat, lon).
+ISL_AT = {"Pilot Island": (45.2845, -86.9194), "Hog Island": (45.3574, -86.8515), "Spider Island": (45.2089, -86.9758), "Gravel Island": (45.2536, -86.9618),
+          "Sister Islands": (45.2244, -87.1477), "Cat Island chain": (44.5729, -88.0125), "Renard Island": (44.5385, -87.985),
+          "Long Tail Point, north end": (44.6225, -88.0075), "Seagull Bar": (45.0762, -87.5821), "Gull Island (Apostle Islands)": (46.9067, -90.4430)}
+
+
+def isl_problems(lst, outline):
+    """What is wrong with a county list's islets and an outline file (paths), as words; [] = right."""
+    d, out, cos = json.loads(lst.read_text(encoding="utf-8")), [], map_data.load_counties(lst, outline)[0]
+    ring = {c["name"]: map_data.county_rings(c["name"], outline) for c in cos.values()}
+    inr = map_data._in_rings
+    for name, spots in ISL_IN.items():
+        out += [f"{la}, {lo} isn't in {name}" for la, lo in spots if [n for n, r in ring.items() if inr(lo, la, r)] != [name]]
+
+    def gap(b, rings):
+        """Degrees between a box and the nearest outline line within 0.05, else 9 (0: they meet, or the box lies inside)."""
+        w, s, e, n = b
+        best = 0 if inr(w, s, rings) else 9
+        for r in rings:
+            for (ax, ay), (cx, cy) in zip(r, r[1:]):
+                if min(ax, cx) < e + .05 and max(ax, cx) > w - .05 and min(ay, cy) < n + .05 and max(ay, cy) > s - .05:
+                    k = max(1, math.ceil(math.hypot(cx - ax, cy - ay) / .0005))   # the line in steps, each point against the box
+                    best = min(best, *(math.hypot(max(w - x, 0, x - e), max(s - y, 0, y - n)) for x, y in ((ax + (cx - ax) * t / k, ay + (cy - ay) * t / k) for t in range(k + 1))))
+        return best
+    seen, pad = [], map_data.CLIP_PAD
+    for i in d.get("islets") or []:
+        n, f, b = i.get("name") or "?", i.get("fips"), i["box"]
+        if f not in d["build"] or not str(i.get("source") or "").startswith(("USFWS", "DNR")):
+            out.append(f"{n}: a county that isn't built, or no source")
+            continue
+        own, near = cos[f]["name"], {c: gap(b, r) for c, r in ring.items()}
+        if near[own] < .001:
+            out.append(f"{n}: its box reaches the {own} outline")
+        out += [f"{n}: its box or the cut's reach meets {c}" for c, g in near.items() if c != own and g < 2 * pad + .001]
+        if min(near, key=near.get) != own:
+            out.append(f"{n}: nearer another county than {own}")
+        w, s, e, t = (b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)
+        if not any(all(inr(x, y, [q]) for x in (w, e) for y in (s, t)) for q in ISL_SEA):
+            out.append(f"{n}: past the state's line")
+        bb = cos[f]["bbox"]
+        if not (bb[0] <= b[0] and bb[1] <= b[1] and b[2] <= bb[2] and b[3] <= bb[3]):
+            out.append(f"{n}: outside what {own}'s build fetches")
+        if any(b[0] < q[2] and q[0] < b[2] and b[1] < q[3] and q[1] < b[3] for q in seen):
+            out.append(f"{n}: over another islet's box")
+        seen.append(b)
+        # The spot on the islet is kept by its own county's cut, by no other county's, and not without the box.
+        at = ISL_AT.get(n)
+        if not at:
+            out.append(f"{n}: no spot in ISL_AT")
+            continue
+        by = [c for c in cos.values() if near[c["name"]] < 9]
+        kept = lambda c, more: map_data.keep_point((at[1], at[0]), ring[c["name"]] + more, [ring[q["name"]] for q in by if q is not c])
+        if [c["fips"] for c in by if kept(c, map_data.islet_rings(c["fips"], lst))] != [f] or kept(cos[f], []):
+            out.append(f"{n}: its cut doesn't hold the islet, another county's does, or it needs no box")
+    return out + [f"{n}: no box" for n in ISL_AT if n not in [i.get("name") for i in d.get("islets") or []]]
+
+
+def check_isl1():
+    lst, outline = map_data.COUNTY_LIST, ROOT / "data" / "wi-counties.json"
+    bad = isl_problems(lst, outline)
+    check(not bad, f"ISL1: small islands and their counties: {bad}")
+    d, o = json.loads(lst.read_text(encoding="utf-8")), json.loads(outline.read_text(encoding="utf-8"))
+
+    def moved(k, dx, dy):
+        q = json.loads(json.dumps(d))
+        q["islets"][k]["box"] = [round(v + (dx, dy)[i % 2], 3) for i, v in enumerate(q["islets"][k]["box"])]
+        return q
+    ix = {i["name"]: k for k, i in enumerate(d["islets"])}
+    wide = json.loads(json.dumps(d))
+    wide["islets"][ix["Renard Island"]]["box"][1] = 44.53
+    other = json.loads(json.dumps(d))
+    other["islets"][ix["Cat Island chain"]]["fips"] = "083"
+    less = {**d, "islets": [i for i in d["islets"] if i["name"] != "Gravel Island"]}
+    kept = {c[0]: [r for r in c[1] if len(r) > 1 or sum(len(o["arcs"][a if a >= 0 else ~a]) for a in r) > 60] for c in o["counties"]}
+    with tempfile.TemporaryDirectory() as tmp:
+        L, O = Path(tmp) / "l.json", Path(tmp) / "o.json"
+        for why, l, u in (("a box past the state's line", moved(ix["Seagull Bar"], .03, .02), o), ("a box on the mainland", wide, o),
+                          ("a box at another county's shore", moved(ix["Seagull Bar"], -.24, -.17), o), ("an islet given to the wrong county", other, o),
+                          ("a no-hunting islet without a box", less, o), ("a box beside its islet", moved(ix["Pilot Island"], .012, 0), o),
+                          ("the small islands dropped again", d, {**o, "counties": [[c[0], kept[c[0]] or c[1], c[2]] for c in o["counties"]]})):
+            L.write_text(json.dumps(l), encoding="utf-8")
+            O.write_text(json.dumps(u), encoding="utf-8")
+            check(isl_problems(L, O), f"ISL1: a broken copy passes: {why}")
+        for why, box in (("a wide box", [-88.02, 44.5, -87.9, 44.6]), ("finer than the cut's text", [-86.9221, 45.282, -86.917, 45.287]), ("upside down", [-86.917, 45.287, -86.922, 45.282])):
+            L.write_text(json.dumps({**d, "islets": [{**d["islets"][0], "box": box}]}), encoding="utf-8")
+            try:
+                map_data.islet_rings("053", L)
+                check(False, f"ISL1: islet_rings takes {why}")
+            except map_data.Fail:
+                pass
+    # The cut and only the cut reads the boxes: the outline (areas, minimums, the small lots at low zooms) stays the Census's own.
+    q = map_data.clip_sql(map_data.county_rings("Door") + map_data.islet_rings("029"), map_data.neighbor_rings("Door"), "t")
+    check(q.count("((-86.965 45.251,-86.959 45.251,-86.959 45.256,-86.965 45.256,-86.965 45.251))") >= 2, "ISL1: the clip query doesn't hold Gravel Island's box")
+    md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(md.count("islet_rings(fips") == 2 and 'rings, others = county_rings(cfg["name"]) + islet_rings(fips), neighbor_rings(cfg["name"])' in md, "ISL1: build_county's cut takes the islet boxes, and nothing else does")
+    check("islets" not in mp and "islets" not in html, "ISL1: the islet boxes are for the map build, not for a page")
+    if not node:
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL1: Node is missing on the runner")
+    # The land map: past every outline a closed area under the tap opens the card; public land or nothing there reads "outside", as open water does.
+    st = re.search(r"\nconst landUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S)
+    good, js = st.group(0) if st else "", """let HITS=[],Z=14;const PZ=10,inLand=()=>false,countyAt=()=>'',map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,
+queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))};
+%s
+const out=[];for(const [h,z] of [[['hit-closed'],14],[['hit-parcel'],14],[[],14],[['hit-dnr','hit-fed','hit-dmu','hit-cfl','hit-grant'],14],[['hit-closed'],9]]){HITS=h;Z=z;out.push(+inState(45.25,-86.96))}console.log(out.join(''))"""
+    r = node_many(node, [js % good, js % good.replace(",'hit-closed'", ""), js % good.replace("'hit-closed'", "'hit-closed','hit-dnr'")])
+    said = [out or err[-200:] for _, out, err in r]
+    check(said[0] == "11000" and said[1] != "11000" and said[2] != "11000", f"ISL1: a spot past every outline: closed, parcel, nothing, public land, too far out: {said}, want 11000 first and only first")
+
+
+timed(check_isl1)
 
 
 _g = _AnnotGuard(io.StringIO())

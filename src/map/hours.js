@@ -11,9 +11,10 @@ let VGPS=false,MET=0,MEAWAY=false;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
 // In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
 // (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
-// (~100 m borders, countyAt) or a parcel is under it.
-const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
-function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
+// (~100 m borders, countyAt) or a parcel is under it. A closed area counts too (ISL1): an islet no outline has, with no parcel under the tap,
+// says it is closed, and not only that it is outside.
+const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel','hit-closed']}).length);
+function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||landUnder(lat,lng)}
 // Just past the outlines (within EDGE_KM of a county's border) "outside" is said only when the land tiles could have shown a lot there: below LOTZ they may leave it out,
 // and later the spot's tile must have been read (OFF1's states). null = plainly outside; else what the card says instead. EDGEQ: the one check again by itself.
 let EDGEQ=false;
