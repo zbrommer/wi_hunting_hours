@@ -102,6 +102,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 /* Install offer: from the second visit, once a spot is saved; ✕ hides it for 30 days (localStorage wiPromo), then #addhome is the way back */
 .promo .btn{min-height:44px;font-size:15px}.promo .ib{margin-right:-10px;color:var(--mute)}
 /* Windows: a sheet from the bottom on a phone, centered on a computer. All open with the focus on their title (winOpen), no outline there. */
+dialog{display:block}dialog:not([open]){display:none}
 .sh{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:0;border:0;border-radius:16px 16px 0 0;padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom)) var(--gl);overflow-y:auto;scroll-padding-top:80px;overscroll-behavior:contain;background:var(--card);color:var(--ink)}
 .app .sh{max-height:min(92dvh,calc(100dvh - 8px - env(safe-area-inset-top)))}
 .sh::backdrop{background:rgba(6,12,9,.6)}.night .sh{box-shadow:0 0 0 1px var(--line)}
@@ -328,7 +329,7 @@ __QUESTIONS____SITE_NOTICE__
 <script>
 {
 // D[year][kind][region][month][day] = [open, close], Zone A minutes. EST years are computed from sunrise/sunset (build.py).
-const D=__DATA__,EST=new Set(__EST__),YRS=Object.keys(D).sort(),FIRST=YRS[0]+'-01-01',LAST=YRS.at(-1)+'-12-31';
+const D=__DATA__,EST=new Set(__EST__),YRS=Object.keys(D).sort(),FIRST=YRS[0]+'-01-01',LAST=YRS[YRS.length-1]+'-12-31';
 let region='N';
 // S1b: hunt = the hunt type picked (deer, waterfowl, spring turkey); kind = the chart it reads (D's key), always KINDS[hunt].data.
 // Spring turkey keeps the waterfowl hours (to sunset, NR 10.06(7)). Words use hunt; hours, wiKind, the land map, the widget and
@@ -423,7 +424,8 @@ function picked(h){moveOn();if(first&&h&&half.add(h).size<2)return;saveSpot();if
 // outline there) and closes with ✕, Esc or a tap outside it; the browser puts the focus back on the button that opened it.
 function winOpen(id){const d=$(id);if(!d.open){if(d.showModal)d.showModal();else d.setAttribute('open','')}d.scrollTop=0;d.querySelector('h2').focus()}
 function winClose(id){const d=$(id);if(!d.open)return;if(d.close)d.close();else{d.removeAttribute('open');d.dispatchEvent(new Event('close'))}}
-for(const d of document.querySelectorAll('dialog')){let down=null;const out=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+// An iPhone before iOS 15.4 knows no dialog element: winOpen and winClose work by the attribute there, and .open has to tell it.
+for(const d of document.querySelectorAll('dialog')){if(!d.showModal)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open')});let down=null;const out=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
   d.addEventListener('pointerdown',e=>{down=out(e)});
   d.addEventListener('click',e=>{if(e.target.closest('[data-x]')||down&&out(e))winClose(d.id);down=false});
   d.addEventListener('close',()=>{if(d.contains($('tbnote')))document.body.append($('tbnote'))})}
@@ -436,7 +438,7 @@ function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expand
 // large text makes it more than a quarter of the screen.
 let gone=false;
 function strip(){$('mini').classList.toggle('on',gone&&!first&&!$('topbar').hidden&&$('mini').offsetHeight<=innerHeight/4)}
-if(window.IntersectionObserver)new IntersectionObserver(l=>{const e=l.at(-1);gone=!e.isIntersecting&&e.boundingClientRect.bottom<=0;strip()}).observe($('spotbox'));
+if(window.IntersectionObserver)new IntersectionObserver(l=>{const e=l[l.length-1];gone=!e.isIntersecting&&e.boundingClientRect.bottom<=0;strip()}).observe($('spotbox'));
 // Countdown: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
 let last=null;
