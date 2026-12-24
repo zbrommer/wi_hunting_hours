@@ -1,7 +1,8 @@
 """The site's plain pages (docs/home-page.md, Plain pages): one frame (src/site/) and the pages in it. build.py calls build().
 
 To add a page: write a function that takes the context (ctx) and returns a Page, and name it in PAGES. The frame gives it the
-header, the footer with its links, the style, the lettering, canonical and share tags, breadcrumb data and its sitemap line.
+header, the row of page links under it, the dark panel, the footer with its links, the style, the lettering, canonical and share tags, breadcrumb data and
+its sitemap line.
 The other plain pages' footers and the hours page (under Next days) link to it from that build on, and to nothing that isn't built.
 """
 import datetime as dt, html, json, re, sys
@@ -26,11 +27,16 @@ class Page:
     desc: str      # plain text, 155 characters at most
     link: str      # what a link to it says, and its name in the breadcrumb data (plain text)
     changed: str   # the date its words or numbers last changed (ISO), for the sitemap: change it with them
-    main: str      # HTML inside <main>: one <h1>, then <section>s. Links up to the site root start with root(path)
+    panel: str     # HTML in the dark panel at the top of <main>: the one <h1>, then the answer; what goes beside it on a computer is in one <div class="rt">, last
+    main: str      # HTML under the panel: <section>s; with two=True exactly <div class="col"> and <div class="aside">. Links up to the site root start with root(path)
     ld: list = field(default_factory=list)   # more structured data (dicts), only for what the page shows
     days: bool = True  # linked under the hours page's Next days
     css: str = ""  # the page's own rules, after the shared style
     files: dict = field(default_factory=dict)   # more files in its folder, name -> text ("towns.json"); each needs a rule in tools/site_deploy.py
+    tab: str = ""  # its word in the row under the header, and then its place among the hours pages in the footer ("" = not in the row, under More there)
+    foot: str = ""   # its name in the footer, when that isn't `link`
+    band: bool = False  # the day's light from edge to edge under the panel; the page's script draws it (src/site/band.js)
+    two: bool = False   # two columns on a computer
     script: str = ""  # the page's own script, after the frame's: no outside request, nothing stored or counted without its rule and docs
 
 
@@ -122,10 +128,13 @@ def plain_colors(page: str) -> str:
     return rule.sub(add, page)
 
 
-def header(up: str = "", home: bool = False) -> str:
-    """The site header for a page `up` ("../") from the root."""
+TABS = ("Seasons", "Deer", "Chart", "Zones")   # the row under the header, after Today, in this order; a Page's `tab` is one of them
+
+
+def header(up: str = "", home: bool = False, within: bool = False) -> str:
+    """The site header for a page `up` ("../") from the root. "Hours" is marked on the hours page itself (home) and on the pages about hours (within)."""
     return (src("header.html").replace("__HOME__", up or "./").replace("__ROOT__", up)
-            .replace("__HERE__", ' aria-current="page"' if home else ""))
+            .replace("__HERE__", ' aria-current="page"' if home else ' aria-current="true"' if within else ""))
 
 
 def frame(p: Page, live: list, image_alt: str) -> str:
@@ -134,12 +143,21 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": SITE},
         {"@type": "ListItem", "position": 2, "name": p.link, "item": url}]}
-    links = ([row(up or "./", "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
-             + [row(up + "map/", "Hunting land map")] + [row(up + o.path, o.link) for o in live if o.path == "privacy.html" != p.path])
+    if p.panel.count("<h1>") != 1 or p.two != ('<div class="col">' in p.main and '<div class="aside">' in p.main):
+        sys.exit(f"/{p.path}: its panel needs the one h1, and two=True goes with a .col and an .aside in main")
+    here = lambda o: ' aria-current="page"' if o is p else ""
+    link = lambda href, text, now="": f'<a href="{href}"{now}>{esc(text)}</a>'
+    tabs, rest = sorted((o for o in live if o.tab), key=lambda o: TABS.index(o.tab)), [o for o in live if not o.tab]
+    top = "".join([link(up or "./", "Today")] + [link(up + o.path, o.tab, here(o)) for o in tabs])
+    foot = ("<div><p>Shooting hours</p>" + "".join([link(up or "./", "Today")] + [link(up + o.path, o.foot or o.link, here(o)) for o in tabs])
+            + "</div><div><p>More</p>" + link(up + "map/", "Hunting land map") + "".join(link(up + o.path, o.foot or o.link, here(o)) for o in rest) + "</div>")
+    bn = ('<div class="bn live" id="bn"><div class="bl" aria-hidden="true"><span>4 AM</span><span>10 AM</span><span>4 PM</span><span>10 PM</span></div>'
+          '<div class="br" id="bar" role="img"><i id="win"></i><i id="now" hidden></i></div></div>\n' if p.band else "")
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
              "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
-             "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up), "__MAIN__": p.main,
-             "__SITE_FOOTER__": src("footer.html").replace("__LINKS__", "\n".join(links))}
+             "__FRAME_CSS__": src("frame.css"), "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up, within=p.path != "privacy.html"), "__ROW__": f'<nav class="sn" aria-label="Hours pages">{top}</nav>\n',
+             "__PANEL__": f'<div class="hero"><div class="hi">\n{p.panel}\n</div>\n{bn}</div>\n', "__MAIN__": f'<div class="mn{" two" * p.two}">\n{p.main}\n</div>',
+             "__SITE_FOOTER__": src("footer.html").replace("__LINKS__", foot)}
     out = re.sub("|".join(parts), lambda m: parts[m.group(0)], src("page.html")).replace("__ROOT__", up)
     return out.replace("</body></html>", (f"<script>\n{p.script}\n</script>\n" if p.script else "") + "</body></html>")
 
@@ -148,9 +166,9 @@ def questions(ctx: dict) -> Page:
     """/questions/: the FAQ entries of src/seo.json that say "questions" or "both", in closed rows under three headings."""
     c = ctx["copy"]
     q, faq = c["questions"], faq_on(c, "questions")
-    main = (f'<div><h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])} Today’s times for your zone are on the <a href="../">hours page</a>.</p></div>\n'
-            + "\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS))
-    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", main, [faq_ld(faq)], days=False)
+    panel = f'<h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])} Today’s times for your zone are on the <a href="../">hours page</a>.</p>'
+    main = ("\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS))
+    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", panel, main, [faq_ld(faq)], days=False, foot="Questions")
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -222,9 +240,9 @@ def chart(ctx: dict) -> Page:
     button = lambda k, v, text, on: f'<button type="button" data-{k}="{v}" aria-pressed="{str(on).lower()}">{text}</button>'
     group = lambda label, bs: f'<div class="g" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
+    panel = (f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p>'
+        f'<noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</p></noscript>')
     main = "\n".join([
-        f'<div class="top"><h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p>'
-        f'<noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</p></noscript></div>',
         '<div id="pick" hidden>' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
         + group("Zone", [button("zone", z, f"{z} <small>+{n} min</small>", z == "A") for z, n, _ in zs])
         + (group("Year", [button("year", v, v, v == y) for v in reversed(years)] + ['<p class="nt" id="yt" hidden></p>']) if len(years) > 1 else "")
@@ -237,7 +255,7 @@ def chart(ctx: dict) -> Page:
         *(area(a, n) for a, n in AREAS),
         f'<p class="src">Source: the Wisconsin DNR’s {" and ".join(years)} charts for {ext(119961, "deer, bear, small game and fall turkey")} and for {ext(119966, "waterfowl and spring turkey")}. This isn’t a DNR page.</p>'])
     js = src("chart.js").replace("__CHART_DATA__", json.dumps(pack, separators=(",", ":"))).replace("__CHART_ADD__", json.dumps({z: n for z, n, _ in zs}, separators=(",", ":")))
-    return Page("chart/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("chart.css"), script=js.strip())
+    return Page("chart/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, css=src("chart.css"), script=js.strip(), tab="Chart", foot=f"{y} chart")
 
 
 # /zones/: the map is drawn here, from the same outline, county and area lines as the hours page's small map (its units, times 4).
@@ -338,8 +356,8 @@ def zones_page(ctx: dict) -> Page:
     """/zones/: the map, the table, and a town search whose list is a file of its own, asked for only when the search is used."""
     c = ctx["copy"]["zones"]
     add, chart_id = json.dumps({z: n for z, n, _ in zones()}, separators=(",", ":")), '<a id="tochart" '
+    panel = '<h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p>'
     main = "\n".join([
-        '<div><h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p></div>',
         '<section id="find" hidden><label for="q">Find your zone by town</label><input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">'
         '<div id="list"></div><p class="vh" id="say" role="status"></p><div id="ans" tabindex="-1"></div></section>',
         f'<figure>{zone_map(ctx["places"])}<figcaption class="nt" id="mapd">The shaded part is the Northern area: {NORTHERN}. The rest is the Southern area. The thick line between them follows county lines. '
@@ -347,7 +365,7 @@ def zones_page(ctx: dict) -> Page:
         f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
         f'<section><h2>Your times</h2>{row("../chart/", "See the chart for your zone").replace("<a ", chart_id, 1)}</section>',
         f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
-    return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("zones.css"), script=src("zones.js").replace("__ADD__", add).strip(),
+    return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, css=src("zones.css"), tab="Zones", foot="Zone map", script=src("zones.js").replace("__ADD__", add).strip(),
                 files={"towns.json": json.dumps(towns(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
 
 
@@ -368,8 +386,8 @@ def deer(ctx: dict) -> Page:
     table = lambda a, name: (f'<div><table class="t"><caption>{name} area</caption><thead><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody>'
                              + "".join(f'<tr><th scope="row">{z}</th>' + "".join(f"<td>{t}</td>" for t in times(a, n)) + "</tr>" for z, n, _ in zones()) + "</tbody></table></div>")
     when = f"{day:%A}, {MONTHS[day.month - 1]} {day.day}, {y}"
+    panel = ('<h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p>')
     main = "\n".join([
-        '<div><h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p></div>',
         '<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><div class="sc"><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table></div>'
         f'<p id="est" hidden></p><p id="edge" hidden></p><div id="open"></div><p>Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p>{row("../", "Set your spot on the hours page").replace("<a ", '<a id="setspot" ', 1)}</section>',
         f'<section><h2>Gun deer opening day, {y}</h2><p><b>{when}{" (expected)" if est else ""}.</b> '
@@ -383,7 +401,7 @@ def deer(ctx: dict) -> Page:
     for k, v in (("__DATA__", {yr: {a: packed(D[yr]["big"][a]) for a, _ in AREAS} for yr in D}), ("__EST__", [str(x) for x in ctx["estimated"]]), ("__ADD__", {z: n for z, n, _ in zones()}),
                  ("__EDGE__", across(ctx["places"])), ("__SEASONS__", [[s["season"], s["label"], s["open"], s["close"], int(s["status"] == "published")] for s in deer_rows])):
         js = js.replace(k, json.dumps(v, ensure_ascii=False, separators=(",", ":")))
-    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
+    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, tab="Deer", foot="Deer hours", css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
 
 
 # The groups of /seasons/, in its order; every season of data/season-dates.json is in exactly one.
@@ -441,8 +459,8 @@ def seasons_page(ctx: dict) -> Page:
                       + f"</span><i>{dates(r)}</i></li>")
     every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, g in enumerate(group_names()) if (G := [r for r in rows if r["g"] == i]))
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
+    panel = f'<h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p>'
     main = "\n".join([
-        f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
         f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1).replace("</span>", '</span><i id="change" hidden>Change</i>', 1)}<p id="hrs" hidden></p><div id="list"></div><div id="notes"></div></div>',
         f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>',
         f'<div><p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
@@ -455,7 +473,7 @@ def seasons_page(ctx: dict) -> Page:
              "__PLACES__": packed_json([p[:5] + [""] + p[6:] for p in ctx["places"]]), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
              "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names())}
     js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))
-    return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", main, days=False, css=src("seasons.css"), script=js.strip())
+    return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, days=False, tab="Seasons", foot="Open seasons", css=src("seasons.css"), script=js.strip())
 
 
 def packed_json(v) -> str:
@@ -470,9 +488,12 @@ def privacy(ctx: dict) -> Page:
     upd = re.search(r"<br>Updated (\w+ \d+, \d{4})</p>", main)
     if not upd:
         sys.exit("src/privacy.html: no “Updated <month day, year>” line under the title")
+    head, body = main.removeprefix("<div>").split("</div>\n", 1)
+    left, right = body.split("\n<section>", 1)   # the short parts at the end stand beside the long ones on a computer
+    body = f'<div class="col">\n{left}\n</div>\n<div class="aside">\n<section>{right}\n</div>'
     return Page("privacy.html", "Privacy · WI Shooting Hours", "Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you type is sent to us.",
-                "Privacy", dt.datetime.strptime(upd.group(1), "%B %d, %Y").date().isoformat(), main.replace("</summary>", src("arrow-down.svg").strip() + "</summary>"),
-                days=False, css=src("privacy.css"), script=src("privacy.js").strip())
+                "Privacy", dt.datetime.strptime(upd.group(1), "%B %d, %Y").date().isoformat(), head, body.replace("</summary>", src("arrow-down.svg").strip() + "</summary>"),
+                days=False, two=True, css=src("privacy.css"), script=src("privacy.js").strip())
 
 
 MOVED = """<!DOCTYPE html>
@@ -481,7 +502,7 @@ MOVED = """<!DOCTYPE html>
 </head><body><p><a href="__TO__">__TITLE__</a></p></body></html>
 """
 
-PAGES = [seasons_page, chart, zones_page, deer, questions, privacy]   # in the order of the footer's links (the land map comes before privacy)
+PAGES = [seasons_page, chart, zones_page, deer, questions, privacy]   # in the order of the links under the hours page's Next days and of the footer's More; TABS has the row's
 
 
 def pages(ctx: dict) -> list:
