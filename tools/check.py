@@ -5765,6 +5765,10 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Douglas County Ordinance 7.2)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas (Douglas County Ordinance 7.2)'},'restricted',GEN],
+  [{rest:'Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)'},'restricted',GEN],   // DG2
+  [{rest:'No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)'},'restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn't closed by this area."],
+  [{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'},'restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  [{rest:'No hunting or trapping (Apostle Islands National Lakeshore)'},'no','No hunting here. The park closes this island to hunting and trapping all year.'],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
@@ -5855,11 +5859,13 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
   ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.'],
+  ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)','','restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn't closed by this area."],
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)','','restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   // LA3a: land trust places (data/closed-trust.json).
   ['No hunting, the owner says','','no','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
   ['No hunting or trapping, the owner says; deer control by its permission','','no','No hunting or trapping here, the owner says. Deer are hunted only with its permission.']];
-t('ruled count',Object.keys(CZ_RULE).length===RULED.length);
+t('ruled count',Object.keys(CZ_RULE).length===RULED.length+1);   // + the park's islands, a card of their own (check_dg2)
 for(const [rest,closed,k,w] of RULED){const q={name:'X',entry:closed?'Y':undefined,rest,closed,auth:'https://docs.legis.wisconsin.gov/x'},c=closedCard(q);
   t('ruled '+rest+' '+c,closedState(q)===k&&c.includes(esc(w))&&c.includes('<b>Closed or restricted area: X</b>')===!!k&&c.includes('lc stop')===!!k&&c.includes('class="no"')===!!k&&!/Closed: |Restrictions: /.test(c)&&c.includes('href="https://docs.legis.wisconsin.gov/x"'));
   // Any other entry code, dates or text is read as before: never '', never these words.
@@ -5996,7 +6002,7 @@ if node:
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
            + (_ist.group(0) if (_ist := re.search(r"\nconst isletAt=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
               else "const inState=()=>false;\n") + mp_src[mp_src.index("// ISL2: Wisconsin"):mp_src.index("// A date with no hours for either hunt type")])
-    _js = """let map=null,OV=true,ST='ok';const ISLETS=[],PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
+    _js = """let map=null,OV=true,ST='ok';const ISLETS=[],apisShut=()=>false,PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 landGap=()=>ST==='ok'?null:['Iron',ST,true];\n""" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
@@ -30684,7 +30690,7 @@ CZ3_TEXTS = [(e, r, c, k) for k, rows in {
     ("04-01", "08-24"): [("L", "No entry wildlife refuge, rookeries, special areas when posted with department signs", "Apr 1 - Aug 24")],
 }.items() for e, r, c in rows]
 # The texts map_data.py writes itself, by how they start: every one must be here (a new text needs its own judgement).
-CZ3_HAND = (("No hunting of migratory birds", 0), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
+CZ3_HAND = (("No hunting of migratory birds", 0), ("No rifles or shotgun slugs on this trail", 0), ("Closed to hunting and trapping all year within the state trail", 2), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
             ("Firearm discharge prohibited; hunting limited to turkey and deer", 2))
 
 
@@ -30693,7 +30699,8 @@ def check_cz3():
     out of each season, through the page's own landHtml. One kind of hunting closed ("Other hunting isn't closed") never stands above more."""
     if not node:
         return
-    hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
+    # Not the park's two islands: their card has another title, and nothing else lies there (check_dg2).
+    hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v} - {map_data.APIS_SHUT["rest"]}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
     hand += sorted({h["rest"] for h in json.loads((ROOT / "data" / "closed-trust.json").read_text(encoding="utf-8"))["places"]})   # LA3a
     lost = [h for h in hand if not any(h.startswith(a) for a, _ in CZ3_HAND)]
     check(not lost, f"CZ3: a hand-listed closed text without a strictness in CZ3_HAND: {lost}")
@@ -32456,9 +32463,54 @@ def check_lf1():
 timed(check_lf1)
 
 
+# How tall and wide (m) an outside record draws the places in HAND_CLOSED, by county: the federal tax parcel for the two islands, the counties' own GIS shapes,
+# PDF maps and descriptions for the parks. A line may lean out from it; one that is shorter was drawn on a picture whose box was read wrong (DG2).
+HAND_SIZE = {
+    "003": {"Gull Island": (171, 277)}, "007": {"Eagle Island": (547, 267)},
+    "035": {"Coon Fork County Park": (1618, 1217), "L.L. Phillips County Park": (678, 436), "Lake Eau Claire County Park": (671, 548),
+            "Harstad County Park": (517, 408), "Lowes Creek County Park": (1233, 2095), "Lake Eau Claire County Beach": (112, 96),
+            "Beaver Creek Reserve": (1770, 1892), "Big Falls County Park": (931, 897)},
+    "057": {"Castle Rock County Park": (1246, 1105), "Kennedy County Park": (1210, 814), "Wilderness County Park": (1609, 1653)},
+    "075": {"Veterans Memorial County Park": (845, 842), "Goodman County Park": (834, 1230), "McClintock County Park": (1587, 828),
+            "Morgan County Park": (806, 804), "Menominee River County Park": (411, 686), "Twelve Foot Falls County Park": (824, 802),
+            "Twin Bridge County Park": (955, 995), "Thunder Mountain County Park": (826, 824), "Dave's Falls County Park": (396, 553),
+            "Dolan Lake County Park": (222, 441), "Long Slide Falls County Park": (424, 402), "Camp Bird Youth Center": (1254, 1360)},
+    "085": {"Almon County Park": (797, 824), "Perch Lake County Park": (330, 272), "Enterprise County Forest Campground": (367, 422)},
+    "141": {"Dexter County Park": (2645, 1461)},
+    "017": {"Kemper's Woods": (803, 608)},
+    "019": {"Rock Dam County Park": (370, 581), "Sherwood County Park": (475, 612), "Snyder County Park": (798, 301), "Winx Flowage": (1632, 816)},
+    "099": {"Big Falls County Park": (842, 691), "Smith Lake County Park": (590, 460)},
+}
+# No outside size: Wazee Lake's line is the record itself, the other Jackson parks are placed pictures, Lake Noquebay's two lots are one record; Douglas has DG1.
+HAND_NOSIZE = {"053": 6, "075": 2, "031": 19}
+
+
+def hand_squash(r, k=.684):
+    """The line as it comes out when the photo server drew a box 1.46 times as tall as asked."""
+    c = (min(y for _, y in r) + max(y for _, y in r)) / 2
+    return [(x, c + (y - c) * k) for x, y in r]
+
+
+def hand_size_red(shut):
+    """The hand-listed places that aren't the size an outside record gives them (more than 4% short, or more than 30 m over), or have none."""
+    red = []
+    for f, areas in shut.items():
+        size, none = HAND_SIZE.get(f, {}), 0
+        for h in areas:
+            xs, ys = [x for x, _ in h["ring"]], [y for _, y in h["ring"]]
+            got = ((max(ys) - min(ys)) * 111150, (max(xs) - min(xs)) * 111320 * math.cos(math.radians(ys[0])))
+            if h["name"] not in size:
+                none += 1
+            elif not all(.96 * s <= g <= s + 30 for g, s in zip(got, size[h["name"]])):
+                red.append(h["name"])
+        if none != HAND_NOSIZE.get(f, 0) or set(size) - {h["name"] for h in areas}:
+            red.append(f"{f}: a place without an outside size")
+    return red
+
+
 DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     # south of Fowlers Circle and north of the dam the county draws forest
-    "Mooney Dam County Park": (3.32, ((46.2594, -91.5716), (46.2585, -91.5682)), ((46.2570, -91.5690), (46.2589, -91.5697))),
+    "Mooney Dam County Park": (3.34, ((46.2594, -91.5716), (46.2585, -91.5682), (46.25852, -91.56878), (46.25849, -91.56866)), ((46.2570, -91.5690), (46.2589, -91.5697))),
     "Gordon Dam County Park": (8.68, ((46.2531, -91.9279), (46.2520, -91.9260)), ((46.2556, -91.9279), (46.2514, -91.9240))),   # not north of the river
     "Lucius Woods County Park": (18.21, ((46.3503, -91.8171), (46.3521, -91.8139)), ((46.3487, -91.8178),)),
     "Bass Lake County Park": (11.01, ((46.3363, -91.7551), (46.3381, -91.7531)), ((46.3363, -91.7517), (46.3386, -91.7551))),   # not across Bass Lake Rd
@@ -32466,21 +32518,55 @@ DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     "Minnesuing County Park": (3.40, ((46.4805, -91.7380),), ((46.4805, -91.7347),)),   # not across County Highway P
     "Anna-Gene County Park": (16.61, ((46.4597, -91.9829), (46.4621, -91.9807), (46.4613, -91.9813)), ((46.4626, -91.9842),)),
     "Park Creek Pond recreation area": (0.86, ((46.3513, -91.8214),), ((46.3505, -91.8214),)),
-    "Bird Sanctuary clubhouse and horse area": (14.41, ((46.2963, -91.8336), (46.2960, -91.8310)), ((46.2945, -91.8347), (46.2958, -91.8278)))}
+    "Bird Sanctuary clubhouse and horse area": (14.41, ((46.2963, -91.8336), (46.2960, -91.8310)), ((46.2945, -91.8347), (46.2958, -91.8278))),
+    # DG2: the drive, loop and ramp only, not the woods or the county land around them; the last two points are the top of the loop
+    "North Flowage boat landing": (.43, ((46.26398, -91.88444), (46.2645, -91.8845), (46.26478, -91.88494), (46.26469, -91.88441)), ((46.2640, -91.8852), (46.2643, -91.8839), (46.2650, -91.8846))),
+    "Minnesuing boat landing": (.34, ((46.47846, -91.74652), (46.4790, -91.7473), (46.47930, -91.74727), (46.47897, -91.74765)), ((46.4795, -91.7470), (46.4779, -91.7470), (46.4786, -91.7482))),
+    # DG2: on the trail; 40 m to each side of it, and past the junction with Corridor 2
+    "Wrenshall Grade Recreational Trail": (40.0, ((46.5994, -92.2892), (46.6010, -92.2752), (46.6103, -92.2595), (46.6256, -92.2147), (46.6383, -92.1782), (46.6434, -92.1622)),
+                                           ((46.6107, -92.2600), (46.6099, -92.2590), (46.6260, -92.2149), (46.6252, -92.2145), (46.6457, -92.1550))),
+    # DG3: the state trails where the DNR's strip is drawn beside them, from south to north by trail: on the trail; 40 m to each side
+    "Saunders Grade Recreational Trail": (7.26, ((46.63540, -92.11089), (46.62812, -92.11425), (46.62087, -92.11757)), ((46.62801, -92.11375), (46.62823, -92.11474))),
+    "Wild Rivers Recreational Trail": (2.82, ((46.21040, -91.79643), (46.21459, -91.79651), (46.21842, -91.79848)), ((46.21452, -91.79702), (46.21465, -91.79600))),
+    "Wild Rivers Recreational Trail 2": (0.45, ((46.25625, -91.79994), (46.25680, -91.80026), (46.25735, -91.80041)), ((46.25665, -91.80080), (46.25695, -91.79971))),
+    "Wild Rivers Recreational Trail 3": (1.6, ((46.25811, -91.79984), (46.26012, -91.79922), (46.26211, -91.79965)), ((46.26007, -91.79973), (46.26018, -91.79870))),
+    "Wild Rivers Recreational Trail 4": (11.66, ((46.34231, -91.83429), (46.35898, -91.83315), (46.37537, -91.82620)), ((46.35907, -91.83366), (46.35890, -91.83264))),
+    "Wild Rivers Recreational Trail 5": (1.9, ((46.38168, -91.82331), (46.38492, -91.82174), (46.38820, -91.82040)), ((46.38503, -91.82224), (46.38481, -91.82125))),
+    "Gandy Dancer Recreational Trail": (0.43, ((46.54744, -92.18267), (46.54795, -92.18309), (46.54849, -92.18342)), ((46.54777, -92.18354), (46.54814, -92.18264)))}
+# Wild Rivers: not where the DNR's line and strip disagree, nor on private lots (lat from, to).
+DG3_NOT = (46.2635, 46.2885)
+# The trails the DNR's closed layer lists as closed to all hunting, all year: never the county's words alone, which say other hunting isn't closed.
+DG3_STATE = ("Saunders Grade", "Wild Rivers", "Gandy Dancer")
 
 
 def dg1_red(m, areas):
     """What is wrong with Douglas County's closed areas, by name."""
-    got, red = {h["name"]: h for h in areas}, []
-    if len(areas) != len(DG1) or set(got) != set(DG1):
+    got, red = {}, []
+    for h in areas:   # a trail in pieces: "name", "name 2", ...
+        k = 1 + sum(q["name"] == h["name"] for q in got.values())
+        got[h["name"] + (f" {k}" if k > 1 else "")] = h
+    if len(areas) != len(DG1) or set(got) != set(DG1) or any(DG3_NOT[0] < y < DG3_NOT[1] for h in areas if h["name"].startswith("Wild Rivers") for _, y in h["ring"]):
         red.append("the list")
     for n, (ha, yes, no) in DG1.items():
-        r, part = got.get(n, {}).get("ring") or [(0, 0)] * 4, n.startswith("Bird")
+        r, part = got.get(n, {}).get("ring") or [(0, 0)] * 4, n.startswith("Bird") or n.endswith("landing")
         if abs(m.area_m2([[[list(p) for p in r]]]) / 1e4 / ha - 1) > .03 or not all(m._in_rings(x, y, [r]) for y, x in yes) or any(m._in_rings(x, y, [r]) for y, x in no):
             red.append(n)
-        if got.get(n, {}).get("rest", "").startswith("Part of this area is closed: ") != part or "Ordinance 7.2" not in got.get(n, {}).get("rest", ""):
-            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole
+        if got.get(n, {}).get("rest", "").startswith("Part of this area is closed: ") != part or "Ordinance 7.2" not in got.get(n, {}).get("rest", "") or (
+                got.get(n, {}).get("rest", "").startswith("No rifles or shotgun slugs on this trail (") != n.startswith("Wrenshall")) or (
+                got.get(n, {}).get("rest", "").startswith("Closed to hunting and trapping all year within the state trail (DNR list); no rifles") != n.startswith(DG3_STATE)):
+            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole; rifles and slugs on the trails, three of them closed whole by the DNR
     return red
+
+
+def dg3_page_red(page, areas):
+    """The state trails whose card, by the page's own CZ_RULE, says less than the DNR's closure."""
+    red = []
+    for h in areas:
+        if h["name"].startswith(DG3_STATE):
+            row = re.search(r"\['" + re.escape(h["rest"]) + r"\|'\]:\['(\w*)','','([^\n]*)", page)
+            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2] or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
+                red.append(h["name"])
+    return sorted(set(red))
 
 
 def _dg1_set(k, **v):
@@ -32494,7 +32580,85 @@ DG1_MUTANTS = [   # what must go red, the broken list
     ("Mooney Dam County Park", "the forest south of Mooney Dam closed too", _dg1_set("Mooney", ring=lambda h: [(x, y if y > 46.2583 else y - .002) for x, y in h["ring"]])),
     ("Bird Sanctuary clubhouse and horse area: words", "the whole Bird Sanctuary area said closed", _dg1_set("Bird", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
     ("Bass Lake County Park: words", "a park said partly closed", _dg1_set("Bass", rest="Part of this area is closed: no hunting or trapping within the park (Douglas County Ordinance 7.2)")),
+    ("Mooney Dam County Park", "the notch by Mooney Dam back", _dg1_set("Mooney", ring=lambda h: [q for p in h["ring"] for q in ([(-91.56878, 46.25845), p] if p == (-91.56857, 46.25855) else [p])])),
+    ("Wrenshall Grade Recreational Trail: words", "the trail closed to all hunting", _dg1_set("Wrenshall", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
+    ("Wrenshall Grade Recreational Trail", "the trail 40 m off", _dg1_set("Wrenshall", ring=lambda h: [(x, y + .00036) for x, y in h["ring"]])),
+    ("Saunders Grade Recreational Trail", "another trail 40 m off", _dg1_set("Saunders", ring=lambda h: [(x + .00055, y) for x, y in h["ring"]])),
+    ("Wild Rivers Recreational Trail 2: words", "a state trail with the county's words only", _dg1_set("Wild Rivers", rest="No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)")),
+    ("Gandy Dancer Recreational Trail: words", "a state trail with an edge of ours closed whole", _dg1_set("Gandy", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
+    ("the list", "the Wild Rivers trail over the stretch left out", _dg1_set("Wild Rivers", ring=lambda h: [(x, 46.28 if y == max(q for _, q in h["ring"]) and y < 46.3 else y) for x, y in h["ring"]])),
+    ("Minnesuing boat landing", "the whole county lot by the landing", _dg1_set("Minnesuing boat", ring=[(-91.7488, 46.4802), (-91.7466, 46.4802), (-91.7466, 46.4779), (-91.7488, 46.4779), (-91.7488, 46.4802)])),
+    ("North Flowage boat landing", "drawn on a photo with a taller box", _dg1_set("North Flowage", ring=lambda h: hand_squash(h["ring"]))),
+    ("Minnesuing boat landing", "drawn on a photo with a taller box", _dg1_set("Minnesuing boat", ring=lambda h: hand_squash(h["ring"]))),
+    ("North Flowage boat landing: words", "the landing said closed whole", _dg1_set("North Flowage", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
 ]
+
+
+# DG2: the two bird islands of the Apostle Islands: county, size (ha), points on the island (every end of it), points in the water.
+DG2_ISLES = {"Eagle Island": ("007", 9.95, ((46.9435, -91.0361), (46.94575, -91.03546), (46.94125, -91.03679), (46.9452, -91.0353), (46.9438, -91.0343), (46.9418, -91.0369), (46.9430, -91.0378)), ((46.9462, -91.0361), (46.9435, -91.0325), (46.9405, -91.0370))),
+             "Gull Island": ("003", 1.50, ((46.9068, -90.4430), (46.9066, -90.4440), (46.90642, -90.44317), (46.90591, -90.44518), (46.90565, -90.44572)), ((46.9075, -90.4425), (46.9059, -90.4435), (46.9060, -90.4460)))}
+
+
+def dg2_red(m, shut):
+    """What is wrong with the two islands in a HAND_CLOSED, by name."""
+    got = {(f, h["name"]): h for f, v in shut.items() for h in v if h["name"] in DG2_ISLES or "Apostle" in h["rest"]}
+    red = [] if set(got) == {(f, n) for n, (f, *_) in DG2_ISLES.items()} else ["the list"]
+    for n, (f, ha, yes, no) in DG2_ISLES.items():
+        h = got.get((f, n), {"rest": "", "ring": [(0, 0)] * 4})
+        r = h["ring"]
+        if abs(m.area_m2([[[list(p) for p in r]]]) / 1e4 / ha - 1) > .03 or not all(m._in_rings(x, y, [r]) for y, x in yes) or any(m._in_rings(x, y, [r]) for y, x in no):
+            red.append(n)
+        if h["rest"] != "No hunting or trapping (Apostle Islands National Lakeshore)":
+            red.append(n + ": words")
+    return red
+
+
+def check_dg2():
+    """DG2: Eagle and Gull Islands are closed by the park all year: the shape is the island's, in its county, and the page says it once, whatever the tiles have there
+    (the park's closed area, the DNR's marten area, the federal parcel, in any order, or an old saved file without the first), never next to "Hunting isn't closed"."""
+    m = map_data
+    shut = {f: [dict(h) for h in v] for f, v in m.HAND_CLOSED.items()}
+    check(not dg2_red(m, shut), f"DG2: the islands' shapes: {dg2_red(m, shut)}")
+    one = lambda f, **v: {**shut, f: [dict(h, **{k: x(h) if callable(x) else x for k, x in v.items()}) for h in shut[f]]}
+    for w, k, h in (("the list", "Gull Island left out", {**shut, "003": []}), ("the list", "Eagle Island in Ashland County", {**shut, "007": [], "003": shut["003"] + shut["007"]}),
+                    ("Eagle Island", "the DNR's place for it, 60 m west", one("007", ring=lambda h: [(x - .0008, y) for x, y in h["ring"]])),
+                    ("Gull Island", "the sand spit left out", one("003", ring=lambda h: [(max(x, -90.4441), y) for x, y in h["ring"]])), ("Eagle Island", "drawn on a photo with a taller box", one("007", ring=lambda h: hand_squash(h["ring"]))), ("Gull Island", "drawn on a photo with a taller box", one("003", ring=lambda h: hand_squash(h["ring"]))),
+                    ("Gull Island: words", "only partly closed", one("003", rest="Part of this area is closed"))):
+        check(w in dg2_red(m, h), f"DG2 mutant '{k}' must fail '{w}': {dg2_red(m, h)}")
+    box = json.loads(re.search(r"BIRDI=(\[\[.*?\]\])", mp_src).group(1))
+    check(len(box) == 2 and all(any(w < x < e and s < y < n for w, s, e, n in box) for f in ("003", "007") for h in m.HAND_CLOSED[f] for x, y in h["ring"]), "DG2: the page's boxes hold the islands' shapes")
+    check("const landUnder=(lat,lng)=>" in mp_src and "{layers:isletAt(lat,lng)||apisShut(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}" in mp_src, "DG2: a closed area counts as Wisconsin land by both islands")
+    if not node:
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "DG2: Node is missing on the runner")
+    js = lambda src: _pl4_pre(src) + "const REST=" + json.dumps(m.APIS_SHUT["rest"]) + r""";
+const PK=hit('closed',{name:'Gull Island',rest:REST,url:'https://www.nps.gov/apis/planyourvisit/hunting.htm'}),APM=hit('closed',{name:'Apostle Islands Marten Protection Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'}),
+  N=(h,x)=>h.split(x).length-1,TITLE='Federal land: Apostle Islands National Lakeshore',SAY='No hunting here. The park closes this island to hunting and trapping all year.',JS={FED:PA('fed'),PK,APM};
+const m0=map.project;map.project=([lng,lat])=>({x:400,y:300});
+const see=(la,ln,hs)=>{HITS=hs;return landHtml(la,ln)},text=h=>strip(h.split('<h3>Owner</h3>')[0]).trim();
+for(const [n,la,ln] of [['Eagle',46.9435,-91.0361],['Gull',46.9066,-90.4440]])for(const cn of ['Eau Claire','']){CN=cn;
+  for(const hs of [[PK],[APM],[PK,APM],[APM,PK],[PA('fed'),PK,APM],[APM,PK,PA('fed')],[PA('fed'),APM],[PA('fed'),PK],[PA('fed')]]){const h=see(la,ln,hs),k=n+' '+(cn||'no county')+' '+hs.map(f=>f===PK?'park':f===APM?'marten':'parcel').join('+'),w=text(h);
+    t('one card: '+k+' ['+w.slice(0,300)+']',N(h,TITLE)===1&&N(h,SAY)===1&&N(h,'No hunting here')===1&&h.includes('lc stop')&&N(h,'Park hunting page')===1);
+    t('nothing against it: '+k,!/isn.t closed|permit|NR 11|Restrictions|No land data|Federal land \(tax roll|Private land|No public land/.test(w))}
+  CN='Eau Claire';let h=see(la,ln,[PK,APM,PA(null)]);t(n+': a private lot there still asks for the owner',N(h,SAY)===1&&text(h).includes('Private land')&&!/isn.t closed/.test(text(h)));
+  h=see(la,ln,[hit('closed',{name:'Marsh',entry:'N'}),PK,APM]);t(n+': another closed area there keeps its card',N(h,SAY)===1&&h.includes('Closed or restricted area: Marsh'))}
+CN='Eau Claire';let h=see(46.98,-90.95,[APM,PA('fed')]);t('Sand Island: the permit and the trapping limits, as before',/free permit/.test(h)&&h.includes("Hunting isn't closed by this area.")&&!h.includes(SAY));
+h=see(46.98,-90.95,[APM]);t('the water by the other islands says no closure',!h.includes(SAY)&&!h.includes('permit'));CN='';h=see(46.98,-90.95,[APM]);t('... nor past the outlines',!h.includes(SAY));
+console.log(JSON.stringify(r));"""
+    muts = {"the park's card twice": ("&&!cl.some(shutYear)?apisStop()", "?apisStop()"), "the trapping card stays under it": ("const bird=apisHere(parcel?cls||'none':'',by('closed'),lat,lng);", "const bird=false;"),
+            "the trapping card on a private lot there": ("cl.some(q=>q.rest===APIS_NO)||apisIs(cls,cl,lat,lng)==='shut'", "apisIs(cls,cl,lat,lng)==='shut'"), "the general closed card": ("if(q.rest===APIS_NO)return apisStop();", ""),
+            "\"No land data\" under it": ("apisHere('',cl,lat,lng)?'':", ""), "old tiles forgotten": ("&&!cl.some(shutYear)?apisStop():''", "&&!cl.some(shutYear)?'':''"),
+            "every island closed": ("BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)", "true"), "other words in the data": ("APIS_NO='No hunting or trapping (Apostle", "APIS_NO='No hunting (Apostle"),
+            "a private lot left unsaid": ("if(ap){if(ap==='open')", "if(ap||bird){if(ap==='open')")}
+    for k, (x, _) in muts.items():
+        check(mp_src.count(x) == 1, f"DG2 mutant '{k}' no longer applies (update it)")
+    res = node_many(node, [js(mp_src)] + [js(mp_src.replace(x, y)) for x, y in muts.values()])
+    check(res[0][0] == 0 and res[0][1] == "[]", f"DG2: the islands' card: {res[0][1][:1500]} {res[0][2][-400:]}")
+    for k, (rc, out, err) in zip(muts, res[1:]):
+        check(rc == 0 and out.startswith("[") and out != "[]", f"DG2 mutant '{k}' was not caught: {out[:200]} {err[-300:]}")
+
+
+timed(check_dg2)
+
 
 
 def check_la4():
@@ -32503,7 +32667,8 @@ def check_la4():
     m, me = map_data, (ROOT / "tools" / "check.py").read_text(encoding="utf-8")
     cos = {c["fips"]: c for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))["counties"]}
     for fips, areas in m.HAND_CLOSED.items():
-        rings = m.county_rings(cos[fips]["name"])
+        # An islet no outline has: in its box (ISL1). Eagle Island's shore: the outline is about 100 m rough there, so 50 m past it is still the county's (DG2).
+        rings, d = m.county_rings(cos[fips]["name"]) + m.islet_rings(fips), .0005 if fips == "007" else 0
         for h in areas:
             r = h["ring"]
             cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -32511,11 +32676,16 @@ def check_la4():
             hit = any(cross(*e[i], e[j][0]) * cross(*e[i], e[j][1]) < 0 and cross(*e[j], e[i][0]) * cross(*e[j], e[i][1]) < 0
                       for i in range(len(e)) for j in range(i + 2, len(e)))
             check(set(h) == {"name", "rest", "page", "source", "map_date", "checked", "ring"} and len(r) > 3 and r[0] == r[-1]
-                  and not hit and all(m._in_rings(x, y, rings) for x, y in r) and f"rest:'{h['rest']}'" in me
+                  and not hit and all(any(m._in_rings(x + a, y + b, rings) for a in (0, d, -d) for b in (0, d, -d)) for x, y in r) and f"rest:'{h['rest']}'" in me
                   and h["page"].startswith("https://") and h["source"].startswith("https://")
                   and all(re.fullmatch(r"20\d\d-\d\d-\d\d", h[k]) for k in ("map_date", "checked")),
                   f"LA4: {h['name']}: needs a source, link and dates, a closed shape that doesn't cross itself inside its county, "
                   "and its text in the page test")
+    check(not hand_size_red(m.HAND_CLOSED), f"LA4: not the size an outside record gives it (HAND_SIZE): {hand_size_red(m.HAND_CLOSED)}")
+    for f, n in (("007", "Eagle Island"), ("003", "Gull Island"), ("035", "Harstad County Park"), ("141", "Dexter County Park")):
+        q = {**m.HAND_CLOSED, f: [dict(h, ring=hand_squash(h["ring"])) if h["name"] == n else h for h in m.HAND_CLOSED[f]]}
+        check(hand_size_red(q) == [n], f"LA4 mutant '{n} drawn on a photo with a taller box' must fail: {hand_size_red(q)}")
+    check(hand_size_red({**m.HAND_CLOSED, "007": m.HAND_CLOSED["007"] + [dict(m.HAND_CLOSED["007"][0], name="New place")]}), "LA4 mutant 'a new place without an outside size' must fail")
     w = m.HAND_CLOSED["053"][0]["ring"]
     # Inside: both lakes, the north-west corner by Brockway Rd. Outside: across Brockway Rd, the two DNR grant squares, the
     # trails east of the lake.
@@ -32582,6 +32752,14 @@ def check_la4():
     for w, k, f in DG1_MUTANTS:
         got = dg1_red(m, f([dict(h) for h in m.HAND_CLOSED["031"]]))
         check(w in got, f"DG1 mutant '{k}' must fail '{w}': {got}")
+    # DG3: a trail the DNR closes to all hunting never says other hunting isn't closed.
+    red = dg3_page_red(mp_src, m.HAND_CLOSED["031"])
+    check(not red, f"DG3: a state trail's card says less than the DNR's closure: {red}")
+    end = "The edge drawn here is approximate.'],"
+    check(mp_src.count(end) == 1, "DG3 mutant no longer applies (update it)")
+    for k, pg, l in (("other hunting isn't closed", mp_src.replace(end, end[:-3] + " '+NOTOTHER,1],"), m.HAND_CLOSED["031"]),
+                     ("the county's words", mp_src, _dg1_set("Saunders", rest=m.DOUGLAS_TRAIL_REST)(m.HAND_CLOSED["031"]))):
+        check(dg3_page_red(pg, l) != [], f"DG3 mutant '{k}' was not caught")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
@@ -33962,8 +34140,9 @@ def check_isl1():
     # The land map past every outline. By an islet a closed area under the tap opens the card, and a tile that isn't in is said; public land alone, or
     # nothing there (open water), reads "outside". Anywhere else a closed area opens nothing: its shape can reach past the state's line.
     a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
+    isles = re.search(r"BIRDI=\[.*?lat<=n\)", mp_src).group(0)   # DG2: landUnder asks apisShut too
     ring = re.search(r"\nconst inRing=[^\n]*\n", mp_src).group(0)
-    good, js = mp_src[a:b], ring + "const ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
+    good, js = mp_src[a:b], ring + "const " + isles + ";\nconst ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
 map={getZoom:()=>Z,getLayer:()=>1,loaded:()=>true,project:p=>p,queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))},ovLoaded=()=>OV,noDataHtml=(n,s)=>n+' '+s,landGap=(la,ln,n)=>n&&ST!=='ok'?[n,ST]:null;
 %s
 const out=[],G=[45.2536,-86.9618],W=[45.3,-86.99],say=(p,hs,z=14,st='ok',ov=true)=>{HITS=hs;Z=z;ST=st;OV=ov;const e=inState(...p)?'in':edgeSay(...p);out.push(e===null?'outside':/Zoom in closer/.test(e)?'zoom':e)};
@@ -33990,10 +34169,11 @@ def check_isl2():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL2: Node is missing on the runner")
     one = lambda pat, src=mp_src: re.search(pat, src, re.S | re.M).group(0) + "\n"
     a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
+    isles = re.search(r"BIRDI=\[.*?lat<=n\)", mp_src).group(0)   # DG2: landUnder asks apisShut too
     i = mp_src.index("  if(!inState(lat,lng)){const at=edgeSay")
     good = mp_src[a:b] + "function show(lat,lng,why,acc){spotGen++;const mk=null,ll='';T='the land card';W='';" + mp_src[i:mp_src.index("return}", i) + 7] + "}\n" + one(r"^function findHits\(raw\)\{.*?\n  if\(m\)\{.*?\]\}$") + "return []}\n"
     geo = mp_src[mp_src.index("const ARCS="):mp_src.index("// Area line (AREALINE")]
-    js = one(r"const WIMAP=.*?;$", mp) + one(r"const COUNTIES=\{.*?\};", mp) + one(r"const ISLETS=\[.*?\];", mp) + one(r"^const inLand=[^\n]*", mp) + geo + r"""
+    js = one(r"const WIMAP=.*?;$", mp) + one(r"const COUNTIES=\{.*?\};", mp) + one(r"const ISLETS=\[.*?\];", mp) + "const " + isles + ";\n" + one(r"^const inLand=[^\n]*", mp) + geo + r"""
 const r=[],PZ=10,LOTZ=13,PLAIN=false,MAN={},linkIn=(a,b)=>inState(a,b),PLACES=[['X']],nearest=()=>0;let Z=14,HIT=false,NEW=true,T='',W='',Q=[],LANDW=false,spotGen=0;
 const box={set innerHTML(v){W=v}},spotHead=t=>{T=t},highlight=()=>{},markPanel=()=>{},esc=x=>x,ovLoaded=()=>true,landGap=()=>null,noDataHtml=()=>{LANDW=true;return 'still loading'},landIdle=(f,need)=>{if(need!==true)r.push('the second look must wait for the land tiles, however slow');Q.push(f)};
 // The map right after a jump (NEW false): the view before is all in, so the land source says "loaded", and nothing of the new view is drawn before the next frame.
