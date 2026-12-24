@@ -1,0 +1,8 @@
+/* The two rules most people come for, in the panel; then the questions, in two columns on a computer. */
+.ru{margin-bottom:0}.ru dt{font:700 22px/1.2 var(--cond)}.ru dd{margin:4px 0 0;font-size:15px;line-height:1.4;color:var(--soft)}
+.ru div{padding-top:12px;border-top:1px solid var(--rail)}.ru div+div{margin-top:12px}
+.qs{max-width:760px}.qs section+section,.qs>div+div{margin-top:32px}
+@media(min-width:900px){.ru{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 32px}.ru div{padding:0;border:0}.ru div+div{margin:0}
+.mn>.qs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 64px;align-items:start}.qs>div+div{margin:0}}
+/* Paper: every answer, open or not. */
+@media print{summary>svg{display:none}details::details-content{content-visibility:visible;block-size:auto}}

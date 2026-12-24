@@ -1,30 +1,50 @@
-main p+p{margin-top:8px}
-.g{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.g button,#pr{flex:1 1 84px;min-height:48px;padding:6px 8px;border:0;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.2}
-.g small{display:block;font-size:13px;font-weight:400}.g button[aria-pressed=true]{background:var(--ink);color:var(--card)}
-#yt{flex:1 0 100%}#now{font-weight:600}#pr{margin-top:16px;padding:6px 16px}
-.key{list-style:none;padding:0}.key li{margin-top:8px}
-.ms{display:flex;flex-wrap:wrap;margin:4px 0 16px -8px}.ms a{display:grid;place-items:center;min-width:48px;min-height:48px;padding:0 8px;font-weight:600}
-.half{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px;align-items:start}.half+.half{margin-top:32px}
-/* The same columns in every month. With large text AM and PM go under the time; a time itself never breaks. A month still too wide for the
-   screen scrolls in its own box (.wide, chart.js; not always, because its headings would stop sticking to the screen). */
-table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.25}
-caption{text-align:left;padding-bottom:4px;font-size:15px;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
-th,td{padding:7px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
-tbody th{font-size:15px;line-height:1.42}th:first-child{width:22%;padding-right:8px}.wide{overflow-x:auto}
-/* The headings stay on screen, with the month; in the iPhone app they stop under the clock */
-thead th{width:26%;position:sticky;top:0;background:var(--bg);font:700 15px/1.2 var(--cond);vertical-align:bottom}.app thead th{top:env(safe-area-inset-top)}
-.mo .nt{margin-top:8px}caption .nt{margin:4px 0}.zt th:first-child{width:20%}.zn p{padding-bottom:16px}.zn table{margin-bottom:16px}
-.po{display:none}
-/* Paper: the area and zone picked, two pages (Letter with margins up to 15 mm too), black on white whatever the screen shows; each page says what it is */
+/* The choices in the panel: the area and the year in one row (under each other where they don't fit), then the six zones, then "Go to today" */
+.pr{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.pr>.sg{flex:3 1 auto;min-width:min-content}.pr>.sg+.sg{flex-grow:2}.pr .sg button{min-width:min-content;padding:0 6px}
+.sg{display:flex;padding:4px;border-radius:10px;background:var(--tint)}
+.sg button{flex:1 1 0;min-height:44px;padding:0;border:0;border-radius:7px;background:none;font-size:15px;font-weight:600;line-height:1.15;color:var(--soft)}
+.sg small{display:block;font-size:13px;font-weight:400}.sg [aria-pressed=true]{background:var(--on);color:var(--hero)}.sg button:focus-visible{outline-offset:-1px}.sg [aria-pressed=true]:focus-visible{outline-color:var(--hero);outline-offset:-5px}
+#td{display:block;min-height:44px;margin-bottom:-12px;padding:0;border:0;background:none;font-size:15px;font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+/* The months: links down the page without script, one month at a time with it (three on a computer) */
+:root{--we:light-dark(#ece9df,#16241e)}
+:root.night{--we:#150301}
+.ms{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:16px;padding:4px;border-radius:10px;background:var(--sel);font-size:15px}
+.ms a{flex:1 0 15%;display:grid;place-items:center;min-width:min-content;min-height:44px;padding:0 6px;border-radius:7px;font-weight:600;text-decoration:none}.ms [aria-current]{background:var(--ink);color:var(--bg)}
+@media(hover:hover){.sg button:hover{color:var(--on)}.sg [aria-pressed=true]:hover{color:var(--hero)}.ms a:not([aria-current]):hover,.qt:hover{text-decoration:underline}}
+.m3{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:32px 48px;align-items:start}.half{display:contents}
+.ar>h2{margin-bottom:12px}
+/* A month. The columns are as wide in every month; a time never breaks. With very large text a month wider than the screen scrolls in its own box
+   and says so (.wide, chart.js; not always, because its headings would stop sticking to the screen); .tight comes first, which makes it fit most phones. */
+caption{padding-bottom:4px;font-size:15px;line-height:1.4;text-align:left;color:var(--mute)}caption h3{color:var(--ink);scroll-margin-top:calc(8px + env(safe-area-inset-top))}
+.ch :is(th,td){padding:7px 0 7px 4px}.ch :is(th,td):first-child{width:22%;padding-left:8px}.ch :is(th,td):last-child{width:29%;padding-right:8px}.ch th:nth-child(3){width:25%}
+.ch tbody small{display:inline-block;min-width:2.2em;font-size:15px;font-weight:400;color:var(--mute)}
+/* Saturday and Sunday: a band, and their names dark and heavy. Today: a stronger band, a bar at its left, every time heavy. */
+.we{background:var(--we)}.ch .we small,.ch .me small{font-weight:600;color:var(--ink)}.t .me>*{font-weight:600}.me>:first-child{box-shadow:inset 3px 0 var(--ink)}.wide{overflow-x:auto}
+@media screen{
+.tight .ch :is(th,td){padding-inline:6px 0}.tight .ch :is(th,td):last-child{padding-right:6px}.tight .ch tbody small{min-width:0;font-size:13px}.tight .ch thead b{font:700 13px/1.2 var(--cond)}
+.tight .ch thead small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* The headings stay on screen, with the month: name, AM or PM, and the rule each on the same line in every column; in the iPhone app they stop under the clock */
+.ch thead th{position:sticky;top:0;z-index:1;padding-block:8px 6px;background:var(--bg);line-height:1.2;vertical-align:top;box-shadow:0 1px var(--line)}.ch thead b{display:inline}.ch thead small{display:block;margin-top:2px;font-size:13px}
+.ch thead th:first-child{vertical-align:bottom;font-size:15px;font-weight:600;color:var(--ink)}.app .ch thead th{top:env(safe-area-inset-top)}
+@media(max-height:480px){.ch thead small{display:none}}
+.mo>.nt{margin-top:8px}caption .nt{margin:4px 0}.po{display:none}
+.zt :is(th,td):nth-child(2){text-align:left;white-space:normal}.zn .t{margin-bottom:16px}
+.tl{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.qt{min-height:48px;padding:6px 16px;border:0;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.3}
+@media screen{.js .mo:not(.on){display:none}.js .m3{min-height:1100px;align-content:start}.js .ar>h2{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}}
+@media(min-width:700px){.ms a{flex-basis:7.5%}}
+@media(max-width:1099.98px){.js .ar{max-width:760px}.js .m3{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:1100px){.js .m3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(forced-colors:active){.sg [aria-pressed=true],.ms [aria-current],.qt{border:2px solid}.me{outline:2px solid;outline-offset:-2px}}
+/* Paper: the whole year for the area and zone picked, two pages (Letter with margins up to 15 mm too), black on white whatever the screen shows; each page says what it is */
 @media print{
 @page{margin:10mm}
-:root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#000;--mute:#000;--line:#bbb}
-.hd,footer,.ms,#pick,.key,.zn,.src,.top,.app body::before{display:none!important}
-main{display:block;max-width:none;padding:0}
-.po{display:block;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
-.ar>h2{display:none}.half{display:block}.half::after{content:"";display:block;clear:both}
+:root,:root.night,:root[data-theme]{--mute:#000;--sel:#fff;--we:#fff}
+.hd,.sn,.hero,footer,.ms,.tl,.hw,.zn,.src,.app body::before{display:none!important}
+.mn,.m3,.half{display:block;max-width:none;padding:0}
+.mn .po{display:block;max-width:none;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
+.ar>h2{display:none}.half::after{content:"";display:block;clear:both}
 .half+.half,.ar:not([hidden])~.ar{break-before:page;margin:0}
 .mo{float:left;width:31.5%;margin:0 0 2mm 2.7%;break-inside:avoid}.mo:nth-of-type(3n+1){margin-left:0;clear:left}
-.mo h3{font-size:10pt}caption{font-size:7pt;padding:0}.mo .nt{display:none}
-th,td,tbody th{font-size:7.5pt;line-height:1.05;padding:.1pt 0;border-bottom-width:.5pt}thead th{position:static;font-size:7.5pt}
+.mo h3{font-size:10pt}caption{font-size:7pt;padding:0}.mo .nt,.ch thead small{display:none}
+.ch :is(th,td),.ch thead b,.ch tbody small,.ch thead th:first-child{font-size:7.5pt;line-height:1.05}.ch :is(th,td){padding-block:.1pt;border-top-width:.5pt}.ch thead th{position:static;padding-block:0;box-shadow:none}
+.t .me>*{font-weight:400}.me>:first-child{box-shadow:none}
 }
