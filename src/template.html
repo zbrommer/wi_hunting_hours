@@ -1300,9 +1300,9 @@ addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true}
 function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home Screen');if(installEvt){const ev=installEvt;installEvt=null;ev.prompt();
     ev.userChoice?.then(c=>{if(c&&c.outcome==='accepted')countEv('install-prompt','Install prompt accepted')}).catch(()=>{});return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
-// The website's lettering for no signal, here and on the plain pages: once the page and its fonts are here, the worker is asked to keep the font files (sw.js
-// keepFonts, as the land map asks), from the browser's own copy. Again when a new worker takes over. An app has no web fonts and never asks.
-if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,drawn=new Promise(k=>addEventListener('load',k)).then(()=>document.fonts?.ready),keep=()=>Promise.all([sw.ready,drawn]).then(([r])=>r.active.postMessage('keep-fonts')).catch(()=>{});
+// The website's lettering for no signal, here and on the plain pages: once the page is drawn and its fonts are here, or after 10 seconds, the worker is asked to keep the font
+// files (sw.js keepFonts, as the land map asks), from the browser's own copy. Not at the page's load event, which also waits for the visit counter. Again when a new worker takes over. An app has no web fonts and never asks.
+if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,drawn=Promise.race([new Promise(k=>requestAnimationFrame(()=>setTimeout(k))).then(()=>document.fonts?.ready),new Promise(k=>setTimeout(k,1e4))]),keep=()=>Promise.all([sw.ready,drawn]).then(([r])=>r.active.postMessage('keep-fonts')).catch(()=>{});
   if(!wiApp){keep();sw.addEventListener('controllerchange',keep)}sw.register('sw.js').catch(()=>{})}
 setInterval(()=>render(),30000);setInterval(beat,1000);addEventListener('pageshow',beat);
 // A saved place has its dot on the small map from the start, as right after picking it (not exact, so links still go to the town).

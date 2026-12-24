@@ -64,7 +64,7 @@ const mapFiles = html => [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|hre
 // Labels: kept too when they can be, but the page opens without them.
 const GLYPHS = ['noto-regular', 'noto-medium'].map(f => MAP + 'vendor/glyphs/' + f + '/0-255.pbf');
 // The website's fonts (87 KB): kept when the hours page or the map page asks ('keep-fonts', never from an app), once it has drawn; the pages open
-// without them too. Each by itself, and apart from the pages: a font that fails or stalls costs no page its copy.
+// without them too. Side by side, and apart from the pages: a font that fails or stalls costs no other font and no page its copy.
 const FONTS = ['barlow-v13-400', 'barlow-v13-500', 'barlow-v13-600', 'barlow-condensed-v13-700'].map(f => MAP + 'vendor/fonts/' + f + '.woff2');
 const have = async (c, p) => {
   if (await c.match(p)) return;
@@ -116,7 +116,7 @@ const keepMap = async (r, mode, n = ++visits) => {
   if (r || mode) await (keeping = keeping.then(() => keepNow(r, mode, n)).catch(() => {}));
 };
 let lettering = Promise.resolve();
-const keepFonts = () => lettering = lettering.then(async () => { const c = await caches.open(CACHE); for (const p of FONTS) await have(c, p).catch(() => {}); }).catch(() => {});
+const keepFonts = () => lettering = lettering.then(async () => { const c = await caches.open(CACHE); await Promise.all(FONTS.map(p => have(c, p).catch(() => {}))); }).catch(() => {});
 const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache'], ['keep-fonts', 'fonts']]);
 self.addEventListener('message', e => { const m = ASKED.get(e.data); if (m) e.waitUntil(m === 'fonts' ? keepFonts() : keepMap(null, m)); });
 
