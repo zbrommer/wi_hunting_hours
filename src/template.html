@@ -850,6 +850,8 @@ const mapTW=(t,b,fam)=>{const C=mapTW.c||(mapTW.c=new Map()),key=(+b||0)+t;let w
 // In Wisconsin for a tap (QA MB-H1): the ~1 km outline cuts off spots near the border rivers (Hurley), so a spot in a
 // county (~100 m borders) counts too. Lon is degrees west (the land map's inState takes east-negative lng and parcels).
 const inStateW=(lat,lon)=>inLand(lat,lon)||!!countyAt(lat,lon);
+// What a tap past the outlines says: the state's own lake water is never "outside" (ISL4).
+const offW=(lat,lon)=>inLand(lat,lon,LAKES)?'That’s on or by the water. Tap a spot on land for its hours.':'That’s outside Wisconsin. Tap a spot in the state.';
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
 // Spots for a forced town label (w × 16 px) at dot X,Y (QA Q1b): right, left, above and below the dot, each pushed out
 // past the marks (cross-hair box first, then the spot dot's) plus 2 px, sides facing away from the cross-hair first.
@@ -957,7 +959,7 @@ const mapPt=(cx,cy)=>{const r=$('mapsvg').getBoundingClientRect(),k=MW/r.width/m
 function mapResult(){
   $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){mapResult.r=null;put('maptxt','');return}
   const [lat,lon]=probe;
-  if(!inStateW(lat,lon)){mapResult.r=null;put('maptxt',inLand(lat,lon,LAKES)?'That’s on or by the water. Tap a spot on land for its hours.':'That’s outside Wisconsin. Tap a spot in the state.');return}
+  if(!inStateW(lat,lon)){mapResult.r=null;put('maptxt',offW(lat,lon));return}
   // County by point-in-polygon (the nearest town can be across a county line); the area still comes from the area line.
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],cy=countyAt(lat,lon),cn=cy||townAt(p)[1],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
     tol=mapTol(),zkm=Math.abs(lon-Math.round(lon))*78.8,akm=lineKm(lat,lon),edge=zkm<tol&&lon>87.5&&lon<92.5,areaEdge=akm<tol,
