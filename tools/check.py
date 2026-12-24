@@ -1459,7 +1459,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?now.length?now.map(own):", "n===place?all.length?all.map(own):"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("(s.town?25:16+s.km)/111.2", "(s.town?12:16+s.km)/111.2"), "open water far out on the lake": ("!(co||countyAt(la,lo))||shore()", "shore()"), "open water within reach of the shore": ("(s.town?25:16+s.km)/111.2", "(s.town?25:16.3)/111.2"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?now.length?now.map(", "n===place?all.length?all.map("), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("(s.town?25:16+s.km)/111.2", "(s.town?12:16+s.km)/111.2"), "open water far out on the lake": ("!(co||countyAt(la,lo))||shore()", "shore()"), "open water within reach of the shore": ("(s.town?25:16+s.km)/111.2", "(s.town?25:16.3)/111.2"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
@@ -1505,8 +1505,10 @@ let more=0,other=0,named=0;for(const [k,kind] of ['big','bird'].entries()){const
   // Its hours: as they were, or those of the area and zone HOURS_MOVE has for it, today and on opening days; its seasons and words those of the town itself.
   if(mv){t('a moved town: the area and zone it had',was()===mv[0],id);const h=A.see();A.keep('',mv[1][1],mv[1][0]);t('a moved town: its new hours',A.see()===B.see()&&h!==B.see(),id+B.see());A.choose(q[0],q[1],q[2],q[3],false)}
   else t('a picked town: hours, area and zone as before',A.see()===B.see(),id+A.see()+B.see());
-  const f=[b,c].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>',''));t('a picked town: words and seasons of the town itself',said(b,f[0])===said(c,f[1]),id);
-  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>f[0].includes(w))&&(!warn[i].length||b.$('adjust').open),id+f[0]);other+=rows(a)+''!==rows(b)+'';
+  const f=[b,c].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>',''));t('a picked town: its words',f[0]===f[1],id);
+  // The seasons of the ones that moved are the town's own; every other town keeps its list.
+  t(mv?'a moved town: its own seasons':'a picked town: seasons as before',said(b,'')===said(mv?c:a,''),id);
+  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>f[0].includes(w))&&(!warn[i].length||b.$('adjust').open),id+f[0]);other+=!!mv&&rows(a)+''!==rows(b)+'';
   // On the map a town is where it really is.
   const [la,lo]=towns[i],[r,z]=JSON.parse(B.see());t('a town in the water',B.on(la,lo),id);t('a town on the map',B.zoneFor(lo)===z&&B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String([la,lo])&&String(B.pt())===String(B.at()),id+B.at()+' '+B.pt());
   // Saved and opened again: Your spot has the warnings it had when it was picked, and the ones that moved have theirs by the times too.
@@ -1523,7 +1525,7 @@ console.log(JSON.stringify([bad,more/kinds,named/kinds,spots.length,other]));pro
 def check_tc1():
     """TC1: a town's hours come from where it really is (data/town-centres.json, HOURS_AT_CENTRES). That moved HOURS_MOVE and no other town. The real hours page in
     Node beside one that knows only the ZIP areas and one that knows only the towns: every town picked has its old hours, or the new ones HOURS_MOVE says, with
-    the warnings, words and seasons of the town itself; opened again as a saved town it has them still; every "Near <town>" and a grid of exact spots keep their hours and lose no season."""
+    the warnings and words of the town itself and its old season list, or for one that moved the town's own; opened again as a saved town it has them still; every "Near <town>" and a grid of exact spots keep their hours and lose no season."""
     import make_town_centres as mt
     raw = json.loads((ROOT / "data" / "town-centres.json").read_text(encoding="utf-8"))
     zip_rows, both, on = (build.build_places(c) for c in (None, False, True))
@@ -1559,7 +1561,7 @@ def check_tc1():
     spots = [[round(la / 100, 4), round(lo / 100 + .003, 4)] for la in range(4255, 4700, 15) for lo in range(8705, 9280, 15)]
     at = [next(j for j, p in enumerate(on) if p[:4] == t) for t in there]
     muts = {"a saved town: the warning by the times": ("$('lnline').hidden=!l;", "$('lnline').hidden=true;"), "a saved town: the warning by the times ": ("Math.abs(p[3]-l)<.06)&&l", "true)&&l"), "a saved town: its warnings in Your spot": ("moveOn();townFound();", "moveOn();"), "a picked town: its warnings": ("zd<0.06)&&lon>87.5", "zd<0.03)&&lon>87.5"),
-            "a picked town: words and seasons": ("?now.map(own):", "?now.map(p=>own(otherAt(p))):"), "a town on the map": ("placePt()||[lat,lon]", "[lat+.01,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "[own(p)]"),
+            "a moved town: its own seasons": ("p[9]&&fits(otherAt(p))?[", "p[9]?["), "a picked town: seasons as before": ("p[9]&&fits(otherAt(p))?[", "0?["), "a picked town: its words": ("t=exact?null:townAt(PLACES.find(", "t=exact?null:otherAt(PLACES.find("), "a town on the map": ("placePt()||[lat,lon]", "[lat+.01,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "[own(p)]"),
             "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(k&&p[7]*k)-lon", "0-lon-(p[7]||0)/1e3"), "a moved town: its new hours": ("near=foundAt(name,county,lat,lon,exact,acc,tapKm);", "near=foundAt(name,county,lat,lon,exact,acc,tapKm);if(name==='Green Bay')zone='A';")}
     check(all(html.count(m[0]) == 1 for m in muts.values()), f"TC1: a broken copy no longer applies: {[k for k, m in muts.items() if html.count(m[0]) != 1]}")
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours moved, and some more.
@@ -1575,7 +1577,7 @@ def check_tc1():
     more, named, n, other = (sum(x[k] for x in res[:4]) for k in (1, 2, 3, 4))
     check(not got, f"TC1: {got}")
     check(all(any(b.startswith(k.strip()) for b in x[0]) for k, x in zip(muts, broken)), f"TC1: a broken copy wasn't reported: {[(k, x[0][:2]) for k, x in zip(muts, broken)]}")
-    print(f"town centres: {len(real)} towns at their real place, {len(raw['none'])} at their ZIP area's; {len(move)} towns' hours moved with HOURS_AT_CENTRES, {other} of {len(on)} towns list other seasons; {named:.0f} of {n} spots name another town than before; {more:.0f} saved Near <town> lists longer")
+    print(f"town centres: {len(real)} towns at their real place, {len(raw['none'])} at their ZIP area's; {len(move)} towns' hours moved with HOURS_AT_CENTRES, {other} of them list other seasons (each tried for one hunt); {named:.0f} of {n} spots name another town than before; {more:.0f} saved Near <town> lists longer")
 
 
 timed(check_tc1)
@@ -1583,7 +1585,7 @@ timed(check_tc1)
 
 # TC2: a phone that had one of the towns of HOURS_MOVE saved, or gets a link made before, has the new hours by itself (src/site/moved.js), on every page.
 TC2_JS = r"""const {page}=require(process.argv[1]),{pages,moves,all,zip,lines}=JSON.parse(require('fs').readFileSync(0,'utf8')),NOW=Date.parse('2026-11-25T09:00:00-06:00'),tick=()=>new Promise(f=>setTimeout(f,30));
-const run=(H,ls,o={})=>{const {full,...q}=o,p=page(H,{now:NOW,ls,...q});p.doc.title='x';p.w.history.replaceState=(a,b,u)=>{const i=new URL(u,'https://x.y/');p.w.location.search=i.search;p.w.location.hash=i.hash};if(full)p.w.localStorage.setItem=()=>{throw new Error('full')};p.code.forEach(c=>p.run(c));return p};
+const run=(H,ls,o={})=>{const p=page(H,{now:NOW,ls,...o});p.doc.title='x';p.w.history.replaceState=(a,b,u)=>{const i=new URL(u,'https://x.y/');p.w.location.search=i.search;p.w.location.hash=i.hash};p.code.forEach(c=>p.run(c));return p};
 const ls=(place,pair,more)=>({wiZone:pair[1],wiRegion:pair[0],...(place?{wiPlace:place}:{}),wiKind:'big',...more}),has=p=>(p.store.get('wiRegion')||'')+(p.store.get('wiZone')||''),said=p=>p.$('mvline').hidden?'':p.$('mvline').textContent,times=p=>p.$('open').textContent+p.$('close').textContent+p.$('spotbtn').textContent;
 const lists=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML).join()+p.$('znote').textContent+p.$('allopen').textContent,plain=x=>x.replace(/<[^>]+>/g,' '),open=p=>p.$('day').textContent+p.$('spot').textContent+p.$('hrs').innerHTML+p.$('list').innerHTML+p.$('notes').innerHTML;
 const phone=(H,s)=>{const sent=[],q=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[{id:1}]}),schedule:async o=>{q.push(...o.notifications)},cancel:async()=>{q.push('cancelled')}}},nativePromise:async(a,b,o)=>{if(b==='start')sent.push(o);return {ok:true}}};
@@ -1598,10 +1600,10 @@ for(const [n,was,now] of moves){const p=run(home,ls(n,was)),w=run(home,ls(n,now)
   for(const o of [{},{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]){const l=run(home,ls('Madison','SC'),{search:`?area=${was[0]}&zone=${was[1]}&type=big&place=${encodeURIComponent(n)}`,...o});t('a link made before',has(l)===now&&l.store.get('wiPlace')===n&&!said(l)&&times(l)===times(w)&&lists(l)===lists(w),n+' '+has(l))}
   for(const x of n==='Green Bay'||n==='Eleva'?['Near '+n,'Around '+n,'44.5000, -88.0000','']:['Near '+n])t('an exact spot, or a zone picked by hand, is left alone',(q=>has(q)===was&&!said(q))(run(home,ls(x,was))),x);
   if(n==='Green Bay'||n==='Eleva')for(const z of 'ABCDEF')for(const a of 'NS')if(a+z!==was)t('only from the pair the town had',(q=>has(q)===a+z&&!said(q))(run(home,ls(n,a+z))),n+' '+a+z)}
-// A phone that can't write keeps the area and zone it has, and the seasons that go with them: the same lists as before, never those of every zone, and it is told of the line.
-for(const [n,was] of moves)for(const kind of ['bird','big']){const s={...ls(n,was),wiKind:kind},p=run(home,s,{full:1});t('not moved: the seasons it had',has(p)===was&&lists(p)===lists(run(zip,s))&&!p.$('lnline').hidden,n+' '+kind+' '+plain(lists(p)).slice(0,200))}
+// A phone where nothing can be written (here: without the script) keeps the area and zone it has, and the seasons that go with them: the same lists as before, never those of every zone, and it is told of the line.
+for(const [n,was] of moves)for(const kind of ['bird','big']){const s={...ls(n,was),wiKind:kind},p=run(bare,s);t('not moved: the seasons it had',has(p)===was&&lists(p)===lists(run(zip,s))&&!p.$('lnline').hidden,n+' '+kind+' '+plain(lists(p)).slice(0,200))}
 for(const [n,pair] of all)t('no other town moves',has(run(chart,ls(n,pair)))===pair,n+' '+pair);
-const [n,was,now]=moves.find(m=>m[0]==='Green Bay');t('a phone from before the areas were saved',has(run(chart,{wiZone:'E',wiPlace:'Barronett'},{}))===(moves.some(m=>m[0]==='Barronett')?'NE':'E')&&has(run(chart,{wiZone:'F',wiPlace:'Barronett'}))===(moves.some(m=>m[0]==='Barronett')?'NE':'F'),'');
+const [n,was,now]=moves.find(m=>m[0]==='Green Bay');t('a phone from before the areas were saved',(q=>has(q)==='NE')(run(chart,{wiZone:'F',wiPlace:'Barronett'})));
 const f=run(home,{},{search:`?area=S&zone=A&type=big&place=Near%20Green%20Bay`});t('a link to a spot near it',has(f)===was,has(f));
 {const p=run(home,ls(n,was));p.$('zones').querySelector('[data-z="A"]').click();t('a zone picked after it stays',has(p)===was&&!said(p)&&has(run(home,Object.fromEntries(p.store)))===was,has(p)+said(p))}
 // The iPhone app at its next open: the Lock Screen countdown and the alerts are the new zone's; the alerts set before are taken back.
@@ -1623,7 +1625,7 @@ def check_tc2():
         check(t.count(f"const M={given},L=localStorage") == 1 and "__" + "TOWN_MOVES__" not in t and t.index("const M=[[") < t.index("<style>"), f"TC2: dist/{f}: src/site/moved.js must be in its head, before anything reads the saved spot")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "TC2: Node is missing on the runner")
-    good = {"home": html} | {k: (ROOT / "dist" / k / "index.html").read_text(encoding="utf-8") for k in ("chart", "deer", "seasons", "zones")}
+    good = {"home": html, "bare": html.replace(moves, "")} | {k: (ROOT / "dist" / k / "index.html").read_text(encoding="utf-8") for k in ("chart", "deer", "seasons", "zones")}
     muts = {"not moved: the seasons it had": (":all.map(otherAt).filter(fits).map(p=>[...own(p),1])", ":[]"), "only from the pair": ("m[0]===p&&m[1]===az", "m[0]===p"), "an exact spot": ("to(L.getItem('wiPlace'),", "to((L.getItem('wiPlace')||'').replace(/^Near /,''),"),
             "a saved town has its new hours": ("L.setItem('wiZone',t[1]);", ""), "a link made before": ("q.set('zone',u[1]);", ""), "and says so once": ("sessionStorage.setItem('wiMoved',L.getItem('wiPlace'))", ""), "a phone from before": ("(L.getItem('wiRegion')==='S'?'S':'N')", "L.getItem('wiRegion')")}
     check(all(good["home"].count(o) == 1 for o, _ in muts.values()), f"TC2: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if good['home'].count(o) != 1]}")

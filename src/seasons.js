@@ -65,9 +65,9 @@ function spotFor(){
   if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
   // "Near <town>" was the town with the nearest ZIP area before Dec 2026 and is the nearest town since, so a saved one may be around either.
-  // A town picked by name has the area and zone of the point its hours come from; saved before they came from the town itself, those of its other point.
+  // A town picked by name whose hours moved with the switch goes by the town itself, or by its ZIP area while this phone still has those hours; every other town by its ZIP area, as its list always did.
   const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),own=p=>[p[2],p[3],p[1]],now=all.filter(fits),
-    at=n===place?now.length?now.map(own):all.map(otherAt).filter(fits).map(p=>[...own(p),1]):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
+    at=n===place?now.length?now.map(p=>p[9]&&fits(otherAt(p))?[...own(otherAt(p)),1]:own(p)):all.map(otherAt).filter(fits).map(p=>[...own(p),1]):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
   return at.length?{at,km:5,town:n}:null}
 // The zones of a set the spot may be in: its own, and those across every line within km. A town reaches 3 miles, and as far as it is the
 // nearest town (every spot kept as "Near <town>" is in there; 0.014 degree, 1 mile, to spare).
