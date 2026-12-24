@@ -205,12 +205,14 @@ ROOM_CELL_M = 100   # grid_room's edge index cell (metres); public_grid's is ROO
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
 # the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
 # (clip_sql): cut to the county outline in data/wi-counties.json (~100 m simplified), plus CLIP_PAD degrees (~300-450 m)
-# only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc. Not dmu:
+# only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc; and, for the
+# islands the outline file lacks, the boxes of islet_rings() (ISL1). Not dmu:
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
 # Not mfla (MFL1 review): it comes only from this county's own parcels (CROSS_PREFIX ones included), so a cut on the
 # ~100 m county outline would leave a strip no neighbor draws.
 CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "grant")
 CLIP_PAD = 0.004
+ISLET_MAX = 0.03   # ISL1: the widest box islet_rings() takes, in degrees
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
 # Sanity check after tiling (count-only log; QA M2: tippecanoe once kept about one parcel per tile): one dense z15 tile per
@@ -4413,6 +4415,17 @@ ONEIDA_PARK = {
 # Chippewa, Clark and Price (LA6, second part): Kemper's Woods and Price's Big Falls have the county's own line. Clark's
 # campgrounds and Smith Lake have only a campsite map, so the county land on that map says part of it is closed. Winx
 # Flowage is the code's own description (the east half of a section). Only Big Falls leans out (5 m).
+# Douglas (DG1): Ordinance 7.2 (the copy the county's ordinance page links, last amended April 20 2023) bans hunting and trapping in 12 "Developed
+# Recreational Areas" (sections II.N and V.J). Nine have an edge on the county's own park maps, traced from the PDF and laid on the tax parcels: the
+# edges are parcel lines (median 0.2 to 2 m off; Lucius Woods and Mooney Dam, small pictures, 4 m), so the parcel lines are used, 5 m outward. Not
+# parcel lines: Fowlers Circle (Mooney Dam; the county draws its land south of the road and north of the dam as forest) and County Highway P
+# (Minnesuing), on the Census roads within a few metres; the river and flowage shore at Gordon Dam. The Bird Sanctuary's area is 36 acres on the
+# county's map and "20 acres" in its brochure, and the ordinance names only the buildings' and corral areas, so its text says part of it is closed (no
+# margin). The three boat landings (Lyman Lake, North Flowage, Minnesuing) have no edge on any county map: not listed.
+DOUGLAS_PARK = {
+    "rest": "No hunting or trapping (Douglas County Ordinance 7.2)",
+    "page": "https://www.douglascountywi.gov/DocumentCenter/View/115", "checked": "2026-12-23",
+}
 HAND_CLOSED = {"053": [{
     "name": "Wazee Lake Recreation Area",
     "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
@@ -4870,6 +4883,119 @@ HAND_CLOSED = {"053": [{
             (-90.49896, 45.90552), (-90.49835, 45.90550), (-90.49811, 45.90559), (-90.49799, 45.90569),
             (-90.50369, 45.90569),
     ],
+}], "031": [{
+    **DOUGLAS_PARK, "name": "Mooney Dam County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1121", "map_date": "2015-11-24",
+    "ring": [
+            (-91.57189, 46.26053), (-91.57182, 46.26051), (-91.57160, 46.26042), (-91.57115, 46.25987),
+            (-91.57115, 46.25985), (-91.57127, 46.25966), (-91.57128, 46.25943), (-91.57086, 46.25897),
+            (-91.57084, 46.25895), (-91.57073, 46.25896), (-91.57047, 46.25882), (-91.57026, 46.25882),
+            (-91.57023, 46.25884), (-91.57012, 46.25883), (-91.56940, 46.25886), (-91.56934, 46.25883),
+            (-91.56933, 46.25879), (-91.56944, 46.25861), (-91.56941, 46.25857), (-91.56911, 46.25857),
+            (-91.56878, 46.25845), (-91.56857, 46.25855), (-91.56817, 46.25854), (-91.56767, 46.25865),
+            (-91.56762, 46.25862), (-91.56763, 46.25795), (-91.56767, 46.25793), (-91.56775, 46.25793),
+            (-91.56827, 46.25796), (-91.56943, 46.25809), (-91.57012, 46.25820), (-91.57048, 46.25832),
+            (-91.57088, 46.25852), (-91.57128, 46.25875), (-91.57163, 46.25880), (-91.57205, 46.25880),
+            (-91.57233, 46.25882), (-91.57236, 46.25885), (-91.57234, 46.26046), (-91.57229, 46.26049),
+            (-91.57189, 46.26053),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Gordon Dam County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1120", "map_date": "2015-11-24",
+    "ring": [
+            (-91.93018, 46.25469), (-91.93012, 46.25468), (-91.93005, 46.25463), (-91.92937, 46.25410),
+            (-91.92877, 46.25387), (-91.92774, 46.25380), (-91.92613, 46.25337), (-91.92486, 46.25294),
+            (-91.92482, 46.25291), (-91.92483, 46.25190), (-91.92487, 46.25188), (-91.93011, 46.25176),
+            (-91.93019, 46.25177), (-91.93023, 46.25180), (-91.93023, 46.25406), (-91.93022, 46.25466),
+            (-91.93018, 46.25469),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Lucius Woods County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1122", "map_date": "2016-01-05",
+    "ring": [
+            (-91.81816, 46.35276), (-91.81432, 46.35274), (-91.81427, 46.35271), (-91.81426, 46.35231),
+            (-91.81304, 46.35212), (-91.81300, 46.35210), (-91.81299, 46.35206), (-91.81313, 46.35171),
+            (-91.81330, 46.35150), (-91.81312, 46.35121), (-91.81301, 46.35114), (-91.81302, 46.35106),
+            (-91.81315, 46.35101), (-91.81316, 46.35094), (-91.81301, 46.35071), (-91.81301, 46.35068),
+            (-91.81309, 46.35062), (-91.81342, 46.35056), (-91.81377, 46.35045), (-91.81412, 46.35029),
+            (-91.81443, 46.35009), (-91.81467, 46.34960), (-91.81457, 46.34929), (-91.81446, 46.34916),
+            (-91.81446, 46.34913), (-91.81449, 46.34911), (-91.81984, 46.34915), (-91.81988, 46.34917),
+            (-91.81996, 46.35148), (-91.81991, 46.35151), (-91.81976, 46.35152), (-91.81978, 46.35232),
+            (-91.81974, 46.35235), (-91.81921, 46.35235), (-91.81916, 46.35238), (-91.81822, 46.35238),
+            (-91.81821, 46.35273), (-91.81816, 46.35276),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Bass Lake County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1806", "map_date": "2012-04-17",
+    "ring": [
+            (-91.75715, 46.33837), (-91.75276, 46.33835), (-91.75272, 46.33833), (-91.75276, 46.33749),
+            (-91.75246, 46.33666), (-91.75233, 46.33550), (-91.75237, 46.33527), (-91.75246, 46.33507),
+            (-91.75264, 46.33482), (-91.75284, 46.33465), (-91.75631, 46.33466), (-91.75635, 46.33468),
+            (-91.75641, 46.33478), (-91.75641, 46.33482), (-91.75627, 46.33500), (-91.75572, 46.33612),
+            (-91.75555, 46.33673), (-91.75557, 46.33688), (-91.75561, 46.33703), (-91.75570, 46.33718),
+            (-91.75579, 46.33730), (-91.75598, 46.33749), (-91.75624, 46.33770), (-91.75659, 46.33796),
+            (-91.75685, 46.33812), (-91.75719, 46.33830), (-91.75719, 46.33834), (-91.75715, 46.33837),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Long Lake County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1811", "map_date": "2012-04-17",
+    "ring": [
+            (-91.78316, 46.33202), (-91.78294, 46.33202), (-91.78272, 46.33188), (-91.78259, 46.33184),
+            (-91.78242, 46.33181), (-91.78231, 46.33181), (-91.78218, 46.33190), (-91.78214, 46.33190),
+            (-91.78210, 46.33188), (-91.78209, 46.33116), (-91.78212, 46.33114), (-91.78480, 46.33114),
+            (-91.78484, 46.33116), (-91.78484, 46.33120), (-91.78480, 46.33123), (-91.78316, 46.33202),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Minnesuing County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1810", "map_date": "2012-04-17",
+    "ring": [
+            (-91.73738, 46.48154), (-91.73723, 46.48154), (-91.73718, 46.48150), (-91.73610, 46.47975),
+            (-91.73598, 46.47927), (-91.73598, 46.47923), (-91.73604, 46.47919), (-91.73740, 46.47912),
+            (-91.73744, 46.47916), (-91.73754, 46.47939), (-91.73776, 46.47966), (-91.73797, 46.47987),
+            (-91.73839, 46.48019), (-91.73870, 46.48037), (-91.73870, 46.48039), (-91.73867, 46.48042),
+            (-91.73820, 46.48059), (-91.73848, 46.48106), (-91.73862, 46.48145), (-91.73862, 46.48149),
+            (-91.73858, 46.48151), (-91.73738, 46.48154),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Anna-Gene County Park", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1807", "map_date": "2012-04-17",
+    "ring": [
+            (-91.98324, 46.46360), (-91.98310, 46.46357), (-91.98112, 46.46291), (-91.98109, 46.46288),
+            (-91.98109, 46.46284), (-91.98102, 46.46281), (-91.98098, 46.46278), (-91.98094, 46.46282),
+            (-91.98089, 46.46283), (-91.98008, 46.46255), (-91.97998, 46.46215), (-91.98007, 46.46191),
+            (-91.98011, 46.46167), (-91.98041, 46.46110), (-91.98035, 46.46100), (-91.98032, 46.46063),
+            (-91.98028, 46.46055), (-91.97993, 46.46024), (-91.97973, 46.46019), (-91.97951, 46.46020),
+            (-91.97928, 46.46027), (-91.97909, 46.46039), (-91.97903, 46.46038), (-91.97900, 46.46036),
+            (-91.97899, 46.46024), (-91.97905, 46.46016), (-91.97923, 46.46004), (-91.97933, 46.46001),
+            (-91.97939, 46.45999), (-91.97953, 46.45998), (-91.97965, 46.45993), (-91.97997, 46.45985),
+            (-91.98032, 46.45982), (-91.98045, 46.45982), (-91.98066, 46.45977), (-91.98094, 46.45962),
+            (-91.98127, 46.45950), (-91.98137, 46.45940), (-91.98158, 46.45927), (-91.98197, 46.45915),
+            (-91.98211, 46.45906), (-91.98229, 46.45898), (-91.98257, 46.45893), (-91.98270, 46.45893),
+            (-91.98289, 46.45895), (-91.98312, 46.45892), (-91.98343, 46.45892), (-91.98353, 46.45891),
+            (-91.98368, 46.45883), (-91.98389, 46.45882), (-91.98406, 46.45886), (-91.98436, 46.45913),
+            (-91.98456, 46.45925), (-91.98486, 46.45940), (-91.98531, 46.45955), (-91.98570, 46.45965),
+            (-91.98645, 46.46003), (-91.98667, 46.46009), (-91.98731, 46.46039), (-91.98797, 46.46061),
+            (-91.98819, 46.46075), (-91.98832, 46.46088), (-91.98834, 46.46093), (-91.98831, 46.46101),
+            (-91.98827, 46.46103), (-91.98823, 46.46103), (-91.98793, 46.46092), (-91.98770, 46.46080),
+            (-91.98748, 46.46076), (-91.98732, 46.46070), (-91.98711, 46.46066), (-91.98684, 46.46067),
+            (-91.98623, 46.46082), (-91.98602, 46.46093), (-91.98593, 46.46100), (-91.98582, 46.46111),
+            (-91.98573, 46.46125), (-91.98568, 46.46141), (-91.98564, 46.46144), (-91.98353, 46.46161),
+            (-91.98340, 46.46252), (-91.98329, 46.46354), (-91.98328, 46.46358), (-91.98324, 46.46360),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Park Creek Pond recreation area", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1808", "map_date": "2012-04-17",
+    "ring": [
+            (-91.82191, 46.35150), (-91.82056, 46.35150), (-91.82052, 46.35147), (-91.82051, 46.35117),
+            (-91.82056, 46.35114), (-91.82108, 46.35113), (-91.82157, 46.35101), (-91.82172, 46.35088),
+            (-91.82187, 46.35081), (-91.82221, 46.35067), (-91.82237, 46.35065), (-91.82247, 46.35061),
+            (-91.82251, 46.35061), (-91.82256, 46.35064), (-91.82256, 46.35105), (-91.82251, 46.35108),
+            (-91.82223, 46.35108), (-91.82221, 46.35147), (-91.82217, 46.35149), (-91.82191, 46.35150),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Bird Sanctuary clubhouse and horse area", "source": "https://www.douglascountywi.gov/DocumentCenter/View/1814", "map_date": "2012-04-17",
+    "rest": "Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas "
+            "(Douglas County Ordinance 7.2)",
+    "ring": [
+            (-91.83494, 46.29719), (-91.83312, 46.29716), (-91.83286, 46.29694), (-91.83186, 46.29674),
+            (-91.83149, 46.29651), (-91.83114, 46.29656), (-91.83110, 46.29685), (-91.83110, 46.29687),
+            (-91.83148, 46.29711), (-91.82884, 46.29708), (-91.82916, 46.29628), (-91.82835, 46.29605),
+            (-91.82836, 46.29454), (-91.82969, 46.29364), (-91.83049, 46.29333), (-91.83145, 46.29371),
+            (-91.83223, 46.29397), (-91.83280, 46.29434), (-91.83329, 46.29499), (-91.83417, 46.29582),
+            (-91.83490, 46.29621), (-91.83494, 46.29719),
+    ],
 }]}
 
 
@@ -4925,6 +5051,22 @@ def county_rings(name, path=None):
     if not c:
         raise Fail("county outline not found in data/wi-counties.json")
     return _rings_of(c, _arcs(d))
+
+
+def islet_rings(fips, path=None):
+    """Pure (reads data/map-counties.json, "islets"; ISL1): one closed ring per box around the small islands the county
+    outline lacks (the Census file has no such islands), for the county cut; the land map has the same boxes (ISLETS). Never an outline or an area.
+    A box lies past every outline (check_isl1), so clip_sql's shapes don't overlap. Raises Fail on a malformed box."""
+    out = []
+    for i in json.loads((path or COUNTY_LIST).read_text(encoding="utf-8")).get("islets") or []:
+        b = i.get("box")
+        if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) and round(v, 3) == v for v in b)
+                and 0 < b[2] - b[0] <= ISLET_MAX and 0 < b[3] - b[1] <= ISLET_MAX):
+            raise Fail("data/map-counties.json: an islet's box must be a small [west, south, east, north] in thousandths")
+        if i.get("fips") == fips:
+            w, s, e, n = b
+            out.append([(w, s), (e, s), (e, n), (w, n), (w, s)])
+    return out
 
 
 def neighbor_rings(name, pad=CLIP_PAD, path=None):
@@ -6819,7 +6961,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             print(f"land merge: {name} {n_in} pieces -> {n_out} features")
     # Clip the land layers to the county (CLIP, shared-arc clipping), so neighbors' tiles never hold the same land twice.
     if any(name in layers and layers[name].stat().st_size for name in CLIP):
-        rings, others = county_rings(cfg["name"]), neighbor_rings(cfg["name"])
+        rings, others = county_rings(cfg["name"]) + islet_rings(fips), neighbor_rings(cfg["name"])
         for name in CLIP:
             if name in layers and layers[name].stat().st_size:
                 layers[name], n_in, n_out = clip(name, layers[name], work, rings, others)

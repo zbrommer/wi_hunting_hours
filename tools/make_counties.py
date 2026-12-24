@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Writes data/wi-counties.json: Wisconsin's 72 county outlines for the page's mini map (county lines from 4x zoom,
-names from 8x, and the county a map tap falls in), simplified to ~100 m with shared borders stored once.
+names from 8x, and the county a map tap falls in) and for the land map build's county cut, simplified to ~100 m with shared borders stored once.
 
     python -I tools/make_counties.py path/to/cb_2024_us_county_500k.zip
 
 Source: https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip (Census cartographic boundary
 file, 1:500,000, clipped to the shoreline; public domain). Stdlib only. Download it outside the repo (it isn't
-committed). Only needs rerunning if the map should look different.
+committed). Rerun it only when an outline should change: that starts a map build.
 
 Format (small enough to inline in the page, ~25 KB):
   arcs: each arc is a flat list of integers in thousandths of a degree, [lon0, lat0, dlon1, dlat1, ...]: the first
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_area_line import ROOT, WI, read_dbf, read_polygon, simplify  # noqa: E402
 
 TOL = 0.001       # ~100 m: the mini map stops at 16x (~100 m per screen pixel)
-MIN_AREA = 0.0005 # drop islands smaller than ~4 km² (keeps the big Apostle Islands and Washington Island)
+MIN_AREA = 0      # keep every island in the file (ISL1): the map build cuts its public land and closed areas with these outlines
 K = 0.71          # km per degree of longitude / km per degree of latitude at Wisconsin's latitude
 
 

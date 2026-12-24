@@ -287,6 +287,10 @@ def map_page(home: str) -> str:
     # Reservations and trust land for the tribal land card (card TL1; tools/make_tribal.py, Census TIGER/Line 2024 AIANNH).
     m = m.replace("__TRIBAL__", json.dumps(json.loads((ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8"))["areas"],
                                            separators=(",", ":")))
+    # ISL1: the boxes around islets no outline has, [county, west, south, east, north] (map_data.islet_rings cuts to the same ones).
+    cl = json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))
+    m = m.replace("__ISLETS__", json.dumps([[next(c["name"] for c in cl["counties"] if c["fips"] == i["fips"]), *i["box"]] for i in cl["islets"]],
+                                           separators=(",", ":")))
     # Land trusts whose own hunting page the grant land card links to (LA3a; the short ids stay out of the page).
     m = m.replace("__GRANT_OWNERS__", json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
         (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")))
