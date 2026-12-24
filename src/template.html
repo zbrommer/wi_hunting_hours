@@ -356,7 +356,7 @@ const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
 // wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
-try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
+try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l;localStorage.setItem('wiSeen','1')}catch(e){}   // the write last: where it fails, everything is read
 const saveKind=()=>{localStorage.setItem('wiKind',kind);hunt==='turkey'?localStorage.setItem('wiMode','turkey'):localStorage.removeItem('wiMode')};
 // Shared link (?area=N&zone=C&type=bird&hunt=turkey&place=Wausau): use and remember those settings, then tidy the address bar.
 // type is the chart, so a page cached from before S1b reads a spring turkey link as waterfowl (same close), never as deer; hunt
@@ -381,7 +381,7 @@ const spoken=s=>{const m=Math.floor(s/60),h=Math.floor(m/60),r=m%60;if(!m)return
   return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const get=iso=>hoursAt(iso,region,zone);
-const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace');localStorage.removeItem('wiSpotName');sessionStorage.removeItem('wiMoved')}catch(e){}};
+const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace');localStorage.removeItem('wiSpotName')}catch(e){}window.wiMoved=null};
 // FT1: the name of a spot saved on the land map, left there by its "Use for hours" (wiSpotName {n, p, a, z}; on this device
 // only, never in a link). Shown only while the place, area and zone are still the ones it was left with; text, never HTML.
 const spotName=()=>{try{const v=JSON.parse(localStorage.getItem('wiSpotName'));return v&&typeof v.n==='string'&&place&&v.p===place&&v.a===region&&v.z===zone?v.n.slice(0,48):''}catch(e){return ''}};
@@ -693,7 +693,7 @@ function render(now=chi()){
   const tk=turkeyNote(iso,c);
   put('how',(first?'':`${AN()} area, Zone ${zone}. `)+(hunt==='big'?'Deer, bear, small game and fall turkey: ':hunt==='turkey'?'Spring turkey: ':'')+KINDS[hunt].rule+(tl?', teal from sunrise':''));
   // The town's hours moved while it was saved (src/site/moved.js): said until the page is closed or another place is picked.
-  let mv='';try{mv=sessionStorage.getItem('wiMoved')}catch(e){}$('mvline').hidden=!mv||mv!==place;if(mv)put('mvline',`Hours for ${place} changed by a few minutes: they now come from the town itself, not the middle of its ZIP code area.`);
+  const mv=window.wiMoved;$('mvline').hidden=!mv||mv[0]!==place;if(mv)put('mvline',mv[1]);
   const deer=hunt==='turkey'&&!tk;$('tkline').hidden=!deer;if(deer)put('tkline',`Deer hours would run to ${plain(closeAs('big',iso))}; spring turkey ends ${closeAs('big',iso)-c} min earlier.`);
   const y=iso.slice(0,4),est=EST.has(y);
   // How it's worked out (w2): the area's chart (or, for estimated years, the sunrise/sunset formula), the zone's minutes, the hours shown.
@@ -1046,7 +1046,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   if(!near)showAnswer();
   return near
 }
-// A town's two warnings. By the times they are said for a town with its ZIP area across the line, when the line is close (townOff, TC1), without "below".
+// A town's two warnings. By the times they are said for a town with a line between it and its ZIP area (townOff, TC1), without "below".
 const zoneSay=(l,km)=>`${km>=0?`This map spot is about ${miTxt(km)} from a zone line`:'This is close to a zone line'} (${l}° W). If you're hunting on the other side of it, pick that zone below.`,
   AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.";
 function townLines(){const t=townOff();
@@ -1057,12 +1057,12 @@ function townFound(){const p=!$('found').innerHTML&&pickedTown();if(p&&!foundAt(
 function foundAt(name,county,lat,lon,exact,acc,tapKm){
   const km=lineKm(lat,lon);
   // A map spot warns within its tap tolerance of a zone line too (same as the cross-hair's warning), with the distance.
-  // A town: measured from the town itself, where its hours come from. over: that point is across a zone line from the hours (never, since HOURS_AT_CENTRES is on; TC1).
-  const zd=Math.abs(lon-Math.round(lon)),t=exact?null:townAt(PLACES.find(p=>p[0]===name&&p[1]===county)),over=!!t&&zoneFor(t[3])!==zone,
-    line=over?Math.floor(Math.max(lon,t[3])):Math.round(lon),edge=over||(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
-  // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
+  // A town: from the town itself or the middle of its ZIP area, whichever is close (many hunters in Milwaukee's ZIP areas are across its line); over = the line runs between the two (TC1).
+  const zd=Math.abs(lon-Math.round(lon)),p=exact?null:PLACES.find(p=>p[0]===name&&p[1]===county),t=p&&otherAt(p),over=!!t&&zoneFor(t[3])!==zone,by=x=>Math.abs(x-Math.round(x))<0.06&&x>87.5&&x<92.5,
+    line=over?Math.floor(Math.max(lon,t[3])):Math.round(t&&!by(lon)?t[3]:lon),edge=t?over||by(lon)||by(t[3]):(tapKm?zd*78.8<tapKm:acc?zd*78.8<Math.max(4.7,acc/1000):zd<0.06)&&lon>87.5&&lon<92.5;
+  // Near the line: within GPS accuracy (at least 300 m) of it, or a town or the middle of its ZIP area within 5 km of it.
   // A map spot: within the tap tolerance (same as the cross-hair's own warning), worded as a map spot, not GPS.
-  const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5||NORTH.has(t[1])!==NORTH.has(county);
+  const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5||lineKm(t[2],t[3])<5||NORTH.has(t[1])!==NORTH.has(county);
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${zoneSay(line,tapKm?zd*78.8:-1)}</span>`:'')+

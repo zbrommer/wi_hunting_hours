@@ -36,11 +36,10 @@ function openList(now){const by=new Map();
   for(const r of openNow(now,every)){const k=r.season.replace(/ \((extended|metro)\)$/,'');by.has(k)?by.get(k).push(r):by.set(k,[r])}
   return [...by].map(([name,rows])=>({name,rows}))}
 // The saved town's own row, and whether a zone line (its degree) or the area line runs between the town and the middle of its ZIP area (TC1): then the
-// hours can be a few minutes off on the other side. A zone line only within reach of the town, as when it is picked (foundAt), unless this phone still
-// has the hours of the ZIP area (src/site/moved.js couldn't write). null for any other spot.
+// hours can be a few minutes off on the other side. null for any other spot.
 const fits=p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'),pickedTown=()=>PLACES.find(p=>p[0]===place&&fits(p));
-function townOff(){const own=pickedTown(),p=own||PLACES.find(p=>p[0]===place&&fits(otherAt(p)));if(!p)return null;
-  const o=otherAt(p),l=Math.floor(Math.max(p[3],o[3]));return {line:zoneFor(p[3])!==zoneFor(o[3])&&(!own||!p[9]||Math.abs(p[3]-l)<.06)&&l,area:NORTH.has(p[1])!==NORTH.has(o[1])}}
+function townOff(){const p=pickedTown()||PLACES.find(p=>p[0]===place&&fits(otherAt(p)));if(!p)return null;
+  const o=otherAt(p);return {line:zoneFor(p[3])!==zoneFor(o[3])&&Math.floor(Math.max(p[3],o[3])),area:NORTH.has(p[1])!==NORTH.has(o[1])}}
 // The worker's copy of a page (sw.js writes the day into it), over 30 days old: its dates may be out of date. The hours are not.
 function keptSay(kept){
   const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
