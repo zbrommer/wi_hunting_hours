@@ -5110,6 +5110,8 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Douglas County Ordinance 7.2)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas (Douglas County Ordinance 7.2)'},'restricted',GEN],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
@@ -31633,6 +31635,47 @@ def check_lf1():
 timed(check_lf1)
 
 
+DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
+    # south of Fowlers Circle and north of the dam the county draws forest
+    "Mooney Dam County Park": (3.32, ((46.2594, -91.5716), (46.2585, -91.5682)), ((46.2570, -91.5690), (46.2589, -91.5697))),
+    "Gordon Dam County Park": (8.68, ((46.2531, -91.9279), (46.2520, -91.9260)), ((46.2556, -91.9279), (46.2514, -91.9240))),   # not north of the river
+    "Lucius Woods County Park": (18.21, ((46.3503, -91.8171), (46.3521, -91.8139)), ((46.3487, -91.8178),)),
+    "Bass Lake County Park": (11.01, ((46.3363, -91.7551), (46.3381, -91.7531)), ((46.3363, -91.7517), (46.3386, -91.7551))),   # not across Bass Lake Rd
+    "Long Lake County Park": (1.37, ((46.3316, -91.7829),), ((46.3308, -91.7829),)),   # not across Fire Lane Rd
+    "Minnesuing County Park": (3.40, ((46.4805, -91.7380),), ((46.4805, -91.7347),)),   # not across County Highway P
+    "Anna-Gene County Park": (16.61, ((46.4597, -91.9829), (46.4621, -91.9807), (46.4613, -91.9813)), ((46.4626, -91.9842),)),
+    "Park Creek Pond recreation area": (0.86, ((46.3513, -91.8214),), ((46.3505, -91.8214),)),
+    "Bird Sanctuary clubhouse and horse area": (14.41, ((46.2963, -91.8336), (46.2960, -91.8310)), ((46.2945, -91.8347), (46.2958, -91.8278)))}
+
+
+def dg1_red(m, areas):
+    """What is wrong with Douglas County's closed areas, by name."""
+    got, red = {h["name"]: h for h in areas}, []
+    if len(areas) != len(DG1) or set(got) != set(DG1):
+        red.append("the list")
+    for n, (ha, yes, no) in DG1.items():
+        r, part = got.get(n, {}).get("ring") or [(0, 0)] * 4, n.startswith("Bird")
+        if abs(m.area_m2([[[list(p) for p in r]]]) / 1e4 / ha - 1) > .03 or not all(m._in_rings(x, y, [r]) for y, x in yes) or any(m._in_rings(x, y, [r]) for y, x in no):
+            red.append(n)
+        if got.get(n, {}).get("rest", "").startswith("Part of this area is closed: ") != part or "Ordinance 7.2" not in got.get(n, {}).get("rest", ""):
+            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole
+    return red
+
+
+def _dg1_set(k, **v):
+    return lambda a: [dict(h, **{x: (f(h) if callable(f) else f) for x, f in v.items()}) if h["name"].startswith(k) else h for h in a]
+
+
+DG1_MUTANTS = [   # what must go red, the broken list
+    ("the list", "a park left out", lambda a: a[1:]),
+    ("Gordon Dam County Park", "two places swapped", lambda a: [dict(a[0], ring=a[1]["ring"]), dict(a[1], ring=a[0]["ring"])] + a[2:]),
+    ("Minnesuing County Park", "a park 60 m off", _dg1_set("Minnesuing", ring=lambda h: [(x + .0008, y) for x, y in h["ring"]])),
+    ("Mooney Dam County Park", "the forest south of Mooney Dam closed too", _dg1_set("Mooney", ring=lambda h: [(x, y if y > 46.2583 else y - .002) for x, y in h["ring"]])),
+    ("Bird Sanctuary clubhouse and horse area: words", "the whole Bird Sanctuary area said closed", _dg1_set("Bird", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
+    ("Bass Lake County Park: words", "a park said partly closed", _dg1_set("Bass", rest="Part of this area is closed: no hunting or trapping within the park (Douglas County Ordinance 7.2)")),
+]
+
+
 def check_la4():
     """LA4: closed areas listed by hand (HAND_CLOSED, docs/map-data.md): a source, date and link for each, a sound shape
     inside its county, joined to the closed layer without touching the cached copy. The page test above reads the text."""
@@ -31712,6 +31755,12 @@ def check_la4():
         (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
         (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320), (44.9135, -91.3550), (44.7310, -90.8525), (44.5457, -90.6950),
         (45.9010, -90.5055), (45.4070, -90.6280), (45.4010, -90.6380))), "LA6: land the counties leave open stays out")
+    # DG1: Douglas County Ordinance 7.2's parks. Each area's size (ha), points inside it, points the county leaves open (or that aren't the park).
+    red = dg1_red(m, m.HAND_CLOSED["031"])
+    check(not red, f"DG1: Douglas: the closed areas are the county's own: {red}")
+    for w, k, f in DG1_MUTANTS:
+        got = dg1_red(m, f([dict(h) for h in m.HAND_CLOSED["031"]]))
+        check(w in got, f"DG1 mutant '{k}' must fail '{w}': {got}")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
