@@ -1,7 +1,7 @@
 // A small DOM for running the hours page's own scripts in Node, without a browser (check_hp3_page in check.py): parses the HTML,
 // simple selectors, events, a fake clock, storage, GPS and counter. No layout and no CSS: every element is 300 x 40.
 const VOID=new Set('area base br col hr img input link meta source'.split(' '));
-const dec=s=>s.replace(/&(amp|lt|gt|quot|nbsp|#x27|#39);/g,(m,k)=>({amp:'&',lt:'<',gt:'>',quot:'"',nbsp:'\u00a0','#x27':"'",'#39':"'"})[k]);
+const dec=s=>s.replace(/&(amp|lt|gt|quot|nbsp|shy|#x27|#39);/g,(m,k)=>({amp:'&',lt:'<',gt:'>',quot:'"',nbsp:'\u00a0',shy:'\u00ad','#x27':"'",'#39':"'"})[k]);
 class Ev{constructor(type,o={}){this.type=type;Object.assign(this,o)}preventDefault(){this.defaultPrevented=true}stopPropagation(){this.stop=true}}
 class Node_{constructor(doc){this.doc=doc;this.parentNode=null;this.childNodes=[]}}
 class Text_ extends Node_{constructor(d,v){super(d);this.data=v}get textContent(){return this.data}set textContent(v){this.data=v}}
@@ -46,6 +46,8 @@ const m1=(e,s)=>{const P=s.match(/(?:\[[^\]]*\]|[^\s])+/g);let i=P.length-1;if(!
 function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|[^<]+|</gi;let m;
  while((m=re.exec(h))){if(m[0].startsWith('<!'))continue;
   if(m[1]){for(let n=cur;n&&n!==root;n=n.parentNode)if(n.tagName===m[1].toUpperCase()){cur=n.parentNode;break}continue}
+  // A table row or cell without its end tag (/chart/) ends where the next one starts.
+  if(m[2]&&/^t[rdh]$/i.test(m[2]))for(let n=cur;n&&n!==root&&!/^(TABLE|THEAD|TBODY)$/.test(n.tagName)&&(n.tagName!=='TR'||/^tr$/i.test(m[2]));n=n.parentNode)if(/^T[RDH]$/.test(n.tagName))cur=n.parentNode;
   if(m[2]){const e=new El(doc,m[2]);for(const a of m[3].matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?/g))e.attrs[a[1]]=dec(a[2]??a[3]??a[4]??'');e.parentNode=cur;cur.childNodes.push(e);const t=m[2].toLowerCase();
    if(t==='script'||t==='style'){const j=h.indexOf('</'+m[2],re.lastIndex);e.append(h.slice(re.lastIndex,j));re.lastIndex=h.indexOf('>',j)+1;continue}
    if(!VOID.has(t)&&!m[4])cur=e;continue}
