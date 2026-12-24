@@ -2,11 +2,11 @@
 html:not(.kept) #ans,.kept .lead{display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
 .tm .m{font-size:32px;line-height:1.1}.tm .m u{font-size:17px}.tm .m+small{margin-top:8px}
 #find{position:relative}#find label{display:block;font-weight:600}
-.fd{display:flex;align-items:center;gap:8px;min-height:48px;margin-top:8px;padding:0 12px;border:1.5px solid transparent;border-radius:10px;background:var(--fd);color:var(--fh)}
-.fd svg{flex:none}#q{flex:1 1 0;height:46px;padding:0;border:0;outline:0;background:none;color:var(--fi);-webkit-appearance:none;appearance:none}#q::placeholder{color:var(--fh);opacity:1}
-.fd:focus-within{outline:3px solid var(--focus);outline-offset:2px}
-:root{--fd:#fff;--fh:#566059;--fi:#18211d;--nf:light-dark(#cfdccf,#2b4238)}
-:root.night{--fd:#240602;--fh:#d94c37;--fi:#e8553f;--nf:#3b0e08}
+/* The whole field is the box to tap, its icon too. Its edge shows in night mode, where the field is nearly as dark as the panel. */
+.fd{position:relative;margin-top:8px;color:var(--fh)}.fd svg{position:absolute;left:12px;top:50%;margin-top:-11px;pointer-events:none}
+#q{width:100%;min-height:48px;padding:0 12px 0 42px;border:1.5px solid var(--fe);border-radius:10px;background:var(--fd);color:var(--fi);-webkit-appearance:none;appearance:none}#q::placeholder{color:var(--fh);opacity:1}
+:root{--fd:#fff;--fe:#fff;--fh:#566059;--fi:#18211d;--nf:light-dark(#cfdccf,#2b4238)}
+:root.night{--fd:#240602;--fe:#a33525;--fh:#d94c37;--fi:#e8553f;--nf:#3b0e08}
 #list{margin-top:8px;padding:0 12px;border-radius:10px;background:var(--card);color:var(--ink);--focus:var(--ink)}#list:empty{display:none}
 #list .r:first-child{border-top:0}#list .r>span+span{flex:none;max-width:60%;font-weight:400;font-size:15px;color:var(--mute)}#list p{padding:12px 0;line-height:1.3}#list .r:focus-visible{outline-offset:-1px}
 /* The map. Its text is in the map's own units, about 13 px on the smallest phone; from 560 px the map is large and its text needs fewer. */
@@ -22,7 +22,7 @@ figure{margin:0}.zmap{display:block;width:100%;max-width:560px;height:auto;margi
 .key .ka,.key .kd{height:0;border:0;border-top:4px solid var(--ink)}.key .kd{border-top:2px dashed var(--ink)}.key .kz{border:2px solid var(--ink);background:var(--sel)}
 .sc{margin-bottom:8px}.zt :is(th,td):nth-child(2){text-align:left}.zt .me>:first-child{box-shadow:inset 3px 0 var(--ink)}
 /* The one thing to do next: a gray button, as wide as its column on a phone */
-.qt{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:16px;padding:6px 16px;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.3;text-align:center;text-decoration:none}
+.qt{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:16px;padding:6px 16px;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.3;text-align:center;text-decoration:none}@media(hover:hover){.qt:hover,#list .r:hover{text-decoration:underline}}
 @media(min-width:560px){.zmap text,.zmap .m{font-size:25px}.zmap .a{font-size:27px}.zmap .z{font-size:46px}.zmap .zl{stroke-width:2.5}.zmap .al{stroke-width:6}.zmap .hi{stroke-width:3}}
 /* A computer: the towns found lie over the page instead of pushing it down */
 @media(min-width:900px){.zmap{max-width:600px;margin:0}#list{position:absolute;z-index:5;left:0;right:0;top:100%;box-shadow:0 8px 24px rgba(0,0,0,.35)}}
