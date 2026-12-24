@@ -233,12 +233,12 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   water:DNR_SOFT.water,near:'County forest lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
 // A county's own distance rule (JX1), by the forest's name: Jackson County Code 13.09(1) and the county's hunting handout (Nov 2026). Not drawn: no official
-// map has the campsites. On the open card and where the tap may still be county forest; not over a closed area or land that isn't county forest.
+// map has the campsites. On the open card and where the tap may still be county forest; not where a closed area stops all hunting or on land that isn't county forest.
 const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cl?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'County parks and campgrounds in it are often closed to hunting: check signs. '+CFL_LINK,nm])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
@@ -457,7 +457,7 @@ function grantCard(){
 // where another kind of land, or none that the tile has, lies within LINE_PX of the tap. landKey: what makes a kind (what its card is written from); a road or water parcel is none, more of the same land isn't another.
 const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
 function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${q.adm} ${q.tt} ${hatchLine(q.name)?q.name:''}`;if(l==='hit-vpa')return 'vpa '+q.prog;if(l==='hit-fed')return `fed ${q.agency} ${q.name}`;
-  return l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
+  return l==='hit-cfl'?l+cflRule(q):l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
 function lineNear(p,hits,mo,lat,lng,lot,pts){const got=hits.filter(f=>LINE_L.includes(f.layer.id)),r=LINE_PX,box=[[p.x-r,p.y-r],[p.x+r,p.y+r]],here=new Set(got.map(landKey)),own=new Set(got.map(f=>(f.properties||{}).pid)),pt=mo&&!here.has('lot mfl-open '),
     lots=[...here].filter(k=>k.startsWith('lot ')),over=[...here].filter(k=>k&&(lots.length>1||!lots.includes(k))),tr=(a,b)=>{const t=tribalAt(a,b);return t?[t.n,t.k,!!t.h].join():''},t0=tr(lat,lng),mp=NEAR_M/nearPx(lat),near=map.queryRenderedFeatures(box,{layers:LINE_L});
   // An open MFL point: it opens its own lot only, so any other lot is another kind; and one near by that isn't the spot's.

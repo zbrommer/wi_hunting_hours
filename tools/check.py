@@ -30509,7 +30509,8 @@ PL4D_MUTANTS = {
     "JX1: every county's forest": ("/^\\s*jackson county forest\\s*$/i.test(q.name||'')", "/county forest/i.test(q.name||'')"),
     "JX1: on federal land": ("['near','gap','load','water'].includes(clash)", "clash!=='row'"),
     "JX1: not near private land": ("['near','gap','load','water']", "['gap','load','water']"),
-    "JX1: beside the closed line": ("nm,cl?'':rule,", "nm,rule,"),
+    "JX1: beside the closed line": ("nm,cz==='no'?'':rule,", "nm,rule,"),
+    "JX1: gone in a restricted area": ("nm,cz==='no'?'':rule,", "nm,cl?'':rule,"),
     "JX1: not on the open card": ("(rule&&rule+' ')", "''"),
     "cfl exempt soft (PL4k)": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt'", "np.every(x=>phCls(x,agree)==='exempt'"),
 }
@@ -30553,13 +30554,14 @@ for(const v of [false,undefined,'throw']){SRC=v;const [l]=tap([CFH()]);SRC=true;
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('cfl')]);t('closed area + CFL: no-hunting line, not open',l.includes(CZ_LINE.no)&&!OPEN.test(l)&&l.includes('<b>County forest</b>'))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA(null)]);t('closed area + CFL hedge: no-hunting line kept',CPRIV(l)&&l.includes(CZ_LINE.no))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('fed')]);t('closed area + CFL soft: both lines',l.includes(CZ_LINE.no)&&l.includes(esc(CFL_SOFT.fed))&&!OPEN.test(l))}
-// JX1: Jackson's 100-yard rule: on its own forest's card only (another county's stays letter for letter), never over a closed area or land that isn't county forest.
+// JX1: Jackson's 100-yard rule: on its own forest's card only (another county's stays letter for letter), never where a closed area stops all hunting, or on land that isn't county forest.
 {const JF={name:'JACKSON COUNTY FOREST'},Y='No hunting or trapping within 100 yards of a designated campground.',ON=(...h)=>tap([CFH(JF),...h])[0].includes(Y),n=(s,x)=>s.split(x).length-1;
   {const [l]=tap([CFH(JF),PA('cfl')]);t('Jackson forest: open, then the 100-yard rule, once',n(l,Y)===1&&strip(l).includes('Open to hunting under county forest rules. '+Y+' County parks and campgrounds in it')&&!l.includes('lc stop'))}
   for(const x of ['CLARK COUNTY FOREST','MONROE COUNTY FOREST','TEST COUNTY FOREST','NEW JACKSON COUNTY FORESTRY',null,'']){const [l]=tap([CFH({name:x}),PA('cfl')]);t('no 100-yard rule for '+x,!l.includes('100 yards')&&strip(l).includes('Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.'))}
   t('Jackson forest, private land close: the rule too',ON(PA(null,undefined,[40,0])));t('Jackson forest, a gap or water parcel: the rule too',ON(PA(null,'035GAP'))&&ON(PA(null,'035WATER')));
   t('Jackson forest over federal, other public, private or road land: no rule',!ON(PA('fed'))&&!ON(PA(null,'035NWR'))&&!ON(PA(null))&&!ON(PA(null,'035DEEDED ROW')));
-  t('Jackson forest in a closed area: only the closed line',!ON(hit('closed',{name:'Refuge',entry:'N'}),PA('cfl')))}
+  t('Jackson forest in a closed area: only the closed line',!ON(hit('closed',{name:'Refuge',entry:'N'}),PA('cfl')));
+  for(const [q,k] of [[{entry:'Y',rest:'Archery hunting only.'},'restricted'],[{entry:'Y',rest:'Closed to public vehicles'},'other']]){const [l]=tap([hit('closed',{name:'Marsh',...q}),CFH(JF),PA('cfl')]);t('Jackson forest in an area that is '+k+', hunting goes on: the rule too',l.includes(CZ_LINE[k])&&n(l,Y)===1)}}
 // 6. Fails closed: a verdict with no county forest line is the private hedge; a name is escaped; DNR + CFL both judged.
 for(const k of ['county','priv','zz'])t('cflCard verdict '+k+': hedge, never open',!OPEN.test(cflCard(CF,'',k))&&cflCard(CF,'',k).includes(HEDGE));
 {const [l]=tap([CFH({name:'<b>x</b>'}),PA(null)]);t('CFL hedge escapes the name',l.includes('&lt;B&gt;X')&&!l.includes('<b>x</b>'))}
@@ -30734,6 +30736,7 @@ for(const z of [10,11.9,12,12.9,13,13.9]){Z=z;const n='z'+z+' ',m=10*mpp(),far=2
   no('DNR land all around',[ST,DN]);no('private land all around',[big(PRV())]);no('the private lot is 20 pixels off',[ST,DN,PRV([far,0])]);no('private land, another private lot near by',[big(PRV()),PA(null,'035000000003',[m,0])]);
   no('DNR land, a road near by',[ST,DN,PA(null,'035ROW',[m,0])]);no('open MFL land, more of it near by',[big(PA('mfl-open')),PA('mfl-open','035000000003',[m,0])]);
   y('DNR land, a private lot near by',[ST,DN,PRV([m,0])]);y('private land, a state lot near by',[big(PRV()),PA('state','035000000003',[0,-m])]);y('county forest, a closed area near by',[big(PA('cfl')),big(hit('cfl',{name:'TEST'})),CL([m,0])]);
+  {const F=(n,at)=>hit('cfl',{name:n+' COUNTY FOREST'},at),A=big(PA('cfl'));y('a county forest, one with its own rule near by',[A,big(F('CLARK')),F('JACKSON',[m,0])]);no('a county forest, another with the same rules near by',[A,big(F('CLARK')),F('WOOD',[m,0])]);no('Jackson forest all around',[A,big(F('JACKSON')),F('JACKSON',[m,0])])}
   y('in a closed area, a stricter one near by',[ST,DN,big(hit('closed',{name:'MILD',entry:'Y',rest:'No motor vehicles. Archery hunting only.'})),CL([m,0])]);y('DNR land, a part without hunting near by',[ST,DN,hit('dnr',{...HQ,ease:'1121'},[m,0])]);
   y('on a road, a private lot near by',[big(PA(null,'035ROW')),PRV([m,0])]);y('private land, a lot with no county number and a state class near by',[big(PRV()),PA('state','999123456',[m,0])]);
   y('DNR land, a state park near by',[ST,DN,hit('dnr',{...HQ,adm:'PR',code:8},[m,0])]);{const V=(g,at)=>hit('vpa',{prog:g,rec:'9'},at),FD=(w,at)=>hit('fed',{name:w,agency:'USFWS'},at);y('a VPA lease, a turkey lease near by',[big(PRV()),big(V('VPA')),V('THP',[m,0])]);
@@ -30748,7 +30751,7 @@ for(const z of [14,15,16.9])Z=z,t('z'+z+' DNR land, a private lot near by: not s
 console.log(JSON.stringify(r));"""
     muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
             "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['row','water'].includes(k)?'':`lot", "k==='water'?'':`lot"), "an island's lot doesn't": ("['row','water'].includes(k)?'':`lot", "k!=='nocode'&&['gap','row','water'].includes(phKind(q.pid))?'':`lot"),
-            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
+            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "a forest's own rule": ("l+cflRule(q)", "l"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
             "a reservation's line": ("tr(a,b)!==t0||", ""), "how far a point reaches": ("||pt&&!pts.some(f=>mflHere(f,a,b,lot))", ""),
             "the end of a layer": ("over.some(k=>!ks.includes(k))||", ""), "no lot there": ("map.getZoom()<LOTZ&&!g.some", "false&&!g.some"), "a point near by": ("||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length", ""),
             "a point opens every lot": ("pt=mo&&!here.has('lot mfl-open ')", "pt=false"), "what a closed area says": ("closedState(q)?'closed '+closedState(q)+' '+q.name:''", "'closed'"), "what the DNR's code says": ("`dnr ${q.ease} ", "`dnr "), "a deer unit counts": ("LINE_L=HIT.filter(l=>l!=='hit-dmu')", "LINE_L=HIT")}
