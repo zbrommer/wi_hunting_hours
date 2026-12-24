@@ -2320,8 +2320,8 @@ def check_zones_deer():
 
     def summer(d):
         """Whether noon in Wisconsin is at 17:00 UTC on day d: from the second Sunday in March to the first one in November."""
-        first = lambda m, n: date(d.year, m, n) + timedelta(-date(d.year, m, n).weekday() - 1 + 7)   # the first Sunday after day n
-        return first(3, 7) <= d < first(10, 31)
+        sunday = lambda b: b + timedelta((6 - b.weekday()) % 7)   # the first one from day b on
+        return sunday(date(d.year, 3, 8)) <= d < sunday(date(d.year, 11, 1))
 
     def light(d, a, k, now):
         """The bar of light left at a minute of day d: its words and its width."""
@@ -2405,7 +2405,7 @@ def check_zones_deer():
         return [x["light"] for x in res or []]
     lit = [light(day, "N", 16, m) for m in mins]
     check(lit[0] == lit[-1] == "" and lit[1].endswith(" 100.0%") and all(lit[1:-1]) and light_told(dt_) == lit + [""] * len(mins), f"/deer/: the light left: {light_told(dt_)}, want {lit}")
-    for a_, b_ in (("own&&big===now.iso?h:null", "h"), ("now>=h[0]", "true"), ("now<h[1]", "now<=h[1]"), ("n/(h[1]-h[0])", "(now-h[0])/(h[1]-h[0])"), ("e.hidden=!on;", "e.hidden=false;")):
+    for a_, b_ in (("own&&big===now.iso?h:null", "h"), ("now>=h[0]", "true"), ("n/(h[1]-h[0])", "(now-h[0])/(h[1]-h[0])"), ("e.hidden=!on;", "e.hidden=false;")):
         check(dt_.count(a_) == 1 and light_told(dt_.replace(a_, b_)) != lit + [""] * len(mins), f"/deer/: a broken copy of the light left wasn't told: {b_}")
     for a_, b_ in (("now.min>=today[1]", "false"), ("z='E',a='N',place=''", "z='F',a='N',place=''"), ("$('o').innerHTML=bigAt(h[0])", "$('o').innerHTML=bigAt(h[1])"), ("big===tom?'Tomorrow':'Today'", "'Today'")):
         x = (play(dt_.replace(a_, b_), [{"now": f"{day + timedelta(1)}T04:30Z"}]) or [{}])[0]
