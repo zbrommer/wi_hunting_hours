@@ -268,13 +268,13 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--mute)}
 .panel .fine{margin:8px 0 0;font-size:15px;line-height:1.45}
 /* Owner block: the removal fallback and note fold into "How removal works" (owner, Dec 7: less text under the link). */
-.panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
+.panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{flex:0 1 auto;white-space:normal;margin-left:0;text-underline-offset:3px}
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
 /* "No hunting here" / closed area / unknown access: a warning, not quiet grey text. */
 .panel .no{color:var(--no);font-weight:600}
 .panel .lc a{position:relative}.panel .lc a::after{content:'';position:absolute;inset:-13px 0}.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:15px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
-.panel summary span{margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
+.panel summary span{flex:none;white-space:nowrap;margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
 /* Phones: the tap card covers the bottom bar; the lower buttons and the credits ride on it, and step aside at full height. The style button steps aside for a card. */
 .spot-open .sty,.spot-full .col.low,.spot-full .lbot,.spot-open .maplibregl-ctrl-top-right{display:none}
 /* A panel opened from the card or a tool: on a phone it stands alone; beside the map (WIDE) the card stays. */

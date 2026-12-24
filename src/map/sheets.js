@@ -68,9 +68,9 @@ function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySe
 function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
   if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
   if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
-// The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
+// The land's answer came in (landLead; led: land cards are there, not only "still loading" or "didn't load"). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
 // until the land's cards are in or the hunter touches the card.
-function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow();svAt()}
+function svLate(){svPlace();if(!SVW)return;if((($('land')||{}).classList||{contains:()=>false}).contains('led'))SVW=false;svShow();svAt()}
 // Where our own moves left the card (SVB.at): Undo puts back only those, never what the hunter scrolled or opened since.
 function svAt(){if(SVB)SVB.at=$('panel').scrollTop}
 for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});

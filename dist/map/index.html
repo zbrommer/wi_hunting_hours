@@ -240,12 +240,12 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 .cwd li:first-child button{border-top:0}.cwd .ty{display:block;font-size:15px;color:var(--mute)}.cwd .nm{display:block;font-weight:600}
 .cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--mute)}
 .panel .fine{margin:8px 0 0;font-size:15px;line-height:1.45}
-.panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
+.panel .rmhow{margin-top:0}.panel .rmhow summary{font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{flex:0 1 auto;white-space:normal;margin-left:0;text-underline-offset:3px}
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
 .panel .no{color:var(--no);font-weight:600}
 .panel .lc a{position:relative}.panel .lc a::after{content:'';position:absolute;inset:-13px 0}.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:15px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
-.panel summary span{margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
+.panel summary span{flex:none;white-space:nowrap;margin-left:6px;color:var(--ink);font-weight:600;text-decoration:underline}
 .spot-open .sty,.spot-full .col.low,.spot-full .lbot,.spot-open .maplibregl-ctrl-top-right{display:none}
 .dlg-open :is(#spot,#gobar){display:none}@media (max-width:899.98px){.dlg-open .tbar{display:none}}
 @media (forced-colors: active){.fab,.find,.flist,#gopill,.bar,.sheet,.mstat,.lblnote,.maphelp,.cbar.open,.zoomhint,.wtag{border:1px solid ButtonText}}
@@ -588,12 +588,12 @@ async function openPacks(c,onp,stall,keep){const fs=filesOf(c),done={};if(keep&&
     const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))},undefined,stall,k);
     if(k!==keep){if(k.err&&!keep.err)keep.err=k.err;if(k.db)keep.db=k.db}
     PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))));if(keep&&keep.err&&keep.stop)throw keep.err}}
-const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;
+const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;const OVOLD=new Set();
 const BASEW=new Set(),BADSAID=new Set();
 function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
     t=slow?`Your saved ${c.name} County map is slow to open on this device, so it needs your connection for now.`:`Your saved ${c.name} County map couldn’t be read on this device, so it needs your connection. Update it from Save offline in Tools.`;
   NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
-const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
+const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key);if(!ok)OVOLD.add(fips+'/'+key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
 function ovBadTile(g,z,x,y){if(!MAN)return;const bb=tileBox(z,x,y);for(const c of MAN.counties)if(hasData(c)&&c.bbox&&meets(c.bbox,bb))ovMark(g,c.fips,z+'/'+x+'/'+y,false)}
 function ovErr(e){const id=e&&e.sourceId==='ov'&&e.tile&&e.tile.tileID&&e.tile.tileID.canonical;if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(GEN,id.z,id.x,id.y)}
@@ -1771,8 +1771,12 @@ const mflOff=(f,lat,lng)=>{const g=f.geometry,c=g&&g.type==='Point'?g.coordinate
   mflM=(f,lat,lng)=>{const d=Math.hypot(...mflOff(f,lat,lng));return Number.isFinite(d)?d:Infinity};
 function mflHere(f,lat,lng,q){const [x,y]=mflOff(f,lat,lng),near=mflM(f,lat,lng)<=NEAR_M,own=!!q&&realPid(q.pid);if(!near&&!(own&&Math.abs(x)<=MFL_40&&Math.abs(y)<=MFL_40))return false;
   const c=f.geometry.coordinates;if(!landHere(f,c[1],c[0]))return false;
-  const at=map.queryRenderedFeatures(map.project(c),{layers:['hit-parcel']}).filter(o=>!landFar(o)).map(o=>(o.properties||{}).pid);
-  return own&&at.some(o=>String(o)===String(q.pid))||near&&!at.some(realPid)}
+  const at=mflAt(c);
+  return own&&at.some(o=>String(o)===String(q.pid))||near&&!at.some(realPid)&&!landGap(c[1],c[0],countyAt(c[1],c[0]),true)}
+const mflAt=c=>map.queryRenderedFeatures(map.project(c),{layers:['hit-parcel']}).filter(o=>!landFar(o)).map(o=>(o.properties||{}).pid);
+function mflGap(lat,lng,cn){const p=map.project([lng,lat]),r=nearPx(lat);for(const f of map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:['hit-mfl']})){if(mflM(f,lat,lng)>NEAR_M)continue;
+    const c=f.geometry.coordinates;if(!landHere(f,c[1],c[0])||mflAt(c).some(realPid))continue;const g=landGap(c[1],c[0],countyAt(c[1],c[0]),true);if(g)return [g[0],g[1],g[0]!==cn]}
+  return null}
 function mflLines(pts,dist){const seen=new Set(),out=[];
   for(const f of pts.map((f,i)=>[f,dist(f),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0])){
     const q=f.properties||{},y=String(q.exp||'').match(/\d{4}/),k=JSON.stringify([q.tax||'',q.access||'',y?y[0]:'']),
@@ -1802,6 +1806,7 @@ function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
   const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';
   const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z),k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));
   if(!c.bbox)return 'failed';if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';
+  const o=c.fips+'/'+k;if(OVOLD.has(o)&&has(OVOK,c.fips)){if(!ovLoaded())return 'wait';OVOLD.delete(o)}
   return has(OVOK,c.fips)?'ok':has(OVBAD,c.fips)?bad:'wait'}
 const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ(),
   landHere=(f,lat,lng)=>{if(!(f._z>=landZ()))return false;const [x,y]=tileXY(lng,lat,f._z);return f._x===x&&f._y===y};
@@ -1828,16 +1833,16 @@ function noDataHtml(n,st,edge,box){const co=`${esc(n)} County`,at=edge?`This spo
     :st==='badsave'?[`${at}The ${co} map on this device couldn’t be read here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, remove this county in Save offline in Tools and save it again once you have a signal.',AGAIN]
     :st==='failed'?[`${at}${co}’s land data didn’t load here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, check your signal or reload the map.',AGAIN]
     :[edge?`${at}${co}’s land data is still loading.`:'The land data for this spot is still loading.','The map can’t tell what land this is or who owns it yet. Try again in a moment.',AGAIN];
-  if(box)return (box==='warn'?`<p class="warn">${b}</p>`:`<div class="lc"><p><strong>${b}</strong></p><p class="sub">${s.replace(' or who owns it','')}</p></div>`)+btn;
+  if(box)return (box==='warn'?`<p class="warn">${b}</p>`:`<div class="lc"><p><strong>${b}</strong></p><p class="sub">${box==='priv'?s.replace(/^.*?what land this is[^.]*\. /,''):s.replace(' or who owns it','')}</p></div>`)+btn;
   return `<h3>Land here</h3><div class="lc"><p><b>${b}</b></p><p class="sub">${s}</p></div>${btn}`}
 const PAST_KM=.45,around=(lat,lng)=>{const a=NEAR_M/110574,b=NEAR_M/(111320*Math.cos(lat*Math.PI/180));return [[lat,lng],[lat-a,lng-b],[lat-a,lng+b],[lat+a,lng-b],[lat+a,lng+b]]};
-function landGap(lat,lng,cn){if(!MAN)return null;const under=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel').map(f=>fipsOf((f.properties||{}).pid));let late=null,bad=null;
+function landGap(lat,lng,cn,here){if(!MAN)return null;const under=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&(f._x==null||landHere(f,lat,lng))).map(f=>fipsOf((f.properties||{}).pid));let late=null,bad=null;
   for(const c of MAN.counties){if(!hasData(c)||under.includes(c.fips))continue;let st=landState(c,lat,lng);
-    if(st==='ok'&&!under.length)st=around(lat,lng).map(p=>landState(c,...p)).find(s=>s!=='ok'&&s!=='wait')||st;
+    if(st==='ok'&&!under.length&&!here)st=around(lat,lng).map(p=>landState(c,...p)).find(s=>s!=='ok'&&s!=='wait')||st;
     if(st==='ok')continue;if(c.name===cn)return [cn,st,false];
     if(!(st==='wait'?late:bad)&&borderKm(lat,lng,n=>n===c.name)<=(cn?EDGE_KM:PAST_KM)){if(st==='wait')late=[c.name,st,true];else bad=[c.name,st,true]}}
   return bad||late}
-function relandRe(lat,lng){const g=landGap(lat,lng,countyAt(lat,lng));if(!g)return false;const st=g[1],un=st==='wait'&&ovLoaded();if(st==='badsave')return true;
+function relandRe(lat,lng,here){const cn=countyAt(lat,lng),g=landGap(lat,lng,cn)||(here?null:mflGap(lat,lng,cn));if(!g)return false;const st=g[1],un=st==='wait'&&ovLoaded();if(st==='badsave')return true;
   if(un&&PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;
   return onLine()&&(st==='failed'||un)}
 function viewOnDevice(){try{const b=map.getBounds(),z=Math.min(TILEZ,Math.floor(map.getZoom())),[x0,y0]=tileXY(b.getWest(),b.getNorth(),z),[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),
@@ -1856,14 +1861,22 @@ const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>
 function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner's hunting rules</a></p>`:''}
 function grantCard(){
   return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
+const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
+function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${q.adm} ${q.tt} ${hatchLine(q.name)?q.name:''}`;if(l==='hit-vpa')return 'vpa '+q.prog;if(l==='hit-fed')return `fed ${q.agency} ${q.name}`;
+  return l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
+function lineNear(p,hits,mo,lat,lng,lot,pts){const got=hits.filter(f=>LINE_L.includes(f.layer.id)),r=LINE_PX,box=[[p.x-r,p.y-r],[p.x+r,p.y+r]],here=new Set(got.map(landKey)),own=new Set(got.map(f=>(f.properties||{}).pid)),pt=mo&&!here.has('lot mfl-open '),
+    lots=[...here].filter(k=>k.startsWith('lot ')),over=[...here].filter(k=>k&&(lots.length>1||!lots.includes(k))),tr=(a,b)=>{const t=tribalAt(a,b);return t?[t.n,t.k,!!t.h].join():''},t0=tr(lat,lng),mp=NEAR_M/nearPx(lat),near=map.queryRenderedFeatures(box,{layers:LINE_L});
+  if(near.some(f=>{const k=landKey(f);return k&&(!here.has(k)||pt&&f.layer.id==='hit-parcel'&&!own.has(f.properties.pid))})||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length)return true;
+  return [-r,0,r].some(x=>[-r,0,r].some(y=>{if(!x&&!y)return false;const a=lat-y*mp/110574,b=lng+x*mp/(111320*Math.cos(lat*Math.PI/180));if(tr(a,b)!==t0||pt&&!pts.some(f=>mflHere(f,a,b,lot)))return true;
+    const g=map.queryRenderedFeatures({x:p.x+x,y:p.y+y},{layers:LINE_L}),ks=g.map(landKey);return over.some(k=>!ks.includes(k))||map.getZoom()<LOTZ&&!g.some(f=>f.layer.id==='hit-parcel')}))}
 function landHtml(lat,lng){
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
   const uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     closedOnly=(q,tail)=>{const z=czOrder(q.filter(x=>closedState(x)));highlight(z.length?{closed:z[0].name}:{});return z.length?'<h3>Land</h3><div class="land">'+z.map(x=>closedCard(x)).join('')+'</div>'+tail:''};
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
-    let z='';if(map.getZoom()>=PZ){const far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),`<p class="warn">${outsideTxt(cn)}</p><p class="sub">${PAL}</p>`);
-      if(!z&&!cn){const g=landGap(lat,lng,cn);if(g){highlight({});return noDataHtml(...g)}}}
+    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+      if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
   if(map.getZoom()<PZ){highlight({});return closer}
@@ -1875,7 +1888,8 @@ function landHtml(lat,lng){
     pts=map.queryRenderedFeatures([[p.x-mr,p.y-mr],[p.x+mr,p.y+mr]],{layers:['hit-mfl']}),
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
-  const tin=ovLoaded()||!parcel&&bareIn(lat,lng),gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
+  const tin=ovLoaded()||!parcel&&bareIn(lat,lng);
+  let gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(by('closed'),closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
@@ -1890,6 +1904,7 @@ function landHtml(lat,lng){
   const dn=by('dnr'),cf=by('cfl'),under=by('parcel'),pv=dn.length||cf.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
   const shut=under.some(x=>x.cls==='mfl-closed'),dis=mp.length>0&&shut,
     mo=!shut&&(real.length?real.every(x=>x.cls==='mfl-open'||ptsOf(x).length>0):cls==='mfl-open'||mp.length>0);
+  const mgap=gap||mo||shut||trl?null:mflGap(lat,lng,cn);if(mgap&&!parcel)return closedOnly(by('closed'),noDataHtml(...mgap,'warn'))||noDataHtml(...mgap);
   {const r=mr;if(landEdge(lat,lng,p,r)&&(!ovLoaded()||map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:[...HIT,'hit-mfl']}).some(landFar)))LANDC=true}
   for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
@@ -1903,12 +1918,13 @@ function landHtml(lat,lng){
       "See the DNR page; don't contact the landowner.",
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
+  let mshut='';
   if(mo){
     L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
+  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
     'Treat it as closed: get the owner\'s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
   const pk=pidKind(parcel&&parcel.pid);
   if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad's permission."]):
     pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
@@ -1923,16 +1939,19 @@ function landHtml(lat,lng){
     if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
   else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
-  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
+  const near=map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
-  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;return landOut(shutL+noDataHtml(...gap,true))}
+  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;
+    const C=MAN.counties.find(x=>x.name===cn),res=!trl&&ta&&ta.k==='r'&&!ta.h,pc=!C||!hasData(C)||!gap[2]?'':trl?tribalCard(ta.n):mshut?mshut+(res?resCard(ta.n,false):'')
+      :priv&&!grantHere(by('grant'),under)?res?resCard(ta.n,cls==='exempt'?'exempt':true):L[L.length-1]:'';
+    return landOut(shutL+pc+noDataHtml(...gap,pc?'priv':true))}
   if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
-    :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||dis||cls==='mfl-closed'?'private':'unknown';
+    :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||shut?'private':'unknown';
   if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
-  return landOut(L.join(''));
+  if(mgap)LANDK=null;return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''));
 }
 let HTM0='';const READING='<p class="sub">Reading the land data for this spot…</p>';
 let landTok=0;
@@ -1986,7 +2005,7 @@ function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
   const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
-  d.className=box?open?'open':stop||ask?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
+  d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
     if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
@@ -1999,7 +2018,7 @@ function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.te
   if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
   const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
 function landHeal(q){const on=()=>{const l=$('land');return !!lastShow&&!!l&&!!l.querySelector('[data-reland]')},g=spotGen;if(!map||!on()||!around(lastShow[0],lastShow[1]).some(([a,b])=>tileXY(b,a,q.z).join()===[q.x,q.y].join()))return;
-  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1]))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
+  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
@@ -2558,7 +2577,7 @@ function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySe
 function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
   if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
   if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
-function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow();svAt()}
+function svLate(){svPlace();if(!SVW)return;if((($('land')||{}).classList||{contains:()=>false}).contains('led'))SVW=false;svShow();svAt()}
 function svAt(){if(SVB)SVB.at=$('panel').scrollTop}
 for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
@@ -2788,7 +2807,7 @@ const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
 function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden,p=$('panel'),s0=p.scrollTop,t0=b.getBoundingClientRect().top;if(SVB&&(on||SVB.id===SVID)&&Math.abs(s0-SVB.at)>2&&(on||s0<p.scrollHeight-p.clientHeight-2)){SVB.top=s0;SVB.full=false}if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';const B=SVB;SVB=null;if(on&&B){if(B.full&&$('spot').classList.contains('full'))spotFull(false);p.scrollTop=B.top}return}
   const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><span><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></span></div>`+
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
-  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;if(!SVB||SVB.id!==SVID)SVB={id:SVID,top:s0,full:false,at:s0};svPlace(true);
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!(($('land')||{}).classList||{contains:()=>false}).contains('led');if(!SVB||SVB.id!==SVID)SVB={id:SVID,top:s0,full:false,at:s0};svPlace(true);
     if(s0&&$('spot').classList.contains('golow'))p.scrollTop+=b.getBoundingClientRect().top-t0}if(!focus){svAt();return}$('svnm').focus({preventScroll:true});
   svShow(on||VIRT);svAt()}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
@@ -3285,7 +3304,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
 function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
 async function start(){if(NOPIECE&&map&&!PLAIN)return wholeCounty();plainEnd();
-  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();OVOLD.clear();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
   NAPI.slow=!DB&&DBSLOW;NAPI.gone=false;NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
