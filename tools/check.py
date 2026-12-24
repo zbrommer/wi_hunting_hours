@@ -1866,7 +1866,7 @@ def check_pages():
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
-        check(sp.header(up, within=path != "privacy.html") in t and sp.plain_colors(sp.src("site.css")) in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        check(sp.header(up, within=path != "privacy.html") in t and sp.plain_colors(sp.strip_comments.css(sp.src("site.css"))) in t and sp.strip_comments.page(gate).replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
         if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
             check(own.count("fetch('towns.json',{signal:ac.signal})") == 1, "/zones/: the town search asks for towns.json and nothing else")
@@ -2344,7 +2344,7 @@ def check_zones_deer():
         for (d, a, q, k), x in zip(sets, res or [{}] * len(sets)):
             name = f"{'Northern' if a == 'N' else 'Southern'} area, Zone {q}"
             gun_h = " to ".join(want["ABCDEF".index(q)][1:3] if a == "N" else want["ABCDEF".index(q)][3:])
-            if not x or tells(x) != deer_day(d, a, k, over) or x["spot"] != "Test &lt;b&gt; town" or not x["change"] or not x["kept"] or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) \
+            if not x or tells(x) != deer_day(d, a, k, over) or x["spot"] != "Test &lt;b&gt; town" or not x["change"] or not x["kept"] or x["today"] or x["wrote"] or x["past"] != (str(d + timedelta(over)) <= gun["close"]) \
                     or x["yo"].replace("\u00a0", " ") != f"<span>Test &lt;b&gt; town<small>{name}</small></span><b>{gun_h}</b>" or x["own"] != f"{a}{q},{q}":
                 bad.append((str(d), a, q, over, x and tells(x)))
     check(not bad, f"/deer/: the day, its times, the light left, opening day at the spot, the spot's name or a note is wrong on {len(bad)} of {2 * len(sets)}: {bad[:2]}")
@@ -2374,11 +2374,12 @@ def check_zones_deer():
           and all(x.get("spot") == "Set your spot<small>On the hours page, to see your own times</small>" and not x["kept"] and not x["change"] and not x["yo"] and not x["own"] and shows(x) == hours(day, "N", 16) for x in (ex, blocked, junk)), f"/deer/: without a saved spot the times are marked as an example: {ex}")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
-    marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
+    marks = sorted({(date.fromisoformat(s[k]) + timedelta(n), e) for s in deer for k in ("open", "close") for n in (-1, 0, 1) for e in (False, True)})
     metro = next(s for s in deer if s["season"] == "Gun deer (metro)" and s["open"][:4] == new)
     bare = lambda x: re.sub(r" \([^)]*\)", "", x)
-    for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
-        on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
+    for (d, late_), x in zip(marks, play(dt_, [{"now": f"{d + timedelta(1)}T04:30Z" if e else f"{d}T18:00Z"} for d, e in marks]) or []):   # by day, and once the day's hours are over: with them ends a season on its last day
+        end = str(d + timedelta(late_))
+        on, exp = ([s for s in deer if s["open"] <= str(d) and end <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
         body, _, ahead = x["open"].partition('<h3 class="gl">Opens next</h3>')
         head, _, tail = body.partition("<h2>Expected to be open today, dates not yet published</h2>")
         up = sorted((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"])
@@ -2391,12 +2392,17 @@ def check_zones_deer():
         ok = named(head, on) and named(tail, exp) and ("<h2>Open today</h2>" in head) == bool(on or not exp) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in head) == (not on and not exp)
         ok = ok and rows_(ahead) == sorted((line(s, "Expected, not yet published" if s["status"] != "published" else ""), "Tomorrow" if (date.fromisoformat(s["open"]) - d).days == 1 else when(s["open"])) for s in up)
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
-        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
+        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (end > metro["close"]) and x["past"] == (end <= gun["close"]), f"/deer/ on {d}{', after hours' * late_}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
     check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p class="nt">Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
     # From the minute the hours end the panel has tomorrow. Past the last year it has nothing.
     check(late.get("day", "").startswith("Tomorrow, ") and before.get("day") == f"Today, {label(day)}" and not late["ended"] and not before["ended"], f"/deer/: the minute the hours end: {before.get('day')} {late.get('day')}")
     check(gone.get("today") is True and gone["light"] == "", "/deer/: past the last year")
+    # A browser that can't run the page's own script (an error while the page is read) shows the words for no script, not an empty panel.
+    r = subprocess.run([node, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
+p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.werror||[])f({});out.push([was,on()])}process.stdout.write(JSON.stringify(out),()=>process.exit(0))""", str(ROOT / "tools" / "page_dom.js")],
+                       input=json.dumps([dt_, (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+    check(r.stdout == "[[true,false],[true,false]]", f"/deer/, /seasons/: a page whose script fails must read as without script: {r.stdout} {r.stderr[-200:]}")
     # The orange bar is there from the first legal minute to the last, for a saved spot only, and never for the example.
     open_ = P[new]["N"][day.month - 1][day.day - 1][0] + 16
     mins = [open_ - 1, open_, open_ + 1, shut - 60, shut - 1, shut]

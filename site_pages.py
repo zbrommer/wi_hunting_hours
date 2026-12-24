@@ -158,15 +158,14 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     top = "".join([link(up or "./", "Today")] + [link(up + o.path, o.tab, here(o)) for o in tabs])
     foot = ("<div><p>Shooting hours</p>" + "".join([link(up or "./", "Today")] + [link(up + o.path, o.foot or o.link, here(o)) for o in tabs])
             + "</div><div><p>More</p>" + link(up + "map/", "Hunting land map") + "".join(link(up + o.path, o.foot or o.link, here(o)) for o in rest) + "</div>")
-    bare = lambda css: re.sub(r"/\*.*?\*/\n?", "", css, flags=re.S)   # comments stay in the source
     light = '<div class="lt live" id="lt" role="img" hidden><i></i></div>\n' if p.light else ""
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
              "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
-             "__FRAME_CSS__": bare(src("frame.css")), "__PAGE_CSS__": bare(p.css), "__SITE_HEADER__": header(up, within=p.path != "privacy.html"), "__ROW__": f'<nav class="sn" aria-label="Hours pages">{top}</nav>\n',
+             "__FRAME_CSS__": src("frame.css"), "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up, within=p.path != "privacy.html"), "__ROW__": f'<nav class="sn" aria-label="Hours pages">{top}</nav>\n',
              "__PANEL__": f'<div class="hero"><div class="hi">\n{p.panel}\n</div>\n{light}</div>\n', "__MAIN__": f'<div class="mn{" two" * p.two}">\n{p.main}\n</div>',
              "__SITE_FOOTER__": src("footer.html").replace("__LINKS__", foot)}
     out = re.sub("|".join(parts), lambda m: parts[m.group(0)], src("page.html")).replace("__ROOT__", up)
-    return out.replace("</body></html>", (f"<script>\n{p.script}\n</script>\n" if p.script else "") + "</body></html>")
+    return strip_comments.page(out.replace("</body></html>", (f"<script>\n{p.script}\n</script>\n" if p.script else "") + "</body></html>"))   # comments stay in the source
 
 
 def questions(ctx: dict) -> Page:

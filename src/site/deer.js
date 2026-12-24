@@ -16,8 +16,8 @@ const name=iso=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'sh
 const hours=(iso,a,z)=>{const s=Y[iso.slice(0,4)]?.[a],i=Math.round((noon(iso)-noon(iso.slice(0,4)+'-01-01'))/864e5)*4;return s?[parseInt(s.substr(i,2),36)+ADD[z],parseInt(s.substr(i+2,2),36)+ADD[z]]:null};
 const short=(iso,now)=>noon(iso).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',...(iso.slice(0,4)!==now.slice(0,4)?{year:'numeric'}:{})});
 // What the list has open today, one season a line (never "open" for a date the DNR hasn't published), then what it has next: within 30 days, or when nothing is open.
-function seasons(d){
-  const on=p=>S.filter(s=>s[4]===p&&s[2]<=d&&d<=s[3]).sort((a,b)=>!!a[1]-!!b[1]||(a[3]<b[3]?-1:1)),bare=x=>x.replace(/ \([^)]*\)/g,''),a=on(1),e=on(0),all=a.concat(e),
+function seasons(d,over){   // over: today's hours have ended, and with them a season on its last day
+  const on=p=>S.filter(s=>s[4]===p&&s[2]<=d&&(over?d<s[3]:d<=s[3])).sort((a,b)=>!!a[1]-!!b[1]||(a[3]<b[3]?-1:1)),bare=x=>x.replace(/ \([^)]*\)/g,''),a=on(1),e=on(0),all=a.concat(e),
     row=(n,small,at)=>`<li class="r"><span>${n}${small.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`,
     say=(h,l)=>l.length?`<h2>${h}</h2><ul class="rows">${l.map(([n,u,,c])=>row(u?bare(n):n,[bare(u)],`to ${short(c,d)}`)).join('')}</ul>`:'',
     al=all.filter(s=>/antlerless-only/i.test(s[0])).length,later=S.filter(s=>s[2]>d).sort((x,y)=>x[2]<y[2]?-1:x[2]>y[2]?1:0),
@@ -36,7 +36,7 @@ function show(){
   $('today').hidden=!h;lightLeft($('lt'),own&&big===now.iso?h:null,now.min);
   if(h){$('day').textContent=big===tom?'Tomorrow':'Today';$('date').textContent=name(big);$('ended').hidden=!over||big===tom;$('o').innerHTML=bigAt(h[0]);$('c').innerHTML=bigAt(h[1])}
   $('spot').querySelector('span').innerHTML=own?esc(place||`${AREA[a]} area, Zone ${z}`):'Set your spot<small>On the hours page, to see your own times</small>';$('change').hidden=!own;
-  $('past').hidden=now.iso<=CLOSED;if($('metro'))$('metro').hidden=now.iso>METRO;$('open').innerHTML=seasons(now.iso);
+  const gone=c=>over?now.iso>=c:now.iso>c;$('past').hidden=!gone(CLOSED);if($('metro'))$('metro').hidden=gone(METRO);$('open').innerHTML=seasons(now.iso,over);
   const est=!!h&&EST.includes(big.slice(0,4));$('est').hidden=!est;if(est)$('est').textContent=`Estimated. The DNR hasn’t published its ${big.slice(0,4)} chart yet.`;
   const [l,x]=EDGE[place+a+z]||[0,0];$('edge').hidden=!l&&!x;
   $('edge').textContent=[l&&`${place} is by a zone line (${l}° W). On its other side, times are 4 minutes ${l===88+'ABCDEF'.indexOf(z)?'later':'earlier'}.`,x&&`${place} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`].filter(Boolean).join(' ');
