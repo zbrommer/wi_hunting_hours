@@ -30872,7 +30872,7 @@ for(const c of [null,undefined,'','mfl-closed','exempt','private','weird','const
   const [l,o]=tap([D(),PA(c)]),s=strip(l),k=JSON.stringify(c===undefined?'(missing)':c);
   t('DNR + class '+k+': hedged ('+s.slice(0,160)+')',PRIV(l)&&l.includes('class="lc stop"')
     &&s.indexOf(HEDGE)<s.indexOf(strip(LEAD))&&s.indexOf(strip(LEAD))<s.indexOf('Test HQ')&&s.includes('Wisconsin DNR')
-    &&!s.includes('DNR land: Test HQ')&&!s.includes('Owned by the DNR')&&s.includes("Ask the owner's permission"));
+    &&!s.includes('DNR land: Test HQ')&&!s.includes('Owned by the DNR')&&s.includes("Ask the owner’s permission"));
   t('DNR + class '+k+': owner block is ownerHtml as before',o.startsWith(ownerHtml('035000000001',c===undefined?undefined:c,false)))}
 // PL4k: exempt (X4) real tax parcels in a DNR_EXEMPT_STATE county (Marathon 073: Mead WA) under an owned DNR unit: the
 // build keeps them under the DNR fill, so the card reads the cautious 'exempt' line (never open, never "Owned by the DNR",
@@ -30900,7 +30900,7 @@ t('county forest over listed exempt: still priv',dnrVerdict({},[P('exempt',MX)],
 // e. Open MFL: the MFL lead only when the MFL card is shown (top parcel MFL-open); else the private lead.
 {const [l]=tap([D(),PA('mfl-open')]),s=strip(l);
   t('DNR + mfl-open (card shown): exactly the MFL lead ('+s.slice(0,200)+')',l.includes(HEDGEM)&&l.includes(esc(CLASH_LEAD.mfl))&&!l.includes(esc(LEAD))&&!l.includes(HEDGE)
-    &&!/lists this parcel open/i.test(l)&&s.includes('Likely open MFL land')&&s.indexOf(HEDGEM)<s.indexOf('Likely open MFL land')&&!s.includes("Ask the owner's permission"))}
+    &&!/lists this parcel open/i.test(l)&&s.includes('Likely open MFL land')&&s.indexOf(HEDGEM)<s.indexOf('Likely open MFL land')&&!/Ask the owner['’]s permission/.test(s))}
 {const [l]=tap([D(),PA('state'),PA('mfl-open','035000000002')]),s=strip(l);
   t('state on top, mfl-open under it (no MFL card): exactly the private lead',!s.includes('Likely open MFL land')&&l.includes(esc(LEAD))&&!l.includes(HEDGEM)&&!l.includes(esc(CLASH_LEAD.mfl)))}
 // Stacked parcels: any non-public tax parcel hedges, top or not.
