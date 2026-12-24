@@ -634,10 +634,10 @@ function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
-// TAP: the card as the hunter opened it, for the redraw of a repaired tile (heal, landHeal): own (the phone's place, a saved or sent spot) and the parcels asked for (asked). It holds while landTok
+// LTAP: the card as the hunter opened it, for the redraw of a repaired tile (heal, landHeal): own (the phone's place, a saved or sent spot) and the parcels asked for (asked) and answered (got: an answer that ran out since isn't a failure). It holds while landTok
 // is its own number, so a new card, a closed one and one that broke all end it. The redraw is the same tap: it asks for nothing itself, but a lookup that is out keeps its second try, and its end is said.
-let TAP=null;
-function landAt(lat,lng,mine,quiet,heal){const tap=heal&&TAP&&TAP.tok===landTok?TAP:{own:!!(mine||quiet),asked:new Set()},tok=tap.tok=++landTok;TAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
+let LTAP=null;
+function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
   // the spot is counted once (counted). Still loading with the source loaded means the tile is on the map without a
@@ -676,8 +676,8 @@ function landAt(lat,lng,mine,quiet,heal){const tap=heal&&TAP&&TAP.tok===landTok?
     if(tok!==landTok||!$('land'))return;if(ovLoaded()||landOwn(lat,lng))return end();if(!own||!$('land').textContent)$('land').innerHTML=READING;
     let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)};
   const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tap.tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
-    if(heal)NAPI.mine=tap.own||!asked.has(pid)&&!napiKnown(pid);
-    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask)napiWait(pid,false)}};
+    if(heal)NAPI.mine=tap.own||!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid));
+    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask){if(napiKnown(pid))tap.got.add(pid);napiWait(pid,false)}}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML=READING;landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
