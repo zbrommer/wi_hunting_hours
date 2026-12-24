@@ -212,6 +212,8 @@ TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY ty
 # of them run at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
 WORKER_SECS = 480   # one check's limit once it starts (check_in3_1's own Chrome limit is 420 s); the kernel kills it
 RUN_SECS = 720      # everything done by then, inside the jobs' 15-minute limit, so a hang is named and not just cut off
+CPU = []            # (check name, processor seconds), forked checks only
+GO_FIRST = {"check_in3_1"}   # one long run of its own (Chrome, over a minute), so it takes the next free place: started last, everything would wait for it
 KIDS = []           # {name, pid, base, left} per forked check, in source order
 THIS_FILE = Path(__file__).read_text(encoding="utf-8")   # now, not at the end: a local edit during a run changes nothing
 RAN = []            # the name of every timed check that ran to its end, once per run
@@ -248,6 +250,12 @@ def timed(fn):
         TIMES.append((name, time.perf_counter() - t0))
 
 
+def cpu_secs():
+    """Processor seconds of this process and of the children it has waited for: what a check costs, however busy the machine is."""
+    import os
+    return sum(os.times()[:4])
+
+
 def fork_check(fn):
     """Start fn in a forked child. The child waits for a free slot, runs fn with its output going to its own file, writes
     its result file last and exits 0; join_checks() reads both. It never returns from here into the module's code."""
@@ -274,7 +282,8 @@ def fork_check(fn):
         fd = os.open(f"{base}.out", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
         os.dup2(fd, 1)   # this check's prints, and anything its children write to the output they inherit
         os.dup2(fd, 2)
-        slot = worker_slot(base.parent, parent)   # held (an open file) until this process ends, however it ends
+        os.nice(5)   # the untimed code in the main process goes before the checks: until it is through, the later checks can't start
+        slot = worker_slot(base.parent, parent, fn.__name__ in GO_FIRST)   # held (an open file) until this process ends, however it ends
         signal.signal(signal.SIGALRM, signal.SIG_DFL)
         signal.alarm(WORKER_SECS)
         t0 = time.perf_counter()
@@ -285,7 +294,7 @@ def fork_check(fn):
             fails.append(f"{fn.__name__} stopped on {type(e).__name__}: {str(e)[:300]} (traceback above)")
         sys.stdout.flush()
         sys.stderr.flush()
-        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "fails": [str(f) for f in fails],
+        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "cpu": cpu_secs(), "fails": [str(f) for f in fails],
                "leaked": _ANNOT.leaked}
         Path(f"{base}.tmp").write_text(json.dumps(res), encoding="utf-8")
         os.replace(f"{base}.tmp", f"{base}.json")
@@ -298,18 +307,34 @@ def fork_check(fn):
         os._exit(code)
 
 
-def worker_slot(folder, parent):
-    """Wait for one of WORKERS lock files. The kernel drops the lock when the holder ends, also when it is killed."""
+def worker_slot(folder, parent, first=False):
+    """Wait for one of WORKERS lock files. The kernel drops the lock when the holder ends, also when it is killed. While a check of
+    GO_FIRST waits (its file first-<pid> is there and it lives), the others leave the free place to it."""
     import os
+    mine = folder / f"first-{os.getpid()}"
+    if first:
+        mine.touch()
     while True:
-        for i in range(WORKERS):
+        for i in range(0 if not first and first_waits(folder) else WORKERS):
             f = open(folder / f"slot-{i}", "w")
             if lock_file(f):
+                mine.unlink(missing_ok=True)
                 return f
             f.close()
         if os.getppid() != parent:   # check.py itself was killed: don't start
             os._exit(71)
         time.sleep(.05)
+
+
+def first_waits(folder):
+    import os
+    for p in folder.glob("first-*"):
+        try:
+            os.kill(int(p.name[6:]), 0)
+            return True
+        except OSError:
+            pass   # it was killed while it waited
+    return False
 
 
 def kill_check(k):
@@ -370,6 +395,7 @@ def join_checks():
             continue
         RAN.append(k["name"])
         TIMES.append((k["name"], k["res"]["secs"]))
+        CPU.append((k["name"], k["res"].get("cpu", 0)))
         fails.extend(k["res"]["fails"])
         _ANNOT.leaked.extend(k["res"]["leaked"])
 
@@ -1111,6 +1137,39 @@ def check_hp3_questions():
 
 
 timed(check_hp3_questions)
+
+# tools/page_dom.js reads a page, a script, a selector and a date format once per process: what one case does must never show in the next, and a broken copy is read as itself.
+PAGE_DOM_JS = r"""const {page}=require(require('path').resolve(process.argv[1])),bad=[],t=(n,ok)=>{if(!ok)bad.push(n)},N='2026-12-01T12:00:00Z';
+const H='<html><head></head><body><p id="a" class="x y" data-k="1">one <b>two</b></p><ul><li class="x">1</li><li>2</li></ul><script>let n=0;window.up=()=>++n;document.getElementById("a").textContent=new Date().toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric"});</script></body></html>';
+const go=(h,now)=>{const p=page(h,{now:Date.parse(now)});p.code.forEach(c=>p.run(c));return p},p=go(H,N),a=p.$('a'),was=a.textContent;
+p.w.up();p.w.up();a.classList.add('z');a.dataset.k='9';a.style.color='red';a.remove();p.root.querySelector('li').className='gone';p.store.set('k','v');
+const q=go(H,'2026-12-05T12:00:00Z'),b=q.$('a');t('its own clock',was==='Dec 1'&&b.textContent==='Dec 5');t('its own elements',b!==a&&b.className==='x y'&&b.dataset.k==='1'&&!b.style.color&&b.parentNode===q.doc.body);
+t('its own scripts and storage',q.w.up()===1&&p.w.up()===3&&!q.store.has('k'));t('one selector on two pages',q.root.querySelectorAll('.x').length===2&&p.root.querySelectorAll('.x').length===0);
+const c=go(H.replace('++n','--n').replace('>1<','>7<'),N);t('a broken copy is its own page',c.w.up()===-1&&c.root.querySelector('li').textContent==='7'&&go(H,N).w.up()===1);
+const f=(z,o)=>{p.w.R=0;p.run(`W.R=new Intl.DateTimeFormat('en-US',{timeZone:'${z}',${o}}).format(new Date(Date.UTC(2026,11,1,3)))`);return p.w.R};t('a date format by its own words',f('UTC',"day:'numeric'")==='1'&&f('America/Chicago',"day:'numeric'")==='30'&&f('UTC',"month:'short'")==='Dec'&&f('UTC',"day:'numeric'")==='1');
+let threw=false;try{p.w.Date=Date}catch(e){threw=true}p.w.history={k:1};p.run('W.R=history.k');t('Date can’t be replaced too late, history can',threw&&p.w.R===1);
+console.log(JSON.stringify(bad))"""
+
+
+def check_page_dom():
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "page_dom: Node is missing on the runner")
+    src = (ROOT / "tools" / "page_dom.js").read_text(encoding="utf-8")
+    muts = {"its own elements": ("Object.assign(e.attrs,n.attrs);", "e.attrs=n.attrs;"),
+            "a broken copy is its own page": ("const read=once(6,html=>", "const same=new Map(),read=h=>same.get(h.length)||(same.set(h.length,read1(h)),same.get(h.length)),read1=once(6,html=>"),
+            "a date format by its own words": ("kept(JSON.stringify([l,o]))", "kept(JSON.stringify([l,{timeZone:'UTC',day:'numeric'}]))"), "Date can’t be replaced too late, history can": ("throw new Error(`page_dom: set", "return;(`page_dom: set")}
+    check(all(src.count(o) == 1 for o, _ in muts.values()), f"page_dom: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if src.count(o) != 1]}")
+    with tempfile.TemporaryDirectory() as td:
+        files = [Path(td) / f"{i}.js" for i in range(1 + len(muts))]
+        for f, t in zip(files, [src, *(src.replace(o, n) for o, n in muts.values())]):
+            f.write_text(t, encoding="utf-8")
+        res = par_map(lambda f: subprocess.run([node, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
+    check(res[0].stdout.strip() == "[]", f"page_dom: one case's page shows in another's: {res[0].stdout[:300]} {res[0].stderr[-300:]}")
+    check(all(k in (json.loads(r.stdout) if r.stdout.startswith("[") else []) for k, r in zip(muts, res[1:])), f"page_dom: a broken copy wasn't told: {[(k, r.stdout[:200], r.stderr[-200:]) for k, r in zip(muts, res[1:])]}")
+
+
+timed(check_page_dom)
+
 
 # HP3: the whole built page in Node on tools/page_dom.js. In: the newest chart's year, the page and its broken
 # copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
@@ -3138,7 +3197,8 @@ def check_open1():
     for la, lo in by_shore:
         for T_ in pts:
             n_ = min(T_, key=lambda q: (q[0] - la) ** 2 + ((q[1] - lo) * .7) ** 2)[2]
-            far_.setdefault(n_, min(shore_km(*q[:2]) for K in pts for q in K if q[2] == n_))
+            if n_ not in far_:
+                far_[n_] = min(shore_km(*q[:2]) for K in pts for q in K if q[2] == n_)
     lost_ = sorted(n for n in far_ if "Near " + n not in has_)
     check(not lost_, f"/seasons/: the page itself leaves the lake's ducks out for a spot by the lake kept as Near {lost_}")
     check(len(by_shore) > 1000 and max(far_.values()) < 24.8, f"/seasons/: a spot by the lake kept as its nearest town loses the lake's ducks: {max(far_.items(), key=lambda q: q[1])}, {len(by_shore)} spots")
@@ -7154,32 +7214,40 @@ def _pl3_cover(audit=False):
     return r
 
 
-_t0 = time.time()
-_pl3_r = _pl3_cover(True)
-_t1 = time.time() - _t0
-_saved_reach = map_data.PUB_GRID_OFFS
-map_data.PUB_GRID_OFFS = []   # mutant: only each node's own spot (exact room alone still leaves views empty)
-try:
-    _pl3_m = _pl3_cover()
-finally:
-    map_data.PUB_GRID_OFFS = _saved_reach
-check(not _pl3_r["miss"] and not _pl3_r["pile"] and _pl3_r["n"] == 6370 and len(_pl3_m["miss"]) > 50
-      and _pl3_m["nodes"] <= _pl3_r["nodes"] and len(_pl3_r["nodes"]) > len(_pl3_m["nodes"]),
-      f"map_data.public_grid (PL3): every mostly-public phone view at z13-15 on real Vilas geometry holds a public label, "
-      f"none more than the lattice gives: {_pl3_r['n']} views (pinned: 6370), {len(_pl3_r['miss'])} without, first "
-      f"{_pl3_r['miss'][:3]}; {len(_pl3_r['pile'])} crowded, first {_pl3_r['pile'][:3]}; without the sub-lattice moves "
-      f"{len(_pl3_m['miss'])} without, its nodes a subset: {_pl3_m['nodes'] <= _pl3_r['nodes']} ({_t1:.1f} s)")
-check(not _pl3_r["rule"] and not _pl3_r["room"],
-      f"map_data.public_grid / grid_room (PL3): on the fixture every grid point keeps public_grid's own rules (PUB_GRID_MIN_M "
-      f"from the outer edge, PUB_GRID_HOLE_M / PUB_GRID_LAND_M from open / land holes, off the water and its shore, grid_ok "
-      f"keeps all) and grid_room equals the brute-force max over the polygons holding it (shore-capped): {_pl3_r['rule'][:3]} "
-      f"{_pl3_r['room'][:3]}")
-# Headroom: the sub-lattice spots this lake country needs per km2 of public land, times the largest county (Marathon,
-# ~4,100 km2 of land: an upper bound of any county's public land), stays under PUB_GRID_MOVES (per county).
-_pl3_dens = _pl3_r["spots"] / max(_pl3_r["km2"], 1)
-check(_pl3_r["km2"] > 50 and _pl3_r["spots"] > 0 and _pl3_dens * 4100 < map_data.PUB_GRID_MOVES,
-      f"map_data.PUB_GRID_MOVES (PL3): {_pl3_dens:.0f} spots / km2 of public land x 4,100 km2 = {_pl3_dens * 4100:.0f} < "
-      f"{map_data.PUB_GRID_MOVES}")
+
+def check_pl3_cover():
+    """PL3: the views over the real Vilas fixture, with and without the moves, and the room the move budget leaves."""
+    _t0 = time.time()
+    _pl3_r = _pl3_cover(True)
+    _t1 = time.time() - _t0
+    _saved_reach = map_data.PUB_GRID_OFFS
+    map_data.PUB_GRID_OFFS = []   # mutant: only each node's own spot (exact room alone still leaves views empty)
+    try:
+        _pl3_m = _pl3_cover()
+    finally:
+        map_data.PUB_GRID_OFFS = _saved_reach
+    check(not _pl3_r["miss"] and not _pl3_r["pile"] and _pl3_r["n"] == 6370 and len(_pl3_m["miss"]) > 50
+          and _pl3_m["nodes"] <= _pl3_r["nodes"] and len(_pl3_r["nodes"]) > len(_pl3_m["nodes"]),
+          f"map_data.public_grid (PL3): every mostly-public phone view at z13-15 on real Vilas geometry holds a public label, "
+          f"none more than the lattice gives: {_pl3_r['n']} views (pinned: 6370), {len(_pl3_r['miss'])} without, first "
+          f"{_pl3_r['miss'][:3]}; {len(_pl3_r['pile'])} crowded, first {_pl3_r['pile'][:3]}; without the sub-lattice moves "
+          f"{len(_pl3_m['miss'])} without, its nodes a subset: {_pl3_m['nodes'] <= _pl3_r['nodes']} ({_t1:.1f} s)")
+    check(not _pl3_r["rule"] and not _pl3_r["room"],
+          f"map_data.public_grid / grid_room (PL3): on the fixture every grid point keeps public_grid's own rules (PUB_GRID_MIN_M "
+          f"from the outer edge, PUB_GRID_HOLE_M / PUB_GRID_LAND_M from open / land holes, off the water and its shore, grid_ok "
+          f"keeps all) and grid_room equals the brute-force max over the polygons holding it (shore-capped): {_pl3_r['rule'][:3]} "
+          f"{_pl3_r['room'][:3]}")
+    # Headroom: the sub-lattice spots this lake country needs per km2 of public land, times the largest county (Marathon,
+    # ~4,100 km2 of land: an upper bound of any county's public land), stays under PUB_GRID_MOVES (per county).
+    _pl3_dens = _pl3_r["spots"] / max(_pl3_r["km2"], 1)
+    check(_pl3_r["km2"] > 50 and _pl3_r["spots"] > 0 and _pl3_dens * 4100 < map_data.PUB_GRID_MOVES,
+          f"map_data.PUB_GRID_MOVES (PL3): {_pl3_dens:.0f} spots / km2 of public land x 4,100 km2 = {_pl3_dens * 4100:.0f} < "
+          f"{map_data.PUB_GRID_MOVES}")
+
+
+timed(check_pl3_cover)
+
+
 # The move budget (PUB_GRID_MOVES, per county; public_grid's default is one county's worth): past it a polygon's nodes
 # use the coarse ring, past that they stay put, counted (cnt) for ownership()'s warning; never more than one point per
 # node, never off the node's reach. The budget dict is shared: two groups' calls both count it down.
@@ -7369,32 +7437,40 @@ check(not _vg_priv and _vg_water == _vgrid and 0 < len(_vg_half) < len(_vgrid)
 # PR #59 review: an L-shaped private inholding whose box center lies on the public land around it (in the notch) still
 # counts as land (a point inside the parcel: its pole), so no grid point comes within PUB_GRID_MIN_M of it; other
 # placeholders (053UNIDENTIFIED: a normal parcel to the page) count as land too, only water / right-of-way ones don't.
-_lx0, _ly0 = -89.5, 46.0
-_lout = [[_lx0, _ly0], [_lx0 + 0.1, _ly0], [_lx0 + 0.1, _ly0 + 0.07], [_lx0, _ly0 + 0.07], [_lx0, _ly0]]
-_lkx = 111320 * math.cos(math.radians(46.035))
+
+def check_pl2v_inholding():
+    """PL2v: 40 places of an L-shaped inholding and of an UNIDENTIFIED placeholder."""
+    _lx0, _ly0 = -89.5, 46.0
+    _lout = [[_lx0, _ly0], [_lx0 + 0.1, _ly0], [_lx0 + 0.1, _ly0 + 0.07], [_lx0, _ly0 + 0.07], [_lx0, _ly0]]
+    _lkx = 111320 * math.cos(math.radians(46.035))
 
 
-def _lshape(ox, oy):
-    cx, cy = _lx0 + 0.05 + ox, _ly0 + 0.035 + oy
-    return [[cx, cy], [cx + 0.012, cy], [cx + 0.012, cy + 0.003], [cx + 0.003, cy + 0.003], [cx + 0.003, cy + 0.009],
-            [cx, cy + 0.009], [cx, cy]]
+    def _lshape(ox, oy):
+        cx, cy = _lx0 + 0.05 + ox, _ly0 + 0.035 + oy
+        return [[cx, cy], [cx + 0.012, cy], [cx + 0.012, cy + 0.003], [cx + 0.003, cy + 0.003], [cx + 0.003, cy + 0.009],
+                [cx, cy + 0.009], [cx, cy]]
 
 
-_lbad = []
-for _li in range(40):
-    _L = _lshape(_li * 0.0003, _li * 0.00021)
-    _bc = ((min(q[0] for q in _L) + max(q[0] for q in _L)) / 2, (min(q[1] for q in _L) + max(q[1] for q in _L)) / 2)
-    for _pid in ("053123456789", "053UNIDENTIFIED"):
-        _lland = map_data.land_points([(_pid, None)], [{"type": "Polygon", "coordinates": [_L]}])
-        _lpts = map_data.public_grid([[[_lout, list(reversed(_L))]]], [], _lland)
-        _lm = [[[x * _lkx, y * _ky] for x, y in _L]]
-        _near = [p for p, _ in _lpts if -map_data._sdist(p[0] * _lkx, p[1] * _ky, _lm) < map_data.PUB_GRID_LAND_M - 1]
-        if _near or map_data._open_hole(list(reversed(_L)), _lland) or map_data._in_ring(*_bc, _L):
-            _lbad.append((_li, _pid[3:6], len(_near)))
-check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDED ROW") and not map_data.open_pid("053UNIDENTIFIED")
-      and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
-      f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
-      f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
+    _lbad = []
+    for _li in range(40):
+        _L = _lshape(_li * 0.0003, _li * 0.00021)
+        _bc = ((min(q[0] for q in _L) + max(q[0] for q in _L)) / 2, (min(q[1] for q in _L) + max(q[1] for q in _L)) / 2)
+        for _pid in ("053123456789", "053UNIDENTIFIED"):
+            _lland = map_data.land_points([(_pid, None)], [{"type": "Polygon", "coordinates": [_L]}])
+            _lpts = map_data.public_grid([[[_lout, list(reversed(_L))]]], [], _lland)
+            _lm = [[[x * _lkx, y * _ky] for x, y in _L]]
+            _near = [p for p, _ in _lpts if -map_data._sdist(p[0] * _lkx, p[1] * _ky, _lm) < map_data.PUB_GRID_LAND_M - 1]
+            if _near or map_data._open_hole(list(reversed(_L)), _lland) or map_data._in_ring(*_bc, _L):
+                _lbad.append((_li, _pid[3:6], len(_near)))
+    check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDED ROW") and not map_data.open_pid("053UNIDENTIFIED")
+          and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
+          f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
+          f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
+
+
+timed(check_pl2v_inholding)
+
+
 check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget," in _mdsrc,
       "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
 # PL2w (QA 2026-12-05, Vilas): phone views at z14.5-15 had no public label (lattice nodes ~150-170 m from the shape's
@@ -22405,7 +22481,7 @@ def check_dx40():
     head, tail = src[:src.index('\nhtml_bare = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
     limits = {"a check hangs": ("\nWORKER_SECS = 480 ", "\nWORKER_SECS = 1 "), "the run is out of time": ("\nRUN_SECS = 720 ", "\nRUN_SECS = 2 ")}
     for a, _ in limits.values():
-        check(head.count(a) == 1, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
+        check(head.count(a) == 1 and '\nGO_FIRST = {"check_in3_1"}' in head, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
 
     def toy(c):
         name, workers, (old, new, _) = c
@@ -22414,7 +22490,7 @@ def check_dx40():
             (Path(td) / "tools").mkdir()
             (Path(td) / "build.py").write_text("", encoding="utf-8")
             f = Path(td) / "tools" / "check.py"
-            text = head + 'years, EST, PLACES = ["2026"], [], []\n' + body + tail
+            text = head.replace('\nGO_FIRST = {"check_in3_1"}', '\nGO_FIRST = {"check_c"}') + 'years, EST, PLACES = ["2026"], [], []\n' + body + tail
             for x, y in ((old, new), limits.get(name, ("", ""))):
                 text = text.replace(x, y) if x else text
             f.write_text(text, encoding="utf-8")
@@ -33669,7 +33745,7 @@ def _off1c_js(src):
     lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
             + "\nfunction lowOf(){return null}function turn(){return ()=>{}}const MAN=null;return {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
     lim = "const HEALSRC=" + json.dumps("const " + re.search(r"\bNEAR_M=\d+", src).group(0) + ",\n" + re.search(r"\baround=\(lat,lng\)=>[^\n]*", src).group(0) + "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0)) + ";\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
-    return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + lim + r"""
+    return ("0;   // (no directive prologue: the page is not strict)\n" + NODE_CLOCK + "{const c=Date.now,t0=c();Object.getPrototypeOf(performance).now=()=>c()-t0}\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
 let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null,REDRAWN=0,RTHROW=false,NTHROW=false,FERR='',ONL=true;const landRedraw=()=>{REDRAWN++;if(RTHROW)throw new RangeError('redraw')};const PZ=10,DATA='https://x.test/map/data/';
 const MST={textContent:''},LAND={textContent:''},SHOWN=[],show=(...a)=>{SHOWN.push(a.join())},$=id=>id==='land'?LAND:MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>ONL,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
@@ -34166,6 +34242,7 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
 _serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
+_own = cpu_secs()   # without the forked checks', which are waited for next
 join_checks()
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
@@ -34173,6 +34250,8 @@ check(not _ANNOT.leaked,
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_serial:.1f}; total {_tot:.1f}; {len(RAN)} timed checks, {WORKERS} at a time")
+if CPU:
+    print(f"processor time (s): {sum(v for _, v in CPU) + _own:.0f} in all, the untimed code {_own:.0f}; " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(CPU, key=lambda x: -x[1])[:40]))
 for _p in ledger_problems(THIS_FILE, ONLY, RAN):
     check(False, _p)
 _code, _lines = run_end(ONLY, TIMED_NAMES, fails)
