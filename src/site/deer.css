@@ -1,5 +1,7 @@
 /* The day is the headline, so the title is the smaller of the two. Without a saved spot the times are an example: the words say so, and the numbers are dimmed as on the hours page. */
 .hi h1{font-size:22px;line-height:1.2}.kept #eg{display:none}#eg{font-weight:400;color:var(--soft)}html:not(.kept) .tm b{color:var(--soft)}
+/* The bar of light has its 12 px from the first paint on a phone with a spot, so nothing moves when it comes or goes */
+.kept .hero{padding-bottom:12px}.kept .lt{margin-bottom:-12px}
 /* Opening day: its date, the saved spot's hours, then every zone */
 .dt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 4px;font:700 32px/1.1 var(--cond)}
 .yo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;margin-top:16px;padding:12px 0;border-top:1px solid var(--line);line-height:1.25}
