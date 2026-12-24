@@ -1133,7 +1133,7 @@ function locate(src){
   hereNote('');
   if(!navigator.geolocation){fail(still(`Location isn’t available in this ${LOCAPP}`));return}
   const got=g=>{const {lat,lon,acc}=g;
-    if(!inWI(lat,lon)){fail(still('You don’t appear to be in Wisconsin'));return}
+    if(!inWI(lat,lon)){fail(inLand(lat,lon,LAKES)?offW(lat,lon)+(was0?'':` Your hours still show <b>${was()}</b>.`):still('You don’t appear to be in Wisconsin'));return}
     const i=nearest(lat,lon),iso=chi().iso,t0=get(iso),r0=region,z0=zone;$('q').value='';
     const near=choose(`Your location, near ${PLACES[i][0]}`,townAt(PLACES[i])[1],lat,lon,true,acc);
     if(near){winClose('stand');setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
