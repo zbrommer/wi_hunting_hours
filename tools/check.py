@@ -2176,6 +2176,21 @@ def check_pages():
     code = re.sub(r"(?m)^\s*//.*$", "", gate)
     check("var wiApp=location.protocol==='capacitor:'" in code and code.count("if(!wiApp)") == 1 and "@font-face" not in code.split("if(!wiApp)")[0]
           and "http" not in code, "src/site/head.html: the app check comes before the website's own lettering, and it asks no other site for anything")
+    # The title and the opening line of each page, word for word (DX gaps): a misspelled word there was in no check. New words on a page: change them here too.
+    new = max(y for y in years if y not in EST)
+    say = lambda x: re.sub(r"\s+", " ", unesc(re.sub(r"<[^>]+>", "", x))).strip()
+    opening = lambda t: tuple(map(say, (re.findall(r'<div class="hi">\s*<h1>(.*?)</h1><p class="lead(?: still)?">(.*?)</p>', t, re.S) + [("", "")])[0]))
+    lines = {
+        "zones/": ("Wisconsin shooting hours zone map", "Your county decides the Northern or Southern chart. How far west you are decides the minutes to add."),
+        "seasons/": ("What’s open today", "Wisconsin hunting seasons and their dates, from the DNR."),
+        "deer/": ("Wisconsin deer hunting hours", "Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30."),
+        "questions/": ("Questions about Wisconsin shooting hours", "Shooting hours start 30 minutes before sunrise, except teal in the early teal season, which opens at sunrise. They end at one of two times."),
+        "chart/": (f"Wisconsin shooting hours chart, {new}", "Every time from the DNR’s Northern and Southern charts. These are Zone A’s times. Pick your area and zone."
+                   "The times below are for Zone A. For another zone, add its minutes to every time: B 4, C 8, D 12, E 16, F 20.")}
+    for p, want in lines.items():
+        check(opening(H[p]) == want, f"/{p}: the title or the opening line isn't word for word as checked: {opening(H[p])}")
+        for w in want:   # a broken copy: the first word's first two letters swapped
+            check(H[p].count(w[:8]) and opening(H[p].replace(w[:8], w[1] + w[0] + w[2:8])) != want, f"/{p}: a misspelled '{w[:8]}' wasn't reported")
     # Another site's address (with or without https:) or a counter; and every key a page stores ("?" = one this can't read).
     outside = lambda s: re.findall(r"""https?://(?!www\.w3\.org)[^"'\s]*|["'`(=]\s*//[\w-]+(?:\.[\w-]+)+|goatcounter|countEv|fetch\(|XMLHttpRequest|sendBeacon""", s)
     stored = lambda s: [m or "?" for m in re.findall(r"""Storage(?:\.setItem\(\s*(?:["'`](\w+)["'`])?|\[|\.\w+\s*=(?!=))""", s)]
@@ -33545,6 +33560,17 @@ OFF1C_MUTANTS = {
     "MP2: a slow directory is given up": ("if(sig&&MOVED.has(sig))MOVED.set", "if(sig)MOVED.set"),
     "MP2: another tile's bytes keep a dead read alive": ("if(sig&&!MOVED.has(sig))MOVED.set(sig,0);", ""),
     "MP2: sleep counts as silence": ("if(clock()-due>5e3)t=clock();", ""),
+    "MP2: the wait between new tries never grows": ("LOST_MS[Math.min(LOSTN,LOST_MS.length-1)]", "LOST_MS[0]"),
+    "MP2: the last wait is 90 s": ("2e4,4e4,6e4],LOST_MAX", "2e4,4e4,9e4],LOST_MAX"),
+    "MP2: a request that hangs is said after 5 minutes": ("LOST_HUNG={ms:6e4}", "LOST_HUNG={ms:3e5}"),
+    "OFF1d: a county file that hangs is given up after 5 minutes": ("let READ_MS=60e3;", "let READ_MS=300e3;"),
+    "the statewide file is left alone for 10 minutes": ("Date.now()-LOWBAD>6e4", "Date.now()-LOWBAD>6e5"),
+    "the statewide file is left alone for 6 s": ("Date.now()-LOWBAD>6e4", "Date.now()-LOWBAD>6e3"),
+    "a low-zoom read has 2 minutes": ("LOW_MS=6000;", "LOW_MS=120000;"),
+    "a low-zoom read has no time": ("LOW_MS=6000;", "LOW_MS=0;"),
+    "a limit takes a sleep of 8 s for a wait": ("if(Date.now()-at>5e3)go()", "if(Date.now()-at>5e4)go()"),
+    "a limit takes a timer 3 s late for sleep": ("if(Date.now()-at>5e3)go()", "if(Date.now()-at>5e2)go()"),
+    "MP2: silence takes a timer 3 s late for sleep": ("if(clock()-due>5e3)t=clock();", "if(clock()-due>5e2)t=clock();"),
     "MP2: a clock set back holds a dead read": ("clock=()=>performance.now()", "clock=()=>Date.now()"),
     "MP2: the test reads of the last view hold up this one": ("if(LOSTB&&!l.some(q=>LOSTQ.includes(lostId(q))))LOSTX();", ""),
     "MP2: sources are asked about before they are there": ("!map.getSource(k)||map.isSourceLoaded(k)", "map.isSourceLoaded(k)"),
@@ -33578,7 +33604,7 @@ OFF1C_MUTANTS = {
     "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
     "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 91
+OFF1C_MIN_CASES = 139
 
 
 def _off1c_js(src):
@@ -33601,18 +33627,20 @@ const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const sleep=ms=>new Pr
 // The network: every request is counted per file (REQ); FAIL names the files whose requests are rejected ('*' = all),
 // as a dropped connection does; HOLD delays every answer. Answers are real byte ranges of a real archive.
 // DRIP (ms): a range answer's bytes arrive in up to 8 steps that far apart, each with data (a slow but moving read).
-const REQ={},FAIL=new Set();let HOLD=0,DRIP=0;const drip=(b,ms)=>new ReadableStream({async start(c){const k=Math.min(8,b.length);for(let i=0;i<k;i++){await sleep(ms);c.enqueue(b.slice(Math.floor(i*b.length/k),Math.floor((i+1)*b.length/k)))}c.close()}});
-globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop();REQ[f]=(REQ[f]||0)+1;if(HOLD)await sleep(HOLD);
+// SLOWF (ms): how long each answer of that file takes.
+const REQ={},FAIL=new Set(),SLOWF={};let HOLD=0,DRIP=0;const drip=(b,ms)=>new ReadableStream({async start(c){const k=Math.min(8,b.length);for(let i=0;i<k;i++){await sleep(ms);c.enqueue(b.slice(Math.floor(i*b.length/k),Math.floor((i+1)*b.length/k)))}c.close()}});
+globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop();REQ[f]=(REQ[f]||0)+1;if(HOLD||SLOWF[f])await sleep(HOLD||SLOWF[f]);
   if(o&&o.signal&&o.signal.aborted)throw o.signal.reason;if(FAIL.has(f)||FAIL.has('*'))throw FERR?Object.assign(new Error('x'),{name:FERR}):new TypeError('Failed to fetch');
   const m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');if(!m)return new Response(ARCH,{status:200,headers:{'content-length':String(ARCH.length)}});
   return new Response(DRIP?drip(ARCH.slice(+m[1],+m[2]+1),DRIP):ARCH.slice(+m[1],+m[2]+1),{status:206})};
 """ + src[a:b] + "\n" + r"""
 {const _on=offNote;offNote=()=>{NOTED++;if(NTHROW)throw new SyntaxError('note');return _on()}}
+const RAW={low:LOW_MS,read:READ_MS};   // the page's own limits: a case that shortens one gets them back from reset()
 const r=[];let N=0;const T=(c,ok)=>{N++;if(!ok)r.push(c)};
 const D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},W={fips:'139',name:'Winnebago',base:'bW',overlays:'oW',bbox:[-89,43.8,-88,44.3]};
 const LOW={base:'lowB',overlays:'lowO',max:9},mk=()=>({fresh:true,files:Object.fromEntries(['bD','oD','bW','oW','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[D,W]});
 const BLOB={fail:false},pack=f=>new pmtiles.PMTiles(new pmtiles.FileSource({name:f,slice:(a,b)=>({arrayBuffer:async()=>{if(BLOB.fail)throw Object.assign(new Error('gone'),{name:'NotReadableError'});return ARCH.slice(a,b).buffer}})}));
-const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;DRIP=0;LOWBAD=0;LOW_MS=6000;READ_MS=60e3;
+const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;DRIP=0;LOWBAD=0;LOW_MS=RAW.low;READ_MS=RAW.read;for(const k in SLOWF)delete SLOWF[k];
   for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4;PROBEN=0;PROBE_MAX=5;PROBEW.clear();PROBEWHY='';REDRAWN=0;RTHROW=NTHROW=false;FERR='';ONL=true;delete globalThis.location};
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
@@ -33792,10 +33820,24 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
     // The map moves on while a test read is silent: it ends, and what is missing there gets its turn. Still in sight: it goes on.
     st();L2.MS.splice(0,9,15,60,60);BADT.add('base/0/0/0');await ask('base/0/0/0');HANG.add('base/0/0/0');BADT.clear();await sleep(30);const i2=INF;WL.mmoveend({});await sleep(20);const i3=INF;Z=2;for(const x of [0,1,2,3])for(const y of [0,1,2,3])BADT.add(`base/2/${x}/${y}`);for(const id of BADT)await ask(id);BADT.clear();WL.mmoveend({});await sleep(20);const i4=INF;await sleep(150);
     T('MP2 moving away ends a silent test read ('+[i2,i3,i4]+')',i2===1&&i3===1&&i4===0&&FR.some(id=>id.startsWith('base/2/'))&&B2().hidden);HANG.clear();L2.MS.splice(0,9,15,15,15);
-    st();BADT.add('base/0/0/0');await ask('base/0/0/0');BADT.clear();WAITT=60;const p2=L2.lostTry();WAITT=0;await ask('base/0/0/0');await p2;await sleep(10);T('MP2 a tile that came back during its test is not asked for again',FR.length===0&&B2().hidden);L2.HUNG.ms=6e4;st()}
+    st();BADT.add('base/0/0/0');await ask('base/0/0/0');BADT.clear();WAITT=60;const p2=L2.lostTry();WAITT=0;await ask('base/0/0/0');await p2;await sleep(10);T('MP2 a tile that came back during its test is not asked for again',FR.length===0&&B2().hidden);L2.HUNG.ms=6e4;st();
+    // 7. The waits as the page has them (nothing shortened; the test clock jumps over them): each new try later than the one before, 60 s apart at the end, then none; and a request that hangs is said after a minute.
+    const E3={},AT=[],DEAD=new Set(['base/0/0/0']),HG=new Set(),FL=[];let L3;const read3=async(p,ac)=>{const id=p.url.slice(5).split('?')[0];AT.push(Date.now());if(HG.has(id))await new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason)));if(DEAD.has(id))throw new TypeError('net');return {data:new Uint8Array([1])}},
+     ask3=id=>L3.lostTile({url:`wi://${id}?g=0`}).catch(()=>{}),M3={...M,getZoom:()=>.4,getSource:()=>({maxzoom:15}),refreshTiles:(k,t)=>{for(const q of t){const id=[k,q.z,q.x,q.y].join('/');FL.push(Date.now());ask3(id)}}},
+     new3=()=>{AT.length=FL.length=0;L3=env(read3,new Map(),()=>true,id=>id in E3?E3[id]:E3[id]=btn(),M3,()=>0,()=>true,tileBox,limit,within,{hidden:false,addEventListener(){}},()=>{},null,()=>true,()=>{},()=>{},quiet);L3.hooks()};
+    new3();await ask3('base/0/0/0');await sleep(9e5);{const gap=AT.slice(1).map((t,i)=>(t-AT[i])/1e3),due=[3,10,20,40,60,60,60,60,60,60];T('MP2 the waits between the new tries grow to a minute, then they stop ('+gap.map(Math.round)+')',gap.length===due.length&&gap.every((g,i)=>g>due[i]-.5&&g<due[i]+2.5));L3.hooks()}   // hooks(): nothing is missing any more, so no try goes on
+    new3();DEAD.add('base/0/1/0');await ask3('base/0/0/0');await ask3('base/0/1/0');DEAD.clear();HG.add('base/0/1/0');await sleep(6e3);const h0=FL.length;await sleep(48e3);const h1=E3.lostbtn.hidden;await sleep(22e3);T('MP2 a request that hangs is said after a minute, not before ('+[h0,h1,E3.lostbtn.hidden]+')',h0===2&&h1&&!E3.lostbtn.hidden);L3.hooks()}
    rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='');
    LANDIN=false;WL.mmoveend({});await sleep(35);T('MP2 the base map is in, one county’s land never comes: said too',/^The map is still loading/.test(EL.slownote.textContent));WL.midle({});T('... as long as it is so',EL.slownote.textContent!=='');LANDIN=true;WL.midle({});T('... and no longer',EL.slownote.textContent==='');
    NOSRC=true;L.hooks();await sleep(35);T('MP2 a map without its sources yet isn’t asked about them ('+ASKED+')',ASKED===0&&EL.slownote.textContent==='');NOSRC=false}
+  // The page's own limits again: a county file whose answer never comes is given up after a minute; the statewide file has 6 s, and is left alone for a minute after it failed.
+  reset();SLOWF.oD=1e5;{const t0=Date.now();d=await read();const s=(Date.now()-t0)/1e3;T('OFF1d a county file that hangs is given up after a minute ('+Math.round(s)+')',served(d)&&bad('025')&&ok('139')&&s>59&&s<65);await sleep(3e5)}   // the late answers run out, so no later case counts them
+  reset();MAN.low=LOW;SLOWF.lowO=2e3;d=await read();T('a low-zoom read of 4 s is waited for',served(d)&&REQ.lowO===2&&!REQ.oD&&!LOWBAD);
+  reset();MAN.low=LOW;SLOWF.lowO=6e4;{const t0=Date.now();d=await read();const s=(Date.now()-t0)/1e3;T('a low-zoom read that takes longer than 6 s: the county files ('+Math.round(s)+')',served(d)&&REQ.oD>0&&s>5.5&&s<9);await sleep(2e5)}
+  reset();MAN.low=LOW;FAIL.add('lowO');await read();FAIL.clear();{const n=REQ.lowO;await sleep(5e4);await read();const n1=REQ.lowO;await sleep(15e3);await read();T('after a failed low-zoom read the statewide file is left alone for a minute ('+[n,n1,REQ.lowO]+')',n===1&&n1===1&&REQ.lowO>1)}
+  // A phone that slept runs its timers late: 8 s late is sleep, and the whole wait starts again; 3 s late is a slow phone, and the wait is over. Both kinds of limit.
+  {const late=async j=>{let n=0,J=0;const d0=Date.now;Date.now=()=>d0()+J;limit(()=>{n++},1e4);J=j;await sleep(15e3);const a=n;await sleep(6e4);Date.now=d0;return a+','+n},a=await late(3e3),b=await late(8e3);T('a limit after sleep: whole again, once; a late timer is no sleep ('+a+' '+b+')',a==='1,1'&&b==='0,1')}
+  {const late=async j=>{let J=0;const c0=performance.now.bind(performance);performance.now=()=>c0()+J;const sg=new AbortController().signal,q=quiet(sleep(10600),sg,1e4).then(()=>'in',e=>e.message);await sleep(5e3);J=j;const x=await q;delete performance.now;MOVEH=0;return x},a=await late(3e3),b=await late(8e3);T('silence after sleep: whole again; a late timer is no sleep ('+a+' '+b+')',a==='quiet'&&b==='in')}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
   reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);
   reset();RANGE=false;FAIL.add('*');HOLD=20;{const p=reprobe(true);MAN=mk();await p;T('a failed try for an older manifest: not counted, not logged',PROBEN===0&&WARN.length===0&&PROBING===false)}
