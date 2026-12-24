@@ -3126,7 +3126,8 @@ def check_open1():
     for la, lo in by_shore:
         for T_ in pts:
             n_ = min(T_, key=lambda q: (q[0] - la) ** 2 + ((q[1] - lo) * .7) ** 2)[2]
-            far_.setdefault(n_, min(shore_km(*q[:2]) for K in pts for q in K if q[2] == n_))
+            if n_ not in far_:
+                far_[n_] = min(shore_km(*q[:2]) for K in pts for q in K if q[2] == n_)
     lost_ = sorted(n for n in far_ if "Near " + n not in has_)
     check(not lost_, f"/seasons/: the page itself leaves the lake's ducks out for a spot by the lake kept as Near {lost_}")
     check(len(by_shore) > 1000 and max(far_.values()) < 24.8, f"/seasons/: a spot by the lake kept as its nearest town loses the lake's ducks: {max(far_.items(), key=lambda q: q[1])}, {len(by_shore)} spots")
