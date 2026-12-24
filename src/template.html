@@ -491,8 +491,7 @@ const HELP={
  blocked:['Allow notifications',['Tap the icon left of the address.','Set <b>Notifications</b> to <b>Allow</b>.','Reload, then tap <b>Notify me</b>.'],
    'Installed as an app? Long-press its icon → App info → Notifications.']};
 // The steps show in the Notify me window when that is open, else in a window of their own.
-function help(k){const [title,steps,nt]=HELP[k],d=$('help'),A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k,'Help: '+k);
-  if(!A&&!d.showModal){note(title);return}
+function help(k){const [title,steps,nt]=HELP[k],A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k,'Help: '+k);
   $(T).textContent=title;$(L).innerHTML=steps.map(s=>`<li><span>${s}</span></li>`).join('');$(N).innerHTML=nt;
   if(A){$('ahelp').hidden=false;$('useweb').hidden=true;$('ast').focus()}else winOpen('help')}
 // Notify me: opens its window. On an iPhone's website the free app comes first (its alerts work when closed); a browser there that can't
