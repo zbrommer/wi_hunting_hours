@@ -4421,7 +4421,21 @@ ONEIDA_PARK = {
 # parcel lines: Fowlers Circle (Mooney Dam; the county draws its land south of the road and north of the dam as forest) and County Highway P
 # (Minnesuing), on the Census roads within a few metres; the river and flowage shore at Gordon Dam. The Bird Sanctuary's area is 36 acres on the
 # county's map and "20 acres" in its brochure, and the ordinance names only the buildings' and corral areas, so its text says part of it is closed (no
-# margin). The three boat landings (Lyman Lake, North Flowage, Minnesuing) have no edge on any county map: not listed.
+# margin). At Mooney Dam the shore east of the dam is a straight line a few meters out in the water (DG2: a notch there read open).
+# The boat landings (DG2) have no edge on any county map, only a place: the DNR's boat access list, on the ramp in the air photo. So the drive, the turning
+# loop and the ramp seen there get "Part of this area is closed", no margin, not the woods around them. The Lyman Lake landing on that list is inside
+# Anna-Gene County Park; the one at County Highway L is on no official list we found: not listed (no open land there).
+# Wrenshall Grade (DG2): section IV.C bans rifles and shotgun slugs, nothing else, on four trails' right-of-way. This one is a strip of the county's own
+# tax parcels (28 to 32 m wide, 60 m west of -92.270) from the state line to the junction with Corridor 2, named and drawn so on the county's winter
+# trail map: the strip's own lines, no margin. The DNR's layer already closes most of the other three; their gaps have no official width.
+DOUGLAS_LANDING = "Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)"
+# Eagle and Gull Islands (DG2): the park's hunting page, "Hunting and trapping are not allowed on Gull and Eagle Islands". The edge is the shore in the
+# USGS air photo, 10 m outward: the DNR's own shape for them (the marten area) lies up to 100 m off. Gull is a sand bar that moves. The page (src/map/land.js,
+# APIS_NO) says this in its own card, and says it for the DNR's shape and the federal parcel there too.
+APIS_SHUT = {
+    "rest": "No hunting or trapping (Apostle Islands National Lakeshore)", "page": "https://www.nps.gov/apis/planyourvisit/hunting.htm",
+    "source": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer", "map_date": "2026-01-05", "checked": "2026-12-23",
+}
 DOUGLAS_PARK = {
     "rest": "No hunting or trapping (Douglas County Ordinance 7.2)",
     "page": "https://www.douglascountywi.gov/DocumentCenter/View/115", "checked": "2026-12-23",
@@ -4891,7 +4905,7 @@ HAND_CLOSED = {"053": [{
             (-91.57084, 46.25895), (-91.57073, 46.25896), (-91.57047, 46.25882), (-91.57026, 46.25882),
             (-91.57023, 46.25884), (-91.57012, 46.25883), (-91.56940, 46.25886), (-91.56934, 46.25883),
             (-91.56933, 46.25879), (-91.56944, 46.25861), (-91.56941, 46.25857), (-91.56911, 46.25857),
-            (-91.56878, 46.25845), (-91.56857, 46.25855), (-91.56817, 46.25854), (-91.56767, 46.25865),
+            (-91.56857, 46.25855), (-91.56817, 46.25854), (-91.56767, 46.25865),
             (-91.56762, 46.25862), (-91.56763, 46.25795), (-91.56767, 46.25793), (-91.56775, 46.25793),
             (-91.56827, 46.25796), (-91.56943, 46.25809), (-91.57012, 46.25820), (-91.57048, 46.25832),
             (-91.57088, 46.25852), (-91.57128, 46.25875), (-91.57163, 46.25880), (-91.57205, 46.25880),
@@ -4995,6 +5009,69 @@ HAND_CLOSED = {"053": [{
             (-91.82836, 46.29454), (-91.82969, 46.29364), (-91.83049, 46.29333), (-91.83145, 46.29371),
             (-91.83223, 46.29397), (-91.83280, 46.29434), (-91.83329, 46.29499), (-91.83417, 46.29582),
             (-91.83490, 46.29621), (-91.83494, 46.29719),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "North Flowage boat landing", "rest": DOUGLAS_LANDING, "map_date": "2026-12-23",
+    "source": "https://dnrmaps.wi.gov/arcgis2/rest/services/PR_Recreation/PR_Boat_Access_Shore_Fishing_WTM_Ext/MapServer/2",
+    "ring": [
+            (-91.88501, 46.26459), (-91.88426, 46.26458), (-91.88426, 46.26386), (-91.88457, 46.26384),
+            (-91.88486, 46.26393), (-91.88493, 46.26427), (-91.88501, 46.26459),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Minnesuing boat landing", "rest": DOUGLAS_LANDING, "map_date": "2026-12-23",
+    "source": "https://dnrmaps.wi.gov/arcgis2/rest/services/PR_Recreation/PR_Boat_Access_Shore_Fishing_WTM_Ext/MapServer/2",
+    "ring": [
+            (-91.74767, 46.47909), (-91.74699, 46.47909), (-91.74660, 46.47868), (-91.74629, 46.47850),
+            (-91.74629, 46.47839), (-91.74681, 46.47839), (-91.74712, 46.47871), (-91.74767, 46.47873),
+            (-91.74767, 46.47909),
+    ],
+}, {
+    **DOUGLAS_PARK, "name": "Wrenshall Grade Recreational Trail", "source": "https://www.douglascountywi.gov/DocumentCenter/View/15272",
+    "map_date": "2025-11-06", "rest": "No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)",
+    "ring": [
+            (-92.29071, 46.59923), (-92.28235, 46.59858), (-92.28182, 46.59859), (-92.28058, 46.59866),
+            (-92.27951, 46.59878), (-92.27852, 46.59903), (-92.27828, 46.59911), (-92.27736, 46.59949),
+            (-92.27604, 46.60025), (-92.26971, 46.60404), (-92.26961, 46.60423), (-92.26942, 46.60435),
+            (-92.25896, 46.61056), (-92.25792, 46.61114), (-92.25709, 46.61156), (-92.25552, 46.61229),
+            (-92.25460, 46.61267), (-92.25011, 46.61419), (-92.23474, 46.61888), (-92.22884, 46.62087),
+            (-92.21915, 46.62408), (-92.20307, 46.62928), (-92.20101, 46.63002), (-92.19786, 46.63124),
+            (-92.19274, 46.63330), (-92.19264, 46.63356), (-92.19239, 46.63361), (-92.19211, 46.63362),
+            (-92.19187, 46.63370), (-92.19158, 46.63370), (-92.19141, 46.63386), (-92.19119, 46.63395),
+            (-92.18956, 46.63450), (-92.18932, 46.63457), (-92.18902, 46.63456), (-92.18885, 46.63472),
+            (-92.18859, 46.63476), (-92.18838, 46.63487), (-92.18791, 46.63501), (-92.18763, 46.63503),
+            (-92.18744, 46.63517), (-92.18720, 46.63523), (-92.18580, 46.63571), (-92.18197, 46.63692),
+            (-92.18202, 46.63744), (-92.18159, 46.63723), (-92.18102, 46.63724), (-92.18077, 46.63730),
+            (-92.17935, 46.63779), (-92.16916, 46.64105), (-92.16888, 46.64105), (-92.16869, 46.64119),
+            (-92.16706, 46.64171), (-92.16680, 46.64175), (-92.16651, 46.64175), (-92.16634, 46.64194),
+            (-92.15805, 46.64460), (-92.15822, 46.64484), (-92.18046, 46.63771), (-92.18164, 46.63730),
+            (-92.18220, 46.63770), (-92.18213, 46.63717), (-92.18974, 46.63474), (-92.19297, 46.63361),
+            (-92.19692, 46.63190), (-92.19784, 46.63158), (-92.20144, 46.63018), (-92.20301, 46.62960),
+            (-92.21790, 46.62479), (-92.23515, 46.61908), (-92.25004, 46.61451), (-92.25457, 46.61299),
+            (-92.25550, 46.61262), (-92.25640, 46.61222), (-92.25774, 46.61157), (-92.25921, 46.61077),
+            (-92.27025, 46.60420), (-92.27058, 46.60420), (-92.27080, 46.60410), (-92.27767, 46.60002),
+            (-92.27788, 46.59991), (-92.27881, 46.59954), (-92.27981, 46.59929), (-92.28096, 46.59918),
+            (-92.28229, 46.59913), (-92.29063, 46.59977), (-92.29071, 46.59923),
+    ],
+}], "003": [{
+    **APIS_SHUT, "name": "Gull Island",
+    "ring": [
+            (-90.44331, 46.90701), (-90.44293, 46.90697), (-90.44269, 46.90686), (-90.44264, 46.90678),
+            (-90.44264, 46.90673), (-90.44268, 46.90665), (-90.44275, 46.90660), (-90.44294, 46.90654),
+            (-90.44334, 46.90649), (-90.44351, 46.90647), (-90.44374, 46.90650), (-90.44404, 46.90649),
+            (-90.44437, 46.90639), (-90.44488, 46.90624), (-90.44498, 46.90624), (-90.44509, 46.90631),
+            (-90.44508, 46.90636), (-90.44503, 46.90641), (-90.44485, 46.90647), (-90.44477, 46.90654),
+            (-90.44453, 46.90663), (-90.44434, 46.90667), (-90.44412, 46.90678), (-90.44331, 46.90701),
+    ],
+}], "007": [{
+    **APIS_SHUT, "name": "Eagle Island",
+    "ring": [
+            (-91.03522, 46.94530), (-91.03499, 46.94512), (-91.03455, 46.94485), (-91.03464, 46.94456),
+            (-91.03486, 46.94414), (-91.03439, 46.94407), (-91.03415, 46.94380), (-91.03439, 46.94339),
+            (-91.03477, 46.94290), (-91.03480, 46.94271), (-91.03522, 46.94244), (-91.03577, 46.94233),
+            (-91.03649, 46.94176), (-91.03732, 46.94178), (-91.03756, 46.94206), (-91.03751, 46.94259),
+            (-91.03798, 46.94274), (-91.03803, 46.94308), (-91.03770, 46.94335), (-91.03748, 46.94395),
+            (-91.03726, 46.94444), (-91.03682, 46.94482), (-91.03649, 46.94503), (-91.03588, 46.94524),
+            (-91.03555, 46.94516), (-91.03522, 46.94530),
     ],
 }]}
 

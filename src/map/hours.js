@@ -12,9 +12,9 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 // In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
 // (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
 // (~100 m borders, countyAt) or a parcel is under it. By an islet no outline has (ISL1: isletAt, the county of its box) a closed area counts too, so
-// a no-hunting islet with no parcel under the tap says it is closed. Only there: elsewhere a closed area's shape can reach past the state's line.
+// a no-hunting islet with no parcel under the tap says it is closed. Only there and by Eagle Island (DG2: apisShut), whose shore the outline cuts off: elsewhere a closed area's shape can reach past the state's line.
 const isletAt=(lat,lng)=>(ISLETS.find(([,w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)||[''])[0];
-const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:isletAt(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}).length);
+const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:isletAt(lat,lng)||apisShut(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||landUnder(lat,lng)}
 // ISL2: Wisconsin's own part of Lake Superior and Lake Michigan, a rough shape to about 100 m of the state's legal line (Census TIGERweb, State_County layer 0, Dec 2026); its land side runs
 // inside the state. For words only, true on both sides of that line: water and shore the land map doesn't reach are never called "outside Wisconsin", and never sound open.
