@@ -232,11 +232,14 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   row:'On a road right-of-way here, not a county forest parcel. Road shooting rules apply; check posted signs before you hunt.',
   water:DNR_SOFT.water,near:'County forest lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
-function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
+// A county's own distance rule (JX1), by the forest's name: Jackson County Code 13.09(1) and the county's hunting handout (Nov 2026). Not drawn: no official
+// map has the campsites. On the open card and where the tap may still be county forest; not over a closed area or land that isn't county forest.
+const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
+function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
-  return card('County forest',['Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs. '+CFL_LINK,nm])}
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cl?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'County parks and campgrounds in it are often closed to hunting: check signs. '+CFL_LINK,nm])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());

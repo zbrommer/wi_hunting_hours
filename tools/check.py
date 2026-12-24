@@ -27816,7 +27816,7 @@ def check_ly4(env=None):
           "  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv,listed=true){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
-          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES){$('stybtn').hidden=false;return}" in blk and "DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off on this site')" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES){$('stybtn').hidden=false;return}" in blk and "DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off for everyone')" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
           "LY4 / LY7: everything Topo does is gated on STYLES (on unless ?styles=0 turned it off for this browser; the old "
           "wiStyles opt-in key is dropped): the index read, the style's dem source and layer, the Save pack and the stored "
@@ -28409,12 +28409,12 @@ LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4
 const gM=STORE.get('layers/index.json').gone;DOFF+=60e3;LS.set('wiTopoGone',String(Date.now()-5e3));await run(()=>resp(404,''));
 t('LY4c: a later 404 never moves the mark',STORE.get('layers/index.json').gone===gM&&+LS.get('wiTopoGone')!==gM);
 DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
-t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
+t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 // LY4c: a device opened less often than every 14 days: the second 404 weeks after the first still purges.
 putP(D2.packs['053'].file,SHA);await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));const k4=nk();await run(()=>resp(404,''));
 navigator.onLine=false;await run(()=>{throw new TypeError('net')});navigator.onLine=true;DOFF+=20*864e5;await run(()=>resp(404,''));say('');demShow();
 t('LY4c: a 404 over 14 days after the first (offline opens between): removed, said',k4>0&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
-  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k4} ${k4===1?'county':'counties'} from this device.`);
+  &&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k4} ${k4===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
 t('LY4b: purge clears the 404 timer',!LS.has('wiTopoGone'));
 LS.set('wiTopoGone','7');t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='7');
@@ -28424,13 +28424,13 @@ putP(P53.file,H('b'));await run(()=>resp(200,IX()));const k3=nk();await run(()=>
 t('off list without dem: an ordinary index, nothing removed',!!DEM&&nk()===k3&&k3>0&&!LS.has('wiTopoGone'));
 await run(()=>resp(200,JSON.stringify({v:1,built:'2026-12-07T04:19:33Z',off:['dem','naip']})));say('');demShow();
 t('LY3d off index: removed at once, said, stored copy gone',DEM===null&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
-  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
+  &&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
 // LY4b: revoked sets: an older set's saved pack in the revoked list goes on a fresh read (said), and is never drawn;
 // a dem entry whose own set is revoked is Map only.
 putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));MSTAT.textContent='';
 await run(()=>resp(200,IX({},{revoked:['dem-111111111111',OLD]})));say('');demShow();
 t('LY4b: revoked set: its saved pack removed and said, the current one kept',!STORE.has('layers/'+OLD81)&&STORE.has('layers/'+P53.file)&&!DEMP.has('081')&&DEMP.has('053')
-  &&MSTAT.textContent==='Topo was replaced on this site: removed its old saved files for 1 county from this device. Save them again from the menu.');
+  &&MSTAT.textContent==='Topo was replaced for everyone: removed its old saved files for 1 county from this device. Save them again from the menu.');
 putP(OLD81,'e'.repeat(64));IXR=()=>{throw new TypeError('net')};await demSetup(new Set(sv2));
 t('LY4b: revoked set in the stored copy: not drawn, not removed offline',!DEMP.has('081')&&STORE.has('layers/'+OLD81));
 const kR=nk();t('LY4b: the live set revoked: Map only, nothing removed',(await run(()=>resp(200,IX({},{revoked:[SET,OLD]}))))===null&&nk()===kR&&STORE.has('layers/'+OLD81));
@@ -28810,12 +28810,12 @@ await gone(()=>resp(200,NX({area:'pilot'})));t('only part of the state: said',ph
 await gone(()=>resp(200,NX({},{},false)));t('photos without Topo: Satellite and Hybrid offered, Topo not',photoOn()&&BTN.topo.hidden&&!BTN.hybrid.hidden&&/^Wisconsin only\. Photos from /.test(EL.stylecov.textContent)&&!EL.stybtn.hidden);
 RANGE=false;await gone(()=>resp(200,NX()),[]);t('no range reads and nothing saved: Map, said',!photoOn()&&MSTAT.textContent.startsWith('This connection can’t stream aerial photos'));RANGE=true;
 putP(N53.file,SHA);putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT()})));
-t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off on this site: removed its saved files for 1 county from this device.');
+t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off for everyone: removed its saved files for 1 county from this device.');
 putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT({credit:'x'})})));t('Topo off next to a photo entry that can’t be used: the photos are kept, not called off',!photoOn()&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&!MSTAT.textContent.includes('were switched off'));
 putP(P53.file,H('b'));await gone(()=>resp(200,IX({},{off:['naip']})));
-t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off on this site: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
-putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off on this site: removed their saved files for 1 county'));
-putP(OLDN,'e'.repeat(64));await gone(()=>resp(200,NX({},{revoked:[NS0]})));t('a replaced set: its saved pack removed and said',!STORE.has('layers/'+OLDN)&&MSTAT.textContent.startsWith('Aerial photos were replaced on this site'));
+t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off for everyone: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
+putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off for everyone: removed their saved files for 1 county'));
+putP(OLDN,'e'.repeat(64));await gone(()=>resp(200,NX({},{revoked:[NS0]})));t('a replaced set: its saved pack removed and said',!STORE.has('layers/'+OLDN)&&MSTAT.textContent.startsWith('Aerial photos were replaced for everyone'));
 putP(N53.file,SHA);await gone(()=>resp(200,NX({},{revoked:[NS]})));t('the live set revoked: not drawn',!photoOn()&&SAT===null);
 await gone(()=>resp(200,NX()));await gone(()=>resp(404,''));t('404: Map, said, nothing removed yet',!photoOn()&&STORE.has('layers/'+N53.file)&&MSTAT.textContent.startsWith('Aerial photos aren’t on the site right now'));
 DOFF+=11*6e4;await gone(()=>resp(404,''));t('404 again later: the photos go too',!STORE.has('layers/'+N53.file));
@@ -30506,6 +30506,11 @@ PL4D_MUTANTS = {
     "county words agree with DNR": ("agree.includes('county')&&/\\bCOUNTY\\b/", "true&&/\\bCOUNTY\\b/"),
     "cfl soft drops its line under a closed area": ("[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,", "[warnTxt(esc(cl||soft)),nm,"),
     "a blank class is explicit": ("(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "x.cls!=null?x.cls:"),
+    "JX1: every county's forest": ("/^\\s*jackson county forest\\s*$/i.test(q.name||'')", "/county forest/i.test(q.name||'')"),
+    "JX1: on federal land": ("['near','gap','load','water'].includes(clash)", "clash!=='row'"),
+    "JX1: not near private land": ("['near','gap','load','water']", "['gap','load','water']"),
+    "JX1: beside the closed line": ("nm,cl?'':rule,", "nm,rule,"),
+    "JX1: not on the open card": ("(rule&&rule+' ')", "''"),
     "cfl exempt soft (PL4k)": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt'", "np.every(x=>phCls(x,agree)==='exempt'"),
 }
 
@@ -30548,6 +30553,13 @@ for(const v of [false,undefined,'throw']){SRC=v;const [l]=tap([CFH()]);SRC=true;
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('cfl')]);t('closed area + CFL: no-hunting line, not open',l.includes(CZ_LINE.no)&&!OPEN.test(l)&&l.includes('<b>County forest</b>'))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA(null)]);t('closed area + CFL hedge: no-hunting line kept',CPRIV(l)&&l.includes(CZ_LINE.no))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('fed')]);t('closed area + CFL soft: both lines',l.includes(CZ_LINE.no)&&l.includes(esc(CFL_SOFT.fed))&&!OPEN.test(l))}
+// JX1: Jackson's 100-yard rule: on its own forest's card only (another county's stays letter for letter), never over a closed area or land that isn't county forest.
+{const JF={name:'JACKSON COUNTY FOREST'},Y='No hunting or trapping within 100 yards of a designated campground.',ON=(...h)=>tap([CFH(JF),...h])[0].includes(Y),n=(s,x)=>s.split(x).length-1;
+  {const [l]=tap([CFH(JF),PA('cfl')]);t('Jackson forest: open, then the 100-yard rule, once',n(l,Y)===1&&strip(l).includes('Open to hunting under county forest rules. '+Y+' County parks and campgrounds in it')&&!l.includes('lc stop'))}
+  for(const x of ['CLARK COUNTY FOREST','MONROE COUNTY FOREST','TEST COUNTY FOREST','NEW JACKSON COUNTY FORESTRY',null,'']){const [l]=tap([CFH({name:x}),PA('cfl')]);t('no 100-yard rule for '+x,!l.includes('100 yards')&&strip(l).includes('Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.'))}
+  t('Jackson forest, private land close: the rule too',ON(PA(null,undefined,[40,0])));t('Jackson forest, a gap or water parcel: the rule too',ON(PA(null,'035GAP'))&&ON(PA(null,'035WATER')));
+  t('Jackson forest over federal, other public, private or road land: no rule',!ON(PA('fed'))&&!ON(PA(null,'035NWR'))&&!ON(PA(null))&&!ON(PA(null,'035DEEDED ROW')));
+  t('Jackson forest in a closed area: only the closed line',!ON(hit('closed',{name:'Refuge',entry:'N'}),PA('cfl')))}
 // 6. Fails closed: a verdict with no county forest line is the private hedge; a name is escaped; DNR + CFL both judged.
 for(const k of ['county','priv','zz'])t('cflCard verdict '+k+': hedge, never open',!OPEN.test(cflCard(CF,'',k))&&cflCard(CF,'',k).includes(HEDGE));
 {const [l]=tap([CFH({name:'<b>x</b>'}),PA(null)]);t('CFL hedge escapes the name',l.includes('&lt;B&gt;X')&&!l.includes('<b>x</b>'))}
