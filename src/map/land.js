@@ -242,12 +242,14 @@ function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRul
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 // ISL2: two federal places whose own pages ask for a permit (read Dec 23 2026). Plum Island: by the refuge's unit name; the rest of that refuge has other rules. The Apostle Islands: federal
 // land by the tax roll inside the DNR's marten area for them, which on the map files is the National Lakeshore and nothing else (3,011 points, all in the park's own boundary); not its mainland or Long Island, which need no permit.
-// Eagle and Gull Islands (BIRDI: a box around each) are closed to all hunting and trapping there, for the birds that nest on them.
+// Eagle and Gull Islands (BIRDI: a box around each) are closed to all hunting and trapping there, for the birds that nest on them: said also with no parcel under the tap, on what the marten area covers
+// (most of Gull). apisIs: '' not the park, 'shut' or 'open'. The one closed card: where the map data's own closed area says no hunting, this one isn't added. The weapons are the page's for deer and bear; it gives none for turkey.
 const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
   PLUM='Federal rules for this unit apply. Deer hunting here is by permit only. <a href="https://www.fws.gov/refuge/green-bay/visit-us/activities/hunting" target="_blank" rel="noopener">Refuge hunting page</a>',
   BIRDI=[[-91.041,46.939,-91.031,46.948],[-90.448,46.904,-90.439,46.909]],apisShut=(lat,lng)=>BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n),
-  apisIs=(cls,cl,lat,lng)=>cls==='fed'&&(apisShut(lat,lng)||cl.some(q=>/^apostle islands marten/i.test(q.name||''))),
-  apisCard=shut=>(shut?stopCard:card)('Federal land: Apostle Islands National Lakeshore',[(shut?'No hunting here. The park closes this island to hunting and trapping all year.':'You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day.')+' <a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>','National Park Service']);
+  apisIs=(cls,cl,lat,lng)=>{const m=cl.some(q=>/^apostle islands marten/i.test(q.name||'')),f=cls==='fed';return apisShut(lat,lng)?f||m&&!cls?'shut':'':f&&m?'open':''},
+  APIS_OPEN='You need the park’s free permit to hunt deer, bear or turkey, or to trap. Deer and bear: bow or muzzleloader only. No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.',
+  apisCard=(k,cz)=>cz==='no'&&k==='shut'?'':(k==='shut'||cz?stopCard:card)('Federal land: Apostle Islands National Lakeshore',[cz&&k!=='shut'?warnTxt(esc(CZ_LINE[cz])):'',(k==='shut'?'No hunting here. The park closes this island to hunting and trapping all year. ':cz==='no'?'':APIS_OPEN+' ')+'<a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>','National Park Service']);
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -484,7 +486,7 @@ function landHtml(lat,lng){
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     // A refuge can reach over water past every county's outline (Green Bay): its card comes first, read off the spot's own tile; with any
     // land tile in view still on the way, drawn once more (LANDC). A county near by whose land isn't in: landGap.
-    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng);if(far||!ovLoaded())LANDC=true;if(!far){const cl=uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed'));z=closedOnly(cl,(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`)||(apisIs('',cl,lat,lng)?`<h3>Land</h3><div class="land">${apisCard('shut','')}</div>`:'')}
       if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
@@ -562,8 +564,9 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   // gl: the parcels of a state grant card, for the link in the owner block; not in a closed area, nor without a land answer (gap), nor where a reservation's note takes the card's place.
   let priv=false,gl=null;
-  if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(apisIs(cls,by('closed'),lat,lng)?apisCard(apisShut(lat,lng)):tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+  const ap=L.length===nc?apisIs(parcel?cls||'none':'',by('closed'),lat,lng):'';if(ap){const c=apisCard(ap,cz);if(c)L.push(c)}
+  else if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
