@@ -2753,6 +2753,9 @@ def check_zones_deer():
     utc_ = lambda m: f"{d0}T{m // 60 + 6}:{m % 60:02d}Z"
     ex, blocked, junk, late, before, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
                                                      {"now": utc_(shut)}, {"now": utc_(shut - 1)}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
+    # ISL5: with a saved spot its row in the opening day section has its room from the first paint, under the town's own name; without one, nothing.
+    check("\n.js.kept .yo[hidden]{display:flex!important;visibility:hidden}\n" in dt_ and re.search(r'<div class="yo" id="yo" hidden><span>Your zone<small>Northern area, Zone E</small></span><b>\d:\d\d&nbsp;AM to \d:\d\d&nbsp;PM</b></div><script>try\{const p=localStorage\.getItem\(\'wiPlace\'\);if\(p\)document\.getElementById\(\'yo\'\)\.firstChild\.firstChild\.data=p\}catch\(e\)\{\}</script><div class="sc">', dt_),
+          "/deer/: the saved spot's row must keep its room while the page loads (.js.kept .yo[hidden]), so the table under it doesn't move")
     check('<p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area).</p>' in dt_ and ".kept #eg{display:none}" in dt_
           and all(x.get("spot") == "Set your spot<small>On the hours page, to see your own times</small>" and not x["kept"] and not x["change"] and not x["yo"] and not x["own"] and shows(x) == hours(day, "N", 16) for x in (ex, blocked, junk)), f"/deer/: without a saved spot the times are marked as an example: {ex}")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
@@ -5713,7 +5716,7 @@ for(const [q,k,lead] of [
   [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)'},'restricted',GEN],
-  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
+  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn’t closed by this area."],
   [{rest:'Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)'},'restricted',GEN],
   [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
   [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
@@ -5787,14 +5790,14 @@ FAKE='2026-12-03';
 for(const [q,k,h] of REAL){t('real '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);
   t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q)))===!k)}
 // CZ1: what an area closes, in the words of its rule (closedRule), on the exact text and entry only. k '' = no hunting closed: no warning, the land's own answer stays.
-const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapping all year: only the traps listed in the DNR rule (NR 11.16) may be used. Hunting isn't closed by this area."],
-  ['Beaver/otter closed area','Jan 1 - Dec 31','',"Closed to beaver and otter trapping all year (NR 11.15). Hunting isn't closed by this area."],
-  ['Quiet area zone','Jan 1 - Dec 31','',"No radios, music or other noise-making devices here, unless through a headset (NR 45.04). Hunting isn't closed by this area."],
-  ['Horicon Marsh Fur Farm','Jan 1 - Dec 31','restricted',"No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). Other hunting isn't closed by this area."],
-  ['Early waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted',"No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). Other hunting isn't closed by this area."],
-  ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
+const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapping all year: only the traps listed in the DNR rule (NR 11.16) may be used. Hunting isn’t closed by this area."],
+  ['Beaver/otter closed area','Jan 1 - Dec 31','',"Closed to beaver and otter trapping all year (NR 11.15). Hunting isn’t closed by this area."],
+  ['Quiet area zone','Jan 1 - Dec 31','',"No radios, music or other noise-making devices here, unless through a headset (NR 45.04). Hunting isn’t closed by this area."],
+  ['Horicon Marsh Fur Farm','Jan 1 - Dec 31','restricted',"No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). Other hunting isn’t closed by this area."],
+  ['Early waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted',"No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). Other hunting isn’t closed by this area."],
+  ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn’t closed by this area."],
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
-  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.'],
+  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn’t an exception.'],
   // LA3a: land trust places (data/closed-trust.json).
   ['No hunting, the owner says','','no','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
@@ -26877,7 +26880,7 @@ def check_ft4():
     check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
           "FT4: Measure makes no request, count, log line or stored value of its own")
     rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
-    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.'", "", 1).replace("or within 100 yards of a building, dock or campsite. '", "", 1))) == 1,
+    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.'", "", 1).replace("or within 100 yards of a building, dock or campsite.'", "", 1))) == 1,
           "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide (Jackson's campground rule, once in cflRule, and the Apostle Islands', once in APIS_OPEN, are others)")
     # QA Dec 22: at large text "GPS ±44 yd" was cut to "GPS ±4...": the number and the words beside it wrap, and nothing cuts them.
     css = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "map" / "page.css").read_text(encoding="utf-8"), flags=re.S)
@@ -30482,7 +30485,7 @@ PL4A_MUTANTS = {
     "soft keeps the open line": ("[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t)", "[k==='open'?esc(t)"),
     "hedge keeps the open line": ("k==='no'?warnTxt(esc(t)):''", "warnTxt(esc(t))"),
     "hedge drops the no-hunting line": ("k==='no'?warnTxt(esc(t)):''", "''"),
-    "hedge drops the DNR name": ("On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}", "On the DNR's map"),
+    "hedge drops the DNR name": ("On the DNR’s map: ${esc(val(q.name)?q.name:'DNR property')}", "On the DNR’s map"),
     "landAt draws before the source loads": ("if(ovLoaded()||landOwn(lat,lng))return end();", "if(true)return end();"),
     "landAt never times out": ("tm=setTimeout(go,LOAD_WAIT)};", "tm=0};"),
     "landAt keeps listening": ("map.off('sourcedata',chk);clearTimeout(tm);end()", "clearTimeout(tm);end()"),
@@ -30614,7 +30617,7 @@ CZ3_HAND = (("No hunting of migratory birds", 0), ("No hunting", 4), ("Part of t
 
 def check_cz3():
     """CZ3: closed-area cards stand by strictness for today, whatever order the data has: every pair of the real closed texts in both orders, on days in and
-    out of each season, through the page's own landHtml. One kind of hunting closed ("Other hunting isn't closed") never stands above more."""
+    out of each season, through the page's own landHtml. One kind of hunting closed ("Other hunting isn’t closed") never stands above more."""
     if not node:
         return
     hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
@@ -30633,10 +30636,10 @@ const C=(x,name)=>hit('closed',{...x.q,name}),names=h=>[...h.matchAll(/restricte
 for(ISO of DAYS)for(const a of TX)for(const b of TX){n++;
   const [l]=tap([C(a,'N1'),C(b,'N2'),PA(null)]),want=lev(b)>lev(a)?'N2N1':'N1N2',got=names(l);
   if(got!==want)bad.push(ISO+' '+a.q.rest+' + '+b.q.rest+': '+got);
-  if(/Other hunting isn't closed/.test((l.split('restricted area: N')[1]||''))&&Math.max(lev(a),lev(b))>0)bad.push('soft first: '+a.q.rest+' + '+b.q.rest)}
+  if(/Other hunting isn’t closed/.test((l.split('restricted area: N')[1]||''))&&Math.max(lev(a),lev(b))>0)bad.push('soft first: '+a.q.rest+' + '+b.q.rest)}
 // Below zoom 12 with no parcel in the tile, the same order; and an area that closes no hunting stands under every one that does.
 if(!DAYS.length){ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
-Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn't closed by this area"),j=l.indexOf('restricted area: N1');n++;
+Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn’t closed by this area"),j=l.indexOf('restricted area: N1');n++;
   if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}}
 console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
     # Three scripts side by side (one took over 60 s on a slow machine): two days each, and the rest (no days).
@@ -31235,8 +31238,8 @@ for(const [n,hs] of [['Detroit Island, the same refuge',[PLU('Detroit Island'),P
 // ISL3: the park's card on the real card builder, at the islands' own places (AT), with and without a parcel, and with the map data's own closed area for them.
 const PJ=map.project,AT=(la,ln,...hs)=>{HITS=hs;for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(ln,la,z).join('/'),true);map.project=([x,y])=>PJ([x-ln+LNG0,y-la+LAT0]);try{return landHtml(la,ln).split('<h3>Owner</h3>')[0].split('<details>')[0]}finally{map.project=PJ}},EA=[46.94383,-91.03631],GU=[46.9064,-90.4444],SA=[46.98,-90.95],SHUT='No hunting here. The park closes this island to hunting and trapping all year.',PK='Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.',
   DC=hit('closed',{name:'Gull Island',entry:'Y',rest:'No hunting or trapping'}),NO=h=>h.split('No hunting here').length-1,NEST=on=>{const m=new Date(todayIso()+'T12:00:00Z').getUTCMonth(),M=n=>MONS[(m+n+12)%12];return hit('closed',{name:'Nesting area',entry:'Y',rest:'No hunting',closed:on?`${M(-1)} 1 - ${M(1)} 28`:`${M(3)} 1 - ${M(4)} 28`})},NEN=closed=>hit('closed',{name:'Gull Island',entry:'N',rest:'No entry',closed}),RS=hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'});
-for(const [n,q] of [['Eagle Island',EA],['Gull Island',GU]]){for(const [w,hs] of [['federal land',[APM,PA('fed')]],['federal land past the marten area',[PA('fed')]],['no parcel',[APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+': closed all year, once',h.includes(SHUT)&&NO(h)===1&&h.includes('lc stop')&&!PMT.test(h)&&!/No public land here|tax roll|isn't closed/.test(h))}
-  for(const [w,hs] of [['federal land',[DC,APM,PA('fed')]],['no parcel',[DC,APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+', closed in the map data too: that one card',!h.includes(SHUT)&&NO(h)===1&&h.includes('Closed or restricted area: Gull Island')&&!PMT.test(h)&&!h.includes("isn't closed"))}
+for(const [n,q] of [['Eagle Island',EA],['Gull Island',GU]]){for(const [w,hs] of [['federal land',[APM,PA('fed')]],['federal land past the marten area',[PA('fed')]],['no parcel',[APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+': closed all year, once',h.includes(SHUT)&&NO(h)===1&&h.includes('lc stop')&&!PMT.test(h)&&!/No public land here|tax roll|isn’t closed/.test(h))}
+  for(const [w,hs] of [['federal land',[DC,APM,PA('fed')]],['no parcel',[DC,APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+', closed in the map data too: that one card',!h.includes(SHUT)&&NO(h)===1&&h.includes('Closed or restricted area: Gull Island')&&!PMT.test(h)&&!h.includes("isn’t closed"))}
   t('ISL3 '+n+', the water by it: not said',!AT(...q,hit('dmu',{unit:'104',zone:'Northern Forest Zone'})).includes(SHUT));for(const [w,z] of [['another area that only restricts',RS],['a closure with dates, in force today',NEST(1)],['the same outside its dates',NEST(0)],['a no-entry area with dates',NEN(NEST(0).properties.closed)],['a no-entry area with dates, in force today',NEN(NEST(1).properties.closed)],['a no-entry area in the seasons',NEN('Open and closed dates established annually')]])for(const o of [[PA('fed')],[]])t('ISL3 '+n+', '+w+(o.length?'':', no parcel')+': still closed all year',AT(...q,z,APM,...o).includes(SHUT));
   t('ISL3 '+n+', a no-entry area all year: that one card',[NEN(''),NEN('Jan 1 - Dec 31')].every(z=>{const h=AT(...q,z,APM,PA('fed'));return !h.includes(SHUT)&&NO(h)===1}));
   t('ISL3 '+n+', a beaver and otter area too: its card stays',AT(...q,hit('closed',{name:'Test',entry:'Y',rest:'Beaver/otter closed area',closed:'Jan 1 - Dec 31'}),APM,PA('fed')).includes('Trapping limits: beaver and otter'));
@@ -31256,14 +31259,14 @@ console.log(JSON.stringify([r,[
  O('the lists disagree',[PA('mfl-closed'),MF('O',10,0)],'stop','MFL land: the two official lists disagree',ACT),O('they may disagree',[PA('mfl-closed'),MF('B',10,0)],'stop','MFL land: the two official lists may disagree',ACT),
  O('DNR land where the lists disagree',[D(),PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),O('county forest where the lists disagree',[CF,PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),
  // CZ1: an area that closes only some trapping: the land's own answer first and unchanged, then its card; a real closed area with it still leads.
- ...[MA].flatMap(z=>[O('trapping area on federal land',[z,FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.','Trapping limits: marten protection area',"Hunting isn't closed by this area."),
+ ...[MA].flatMap(z=>[O('trapping area on federal land',[z,FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.','Trapping limits: marten protection area',"Hunting isn’t closed by this area."),
   O('trapping area on open DNR land',[z,D(),PA('state')],'open','Test HQ','open to hunting','Trapping limits: marten protection area'),O('trapping area on private land',[z,PA(null)],'stop','Private land',"Ask the owner's permission",'Trapping limits: marten protection area'),
   O('trapping area in a refuge',[z,CL('N'),D(),PA('state')],'stop','Marsh','No hunting here.','No hunting here: closed area (see above).','Trapping limits: marten protection area'),O('trapping area, nothing else',[z],'stop','No public land here','Treat it as private','Trapping limits: marten protection area')]),
  O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
  // ISL2: Plum Island by the refuge's unit, no other unit of it; the Apostle Islands by federal land in their own marten area, nothing else there, and no other federal land.
  O('Plum Island',[PLU('Plum Island'),PA('fed')],'info','Green Bay National Wildlife Refuge','Federal rules for this unit apply. Deer hunting here is by permit only.','U.S. Fish and Wildlife Service','Unit: Plum Island'),
- O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.','Trapping limits: marten protection area'),
+ O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','Trapping limits: marten protection area'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
@@ -33955,11 +33958,14 @@ console.log(JSON.stringify(r));"""
 timed(check_isl2)
 
 
-ISL4_JS = r"""const {page}=require(process.argv[1]),r=[],p=page(require('fs').readFileSync(0,'utf8').replace("$('slow').remove();",m=>m+"window.T=(a,o)=>{probe=[a,o];mapResult();return [$('maptxt').innerHTML,$('mapuse').hidden]};"),{now:Date.parse('2026-11-25T12:00:00-06:00')});p.code.forEach(c=>p.run(c));
+ISL4_JS = r"""const {page}=require(process.argv[1]),r=[],p=page(require('fs').readFileSync(0,'utf8').replace("$('slow').remove();",m=>m+"window.T=(a,o)=>{probe=[a,o];mapResult();return [$('maptxt').innerHTML,$('mapuse').hidden]};window.Q=x=>{$('adjust').open=false;$('q').value=x;suggest();return [$('qsay').textContent,$('sugg').innerHTML,$('adjust').open]};"),{now:Date.parse('2026-11-25T12:00:00-06:00')});p.code.forEach(c=>p.run(c));
 const t=(n,ok,x)=>{if(!ok)r.push(n+': '+String(x).slice(0,160))},OUT='That’s outside Wisconsin. Tap a spot in the state.',WATER='That’s on or by the water. Tap a spot on land for its hours.';
 for(const [n,a,o,w] of [['Lake Michigan off Kenosha',42.6,87.5,WATER],['off Milwaukee',43.03,87.5,WATER],['off Manitowoc',44.1,87.3,WATER],['off Door County',45.0,86.8,WATER],['Green Bay',44.85,87.75,WATER],['Lake Superior by the Apostle Islands',47.0,90.3,WATER],['off Port Wing',46.9,91.4,WATER],
   ['Michigan’s side of Lake Michigan',43.5,86.7,OUT],['Lake Michigan off Chicago',42.2,87.5,OUT],['Minnesota’s side of Lake Superior',47.25,91.0,OUT],['Michigan’s side of Lake Superior',47.0,89.6,OUT],['Duluth',46.8,92.13,OUT],['Dubuque',42.5,90.7,OUT],['Minneapolis',44.98,93.2,OUT]]){const g=p.w.T(a,o);t(n,g[0]===w&&g[1]===true,g)}
 for(const [n,a,o] of [['Madison',43.07,89.4],['Milwaukee',43.04,87.93],['Bayfield',46.81,90.83],['Washington Island',45.38,86.9]]){const g=p.w.T(a,o);t(n+': its hours',/° N, /.test(g[0])&&g[1]===false,g)}
+// ISL5: typed in the town box, past its rough limits: the state's own water has the same words and no hours; elsewhere is still outside.
+for(const [n,x,w] of [['Lake Superior, far north','47.2, -90.3',WATER],['far off Door County','45.2, -86.4',WATER],['Michigan','46.5, -86.0','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.'],['Minnesota’s far north','47.3, -91.2','Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.']]){const g=p.w.Q(x);t(n+', typed',g[0]===w&&g[1]===''&&g[2]===(w!==WATER),g)}
+{const g=p.w.Q('43.07, -89.4');t('Madison, typed: its row',g[0]===''&&/near Madison/.test(g[1])&&!g[2],g)}
 console.log(JSON.stringify(r));"""
 
 
@@ -33969,7 +33975,7 @@ def check_isl4():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL4: Node is missing on the runner")
     lakes = re.compile(r"^const LAKES=(\[.*?\]);$", re.S | re.M)
     check(json.loads(lakes.search(html)[1]) == json.loads(lakes.search(mp_src)[1]), "ISL4: the two maps' lake shapes differ (build.py copies src/map/hours.js's)")
-    muts = {"the lakes read outside": ("inLand(lat,lon,LAKES)?", "false?"), "every place outside is water": ("inLand(lat,lon,LAKES)?", "true?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
+    muts = {"the lakes read outside": ("inLand(lat,lon,LAKES)?", "false?"), "every place outside is water": ("inLand(lat,lon,LAKES)?", "true?"), "typed water reads outside": ("qSay(lake?offW(lat,lon):", "qSay(false?'':"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
     for k, (x, _) in muts.items():
         check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
     res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])

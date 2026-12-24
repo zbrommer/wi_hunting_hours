@@ -219,7 +219,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 `check_isl2`: the words past every outline, from the page's own `show()` line, on the real outlines: 13 places on Wisconsin's Great Lakes water and shore are never "outside Wisconsin" (nor by typed numbers in the search), 12 in Michigan, Minnesota, Iowa and Illinois always are, 12 pairs 120 m to each side of the state's line in the lakes are told apart, a border river says to check the state, and a saved spot opened with a jump isn't judged before the map has drawn it and its land tiles are in, however slow. Broken copies.
 
-`check_isl4`: the built hours page in Node, tapped on its mini map: 7 places on Wisconsin's Great Lakes water say "on or by the water", 7 in other states and on their water "outside Wisconsin", 4 on land and islands give their hours; the lake shape is the land map's; 3 mutants.
+`check_isl4`: the built hours page in Node, tapped on its mini map: 7 places on Wisconsin's Great Lakes water say "on or by the water", 7 in other states and on their water "outside Wisconsin", 4 on land and islands give their hours, and typed in the town box past its limits the same water has the same words; the lake shape is the land map's; 4 mutants.
 
 ## No land answer without loaded land data (OFF1)
 

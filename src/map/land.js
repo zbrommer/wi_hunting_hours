@@ -112,7 +112,7 @@ function closedInfo(q,today){const iso=today||todayIso(),rest=val(q.rest)?String
 // keyed by the DNR's (or HAND_CLOSED's) exact RESTRICTIONS|CLOSED text, so any other or changed text reads as above. '' = hunting isn't closed: its card
 // is no warning, comes after the land's own cards and changes none of them. [state, title ('' = the usual one with the area's name), words, 1 = it limits
 // one kind of hunting only (czOrder)].
-const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't closed by this area.",ALLY='|Jan 1 - Dec 31',ANNU='|OPEN AND CLOSED DATES ESTABLISHED ANNUALLY',CZ_RULE={
+const NOTHUNT="Hunting isn’t closed by this area.",NOTOTHER="Other hunting isn’t closed by this area.",ALLY='|Jan 1 - Dec 31',ANNU='|OPEN AND CLOSED DATES ESTABLISHED ANNUALLY',CZ_RULE={
   ['Marten protection area'+ALLY]:['','Trapping limits: marten protection area','Closed to some trapping all year: only the traps listed in the DNR rule (NR 11.16) may be used. '+NOTHUNT],
   ['Beaver/otter closed area'+ALLY]:['','Trapping limits: beaver and otter','Closed to beaver and otter trapping all year (NR 11.15). '+NOTHUNT],
   ['Quiet area zone'+ALLY]:['','Quiet area','No radios, music or other noise-making devices here, unless through a headset (NR 45.04). '+NOTHUNT],
@@ -125,7 +125,7 @@ const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't
   ['No hunting or trapping, the owner says; deer control by its permission|']:['no','','No hunting or trapping here, the owner says. Deer are hunted only with its permission.'],
   ['Closed to jump shooting dove hunting'+ALLY]:['restricted','','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.',1],
   // The DNR's name for these says less than its rule: every animal, not only waterfowl.
-  ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']};
+  ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn’t an exception.']};
 const closedRule=q=>/^Y?$/i.test(String(q.entry||'').trim())?CZ_RULE[`${val(q.rest)?q.rest:''}|${val(q.closed)?q.closed:''}`]:undefined;
 // The map's hatch (style()) leaves out the areas that close no hunting: any other entry code, dates or text is still hatched.
 const hatched=()=>['any',['!',['in',['upcase',['coalesce',['get','entry'],'']],['literal',['Y','']]]],
@@ -202,8 +202,8 @@ function dnrVerdict(q,under,near,ok,mfl,agree=DNR_AGREE){const own=!DNR_NOTOWN.i
   if(u.some(x=>phKind(x.pid)==='row'))return 'row';if(u.some(x=>phKind(x.pid)==='water'))return 'water';
   if(!own)return false;
   return (near||[]).some(x=>phKind(x.pid)==='tax'&&!PUBLIC_LBL.includes(x.cls))?'near':u.some(x=>phKind(x.pid)==='gap')?'gap':false}
-const CLASH_LEAD={priv:"The DNR's map shows DNR land here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.",
-  mfl:"The DNR's map shows DNR land here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the DNR's."};
+const CLASH_LEAD={priv:"The DNR’s map shows DNR land here, but the county tax map shows a parcel that isn’t public land. Treat it as private until you check.",
+  mfl:"The DNR’s map shows DNR land here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the DNR’s."};
 // The cautious line that replaces the access line when the tax map doesn't back the DNR's (the card stays a DNR card).
 const DNR_SOFT={county:'On the tax roll as county land, not DNR. Check before hunting.',fed:'On the tax roll as federal land, not DNR. Check before hunting.',
   pub:'On the tax roll as county or federal land, not DNR. Check before hunting.',
@@ -212,13 +212,13 @@ const DNR_SOFT={county:'On the tax roll as county land, not DNR. Check before hu
   phpub:'Listed on the tax map as public land, but not as DNR land. Check who manages it before hunting.',
   exempt:'The county tax map lists this as tax-exempt land (often a town, school or church, sometimes the state). It may not be DNR land: check posted signs before you hunt.',
   near:'DNR lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
-  gap:"The county tax map has no real parcel here, so this can't be checked against it. Check posted signs.",
-  load:'The property lines here are still loading, so this can\'t be checked against the tax map yet. Check posted signs, or tap the spot again in a moment.'};
+  gap:"The county tax map has no real parcel here, so this can’t be checked against it. Check posted signs.",
+  load:'The property lines here are still loading, so this can’t be checked against the tax map yet. Check posted signs, or tap the spot again in a moment.'};
 // LA1: the DNR's access code says open on its hatcheries, but NR 45.09(1) bans hunting "in any fish hatchery". The rule doesn't name
 // rearing stations, so those say to ask first ('ask'). By the property's name (PROP_NAME_LABEL); a no-hunting code keeps its line.
 function hatchLine(n){return /\bhatcher(?:y|ies)\b/i.test(String(n||''))?['no','No hunting here. Hunting is banned in state fish hatcheries.']
   :/\brearing\s+stations?\b/i.test(String(n||''))?['ask','Fish rearing station: check with the DNR before you hunt here. Hunting is banned in state fish hatcheries.']:null}
-function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const e0=easeLine(q.ease),[k0,t0]=e0[0]!=='no'&&hatchLine(q.name)||e0,[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash&&!soft)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner's permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'&&!soft?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t):warnTxt(esc(t)),soft&&k==='ask'?warnTxt(esc(t)):'',DNR_TT[tt]&&clash!=='exempt'?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'&&!soft?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const e0=easeLine(q.ease),[k0,t0]=e0[0]!=='no'&&hatchLine(q.name)||e0,[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash&&!soft)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR’s map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner’s permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'&&!soft?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t):warnTxt(esc(t)),soft&&k==='ask'?warnTxt(esc(t)):'',DNR_TT[tt]&&clash!=='exempt'?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'&&!soft?'State park: hunting only in open areas and set seasons. Check the park’s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // PL4d: the county forest card, judged like the DNR card (dnrVerdict with CFL_AGREE: a county forest polygon agrees with
 // tax parcels of class cfl, county or state; CFL units have no TRANS_TYPE, so they count as owned). false: the card as it was
 // (a closed area under it replaces the open line, as on the DNR card); a CFL_SOFT key: a warning card with that line in place
@@ -249,7 +249,7 @@ const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum
   BIRDI=[[-91.041,46.939,-91.031,46.948],[-90.448,46.904,-90.439,46.909]],apisShut=(lat,lng)=>BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n),
   apisMar=q=>/^apostle islands marten/i.test(q.name||''),apisIs=(cls,cl,lat,lng)=>{const m=cl.some(apisMar),f=cls==='fed';return apisShut(lat,lng)?f||m&&!cls?'shut':'':f&&m?'open':''},
   APISP='<a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>',APIST='Federal land: Apostle Islands National Lakeshore',
-  APIS_OPEN=['You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite. '],
+  APIS_OPEN=['You need the park’s free permit to hunt deer, bear or turkey, or to trap.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only. '],
   apisCard=cz=>(cz?stopCard:card)(APIST,[...cz?[warnTxt(esc(CZ_LINE[cz]))]:[],...cz==='no'?[APISP]:[APIS_OPEN[0],APIS_OPEN[1],APIS_OPEN[2]+APISP]]),
   // shutYear: the area says no hunting with no dates. A dated one (entry code N too, and "dates established annually"), or one that only restricts, leaves the park's card in place.
   shutYear=q=>{const c=closedRule(q),x=undate((val(q.rest)?q.rest:'')+' '+(val(q.closed)?q.closed:''));return c?c[0]==='no':!/\bdates\b/i.test(x)&&(closedInfo(q).no||/^\s*N\s*$/i.test(String(q.entry||''))&&!timed(x))},

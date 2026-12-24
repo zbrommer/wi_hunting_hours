@@ -465,12 +465,15 @@ def deer(ctx: dict) -> Page:
         '<div class="tm"><div><small>Opens</small><b id="o"></b><small>30 min before sunrise</small></div><div><small>Closes</small><b id="c"></b><small>20 min after sunset, not&nbsp;30</small></div></div></div>',
         f'<div class="rt sp live">{spot_link("Set your spot<small>On the hours page, to see your own times</small>")}</div>'])
     tag = '<span class="tg">Expected</span>' if est else ""
+    # The saved spot's row, as wide as deer.js will fill it (its own name, times like these), so it wraps the same way; not shown before that (deer.css).
+    yo = ('<div class="yo" id="yo" hidden><span>Your zone<small>Northern area, Zone E</small></span><b>' + " to ".join(clock(m).replace(" ", "&nbsp;") for m in at("N", dict((z, n) for z, n, _ in zones())["E"])) + "</b></div>"
+          "<script>try{const p=localStorage.getItem('wiPlace');if(p)document.getElementById('yo').firstChild.firstChild.data=p}catch(e){}</script>")
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
         '<div class="col">',
         f'<section id="gun"><h2>Gun deer opening day, {y}</h2><p class="dt">{day:%A}, {day:%b} {day.day}{tag}</p>'
         f'<p class="nt">{"The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date."}</p><p id="past" hidden>The statewide season is over.{later}</p>'
-        f'<div class="yo" id="yo" hidden></div><div class="sc">{table}</div>{row("../zones/", "Which zone am I in?")}</section>', "</div>", '<div class="aside">',
+        f'{yo}<div class="sc">{table}</div>{row("../zones/", "Which zone am I in?")}</section>', "</div>", '<div class="aside">',
         f'<section class="live"><div id="open"></div><p class="nt">Not every season is listed. {out(DNR_DATES, "See the DNR’s dates")}</p></section>',
         f"<section><h2>Every deer season, the same hours</h2><p>{rule}</p><p>The DNR has one shooting hours chart for deer. It covers the archery, crossbow, gun and muzzleloader seasons, the youth hunt, the December antlerless-only hunt and the holiday hunt.</p>"
         f'{row("../chart/", f"Every day of {y}")}<p class="nt">Source: the Wisconsin DNR’s {y} {out("https://dnr.wisconsin.gov/node/119961", "charts for deer, bear, small game and fall turkey")}. This isn’t a DNR page.</p></section>', "</div>"])

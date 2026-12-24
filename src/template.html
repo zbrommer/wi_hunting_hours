@@ -1097,7 +1097,8 @@ function suggest(){
   const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
+    // Past those limits is also some of the state's own lake water: the small map's words (ISL5).
+    if(!inWI(lat,lon)){const lake=inLand(lat,lon,LAKES);$('sugg').innerHTML=$('found').innerHTML='';qSay(lake?offW(lat,lon):'Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');if(!lake)$('adjust').open=true;return}
     qSay('');
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;qCount(1,'place');return}
