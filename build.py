@@ -336,6 +336,11 @@ def home_page(ctx: dict, live: list) -> str:
     t = t.replace("__TOWN_MOVES__", site_pages.town_moves(ctx["places"]))   # nothing while HOURS_AT_CENTRES is off
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
     t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
+    # ISL4: Wisconsin's part of the Great Lakes, one shape for both maps (src/map/hours.js, LAKES).
+    lk = re.search(r"^const LAKES=(\[.*?\]);$", (ROOT / "src" / "map" / "hours.js").read_text(encoding="utf-8"), re.S | re.M)
+    if not lk:
+        sys.exit("src/map/hours.js: const LAKES=[...]; is missing (the hours page's mini map uses it too)")
+    t = t.replace("__LAKES__", json.dumps(json.loads(lk[1]), separators=(",", ":")))
     # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
     co = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
     t = t.replace("__COUNTIES__", json.dumps({"a": co["arcs"], "c": co["counties"]}, separators=(",", ":")))

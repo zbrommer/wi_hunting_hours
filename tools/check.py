@@ -33876,6 +33876,32 @@ console.log(JSON.stringify(r));"""
 timed(check_isl2)
 
 
+ISL4_JS = r"""const {page}=require(process.argv[1]),r=[],p=page(require('fs').readFileSync(0,'utf8').replace("$('slow').remove();",m=>m+"window.T=(a,o)=>{probe=[a,o];mapResult();return [$('maptxt').innerHTML,$('mapuse').hidden]};"),{now:Date.parse('2026-11-25T12:00:00-06:00')});p.code.forEach(c=>p.run(c));
+const t=(n,ok,x)=>{if(!ok)r.push(n+': '+String(x).slice(0,160))},OUT='That’s outside Wisconsin. Tap a spot in the state.',WATER='That’s on or by the water. Tap a spot on land for its hours.';
+for(const [n,a,o,w] of [['Lake Michigan off Kenosha',42.6,87.5,WATER],['off Milwaukee',43.03,87.5,WATER],['off Manitowoc',44.1,87.3,WATER],['off Door County',45.0,86.8,WATER],['Green Bay',44.85,87.75,WATER],['Lake Superior by the Apostle Islands',47.0,90.3,WATER],['off Port Wing',46.9,91.4,WATER],
+  ['Michigan’s side of Lake Michigan',43.5,86.7,OUT],['Lake Michigan off Chicago',42.2,87.5,OUT],['Minnesota’s side of Lake Superior',47.25,91.0,OUT],['Michigan’s side of Lake Superior',47.0,89.6,OUT],['Duluth',46.8,92.13,OUT],['Dubuque',42.5,90.7,OUT],['Minneapolis',44.98,93.2,OUT]]){const g=p.w.T(a,o);t(n,g[0]===w&&g[1]===true,g)}
+for(const [n,a,o] of [['Madison',43.07,89.4],['Milwaukee',43.04,87.93],['Bayfield',46.81,90.83],['Washington Island',45.38,86.9]]){const g=p.w.T(a,o);t(n+': its hours',/° N, /.test(g[0])&&g[1]===false,g)}
+console.log(JSON.stringify(r));"""
+
+
+def check_isl4():
+    """ISL4: on the hours page's mini map, Wisconsin's own Great Lakes water is never "outside Wisconsin"; other states and their water still are, and land gives its hours."""
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL4: Node is missing on the runner")
+    lakes = re.compile(r"^const LAKES=(\[.*?\]);$", re.S | re.M)
+    check(json.loads(lakes.search(html)[1]) == json.loads(lakes.search(mp_src)[1]), "ISL4: the two maps' lake shapes differ (build.py copies src/map/hours.js's)")
+    muts = {"the lakes read outside": ("inLand(lat,lon,LAKES)?", "false?"), "every place outside is water": ("inLand(lat,lon,LAKES)?", "true?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
+    for k, (x, _) in muts.items():
+        check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
+    res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
+    check(res[0].returncode == 0 and res[0].stdout.strip() == "[]", f"ISL4: the mini map's words: {res[0].stdout.strip()[:900]} {res[0].stderr.strip()[-300:]}")
+    for k, x in zip(muts, res[1:]):
+        check(x.returncode == 0 and x.stdout.strip() != "[]", f"ISL4 mutant '{k}' was not caught: {x.stdout[:200]} {x.stderr[-200:]}")
+
+
+timed(check_isl4)
+
+
 _g = _AnnotGuard(io.StringIO())
 print("plain line", file=_g)
 print("::warning::x", file=_g)

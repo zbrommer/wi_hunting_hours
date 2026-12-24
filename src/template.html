@@ -349,6 +349,8 @@ const SEASONS=__SEASONS__;
 const AREALINE=__AREALINE__;
 // Wisconsin shoreline outline (Census), [lon, lat] rings, for the mini map.
 const WIMAP=__OUTLINE__;
+// Wisconsin's own part of Lake Superior and Lake Michigan, for words only: the land map's shape (src/map/hours.js), copied by build.py (ISL4).
+const LAKES=__LAKES__;
 // Wisconsin's 72 counties for the mini map (Census, ~100 m; tools/make_counties.py): a = border arcs, each
 // [lon0, lat0, dlon, dlat, …] in thousandths of a degree (lon negative), shared borders once; c = [name, rings of arc
 // numbers (~n = arc n backwards), label point [lon, lat]].
@@ -955,7 +957,7 @@ const mapPt=(cx,cy)=>{const r=$('mapsvg').getBoundingClientRect(),k=MW/r.width/m
 function mapResult(){
   $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){mapResult.r=null;put('maptxt','');return}
   const [lat,lon]=probe;
-  if(!inStateW(lat,lon)){mapResult.r=null;put('maptxt','That’s outside Wisconsin. Tap a spot in the state.');return}
+  if(!inStateW(lat,lon)){mapResult.r=null;put('maptxt',inLand(lat,lon,LAKES)?'That’s on or by the water. Tap a spot on land for its hours.':'That’s outside Wisconsin. Tap a spot in the state.');return}
   // County by point-in-polygon (the nearest town can be across a county line); the area still comes from the area line.
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],cy=countyAt(lat,lon),cn=cy||townAt(p)[1],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
     tol=mapTol(),zkm=Math.abs(lon-Math.round(lon))*78.8,akm=lineKm(lat,lon),edge=zkm<tol&&lon>87.5&&lon<92.5,areaEdge=akm<tol,
