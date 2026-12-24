@@ -128,8 +128,8 @@ def header(up: str = "", home: bool = False) -> str:
             .replace("__HERE__", ' aria-current="page"' if home else ""))
 
 
-def frame(p: Page, live: list, image_alt: str) -> str:
-    """A page in the frame. live = every page in this build, for the footer's links."""
+def frame(p: Page, live: list, image_alt: str, moves: str = "") -> str:
+    """A page in the frame. live = every page in this build, for the footer's links; moves = town_moves()."""
     up, url = root(p.path), SITE + p.path
     crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": SITE},
@@ -137,7 +137,7 @@ def frame(p: Page, live: list, image_alt: str) -> str:
     links = ([row(up or "./", "Today’s shooting hours")] + [row(up + o.path, o.link) for o in live if o.path not in (p.path, "privacy.html")]
              + [row(up + "map/", "Hunting land map")] + [row(up + o.path, o.link) for o in live if o.path == "privacy.html" != p.path])
     parts = {"__TITLE__": esc(p.title), "__DESC__": esc(p.desc), "__URL__": url, "__IMAGE_ALT__": esc(image_alt),
-             "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html"), "__SITE_CSS__": src("site.css"),
+             "__JSONLD__": "\n".join(map(ld, [crumbs] + p.ld)), "__SITE_HEAD__": src("head.html").replace("__TOWN_MOVES__", moves), "__SITE_CSS__": src("site.css"),
              "__PAGE_CSS__": p.css, "__SITE_HEADER__": header(up), "__MAIN__": p.main,
              "__SITE_FOOTER__": src("footer.html").replace("__LINKS__", "\n".join(links))}
     out = re.sub("|".join(parts), lambda m: parts[m.group(0)], src("page.html")).replace("__ROOT__", up)
@@ -290,7 +290,7 @@ def zone_of(lon: float) -> str:   # zoneFor() in src/shared.js
 
 
 def really(p: list) -> tuple:
-    """A town's county and longitude at its real place (townAt() in src/shared.js); its hours are for the middle of its ZIP area."""
+    """A town's county and longitude at its real place (townAt() in src/shared.js); where its hours come from while build.py's HOURS_AT_CENTRES is on."""
     _, county, _, lon, _, *more = p
     return (county, lon) if len(more) < 3 or more[4:] == [1] else ((more[3:4] or [county])[0], round(lon + more[2] / 1000, 3))
 
@@ -299,14 +299,34 @@ def north_counties() -> set:
     return set(re.findall(r"'([^']+)'", re.search(r"const NORTH=new Set\(\[(.*?)\]\)", (ROOT / "src" / "template.html").read_text(encoding="utf-8")).group(1)))
 
 
+def two_sides(p: list) -> list:
+    """The area and zone of a town's two points: [where its hours are from, the other one] (otherAt() in src/shared.js)."""
+    north, (_, county, _, lon, _, *more) = north_counties(), p
+    return [("N" if c in north else "S") + zone_of(round(x, 3)) for c, x in ((county, lon), ((more[3:4] or [""])[0] or county, lon + (more[2] if len(more) > 2 else 0) / 1000))]
+
+
 def across(places: list) -> dict:
-    """The towns that are really across a zone or area line from where their hours are for (TC1), for /deer/: {name + area + zone as saved:
-    [the zone line's degree or 0, 1 = across the area line]}. Of two towns with one name, area and zone the first counts, as on the hours page."""
-    north, out = north_counties(), {}
-    for p in places:
-        (there, real), zone = really(p), zone_of(p[3])
-        out.setdefault(p[0] + ("N" if p[1] in north else "S") + zone, [int(max(p[3], real)) if zone_of(real) != zone else 0, int((there in north) != (p[1] in north))])
-    return {k: v for k, v in out.items() if any(v)}
+    """The towns with a zone or area line between them and the middle of their ZIP area, for /deer/ (townOff() in src/seasons.js, TC1): {name + area + zone
+    as saved: [the zone line's degree or 0, 1 = across the area line]}. A zone line counts within reach of the town (towns()); a phone that still has the
+    ZIP area's hours is always told. Of two towns with one name, area and zone the first counts, as on the hours page."""
+    out, old = {}, {}
+    for p, t in zip(places, towns(places)):
+        a, b = two_sides(p)
+        out.setdefault(p[0] + a, [t[4] if a[1] != b[1] else 0, int(a[0] != b[0])])
+        old.setdefault(p[0] + b, [87 + max("ABCDEF".index(a[1]), "ABCDEF".index(b[1])) if a[1] != b[1] else 0, int(a[0] != b[0])])
+    return {k: v for k, v in (old | out).items() if any(v)}
+
+
+def town_moves(places: list) -> str:
+    """src/site/moved.js for every page's head script: the towns whose hours moved with build.py's HOURS_AT_CENTRES (their rows end in 1 and lead back
+    to the ZIP area). "" while it is off. Stops on a name that wouldn't tell which town a phone has saved."""
+    out, sides = [], [(p[0], *two_sides(p)) for p in places if p[9:] == [1]]
+    for name, now, was in sides:
+        if now != was:
+            if any(s[:2] == (name, was) for s in sides) or any(m[:2] == [name, was] for m in out):
+                sys.exit(f"{name}: two towns by that name had the same area and zone")
+            out.append([name, was, now])
+    return src("moved.js").replace("__MOVES__", json.dumps(out, ensure_ascii=False, separators=(",", ":"))) if out else ""
 
 
 def towns(places: list) -> list:
@@ -495,7 +515,7 @@ def build(ctx: dict, live: list) -> None:
     for p in live:
         out = ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(plain_colors(frame(p, live, ctx["copy"]["image_alt"])), encoding="utf-8")
+        out.write_text(plain_colors(frame(p, live, ctx["copy"]["image_alt"], town_moves(ctx["places"]))), encoding="utf-8")
         for f, text in p.files.items():
             (out.parent / f).write_text(text, encoding="utf-8", newline="\n")
         if not p.path.endswith("/"):

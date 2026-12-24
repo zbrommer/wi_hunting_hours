@@ -35,10 +35,12 @@ const every=r=>!r.region||first||r.region===region;
 function openList(now){const by=new Map();
   for(const r of openNow(now,every)){const k=r.season.replace(/ \((extended|metro)\)$/,'');by.has(k)?by.get(k).push(r):by.set(k,[r])}
   return [...by].map(([name,rows])=>({name,rows}))}
-// The saved town's own row, and whether the town is really across a zone line (its degree) or the area line from its ZIP area, which gives its hours
-// (TC1): then they can be a few minutes off there. null for any other spot.
-const pickedTown=()=>PLACES.find(p=>p[0]===place&&zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'));
-function townOff(){const p=pickedTown(),t=p&&townAt(p);return t?{line:zoneFor(t[3])!==zone&&Math.floor(Math.max(p[3],t[3])),area:NORTH.has(t[1])!==NORTH.has(p[1])}:null}
+// The saved town's own row, and whether a zone line (its degree) or the area line runs between the town and the middle of its ZIP area (TC1): then the
+// hours can be a few minutes off on the other side. A zone line only within reach of the town, as when it is picked (foundAt), unless this phone still
+// has the hours of the ZIP area (src/site/moved.js couldn't write). null for any other spot.
+const fits=p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'),pickedTown=()=>PLACES.find(p=>p[0]===place&&fits(p));
+function townOff(){const own=pickedTown(),p=own||PLACES.find(p=>p[0]===place&&fits(otherAt(p)));if(!p)return null;
+  const o=otherAt(p),l=Math.floor(Math.max(p[3],o[3]));return {line:zoneFor(p[3])!==zoneFor(o[3])&&(!own||!p[9]||Math.abs(p[3]-l)<.06)&&l,area:NORTH.has(p[1])!==NORTH.has(o[1])}}
 // The worker's copy of a page (sw.js writes the day into it), over 30 days old: its dates may be out of date. The hours are not.
 function keptSay(kept){
   const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
@@ -63,8 +65,9 @@ function spotFor(){
   if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
   // "Near <town>" was the town with the nearest ZIP area before Dec 2026 and is the nearest town since, so a saved one may be around either.
-  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),own=p=>[p[2],p[3],p[1]],
-    at=n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')).map(own):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
+  // A town picked by name has the area and zone of the point its hours come from; saved before they came from the town itself, those of its other point.
+  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),own=p=>[p[2],p[3],p[1]],now=all.filter(fits),
+    at=n===place?now.length?now.map(own):all.map(otherAt).filter(fits).map(p=>[...own(p),1]):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
   return at.length?{at,km:5,town:n}:null}
 // The zones of a set the spot may be in: its own, and those across every line within km. A town reaches 3 miles, and as far as it is the
 // nearest town (every spot kept as "Near <town>" is in there; 0.014 degree, 1 mile, to spare).

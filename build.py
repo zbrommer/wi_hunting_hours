@@ -184,9 +184,9 @@ def _short_of(a: str, b: str) -> bool:
     return a != b and len(a) < len(b) and len(wa) == len(wb) and all(sub(x, y) for x, y in zip(wa, wb))
 
 
-# The switch for the hours of a town: False = from the middle of its ZIP area, as always; True = from where the town really is
-# (data/town-centres.json). It moves the hours of the 22 towns in tools/check.py's HOURS_MOVE and no others. The owner's decision.
-HOURS_AT_CENTRES = False
+# The switch for the hours of a town: True = from where the town really is (data/town-centres.json); False = from the middle of its ZIP
+# area, as until Dec 23, 2026, when the owner turned it on. It moved the hours of the 22 towns in tools/check.py's HOURS_MOVE and no others.
+HOURS_AT_CENTRES = True
 
 
 def build_places(centres=HOURS_AT_CENTRES):
@@ -329,6 +329,7 @@ def home_page(ctx: dict, live: list) -> str:
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
+    t = t.replace("__TOWN_MOVES__", site_pages.town_moves(ctx["places"]))   # nothing while HOURS_AT_CENTRES is off
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
     t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
     # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
