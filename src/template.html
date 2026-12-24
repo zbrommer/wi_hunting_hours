@@ -40,9 +40,10 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .hero h1{margin:8px 0 12px;font-size:32px;line-height:1.1}
 /* The search title: read out for everyone, on screen on a first visit */
 .hero:not(.first) h1{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.wr{display:flex;align-items:center;gap:8px;margin-right:-12px}
-.wh{display:flex;flex:1 1 0;align-items:center;gap:8px;min-height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--soft);font-weight:600;line-height:1.25;text-align:left}
-.wh svg{flex:none}.wh #spotsum{color:var(--on);overflow-wrap:anywhere}.flash .wh{box-shadow:0 0 0 2px var(--on)}
+/* With large text the bell goes under the place: neither is cut and no word is broken. */
+.wr{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-right:-12px}
+.wh{display:flex;flex:1 1 0;min-width:min-content;align-items:center;gap:8px;min-height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--soft);font-weight:600;line-height:1.25;text-align:left}
+.wh svg{flex:none}.wh #spotsum{color:var(--on)}.flash .wh{box-shadow:0 0 0 2px var(--on)}
 /* Notify me: a bell and its words; the bell alone, filled in, once alerts are on (the words are still read out) */
 .nb{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--on);font-weight:600;font-size:15px;white-space:nowrap}
 .nb svg{flex:none}.nb.on svg{fill:currentColor}.nb.on span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
