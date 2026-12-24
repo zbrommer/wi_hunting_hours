@@ -53,5 +53,8 @@ function saved(){
   try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion'),p=localStorage.getItem('wiPlace')||'';
     if(/^[A-F]$/.test(s)&&/^[NS]$/.test(r)){const k=p+r+s,e=Object.prototype.hasOwnProperty.call(EDGE,k)?EDGE[k]:[0,0];show(p||'Your saved spot',p&&'Your saved spot',r,s,e[0],e[1]);
       if(!e[0]&&!e[1]&&/^$|^(Near|Around) |\d/.test(p)){$('wz').hidden=false;$('wz').textContent='If your spot is close to a line on the map, check which side of it you hunt.'}}}catch(e){}}
-saved();addEventListener('pageshow',saved);document.addEventListener('visibilitychange',()=>{if(!document.hidden)saved()});
+saved();addEventListener('pageshow',saved);
+// Paper has the map's words and the Northern counties, in browsers too that print a closed row closed; after it the row is as it was
+const nc=$('mapd').parentNode;let shut=false;addEventListener('beforeprint',()=>{shut=shut||!nc.open;nc.open=true});addEventListener('afterprint',()=>{if(shut)nc.open=shut=false});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)saved()});
 }

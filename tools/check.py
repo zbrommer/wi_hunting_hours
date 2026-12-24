@@ -2099,14 +2099,19 @@ def check_chart():
     if not (played := play(t, runs)):
         return
     full, saved, link, month, junk, est, odd = played
+    # Whose times these are is always said: a visitor from Zone F with no saved spot must not take Zone A's for theirs. A copy that drops the line is reported.
+    pick, mine = "These are Zone A’s times. Pick your area and zone.", "The charts are for Zone A, so nothing is added."
+    told = lambda page: [[x["now"] for x in r] for r in play(page, [["", {}, ["N", "m5", "A", "B"]], ["", {"wiZone": "A", "wiRegion": "S"}, []], ["#n7", {}, []]])]
+    says = [[pick, pick, pick, mine, "The 4 minutes for Zone B are added."], [mine], [pick]]
+    check(told(t) == says and told(t.replace(f"'{pick}'", "''")) != says and told(t.replace(f"'{mine}'", "''")) != says and f'role="status">{pick}</span>' in t, f"/chart/: the panel doesn't say whose times are shown, or a copy without that line passed: {told(t)}")
     rows = lambda s, m: [as_row(w, *x) for r in s["rows"][m] for w, x in [(r[0].split()[0], [r[0].split()[1], *r[1:4]])]]
     check(play(t, [["", {}, [], "2026-01-01T18:00Z"]])[0][0]["same"], "/chart/: the script's first tables are the built page's, letter for letter")
     n, seen = 0, set()
-    for s in full[1:]:
+    for k_, s in enumerate(full[1:]):
         add = dict((q, k) for q, k, _ in z)[s["zone"]]
         ok = all(rows(s, m) == want(s["year"], s["area"], m, add) for m in range(12)) and s["dst"] == [str(j[0]) for j in jump[s["year"], s["area"]]] and s["areas"] == ["area" + s["area"]] and [h[1:] for h in s["heads"]] == [HEADS] * 12
         check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the area shown are wrong")
-        check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are added." if add else "") and s["title"].count(s["year"]) == 1
+        check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are added." if add else mine if k_ > 1 else pick) and s["title"].count(s["year"]) == 1
               and s["hash"] == f"#{name[s['area']][:5].lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['title']!r} {s['hash']!r}")
         wrong = labels(s, s["year"], s["area"], s["zone"], add)
         check(not wrong, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong}"[:400])
@@ -2148,23 +2153,23 @@ timed(check_chart)
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
 ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
 const CL=()=>({s:new Set(),toggle(k,v){v?this.s.add(k):this.s.delete(k)},add(k){this.s.add(k)},remove(k){this.s.delete(k)}}),el=()=>({style:{},parentNode:{classList:CL()},classList:CL(),innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:'',style:{}},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},removeAttribute(k){delete this.at[k]},querySelector(s){if(s==='p'){const m=/<p>(.*?)<\/p>/.exec(this.innerHTML);return m&&{textContent:m[1]}}if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m?{dataset:{i:m[1]}}:/data-again/.test(this.innerHTML)?{dataset:{again:''}}:null}});
-(async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false,back;
+(async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false,back;const ev={},paper=[];
   const cells=['N','S',''].flatMap(a=>[...'ABCDEF'].map(z=>Object.assign(el(),{dataset:{z:a+z}}))),doc={documentElement:{classList:CL()},querySelectorAll:()=>cells,getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const TM=new Map();let tn=0;const later=(f,ms)=>{TM.set(++tn,[f,ms]);return tn},drop=i=>TM.delete(i),pass=ms=>{for(const [i,[f,m]] of [...TM])if(m<=ms){TM.delete(i);f()}};
   const fetch=async(u,o)=>{asks.push(u);if(r.stall&&!up)return{ok:true,json:()=>new Promise((k,no)=>o.signal.addEventListener('abort',()=>no(new Error('AbortError'))))};if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
-  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,(k,f)=>{if(k==='pageshow')back=f},later,drop);
+  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,(k,f)=>{if(k==='pageshow')back=f;ev[k]=f},later,drop);
   // The answer in the panel of /zones/: the town, its county (or whose it is), zone, area, minutes, warnings, the column and the row marked, the key.
   const g=k=>E[k]||el(),said=()=>!doc.documentElement.classList.s.has('kept')||!E.zn?'':[g('who').textContent,g('own').textContent,g('zn').textContent,g('ar').textContent,g('mi').innerHTML.replace(/<[^>]*>/g,''),['wz','wa'].filter(k=>!g(k).hidden).map(k=>g(k).innerHTML||g(k).textContent).join(' '),[...'ABCDEF'].filter(z=>g('z'+z).classList.s.has('on')).join(''),cells.slice(0,6).flatMap((c,i)=>c.classList.s.has('me')&&c.at['aria-current']==='true'?['ABCDEF'[i]]:[]).join(''),g('kz').hidden?'':g('kz').kid.textContent].join(' | ');
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[],start=said();const before=asks.length;
-  for(const s of r.steps||[]){if(s.up)up=true;if(s.back){r.saved=s.back;back()}if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
+  for(const s of r.steps||[]){if(s.up)up=true;if(s.back){r.saved=s.back;back()}if(s.ev){ev[s.ev]();paper.push(!!E.mapd.parentNode.open)}if(s.open!==undefined)E.mapd.parentNode.open=s.open;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
     if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
     if(s.enter)E.q.on.keydown({key:'Enter',preventDefault(){}});
     if(s.pass){pass(s.pass);await tick();await tick()}if(s.again){E.list.on.click({target:{closest:()=>({dataset:{again:''}})}});await tick();await tick()}
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({told:E.say?E.say.textContent:'',list:E.list.innerHTML,ans:said(),href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:g('ans').focused,box:g('q').value,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
-  out.push({shown,before,first:start,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').kid.innerHTML,change:!g('change').hidden,kept:doc.documentElement.classList.s.has('kept'),open:g('open').innerHTML,metro:g('metro').hidden,day:g('day').textContent+', '+g('date').textContent,ended:!g('ended').hidden,o:g('o').innerHTML,c:g('c').innerHTML,light:g('lt').hidden?'':g('lt').at['aria-label']+' '+g('lt').kid.style.width,yo:g('yo').hidden?'':g('yo').innerHTML,own:cells.filter(c=>c.classList.s.has('own')).map(c=>c.dataset.z).join(),est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
+  out.push({shown,paper,before,first:start,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').kid.innerHTML,change:!g('change').hidden,kept:doc.documentElement.classList.s.has('kept'),open:g('open').innerHTML,metro:g('metro').hidden,day:g('day').textContent+', '+g('date').textContent,ended:!g('ended').hidden,o:g('o').innerHTML,c:g('c').innerHTML,light:g('lt').hidden?'':g('lt').at['aria-label']+' '+g('lt').kid.style.width,yo:g('yo').hidden?'':g('yo').innerHTML,own:cells.filter(c=>c.classList.s.has('own')).map(c=>c.dataset.z).join(),est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -2349,10 +2354,13 @@ def check_zones_deer():
     # A spot changed on the hours page shows when the reader comes back; a town picked here stays.
     b = play(zt, [{**keep("Milwaukee", "S", "A"), "towns": towns, "steps": [{"back": {"wiPlace": "Superior", "wiRegion": "N", "wiZone": "F"}}, {"focus": 1}, {"pick": i["plain"]}, {"back": {"wiPlace": "Milwaukee", "wiRegion": "S", "wiZone": "A"}}]}])
     check(bool(b) and [b[0]["first"].split(" | ")[0]] + [x["ans"].split(" | ")[0] for x in b[0]["shown"]] == ["Milwaukee", "Superior", "Superior", "Eau Claire", "Eau Claire"] and "| F | F | Zone F" in b[0]["shown"][0]["ans"], "/zones/: a changed spot after going back, or a picked town that didn't stay")
+    # The Northern counties are on paper in every browser: the closed row opens for it, and is after it as the reader had it, also when a browser says beforeprint twice.
+    p2 = play(zt, [{"steps": [{"ev": "beforeprint"}, {"ev": "beforeprint"}, {"ev": "afterprint"}, {"open": True}, {"ev": "beforeprint"}, {"ev": "afterprint"}]}])
+    check(bool(p2) and p2[0]["paper"] == [True, True, False, True, True] and '<details><summary><span>Which counties are Northern?</span>' in zt, f"/zones/: the Northern counties on paper: {p2 and p2[0]['paper']}")
     # The column of each zone on the map stands between its lines.
     hi = {q: (lon(a), lon(b)) for q, a, b in re.findall(r'<g id="z(\w)"><path class="hi" d="M-?(\d+) -88H(\d+)V842H-?\d+z"/>', zt)}
     check(sorted(hi) == list("ABCDEF") and all(abs(hi[q][0] - (92 - i)) < .01 for i, q in enumerate("EDCBA")) and all(abs(hi[q][1] - (92 - i)) < .01 for i, q in enumerate("FEDCB")), f"/zones/: a zone's column isn't between its lines: {hi}")
-    check('html:not(.kept) #ans,.js.kept .lead{display:none}' in zt and '@media print{:root,:root.night,:root[data-theme]{--nf:#ddd;--ho:.14}#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
+    check('html:not(.kept) #ans,.js.kept .lead:not([id]){display:none}' in zt and '@media print{:root,:root.night,:root[data-theme]{--nf:#ddd;--ho:.14}#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])

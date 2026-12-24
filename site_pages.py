@@ -258,7 +258,7 @@ def chart(ctx: dict) -> Page:
     group = lambda label, bs: f'<div class="sg" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
     panel = "\n".join([
-        f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every time from the DNR’s Northern and Southern charts. <span class="live" id="now" role="status"></span>'
+        f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every time from the DNR’s Northern and Southern charts. <span class="live" id="now" role="status">These are Zone A’s times. Pick your area and zone.</span>'
         f'<span class="still">The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</span></p>',
         '<div class="rt live"><div class="pr">' + group("Area", [button("area", a, n, a == "N") for a, n in AREAS])
         + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) if len(years) > 1 else "") + "</div>"

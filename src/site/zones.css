@@ -1,5 +1,5 @@
 /* The panel: the zone of the town picked, or of the saved spot; without either there is no letter and the search leads */
-html:not(.kept) #ans,.js.kept .lead{display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
+html:not(.kept) #ans,.js.kept .lead:not([id]){display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
 .tm .m{font-size:32px;line-height:1.1}.tm .m u{margin-left:0;font-size:17px}.tm .m+small{margin-top:8px}
 #find{position:relative}#find label{display:block;font-weight:600}
 /* The whole field is the box to tap, its icon too. Its edge shows in night mode, where the field is nearly as dark as the panel. */
