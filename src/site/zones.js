@@ -23,8 +23,8 @@ function look(){
   // A ZIP or anything else without letters: say what to type (the list has no ZIPs).
   const x=norm(typed(q.value));if(x.length<2){list.innerHTML=/[^a-z.'’\s-]/i.test(q.value)?'<p>Type a town name.</p>':'';return}
   if(!T){list.innerHTML='<p>Loading the town list…</p>';load();return}
-  const hits=[];T.forEach((t,i)=>{const n=[t[0],...(t[6]||'').split('|').filter(Boolean)].map(norm);if(n.some(v=>v.startsWith(x)))hits.push([0,i]);else if(n.some(v=>v.includes(x)))hits.push([1,i])});
-  hits.sort((a,b)=>a[0]-b[0]||T[a[1]][0].localeCompare(T[b[1]][0]));
+  const hits=[];T.forEach((t,i)=>{const n=[t[0],...(t[6]||'').split('|').filter(Boolean)].map(norm);const k=n.includes(x)?0:n.some(v=>v.startsWith(x))?1:n.some(v=>v.includes(x))?2:3;if(k<3)hits.push([k,i])});
+  hits.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);  // the whole name, then a name that starts so; the list has the larger towns first
   list.innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" data-i="${i}"><span>${esc(T[i][0])}</span><span>${esc(T[i][1])} Co.</span></button>`).join('')||'<p>No match. Try a nearby town.</p>';say(hits.length)}
 // The answer: whose zone it is (n, by: its county, or that it is the saved spot), its letter, area, minutes and line warnings in the panel, its column on the map, its row in the table, its chart.
 function show(n,by,a,z,line,near){

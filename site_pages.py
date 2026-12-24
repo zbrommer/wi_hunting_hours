@@ -209,8 +209,8 @@ def packed(months: list) -> str:
 
 
 def zone_table() -> str:
-    return ('<table class="t zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
-            + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} min</td></tr>' for z, n, w in zones()) + "</tbody></table>")
+    return ('<table class="t zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add<span class="vh"> minutes to every time</span></th></tr></thead><tbody>'
+            + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>+{n}</td></tr>' for z, n, w in zones()) + "</tbody></table>")
 
 
 NORTHERN = "Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door counties and every county north of them"
@@ -243,7 +243,7 @@ def chart(ctx: dict) -> Page:
         note = (f"Clocks {'go ahead' if m < 6 else 'go back'} an hour on Sunday, {MONTHS[m]} {span('dst', jump[0])}. The times here already have it." if jump else "")
         short = MONTHS[m][:4 if m == 8 else 3]
         return (f'<div class="mo"><table class="t ch"><caption><h3 id="{a.lower()}{m + 1}" tabindex="-1">{MONTHS[m]} {Y}</h3>{name} area, Zone {Z}{teal}</caption>'
-                f'<thead><tr><th scope="col">{short}<span class="vh"> date</span></th><th scope="col"><b>Opens</b> AM <small>30 min before sunrise</small></th><th scope="col"><b>Deer closes</b> PM <small>20 min after sunset</small></th><th scope="col"><b>Water&shy;fowl closes</b> PM <small>at sunset</small></th></tr></thead>\n'
+                f'<thead><tr><th scope="col">{short}<span class="vh"> date</span></th><th scope="col"><b>Opens</b> <br>AM <small>30 min before sunrise</small></th><th scope="col"><b>Deer <br>closes</b> PM <small>20 min after sunset</small></th><th scope="col"><b>Water&shy;fowl <br>closes</b> PM <small>at sunset</small></th></tr></thead>\n'
                 f'<tbody>{rows}</tbody></table>' + (f'<p class="nt">{note}</p>' if note else "") + "</div>")
 
     def area(a, name):
@@ -258,16 +258,17 @@ def chart(ctx: dict) -> Page:
     group = lambda label, bs: f'<div class="sg" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
     panel = "\n".join([
-        f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every time from the DNR’s Northern and Southern charts. <span class="live" id="now" role="status">The charts are for Zone A, so nothing is added. Pick your area and zone.</span>'
+        f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every time from the DNR’s Northern and Southern charts. <span class="live" id="now" role="status"></span>'
         f'<span class="still">The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</span></p>',
-        '<div class="rt live">' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
+        '<div class="rt live"><div class="pr">' + group("Area", [button("area", a, n, a == "N") for a, n in AREAS])
+        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) if len(years) > 1 else "") + "</div>"
         + group("Zone", [button("zone", z, f'{z}<small><span class="vh"> </span>+{n}<span class="vh"> minutes</span></small>', z == "A") for z, n, _ in zs])
-        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) + '<p class="nt" id="yt" hidden></p>' if len(years) > 1 else "") + "</div>"])
+        + '<button type="button" id="td">Go to today</button></div>'])
     main = "\n".join([
         *(area(a, n) for a, n in AREAS),
         '<div class="hw"><p class="vh" id="say" role="status"></p><p class="nt"><b>Opens</b> is 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season. '
         "<b>Deer closes</b> is 20 minutes after sunset, also for bear, small game and fall turkey. <b>Waterfowl closes</b> is at sunset, for ducks, geese and spring turkey.</p>"
-        '<div class="tl live"><button type="button" class="qt" id="td">Go to today</button><button type="button" class="qt" id="pr">Print</button></div></div>',
+        '<div class="tl live"><button type="button" class="qt" id="pr">Print</button></div></div>',
         f'<details class="zn"><summary><h2>Which area and zone am I in?</h2>{src("arrow-down.svg").strip()}</summary>'
         f"<p>Your county decides the area. Northern is {NORTHERN}. Southern is the rest. Each zone to the west adds 4 minutes to every time.</p>" + zone_table()
         + '<p><a href="../zones/">Find your zone by town</a> on the zone map page.</p></details>',
@@ -372,6 +373,11 @@ def towns(places: list) -> list:
     return out
 
 
+def by_size(places: list) -> list:
+    """towns() with the larger towns first (the tiers of build.py), so "Wau" finds Wausau first."""
+    return [t for _, t in sorted(zip(places, towns(places)), key=lambda x: x[0][4])]
+
+
 def near_lines(places: list) -> dict:
     """The towns near a zone or area line, or really across one, for the saved spot on /zones/: {name + area + zone as saved: [the zone line's
     degree or 0, 1 = near the area line]}, the two warnings of towns(). Of two towns with one name, area and zone the first counts, as on the hours page."""
@@ -402,7 +408,7 @@ def zones_page(ctx: dict) -> Page:
         '<a class="qt" id="tochart" href="../chart/"><span>See the chart for your zone</span></a></section>',
         f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>', "</div>"])
     return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, two=True, css=src("zones.css"), tab="Zones", foot="Zone map", script=js.strip(),
-                files={"towns.json": json.dumps(towns(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
+                files={"towns.json": json.dumps(by_size(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
 
 
 def deer(ctx: dict) -> Page:

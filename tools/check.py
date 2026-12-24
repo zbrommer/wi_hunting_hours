@@ -2003,7 +2003,7 @@ for(const [hash,saved,clicks,now='2027-06-15T17:00Z',o={}] of runs){
   for(const c of g.code)g.run(c);
   const snap=()=>{const S=q('.ar').filter(e=>!e.hidden),a=S[0],M=q('.mo',a),on=k=>q('.sg button').filter(b=>b.dataset[k]&&b.getAttribute('aria-pressed')==='true').map(b=>b.dataset[k]).join();
     return {areas:S.map(e=>e.id),area:on('area'),zone:on('zone'),year:on('year'),h1:T(q('h1')[0]),head:T(q('h2',a)[0]),caps:M.map(m=>T(q('h3',m)[0])+' '+[...q('caption',m)[0].childNodes].filter(n=>n.className!=='nt'&&n.tagName!=='H3').map(n=>n.textContent).join('').trim()),
-      papers:q('.po',a).map(T),links:q('.ms a',a).map(x=>x.getAttribute('href')),now:T(g.$('now')),pr:g.$('pr').hidden?'':T(g.$('pr')),td:!g.$('td').hidden,today:g.$('yt')&&!g.$('yt').hidden?T(g.$('yt')):'',title:g.doc.title,hash:L.hash,said:T(g.$('say')),printed,writes,
+      papers:q('.po',a).map(T),links:q('.ms a',a).map(x=>x.getAttribute('href')),now:T(g.$('now')),pr:g.$('pr').hidden?'':T(g.$('pr')),td:!g.$('td').hidden,title:g.doc.title,hash:L.hash,said:T(g.$('say')),printed,writes,
       on:M.flatMap((m,i)=>m.classList.has('on')?[i+1]:[]),cur:q('.ms a',a).flatMap((x,i)=>x.getAttribute('aria-current')==='true'?[i+1]:[]),mark:q('.me',a).map(r=>[T(r.children[0]),r.getAttribute('aria-current'),r.closest('.mo').classList.has('on')]),focus:g.doc.activeElement?T(g.doc.activeElement):'',
       heads:M.map(m=>q('thead th',m).map(T)),rows:q('tbody',a).map(cells),dst:q('.dst',a).map(T),same:q('tbody').map((b,i)=>b.innerHTML===built[i]).slice(a.id==='areaN'?0:12).slice(0,12).every(Boolean)}};
   const s=[snap()];for(const c of clicks){const m=/^m(\d+)$/.exec(c),a=q('.ar').find(e=>!e.hidden);
@@ -2063,12 +2063,12 @@ def check_chart():
     heads = [[" ".join(re.sub(r"<[^>]+>", " ", x.replace("&shy;", "")).split()) for x in re.findall(r'<th scope="col">(.*?)</th>', h)] for h in re.findall(r'<table class="t ch">.*?<thead>(.*?)</thead>', t, re.S)]
     check(len(heads) == 24 and all(h[1:] == HEADS and h[0].endswith(" date") for h in heads) and "AM and PM for every time" in (ROOT / "site_pages.py").read_text(encoding="utf-8"), f"/chart/: a heading without AM, PM or the rule: {heads[:1]}")
     we = [(m, w) for m, body in built.items() for w, c in ((x[1], x[0]) for x in re.findall(r"<tr( class=we)?><th scope=row><small>(\w{3})", body)) if (w in ("Sat", "Sun")) != bool(c)]
-    check(not we and ".we small,.me small{font-weight:600;color:var(--ink)}" in t, f"/chart/: a weekend isn't marked, or only by its color: {we[:3]}")
+    check(not we and ".ch .we small,.ch .me small{font-weight:600;color:var(--ink)}" in t, f"/chart/: a weekend isn't marked, or only by its color: {we[:3]}")
     # Without script both areas and all 12 months are there to read; paper has them too. Only the screen, only with script, hides a month.
     css = re.search(r"<style>\n(.*?)</style>", t, re.S)[1]
     check(css.count(".mo:not(.on)") == 1 and "@media screen{.js .mo:not(.on){display:none}" in css
           and not re.search(r'class="(?:ar|mo|half|m3)[^"]*"[^>]* hidden|class="mo[^"]*\bon\b', t) and ".app .ch thead th{top:env(safe-area-inset-top)}" in css and ".ch thead th{position:sticky;top:0;" in css, "/chart/: a month hidden without script or on paper, or headings that don't stay in view")
-    check(".ch :is(th,td):first-child{width:22%;" in t and "table-layout:fixed" not in css and ".wide{overflow-x:auto}" in t and "classList.toggle('wide',m.scrollWidth>m.clientWidth+1)" in t and t.count("<caption>") == 24 and len(re.findall("<tr[^>]*><th scope=row>", t.split("</main>")[0])) == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls, captions, row headers, print style")
+    check(".ch :is(th,td):first-child{width:22%;" in t and "table-layout:fixed" not in css and ".wide{overflow-x:auto}" in t and '.wide::before{content:"Swipe the table sideways to see every column."' in css and "over=m=>m.scrollWidth>m.clientWidth+1" in t and "m.classList.toggle('wide',over(m))" in t and t.count("<caption>") == 24 and len(re.findall("<tr[^>]*><th scope=row>", t.split("</main>")[0])) == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls and says so, captions, row headers, print style")
     check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
@@ -2106,7 +2106,7 @@ def check_chart():
         add = dict((q, k) for q, k, _ in z)[s["zone"]]
         ok = all(rows(s, m) == want(s["year"], s["area"], m, add) for m in range(12)) and s["dst"] == [str(j[0]) for j in jump[s["year"], s["area"]]] and s["areas"] == ["area" + s["area"]] and [h[1:] for h in s["heads"]] == [HEADS] * 12
         check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the area shown are wrong")
-        check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are already added." if add else "The charts are for Zone A, so nothing is added.") and s["title"].count(s["year"]) == 1
+        check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are added." if add else "") and s["title"].count(s["year"]) == 1
               and s["hash"] == f"#{name[s['area']][:5].lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['title']!r} {s['hash']!r}")
         wrong = labels(s, s["year"], s["area"], s["zone"], add)
         check(not wrong, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong}"[:400])
@@ -2116,26 +2116,26 @@ def check_chart():
     check(len(seen) == 12 * len(ys), f"/chart/: {len(seen)} of {12 * len(ys)} year, area and zone sets were shown")
     st = lambda s: (s["area"], s["zone"], s["year"])
     check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["on"], st(month[0]), month[0]["on"], st(junk[0]), st(est[0])]
-          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), [11], ("S", "A", new), [7], ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
+          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), [11], ("S", "A", new), [7], ("N", "A", new), ("N", "B", new)],
           "/chart/: the saved area and zone, a link with a picked one, a month link, a bad link and one with an estimated year")
     # A saved value the hours page never writes; a month picked, kept with another zone and said aloud; a changed address and Print.
     o0, o1, o2, o2b, o3, o4 = odd
-    check(st(o0) == ("N", "A", new) and "Pick your area and zone." in o0["now"] and st(o1) == ("N", "D", new) and (o2["on"], o2["cur"], o2["hash"], o2["said"]) == ([5], [5], f"#north-d-{new}-5", f"May {new}") and (o2b["on"], o2b["hash"]) == ([5], f"#north-f-{new}-5")
+    check(st(o0) == ("N", "A", new) and st(o1) == ("N", "D", new) and (o2["on"], o2["cur"], o2["hash"], o2["said"]) == ([5], [5], f"#north-d-{new}-5", f"May {new}") and (o2b["on"], o2b["hash"]) == ([5], f"#north-f-{new}-5")
           and (st(o3), o3["on"]) == (("S", "B", ys[0]), [7]) and all(rows(o3, m) == want(ys[0], "S", m, 4) for m in range(12)) and not labels(o3, ys[0], "S", "B", 4)
           and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month picked, a changed address or the Print button")
     # The spot changed on the hours page shows when the reader comes back, unless something was picked here.
     bk = play(t, [["", {"wiZone": "E", "wiRegion": "S"}, ["=NB", "C", "=SF"]]])
-    check(bool(bk) and [st(x) for x in bk[0]] == [("S", "E", new), ("N", "B", new), ("N", "C", new), ("N", "C", new)] and "saved spot" in bk[0][1]["now"], "/chart/: a changed spot after going back, or a pick that didn't stay")
+    check(bool(bk) and [st(x) for x in bk[0]] == [("S", "E", new), ("N", "B", new), ("N", "C", new), ("N", "C", new)], "/chart/: a changed spot after going back, or a pick that didn't stay")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
-    # too, and marked anew after midnight; "Go to today" from another year and month. The line by the year buttons says where today's times are.
+    # too, and marked anew after midnight; "Go to today" from another year and month.
     if len(ys) > 1:
         dec = f"{ys[0]}-12-23T18:00Z"
         a, b, c, d, e = play(t, [["", {}, [ys[0], "m2", "td", f"@{ys[0]}-12-25T05:59Z", f"@{ys[0]}-12-25T06:01Z"], dec], ["", {}, ["td", "m2"], dec, {"wide": 1}], ["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, ["m4", "td"], f"{new}-01-01T06:01Z"], ["", {}, [], dec, {"app": 1}]])
         mk = lambda d_: [[f"{date.fromisoformat(d_):%a} {int(d_[8:])} (today)", "date", True]]
         check([(x["year"], x["on"], x["mark"]) for x in a] == [(new, [1], []), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [2], [[mk(f"{ys[0]}-12-23")[0][0], "date", False]]), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [12], mk(f"{ys[0]}-12-24")), (ys[0], [12], mk(f"{ys[0]}-12-25"))]
-              and a[3]["focus"].startswith("Wed 23") and a[3]["hash"] == f"#north-a-{ys[0]}" and [x["today"] for x in a[:2]] == [f"For today’s times, pick {ys[0]}.", ""], f"/chart/: the month shown, today's row or Go to today: {[(x['year'], x['on'], x['mark'], x['focus']) for x in a]}")
+              and a[3]["focus"].startswith("Wed 23") and a[3]["hash"] == f"#north-a-{ys[0]}", f"/chart/: the month shown, today's row or Go to today: {[(x['year'], x['on'], x['mark'], x['focus']) for x in a]}")
         check([(x["on"], x["cur"], x["said"]) for x in b] == [([1, 2, 3],) * 2 + ("",), ([10, 11, 12],) * 2 + ("",), ([2, 3, 4],) * 2 + (f"February to April {ys[0]}",)], f"/chart/: the three months on a computer: {[(x['on'], x['cur'], x['said']) for x in b]}")
-        check([x["today"] for x in c + d] == [f"For today’s times, pick {ys[0]}.", "", "", "", ""] and d[2]["on"] == [1] and d[2]["mark"] == mk(f"{new}-01-01") and all(x["td"] for x in a + b + c + d) and (e[0]["pr"], e[0]["on"]) == ("", [1]), "/chart/: around New Year in Chicago, or the Print button in the iPhone app")
+        check(d[2]["on"] == [1] and d[2]["mark"] == mk(f"{new}-01-01") and all(x["td"] for x in a + b + c + d) and (e[0]["pr"], e[0]["on"]) == ("", [1]), "/chart/: around New Year in Chicago, or the Print button in the iPhone app")
     # Deliberately broken: one caption whose zone is plain text.
     head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
     broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])
@@ -2225,7 +2225,7 @@ def check_zones_deer():
     z = sp.zones()
     for w, t in (("/zones/", zt), ("/deer/", dt_)):
         check("This isn’t a DNR page" in t and f'<a class="r" href="{w[1:]}">' in html, f"{w}: 'isn't a DNR page', and a link under the hours page's Next days")
-    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(\d+) min</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
+    check(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>\+(\d+)</td></tr>', zt) == [(q, w, str(n)) for q, n, w in z], "/zones/: the table's zones, places and minutes")
     # Large text: a time or a word never breaks inside (qa: "6:2 / 6 / AM"). On paper every plain page is dark on white, in night mode too.
     for f in sorted((ROOT / "src" / "site").glob("*.css")):
         css = f.read_text(encoding="utf-8")
@@ -2284,7 +2284,10 @@ def check_zones_deer():
     if r.returncode:
         return check(False, f"/zones/: the hours page's own functions failed in Node: {r.stderr[-300:]}")
     grid, theirs = json.loads(r.stdout)
-    check(theirs == towns, "/zones/towns.json: a town's area, zone or warning differs from the hours page's")
+    size = {(p[0], p[1]): p[4] for p in places}
+    check(sorted(theirs) == sorted(towns) and [size[t[0], t[1]] for t in towns] == sorted(size[t[0], t[1]] for t in towns), "/zones/towns.json: a town's area, zone or warning differs from the hours page's, or the larger towns aren't first")
+    big = play(zt, [{"towns": towns, "steps": [{"focus": 1}, {"type": "Wau"}, {"type": "Eagle"}]}])   # the example in the box; a whole name before a larger town
+    check(bool(big) and [re.findall(r"<span>([^<]*)</span>", x["list"])[:1] for x in big[0]["shown"][1:]] == [["Wausau"], ["Eagle"]], "/zones/: the first town listed for 'Wau' or 'Eagle'")
     got = zone_map_problems(zt, grid)
     check(not got and 2000 < sum(g[2] for g in grid) < len(grid) - 2000, f"/zones/: the map: {got}")
     down = lambda c, n: re.sub(rf'(<path class="{c}" d="M-?\d+ )(\d+)', lambda m: m[1] + str(int(m[2]) + n), zt, count=1)
@@ -2321,7 +2324,8 @@ def check_zones_deer():
     check('<a class="qt" id="tochart" href="../chart/"><span>See the chart for your zone</span></a>' in zt, "/zones/: the chart link before a town is picked")
     first = lambda h: m[1] if (m := re.search(r'<button[^>]*data-i[^>]*><span>(.*?)</span>', h)) else "" if h == "<p>Type a town name.</p>" else None if h == "<p>No match. Try a nearby town.</p>" else h
     typed = {x: first(s[13 + i]["list"]) for i, x in enumerate(TOWN_TYPED)}
-    check(typed == TOWN_TYPED, f"/zones/: a town typed with its state or ZIP: { {k: v for k, v in typed.items() if v != TOWN_TYPED[k]} }")
+    size1 = {**TOWN_TYPED, **{k: "Wisconsin Rapids" for k, v in TOWN_TYPED.items() if k.lower() in ("wi", "wisconsin") and v}}   # the largest first here; "wi" still finds Wild Rose
+    check(typed == size1 and "<span>Wild Rose</span>" in s[13 + list(TOWN_TYPED).index("wi")]["list"], f"/zones/: a town typed with its state or ZIP: { {k: v for k, v in typed.items() if v != size1[k]} }")
     del s[13:13 + len(TOWN_TYPED)]
     check(s[12]["list"] == "<p>Type a town name.</p>" and [x["at"] for x in s[13:18]] == [0, 1, 0, "box", "box"] and s[-1]["at"] == s[-1]["list"].count("<button") - 1 > 1, f"/zones/: a ZIP is answered, and the arrow keys: {s[12]['list']!r} {[x['at'] for x in s[13:]]}")
     n = dict((q, k) for q, k, _ in z)
@@ -2348,7 +2352,7 @@ def check_zones_deer():
     # The column of each zone on the map stands between its lines.
     hi = {q: (lon(a), lon(b)) for q, a, b in re.findall(r'<g id="z(\w)"><path class="hi" d="M-?(\d+) -88H(\d+)V842H-?\d+z"/>', zt)}
     check(sorted(hi) == list("ABCDEF") and all(abs(hi[q][0] - (92 - i)) < .01 for i, q in enumerate("EDCBA")) and all(abs(hi[q][1] - (92 - i)) < .01 for i, q in enumerate("FEDCB")), f"/zones/: a zone's column isn't between its lines: {hi}")
-    check('html:not(.kept) #ans,.js.kept .lead{display:none}' in zt and '@media print{:root,:root.night,:root[data-theme]{--nf:#ddd}.night .zmap .hi{fill-opacity:.1}#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
+    check('html:not(.kept) #ans,.js.kept .lead{display:none}' in zt and '@media print{:root,:root.night,:root[data-theme]{--nf:#ddd;--ho:.14}#find,.qt{display:none}' in zt, "/zones/: no letter without a spot, and the town box is left off paper (its answer stays)")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])
