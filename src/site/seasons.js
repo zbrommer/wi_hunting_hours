@@ -1,6 +1,6 @@
 {
 // The seasons open now and today's hours, for the spot saved on the hours page (this phone only: read, never changed or sent). src/shared.js and
-// src/seasons.js are pasted in, so the list, its number and the hours page's "In season" come from the same code. Without a spot: every zone, no hours.
+// src/seasons.js are pasted in, so the list, its number and the hours page's "Seasons open now" come from the same code. Without a spot: every zone, no hours.
 const D={},SEASONS=__SEASONS__,EST=__EST__,PLACES=(C=>__PLACES__.map(p=>(p[1]=C[p[1]],p)))(__TOWN_COUNTIES__),COUNTIES=__COUNTIES__;__NORTH__
 let region='N',zone='E',place='',first=true,kind='big';const spotPt=null,spotExact=false,spotKm=0,mine=null;
 __SHARED__
