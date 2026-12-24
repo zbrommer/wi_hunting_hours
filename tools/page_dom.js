@@ -30,7 +30,7 @@ class El extends Node_{
  contains(n){for(;n;n=n.parentNode)if(n===this)return true;return false}
  all(out=[]){for(const c of this.childNodes)if(c instanceof El){out.push(c);c.all(out)}return out}
  matches(s){for(const P of selector(s))if(m1(this,P))return true;return false}closest(s){for(let n=this;n instanceof El;n=n.parentNode)if(n.matches(s))return n;return null}
- querySelectorAll(s){return this.all().filter(e=>e.matches(s))}querySelector(s){for(const c of this.childNodes)if(c instanceof El){const f=c.matches(s)?c:c.querySelector(s);if(f)return f}return null}
+ querySelectorAll(s){return found(this,selector(s),[])}querySelector(s){for(const c of this.childNodes)if(c instanceof El){const f=c.matches(s)?c:c.querySelector(s);if(f)return f}return null}
  addEventListener(t,f){(this.L[t]??=[]).push(f)}removeEventListener(){}
  dispatchEvent(e){if(!e.target)e.target=this;for(const f of this.doc.C?.[e.type]||[])f(e);if(e.stop)return true;for(let n=this;n;n=n.parentNode){e.currentTarget=n;for(const f of n.L?.[e.type]||[])f.call(n,e);if(e.type==='close'||e.stop)break}return true}
  click(detail=0){if(this.disabled)return;this.dispatchEvent(new Ev('click',{clientX:0,clientY:0,detail}))}focus(){if(this.disabled)return;this.doc.activeElement=this;for(const f of this.L.focus||[])f.call(this,new Ev('focus'))}
@@ -48,6 +48,7 @@ const classes=once(5000,s=>s.split(/\s+/).filter(Boolean));
 // One step of a selector ("button.on[data-z]") as its tests; one that can't be read throws when an element gets that far.
 const step=s=>{const re=/([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)([$^*]?)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/y,T=[];let i=0;while(i<s.length){re.lastIndex=i;const m=re.exec(s);if(!m){T.push({bad:s});break}i=re.lastIndex;T.push({tag:m[1]&&m[1].toUpperCase(),id:m[2],cls:m[3],at:m[4],op:m[5],v:m[6]??m[7]??m[8]})}return T};
 const selector=once(5000,s=>s.split(',').map(p=>p.trim().match(/(?:\[[^\]]*\]|[^\s])+/g).map(step)));
+const found=(e,S,out)=>{for(const c of e.childNodes)if(c instanceof El){for(const P of S)if(m1(c,P)){out.push(c);break}found(c,S,out)}return out};
 const simple=(e,T)=>{for(const t of T){if(t.bad)throw new Error('selector '+t.bad);
  if(t.tag&&e.tagName!==t.tag||t.id&&e.id!==t.id||t.cls&&!classes(e.attrs.class||'').includes(t.cls))return false;
  if(t.at){const v=t.v,a=e.attrs[t.at];if(a===undefined||v!==undefined&&!(t.op==='$'?a.endsWith(v):t.op==='^'?a.startsWith(v):t.op==='*'?a.includes(v):a===v))return false}}return true};

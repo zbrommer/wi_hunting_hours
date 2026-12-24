@@ -19527,18 +19527,6 @@ process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing
 """, encoding="utf-8")
 
 
-# For a script whose cases wait on timers: its own clock in place of real time. When nothing else is left to do, the timer that is due next runs and the clock (Date.now,
-# performance.now) jumps to it, in the order real time has on a machine without load: a slow one can't change what a case sees, and nobody waits. As with NODE_HOOK, timers
-# of 1 s and over don't keep the script open. Not for scripts that wait on the network, files or unpacking: the clock would run ahead of them (DecompressionStream throws).
-NODE_CLOCK = """{const Q=new Map(),turn=setImmediate;let now=Date.now(),t0=now,id=0,on=false;
-const next=()=>{let k=0,b=null;for(const [i,q] of Q)if(!b||q.at<b.at){k=i;b=q}Q.delete(k);now=Math.max(now,b.at);b.f(...b.a)};
-const pump=n=>turn(()=>{if(n)return pump(n-1);if(![...Q.values()].some(q=>q.ms<1000)){on=false;return}try{next()}finally{pump(20)}});
-globalThis.setTimeout=(f,ms,...a)=>{ms=Math.max(1,+ms||0);Q.set(++id,{at:now+ms,ms,f,a});if(!on){on=true;pump(20)}return id};globalThis.clearTimeout=i=>{Q.delete(i)};
-globalThis.setInterval=globalThis.DecompressionStream=function(){throw new Error('not on the test clock')};
-Date.now=()=>Math.floor(now);Object.getPrototypeOf(performance).now=()=>now-t0}
-"""
-
-
 def node_many(node, scripts, timeout=HANG_SECS):
     """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
     def one(js):
@@ -33495,7 +33483,7 @@ def _off1c_js(src):
     lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
             + "\nfunction lowOf(){return null}function turn(){return ()=>{}}const MAN=null;return {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
     lim = "const HEALSRC=" + json.dumps("const " + re.search(r"\bNEAR_M=\d+", src).group(0) + ",\n" + re.search(r"\baround=\(lat,lng\)=>[^\n]*", src).group(0) + "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0)) + ";\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
-    return ("0;   // (no directive prologue: the page is not strict)\n" + NODE_CLOCK + lib + "\n" + lim + r"""
+    return ("0;   // (no directive prologue: the page is not strict)\n" + NODE_CLOCK + "{const c=Date.now,t0=c();Object.getPrototypeOf(performance).now=()=>c()-t0}\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
 let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null,REDRAWN=0,RTHROW=false,NTHROW=false,FERR='',ONL=true;const landRedraw=()=>{REDRAWN++;if(RTHROW)throw new RangeError('redraw')};const PZ=10,DATA='https://x.test/map/data/';
 const MST={textContent:''},LAND={textContent:''},SHOWN=[],show=(...a)=>{SHOWN.push(a.join())},$=id=>id==='land'?LAND:MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>ONL,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
