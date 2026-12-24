@@ -103,10 +103,12 @@ h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px
 /* One season: its name and today's hours, then a line for each zone, unit or period with its last day at the right. */
 .s{padding:12px 0;border-top:1px solid var(--line);line-height:1.3}h2+.rows>.s:first-child{border-top:0}
 .s div{display:flex;flex-wrap:wrap;gap:0 12px}.s div:not(:first-child){margin-top:4px;font-size:15px}.s div:not(:first-child)>span{color:var(--mute)}
-.s b,.s span{flex:1 1 0;min-width:min-content;overflow-wrap:break-word}.s b{font-weight:600}.s i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}.s .soon{font-weight:700}
+.s b,.s span{flex:1 1 0;min-width:min-content;overflow-wrap:break-word}.s b{font-weight:600}.s i{flex:0 1 auto;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}.s .soon{font-weight:700}
 #hrs small{display:block;margin-top:4px;line-height:1.4;font-size:15px;color:var(--mute)}#hrs b{font-weight:600}.s div:not(:first-child)>.bow{color:var(--ink)}.tt{display:inline-block}
 #today,#list{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}h3{margin-bottom:4px}#spot.r{border-bottom:1px solid var(--line)}
 #dates h3{margin:16px 0 4px;font-size:17px}#dates ul{padding:0}#dates li{margin:0}#dates{border-bottom:1px solid var(--line)}
+/* Dates wrap where large text makes them wider than the page (.s i above does too). */
+#dates .r>i{flex:0 1 auto}
 /* A narrow phone: the dates under the name, not beside it. */
 @media(max-width:24em){#dates .r>span,#dates .r>i{flex:0 0 100%;margin:0}}
 .nt+.nt{margin-top:8px}
