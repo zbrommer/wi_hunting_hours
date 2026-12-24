@@ -1183,6 +1183,10 @@ const l=seen(at({wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},'2026-10-05'),'lnl
 // but with half a spot picked it asks for the other half.
 {const p=mk(N,{ls:E});p.$('promox').click();t('focus after the install row’s ✕',p.doc.activeElement===p.$('addhome')&&!p.$('addhome').hidden)}
 {const p=mk(N);p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=null;no({code:1})}};p.$('loc').focus();p.$('loc').click();t('focus after a refused location',p.doc.activeElement===p.$('loc')&&!p.$('loc').disabled&&/blocked/.test(seen(p,'herenote')))}
+// Try again is gone while it looks: the focus comes to the new note's first button, in the panel and in the window, but never away from where the hunter went meanwhile.
+for(const [src,note,o] of [['loc','herenote',{}],['here','winnote',{ls:E}]]){const p=mk(N,o),at=()=>p.doc.activeElement,on=h=>at()?.dataset?.h===h&&p.$(note).querySelector(`[data-h="${h}"]`)===at();let code=3,go=null;
+p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=go;no({code})}};const again=()=>{const b=p.$(note).querySelector('[data-h="retry"]');b.focus();b.click()};
+if(src==='here')p.$('spotbtn').click();p.$(src).click();again();t('focus after Try again found nothing',on('retry'),src);go=p.$('moonbtn');again();t('focus moved meanwhile stays',at()===go,src);go=null;code=1;again();t('focus after Try again is refused',on('town')&&!p.$(note).querySelector('[data-h="retry"]'),src)}
 {const p=mk(N);p.$('asktown').click();t('Type a town is in the search box',p.doc.activeElement===p.$('q'));p.root.querySelector('#regions [data-r="S"]').click();p.$('asktown').click();t('half a spot asks for the other half',p.$('settings').open&&p.doc.activeElement!==p.$('q'))}
 // Two notices at most stand above the day; the rest go under the times, none is lost.
 {const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Hamburg',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
@@ -1210,7 +1214,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"focus after Try again is refused": ("had=at===b||at?.dataset?.h==='retry'", "had=at===b"), "focus moved meanwhile stays": ("if(had&&(!document.activeElement||document.activeElement===document.body))", "if(had)"), "a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
             "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
@@ -1309,6 +1313,10 @@ def check_hp4():
     And for every zone, area and hunt the times drawn are the charts' own."""
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP4: Node is missing on the runner")
+    # With a spot the band's 12 px are the panel's from its first paint: it lies in them, so it moves nothing when it comes or goes (HP7). The class is right before the panel is drawn.
+    head = html.split('id="spotbox"')[1].split("</script>")[0]
+    check("\n.lt{height:12px;" in html and "\n.hero:not(.first){padding-bottom:12px}.hero:not(.first) .lt{margin-bottom:-12px}\n" in html and "if(localStorage.getItem('wiZone'))document.getElementById('spotbox').classList.remove('first')" in head and "<div" not in head
+          and html.count('<div class="lt" id="bar" role="img" hidden><i id="win"></i></div>\n</section>') == 1, "HP7: the light band's room in the panel of a phone with a spot")
     muts = {"the day": ("t&&now.sec>=t[1]*60&&get(m)?m:", "false?m:"), "the day ": ("if(picked1!==now.iso||pick===home)pick='';", ""), "its times": ("phase(now)===render.at?tick(now):render(now)", "tick(now)"),
             "the other hunt’s close": ("now.sec>=m*60?'closed ':''", "''"), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
             "the band": ("const lit=!first&&isToday&&s>=o*60&&!done", "const lit=!first&&s>=o*60&&!done"), "the band ": ("gs=!!tealT&&s<(o+30)*60&&o+30<c", "gs=false"), "the way back": ("done&&isToday?`${CLOSES[hunt]} hours are over. See tomorrow`:", ""),
@@ -2429,8 +2437,28 @@ def check_chart():
                  ["#n7", {"wiZone": "E", "wiRegion": "S"}, ["=SE"]], ["#n7", {}, ["=SF"]], ["", {}, ["=NA"]], [f"#south-{new}-5", {}, []]]) or [[]] * 9
     see = [[(*st(x)[:2], x["on"], x["now"] == pick) for x in r] for r in c]
     check(see == [[("N", "A", [6], True), ("N", "A", [5], True), ("N", "F", [5], False)], [("N", "A", [5], True)], [("S", "F", [5], False)] * 2, [("N", "A", [6], True), ("N", "A", [5], True), ("N", "A", [5], False), ("N", "A", [5], False)], [("S", "C", [5], False)] * 2,
-                  [("N", "E", [7], False)] * 2, [("N", "A", [7], True), ("N", "F", [7], False)], [("N", "A", [6], True), ("N", "A", [6], False)], [("S", "A", [5], True)]] and c[0][1]["hash"] == f"#north-{new}-5" and not labels(c[0][2], new, "N", "F", 20),
+                  [("N", "E", [7], False)] * 2, [("N", "A", [7], True), ("N", "F", [7], False)], [("N", "A", [6], True), ("N", "A", [6], False)], [("S", "A", [5], True)]] and c[0][1]["hash"] == f"#north-{new}-5" and not labels(c[0][2], new, "N", "F", 20, False),
           f"/chart/: a month tapped before a zone is known, a reload, or a spot set later: {see}")
+    # HP7: the saved spot's zone is never in an address. A month, a year or "Go to today" tapped, then another spot on the hours page, or a reload: the new spot shows, on the month tapped.
+    # An area picked beside it stays (#southern-...) while the zone follows the spot; a zone picked here or in a link stays, and so does an address made before (#north-e-...).
+    E_, B_, y0 = {"wiZone": "E", "wiRegion": "S"}, {"wiZone": "B", "wiRegion": "N"}, ys[0]
+    runs = [["", E_, ["m5", "=NB"]], [f"#south-{new}-5", B_, []], ["", E_, [y0, "td", "=NB"], f"{y0}-12-23T18:00Z"], ["", E_, ["N", "m5", "=SF"]], [f"#northern-{new}-5", {"wiZone": "F", "wiRegion": "S"}, ["m7"]], [f"#northern-{new}-5", {}, ["=SF"]],
+            ["", E_, ["C", "N", "=SF"]], [f"#north-e-{new}-5", {**B_, "wiRegion": "S"}, ["m7", "=SF"]], ["#n7", E_, ["m5", "=SB"]],
+            ["", E_, ["C", f"#south-{new}-11", "=NB"]], ["", E_, ["N", f"#south-{new}-11"]], ["", {}, ["C", f"#south-{new}-11", "m7"]]]
+    tell = lambda page: [[(*st(x)[:2], x["on"], x["hash"]) for x in r] for r in play(page, runs) or []]
+    due = [[("S", "E", [6], ""), ("S", "E", [5], f"#south-{new}-5"), ("N", "B", [5], f"#south-{new}-5")], [("N", "B", [5], f"#south-{new}-5")],
+           [("S", "E", [12 if y0 == new else 1], ""), ("S", "E", [12], f"#south-{y0}"), ("S", "E", [12], f"#south-{y0}"), ("N", "B", [12], f"#south-{y0}")],
+           [("S", "E", [6], ""), ("N", "E", [6], f"#northern-{new}"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "F", [5], f"#northern-{new}-5")],
+           [("N", "F", [5], f"#northern-{new}-5"), ("N", "F", [7], f"#northern-{new}-7")], [("N", "A", [5], f"#northern-{new}-5"), ("N", "F", [5], f"#northern-{new}-5")],
+           [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [6], f"#north-c-{new}")],
+           [("N", "E", [5], f"#north-e-{new}-5"), ("N", "E", [7], f"#north-e-{new}-7"), ("N", "E", [7], f"#north-e-{new}-7")],
+           [("N", "E", [7], "#n7"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "B", [5], f"#northern-{new}-5")],
+           [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("S", "E", [11], f"#south-{new}-11"), ("N", "B", [11], f"#south-{new}-11")],
+           [("S", "E", [6], ""), ("N", "E", [6], f"#northern-{new}"), ("S", "E", [11], f"#south-{new}-11")],
+           [("N", "A", [6], ""), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [11], f"#south-{new}-11"), ("N", "C", [7], f"#north-c-{new}-7")]]
+    check((g_ := tell(t)) == due, f"/chart/: the saved spot's zone in the address, or a pick that didn't stay: {[(a, b) for a, b in zip(g_, due) if a != b][:2]}")
+    for a_, b_ in (("${pin>1?'-'", "${known?'-'"), (":pin?'ern':''}", ":''}"), ("if(pin<2)saved()", "if(!pin)saved()"), ("if(pin)area=a;", ""), ("(n>1||saved()||pin<n)", "(pin<n)")):
+        check(t.count(a_) == 1 and tell(t.replace(a_, b_)) != due, f"/chart/: a broken copy of the address wasn't reported: {b_}")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
     # too, and marked anew after midnight; "Go to today" from another year and month.
     if len(ys) > 1:
@@ -2571,6 +2599,8 @@ def check_zones_deer():
           and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"), f"/deer/: the opening day table or its date ({said}) isn't the data's: {got[:2]}")
     check(dt_.count("20 minutes after sunset, not&nbsp;30") == 2 and '<small>20 min after sunset, not&nbsp;30</small>' in dt_ and all(x in dt_ for x in ('<div class="live" id="today">', '<b id="day"></b>', '<small id="date"></small>', '<b id="o"></b>', '<b id="c"></b>', '<div id="open"></div>')), "/deer/: the rule, with script and without, and no dated 'today' in the built HTML")
     check('<div class="sc"><table class="t">' in dt_ and "table-layout:fixed" not in dt_ and ".wide::before{content:" in dt_ and "b.classList.toggle('wide',b.scrollWidth>b.clientWidth+1)" in dt_ and ".lt i{display:block;min-width:16px;" in dt_, "/deer/: with large text the opening day table scrolls and says so, no time over another; a last bit of light still shows")
+    # The panel keeps its height (HP7): the bar's 12 px are there from the first paint with a saved spot, and a number may reach 12 px into the 16 px gap, so the wider stand-in lettering doesn't put the times under each other.
+    check("\n.kept .hero{padding-bottom:12px}.kept .lt{margin-bottom:-12px}\n" in dt_ and "\n.lt{height:12px;" in dt_ and "\n.tm{display:flex;flex-wrap:wrap;gap:12px 16px;" in dt_ and "\n.tm b{display:block;margin:2px -12px 4px 0;" in dt_, "/deer/: the panel's height while the page loads")
     # "The same hours" names these; each has its row (kind big) in the season data.
     big = " / ".join(s["season"].lower() for s in seasons if s["kind"] == "big")
     check(all(w in big for w in ("archery and crossbow", "gun deer", "muzzleloader", "youth deer", "december 4-day antlerless-only", "holiday")), "/deer/: a season it names has no deer row in data/season-dates.json")
