@@ -4284,7 +4284,7 @@ def check_strip():
         return re.sub(r"\s*([{};,])\s*", r"\1", re.sub(r"\s+", " ", "".join(out))).strip()
     sheet = lambda t: re.search(r"<style>(.*?)</style>", t, re.S).group(1)
     for name, (a, b, *_) in sent.items():
-        check(css_bare(sheet(a)) == css_bare(sheet(b)) and "/*" not in sheet(b), f"strip: the style of {name} is not the source's, or a comment is left in it")
+        check(css_bare(sheet(site_pages.plain_colors(a))) == css_bare(sheet(b)) and "/*" not in sheet(b), f"strip: the style of {name} is not the source's, or a comment is left in it")
     css = {"a{b:c}/* x */d{e:f}": "a{b:c}d{e:f}", "a{/*x*/b:url(//h/*.png)}": "a{b:url(//h/*.png)}", 'a::after{content:"/* no */"}/* yes */': 'a::after{content:"/* no */"}', "  /* a\n  line */\nb{}\n": "b{}\n", "a/**/b{}": "a/**/b{}"}
     check(all(sc.css(k) == v for k, v in css.items()), f"strip: css: { {k: sc.css(k) for k, v in css.items() if sc.css(k) != v} }")
     # What only looks like a comment, and comments in every place (the parser proves these too).
