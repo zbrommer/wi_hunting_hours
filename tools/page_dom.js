@@ -46,6 +46,8 @@ const m1=(e,s)=>{const P=s.match(/(?:\[[^\]]*\]|[^\s])+/g);let i=P.length-1;if(!
 function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|[^<]+|</gi;let m;
  while((m=re.exec(h))){if(m[0].startsWith('<!'))continue;
   if(m[1]){for(let n=cur;n&&n!==root;n=n.parentNode)if(n.tagName===m[1].toUpperCase()){cur=n.parentNode;break}continue}
+  // A table row or cell without its end tag (/chart/) ends where the next one starts.
+  if(m[2]&&/^t[rdh]$/i.test(m[2]))for(let n=cur;n&&n!==root&&!/^(TABLE|THEAD|TBODY)$/.test(n.tagName)&&(n.tagName!=='TR'||/^tr$/i.test(m[2]));n=n.parentNode)if(/^T[RDH]$/.test(n.tagName))cur=n.parentNode;
   if(m[2]){const e=new El(doc,m[2]);for(const a of m[3].matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?/g))e.attrs[a[1]]=dec(a[2]??a[3]??a[4]??'');e.parentNode=cur;cur.childNodes.push(e);const t=m[2].toLowerCase();
    if(t==='script'||t==='style'){const j=h.indexOf('</'+m[2],re.lastIndex);e.append(h.slice(re.lastIndex,j));re.lastIndex=h.indexOf('>',j)+1;continue}
    if(!VOID.has(t)&&!m[4])cur=e;continue}

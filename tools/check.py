@@ -1839,7 +1839,7 @@ def check_pages():
                       "estimated": [int(y) for y in EST], "places": build.build_places(), "at_centres": build.HOURS_AT_CENTRES}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
-    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
+    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"(?: open)?><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
     data = lambda t: [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S)]
     asked = lambda t: [(q["name"], q["acceptedAnswer"]["text"]) for o in data(t) if o["@type"] == "FAQPage" for q in o["mainEntity"]]
     sm = {e.find("{*}loc").text: e.findtext("{*}lastmod") for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot()}
@@ -1898,6 +1898,10 @@ def check_pages():
     copy, tp = sp.seo_copy(2027), build.home_src()
     by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
     check(len(by("home")) == 5 and sorted(rows(H["questions/"])) == sorted(by("questions", "both")), "/questions/ shows every entry marked questions or both, the hours page has its own five")
+    # Its panel has the two rules (NP1b), and only its first answer starts open.
+    ru = [(unesc(a), unesc(b)) for a, b in re.findall(r"<div><dt>(.*?)</dt><dd>(.*?)</dd></div>", qp)]
+    check(ru == [("To 20 minutes after sunset", "Deer, bear, small game and fall turkey"), ("To sunset", "Ducks, geese and spring turkey")] and "except teal in the early teal season, which opens at sunrise" in one(r'<main>\n<div class="hero">(.*?)<div class="mn', qp)
+          and re.findall(r'<details class="q"( open)?>', qp) == [" open"] + [""] * (len(rows(qp)) - 1), f"/questions/: the rules in the panel, or the first answer open and no other: {ru}")
     for off in (False, True):
         a = build.fill_seo(tp, {**copy, "home_drops_both": off})
         check(rows(a) == asked(a) == by("home", *([] if off else ["both"])), f"home_drops_both {off}: the hours page's questions and their data")
@@ -1917,8 +1921,8 @@ def check_pages():
     size = lambda s: re.findall(r"\.times b\{[^}]*?(?:calc\(var\(--fit,1\)\*)?(\d+)px\)?", s)
     same = lambda s: [re.search(rf"(?m)^{re.escape(k)}\{{[^}}]*\}}", s).group(0) for k in (".bl", ".br")] + re.findall(r"\.br i\{[^}]*\}", s)[:1]
     check(size(fr) == ["72", "62", "112"] and size(tp_) == size(fr) and same(tp_) == same(fr), f"src/site/frame.css: the times or the light band aren't the hours page's: {size(tp_)} {size(fr)}")
-    for f in ("frame.css", "seasons.css", "deer.css"):
-        c = re.sub(r"/\*.*?\*/", "", sp.src(f), flags=re.S)
+    for f in ("frame.css", "seasons.css", "deer.css", "chart.css", "zones.css", "questions.css"):
+        c = re.sub(r"/\*.*?\*/|\.zmap[^{}]*\{[^}]*\}", "", sp.src(f), flags=re.S)   # the zone map's text is in the map's own units
         check({int(x) for x in re.findall(r"font(?:-size)?:[^;}]*?(\d+)px", c)} <= {13, 15, 17, 22, 32, 62, 72, 112} and set(re.findall(r"border-radius:([^;}]+)", c)) <= {"10px", "5px", "7px", "7px 0 0 7px", "0 7px 7px 0"}
               and "var(--go)" not in c and [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", c) if "var(--org)" in d] == ([".br i"] if f == "frame.css" else []), f"src/site/{f}: a text size, a corner or an orange outside the One style")
 
@@ -1990,28 +1994,22 @@ timed(check_privacy_page)
 
 
 CHART_JS = r"""
-const fs=require('fs'),[src,runs,years,page]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
-// The built page's own words: its HTML cut at the spans and links the script writes in, put together again after every step.
-const cut=(html,mk)=>{const S=[],T=html.split(/(<span class="(?:yr|z|ad)">[^<]*<\/span>|<a href="#[ns]\d+">)/).map(x=>{const m=/^<span class="(\w+)">([^<]*)/.exec(x),h=/^<a href="([^"]*)"/.exec(x);if(!m&&!h)return x;
-  const e=mk(m?{cls:'.'+m[1],textContent:m[2]}:{cls:'.ms a',set:{href:h[1]}});S.push(e);return e});return {of:q=>S.filter(e=>e.cls===q),text:()=>T.map(e=>typeof e==='string'?e:e.cls==='.ms a'?`<a href="${e.set.href}">`:e.textContent).join('')}};
-const part=a=>page.slice(page.indexOf(`<section class="ar" id="area${a}">`)).split('</section>')[0],top=page.slice(page.indexOf('<main>')).split('<section class="ar"')[0];
-for(const [hash,saved,clicks,now='2027-06-15T17:00Z'] of runs){
-  const els={},mk=o=>({hidden:false,textContent:'',innerHTML:'',on:{},set:{},setAttribute(k,v){this.set[k]=String(v)},getAttribute(k){return this.set[k]},addEventListener(k,f){this.on[k]=f},scrollIntoView(){at=this.id},focus(){},...o});
-  let at='',writes=0,printed=0,hashed;const get=i=>els[i]??=mk({id:i});
-  const B=[['area','N'],['area','S'],...'ABCDEF'.split('').map(z=>['zone',z]),...years.map(y=>['year',y])].map(([k,v])=>mk({dataset:{[k]:v}}));
-  for(const a of 'ns')for(let m=1;m<=12;m++){const body=mk(),dst=mk();els[a+m]=mk({id:a+m,body,dst,closest:()=>({querySelector:q=>q==='tbody'?body:dst})})}
-  const A={N:cut(part('N'),mk),S:cut(part('S'),mk)},P={T:cut(top,mk),...A},every=q=>Object.values(P).flatMap(x=>x.of(q));
-  const document={title:'Chart '+years.at(-1),getElementById:get,querySelectorAll:q=>q==='#pick .g button'?B:q[0]==='['?B.filter(b=>`[data-${Object.keys(b.dataset)[0]}]`===q):every(q)};
-  for(const a of 'NS')get('area'+a).querySelectorAll=A[a].of;
-  const location={hash,protocol:'https:'},history={replaceState:(a,b,h)=>{location.hash=h}},window={print(){}};
-  const localStorage={getItem:k=>saved[k]??null,setItem(){writes++}};
-  const net=()=>{throw new Error('a request')};
-  new Function('document','location','history','window','localStorage','addEventListener','print','fetch','XMLHttpRequest','navigator','Date',src)(document,location,history,window,localStorage,(k,f)=>{if(k==='hashchange')hashed=f},()=>{printed++},net,net,{sendBeacon:net},class extends Date{constructor(...a){a.length?super(...a):super(now)}});
-  const on=k=>B.filter(b=>b.dataset[k]&&b.set['aria-pressed']==='true').map(b=>b.dataset[k]).join();
-  const snap=()=>{const a=get('areaN').hidden?'S':'N';return {area:a,both:get('areaN').hidden===get('areaS').hidden,top:P.T.text(),ar:A[a].text(),pr:get('pr').textContent,today:get('yt').hidden?'':get('yt').textContent,printed,zone:on('zone'),year:on('year'),now:get('now').textContent,title:document.title,hash:location.hash,at,writes,
-    on:B.filter(b=>b.set['aria-pressed']==='true').map(b=>Object.values(b.dataset)[0]).join(''),rows:Array.from({length:12},(_,i)=>els[a.toLowerCase()+(i+1)].body.innerHTML),dst:[3,11].map(m=>els[a.toLowerCase()+m].dst.textContent)}};
-  const s=[snap()];for(const c of clicks){at='';const m=/^m(\d+)$/.exec(c);  // a button's value, a month link of the area shown, a changed address, or Print
-    if(m)P[snap().area].of('.ms a')[m[1]-1].on.click({preventDefault(){}});else if(c[0]==='#'){location.hash=c;hashed()}else if(c==='print')get('pr').on.click();else B.find(b=>Object.values(b.dataset)[0]===c).on.click();s.push(snap())}out.push(s)}
+// The built page itself in page_dom.js: after every step, what it shows. A click is a button's value, m3 (a month of the area shown), td (Go to today), print, or a changed address.
+const {page}=require(process.argv[1]),fs=require('fs'),[runs,html]=JSON.parse(fs.readFileSync(0,'utf8')),out=[];
+for(const [hash,saved,clicks,now='2027-06-15T17:00Z',o={}] of runs){
+  const g=page(html,{now:+new Date(now),ls:saved,...(o.app?{protocol:'capacitor:'}:{})}),q=(s,e=g.root)=>e.querySelectorAll(s),T=e=>e.textContent.replace(/\u00ad/g,'').replace(/\s+/g,' ').trim(),L=g.w.location;
+  let printed=0,writes=0,at=null;const net=()=>{throw new Error('a request')};L.hash=hash;g.doc.title=T(q('title')[0]);
+  Object.assign(g.w,{history:{replaceState:(a,b,h)=>{L.hash=h}},print:()=>{printed++},fetch:net,XMLHttpRequest:net,matchMedia:m=>({matches:!!o.wide&&m==='(min-width:1100px)',addEventListener(){}})});g.w.localStorage.setItem=()=>{writes++};
+  const cells=tb=>q('tr',tb).map(r=>[...r.children].map(T).concat(r.className)),built=q('tbody').map(b=>b.innerHTML);
+  for(const c of g.code)g.run(c);
+  const snap=()=>{const S=q('.ar').filter(e=>!e.hidden),a=S[0],M=q('.mo',a),on=k=>q('.sg button').filter(b=>b.dataset[k]&&b.getAttribute('aria-pressed')==='true').map(b=>b.dataset[k]).join();
+    return {areas:S.map(e=>e.id),area:on('area'),zone:on('zone'),year:on('year'),h1:T(q('h1')[0]),head:T(q('h2',a)[0]),caps:M.map(m=>T(q('h3',m)[0])+' '+[...q('caption',m)[0].childNodes].filter(n=>n.className!=='nt'&&n.tagName!=='H3').map(n=>n.textContent).join('').trim()),
+      papers:q('.po',a).map(T),links:q('.ms a',a).map(x=>x.getAttribute('href')),now:T(g.$('now')),pr:g.$('pr').hidden?'':T(g.$('pr')),td:!g.$('td').hidden,today:g.$('yt')&&!g.$('yt').hidden?T(g.$('yt')):'',title:g.doc.title,hash:L.hash,said:T(g.$('say')),printed,writes,
+      on:M.flatMap((m,i)=>m.classList.has('on')?[i+1]:[]),cur:q('.ms a',a).flatMap((x,i)=>x.getAttribute('aria-current')==='true'?[i+1]:[]),mark:q('.me',a).map(r=>[T(r.children[0]),r.getAttribute('aria-current'),r.closest('.mo').classList.has('on')]),focus:g.doc.activeElement?T(g.doc.activeElement):'',
+      heads:M.map(m=>q('thead th',m).map(T)),rows:q('tbody',a).map(cells),dst:q('.dst',a).map(T),same:q('tbody').map((b,i)=>b.innerHTML===built[i]).slice(a.id==='areaN'?0:12).slice(0,12).every(Boolean)}};
+  const s=[snap()];for(const c of clicks){const m=/^m(\d+)$/.exec(c),a=q('.ar').find(e=>!e.hidden);
+    if(m)q('.ms a',a)[m[1]-1].click();else if(c[0]==='#'){L.hash=c;for(const f of g.doc.L.whashchange)f({})}else if(c==='print')g.$('pr').click();else if(c==='td')g.$('td').click();
+    else if(c[0]==='@'){g.clock.t=+new Date(c.slice(1));for(const f of g.doc.L.visibilitychange)f({})}else q('.sg button').find(b=>Object.values(b.attrs).includes(c)).click();s.push(snap())}out.push(s)}
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -2019,7 +2017,8 @@ process.stdout.write(JSON.stringify(out));
 def check_chart():
     """SEO2a, /chart/: every time in the built tables and every time the buttons show (2 years, 2 areas, 6 zones) against the DNR's PDFs,
     parsed here again; waterfowl opens with deer and closes exactly 20 minutes before it every day; the clock-change notes; no estimated
-    year; the teal and spring turkey words; the source; what the script reads and what it never does."""
+    year; the teal and spring turkey words; the source; AM and PM in every heading; the months shown, today's row, "Go to today"; what the script
+    reads and what it never does."""
     import contextlib
     import io
     import site_pages as sp
@@ -2035,12 +2034,15 @@ def check_chart():
     bad = [x for x in days for o, c in [P[x[0]]["big"][x[1]][x[2]][x[3]]] if P[x[0]]["bird"][x[1]][x[2]][x[3]] != [o, c - 20]]
     check(len(days) == sum(730 + 2 * (int(y) % 4 == 0) for y in ys) and not bad, f"DNR charts: waterfowl doesn't open with deer and close exactly 20 minutes before it on {bad[:3]}")
     WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    row_re = r"<tr><th scope=row>(\w{3}) (\d+)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)<td>(\d+):(\d\d) (AM|PM)(?:\n|$)"
-    mins = lambda h, m, ap: int(h) % 12 * 60 + int(m) + 720 * (ap == "PM")
+    row_re = r"<tr(?: class=we)?><th scope=row><small>(\w{3})</small> (\d+)<td>(\d+:\d\d)<td>(\d+:\d\d)<td>(\d+:\d\d)(?:\n|$)"
+    # The cells say no AM or PM: the headings do, so the half of the day comes from there.
+    HEADS = ["Opens AM 30 min before sunrise", "Deer closes PM 20 min after sunset", "Waterfowl closes PM at sunset"]
+    mins = lambda x, half: int(x.split(":")[0]) % 12 * 60 + int(x.split(":")[1]) + 720 * (half == "PM")
+    as_row = lambda w, d, *x: (w, int(d), *(mins(t_, h.split("closes")[-1].split()[0] if "closes" in h else h.split()[1]) for t_, h in zip(x, HEADS)))
 
     def table(body):
         r = re.findall(row_re, body)
-        return [(w, int(d), mins(*x[:3]), mins(*x[3:6]), mins(*x[6:])) for w, d, *x in r] if body.count("<tr>") == len(r) else body[:80]
+        return [as_row(*x) for x in r] if body.count("<tr") == len(r) else body[:80]
 
     def want(y, a, m, add):
         return [(WD[date(int(y), m + 1, d + 1).weekday()], d + 1, o + add, c + add, P[y]["bird"][a][m][d][1] + add) for d, (o, c) in enumerate(P[y]["big"][a][m])]
@@ -2059,72 +2061,83 @@ def check_chart():
     check(said and all("eal" in x and "at sunrise" in x for x in said) and "Ducks, geese and spring turkey" in words and "This isn’t a DNR page" in words
           and all(f'href="https://dnr.wisconsin.gov/node/{n}"' in t for n in (119961, 119966)), "/chart/: every line on ducks opening names the teal start; spring turkey, the DNR as source and 'isn't a DNR page'")
     check(not any(y in t for y in EST), f"/chart/ never holds an estimated year {EST}")
-    check("th:first-child{width:22%;" in t and "thead th{width:26%;" in t and "table-layout:fixed" not in t and ".wide{overflow-x:auto}" in t and "classList.toggle('wide',m.scrollWidth>m.clientWidth+1)" in t and t.count("<caption>") == 24 and t.split("</main>")[0].count("<tr><th scope=row>") == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls, captions, row headers, print style")
+    heads = [[" ".join(re.sub(r"<[^>]+>", " ", x.replace("&shy;", "")).split()) for x in re.findall(r'<th scope="col">(.*?)</th>', h)] for h in re.findall(r'<table class="t ch">.*?<thead>(.*?)</thead>', t, re.S)]
+    check(len(heads) == 24 and all(h[1:] == HEADS and h[0].endswith(" date") for h in heads) and "AM and PM for every time" in (ROOT / "site_pages.py").read_text(encoding="utf-8"), f"/chart/: a heading without AM, PM or the rule: {heads[:1]}")
+    we = [(m, w) for m, body in built.items() for w, c in ((x[1], x[0]) for x in re.findall(r"<tr( class=we)?><th scope=row><small>(\w{3})", body)) if (w in ("Sat", "Sun")) != bool(c)]
+    check(not we and ".we small,.me small{font-weight:600;color:var(--ink)}" in t, f"/chart/: a weekend isn't marked, or only by its color: {we[:3]}")
+    # Without script both areas and all 12 months are there to read; paper has them too. Only the screen, only with script, hides a month.
+    css = re.search(r"<style>\n(.*?)</style>", t, re.S)[1]
+    check(css.count(".mo:not(.on)") == 1 and "@media screen{.js .mo:not(.on){display:none}" in css
+          and not re.search(r'class="(?:ar|mo|half|m3)[^"]*"[^>]* hidden|class="mo[^"]*\bon\b', t) and ".app .ch thead th{top:env(safe-area-inset-top)}" in css and ".ch thead th{position:sticky;top:0;" in css, "/chart/: a month hidden without script or on paper, or headings that don't stay in view")
+    check(".ch :is(th,td):first-child{width:22%;" in t and "table-layout:fixed" not in css and ".wide{overflow-x:auto}" in t and "classList.toggle('wide',m.scrollWidth>m.clientWidth+1)" in t and t.count("<caption>") == 24 and len(re.findall("<tr[^>]*><th scope=row>", t.split("</main>")[0])) == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls, captions, row headers, print style")
     check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
-    js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
+    name = {"N": "Northern", "S": "Southern"}
 
-    def labels(ar, y, a, zone, add):
-        """What is wrong with the words an area shows (its HTML after the script): heading, 12 captions, 2 print lines, 12 month links."""
-        bare = lambda x: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?span\b[^>]*>", "", x)))).strip()
-        name = {"N": "Northern", "S": "Southern"}[a]
-        head, caps, papers, hrefs = [[bare(x) for x in re.findall(rx, ar, re.S)] for rx in
-                                     (r"<h2>(.*?)</h2>", r"<caption>(.*?)(?:<p class=\"nt\">[^<]*</p>)?</caption>", r'<p class="po">(.*?) charts, which', r'<a href="([^"]*)">')]
+    def labels(s, y, a, zone, add):
+        """What is wrong with the words an area shows (a snapshot): title, heading, 12 captions, 2 print lines, 12 month links, the Print button."""
         said = f"{add} minutes added to" if add else "The same as"
         return [f"{k}: {g}" for k, g, e in (
-            ("heading", head, [f"{name} area, {y}"]), ("captions", caps, [f"{m} {y} {name} area, Zone {zone}" for m in sp.MONTHS]),
-            ("print lines", papers, [f"Wisconsin shooting hours {y}, {name} area, Zone {zone} {said} the Wisconsin DNR’s {y}"] * 2),
-            ("month links", hrefs, [f"#{name[:5].lower()}-{zone.lower()}-{y}-{m}" for m in range(1, 13)])) if g != e]
-    part = lambda a: t.split(f'<section class="ar" id="area{a}">')[1].split("</section>")[0]
+            ("title", s["h1"], f"Wisconsin shooting hours chart, {y}"), ("heading", s["head"], f"{name[a]} area, {y}"), ("captions", s["caps"], [f"{m} {y} {name[a]} area, Zone {zone}" for m in sp.MONTHS]),
+            ("print lines", [x.split(" charts, which")[0] for x in s["papers"]], [f"Wisconsin shooting hours {y}, {name[a]} area, Zone {zone}{said} the Wisconsin DNR’s {y}"] * 2),
+            ("month links", s["links"], [f"#{name[a][:5].lower()}-{zone.lower()}-{y}-{m}" for m in range(1, 13)]), ("print button", s["pr"], f"Print {name[a]} area, Zone {zone}")) if g != e]
+    # As built, before any script: the title, both areas' headings, captions and print lines are Zone A's of the newest year.
+    bare = lambda x: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?(?:span|b)\b[^>]*>", "", x)))).strip()
     for a in "NS":
-        wrong = labels(re.sub(rf'href="#{a.lower()}(\d+)"', rf'href="#{ {"N": "north", "S": "south"}[a] }-a-{new}-\1"', part(a)), new, a, "A", 0)   # the built links go to #n1..#s12
-        check(not wrong, f"/chart/, as built, area {a}: a wrong label: {wrong}"[:400])
-        check("teal opens at sunrise, 30 minutes after the time here" in part(a).split(f'id="{a.lower()}9"')[1].split("<tbody>")[0], "/chart/: the early teal note is above September's rows")
+        ar = t.split(f'id="area{a}">')[1].split("</section>")[0]
+        check(bare(re.search(r"<h2>(.*?)</h2>", ar)[1]) == f"{name[a]} area, {new}" and [bare(re.sub(r'<p class="nt">.*?</p>', "", x)) for x in re.findall(r"<caption>(.*?)</caption>", ar)] == [f"{m} {new} {name[a]} area, Zone A" for m in sp.MONTHS]
+              and [bare(x).split(" charts, which")[0] for x in re.findall(r'<p class="po">(.*?)</p>', ar)] == [f"Wisconsin shooting hours {new}, {name[a]} area, Zone A The same as the Wisconsin DNR’s {new}"] * 2, f"/chart/, as built, area {a}: a wrong label")
+        check("teal opens at sunrise, 30 minutes after the time here" in ar.split(f'id="{a.lower()}9"')[1].split("<tbody>")[0], "/chart/: the early teal note is above September's rows")
     clicks = [c for y in ys for a in "NS" for c in (y, a, *"ABCDEF")]
     runs = [["", {}, clicks], ["", {"wiZone": "E", "wiRegion": "S"}, ["B"]], ["#south-c-2026-11", {"wiZone": "E", "wiRegion": "N"}, []], ["#s7", {}, []],
             ["#north-z-2027", {"wiZone": "x", "wiRegion": "N"}, []], [f"#north-b-{EST[0]}", {}, []],
-            ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", f"#south-b-{ys[0]}-7", "print"]]]
+            ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", "F", f"#south-b-{ys[0]}-7", "print"]]]
 
     def play(page, runs):
-        r = subprocess.run([node, "-e", CHART_JS], input=json.dumps([js, runs, ys, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
-        return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-300:]}")
+        r = subprocess.run([node, "-e", CHART_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([runs, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+        return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-600:]}")
     if not (played := play(t, runs)):
         return
     full, saved, link, month, junk, est, odd = played
-    check([x.strip() for x in full[0]["rows"]] == [built["N", m] for m in range(12)], "/chart/: the script's first tables are the built page's, letter for letter")
+    rows = lambda s, m: [as_row(w, *x) for r in s["rows"][m] for w, x in [(r[0].split()[0], [r[0].split()[1], *r[1:4]])]]
+    check(play(t, [["", {}, [], "2026-01-01T18:00Z"]])[0][0]["same"], "/chart/: the script's first tables are the built page's, letter for letter")
     n, seen = 0, set()
     for s in full[1:]:
         add = dict((q, k) for q, k, _ in z)[s["zone"]]
-        got, exp = [table(b) for b in s["rows"]], [want(s["year"], s["area"], m, add) for m in range(12)]
-        ok = got == exp and s["dst"] == [j[0] for j in jump[s["year"], s["area"]]] and s["both"] is False and s["on"] == s["area"] + s["zone"] + s["year"]
-        check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the pressed buttons are wrong")
-        name = {"N": "North", "S": "South"}[s["area"]]
-        check(f"{name}ern area, Zone {s['zone']}, {s['year']}: " in s["now"] and (f"{add} minutes added" in s["now"] if add else "own times" in s["now"])
-              and s["title"] == f"Chart {s['year']}" and s["hash"] == f"#{name.lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['hash']!r}")
-        wrong = labels(s["ar"], s["year"], s["area"], s["zone"], add)
-        check(not wrong and f"chart, {s['year']}<" in s["top"] and s["pr"] == f"Print {name}ern area, Zone {s['zone']}", f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong or [s['pr']]}"[:400])
+        ok = all(rows(s, m) == want(s["year"], s["area"], m, add) for m in range(12)) and s["dst"] == [str(j[0]) for j in jump[s["year"], s["area"]]] and s["areas"] == ["area" + s["area"]] and [h[1:] for h in s["heads"]] == [HEADS] * 12
+        check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the area shown are wrong")
+        check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are already added." if add else "The charts are for Zone A, so nothing is added.") and s["title"].count(s["year"]) == 1
+              and s["hash"] == f"#{name[s['area']][:5].lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['title']!r} {s['hash']!r}")
+        wrong = labels(s, s["year"], s["area"], s["zone"], add)
+        check(not wrong, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong}"[:400])
         if ok and (k := (s["year"], s["area"], s["zone"])) not in seen:
             seen.add(k)
-            n += 3 * sum(map(len, got))
+            n += 3 * sum(map(len, s["rows"]))
     check(len(seen) == 12 * len(ys), f"/chart/: {len(seen)} of {12 * len(ys)} year, area and zone sets were shown")
     st = lambda s: (s["area"], s["zone"], s["year"])
-    check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["at"], st(month[0]), month[0]["at"], st(junk[0]), st(est[0])]
-          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), "s11", ("S", "A", new), "s7", ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
+    check([st(saved[0]), st(saved[1]), st(link[0]), link[0]["on"], st(month[0]), month[0]["on"], st(junk[0]), st(est[0])]
+          == [("S", "E", new), ("S", "B", new), ("S", "C", "2026" if "2026" in ys else new), [11], ("S", "A", new), [7], ("N", "A", new), ("N", "B", new)] and "saved spot" in saved[0]["now"] and "saved spot" not in saved[1]["now"] + link[0]["now"],
           "/chart/: the saved area and zone, a link with a picked one, a month link, a bad link and one with an estimated year")
-    # A saved value the hours page never writes; a month link, a changed address and Print.
-    o0, o1, o2, o3, o4 = odd
-    check(st(o0) == ("N", "A", new) and "saved spot" not in o0["now"] and st(o1) == ("N", "D", new) and (o2["at"], o2["hash"]) == ("n5", f"#north-d-{new}-5")
-          and (st(o3), o3["at"]) == (("S", "B", ys[0]), "s7") and [table(b) for b in o3["rows"]] == [want(ys[0], "S", m, 4) for m in range(12)] and not labels(o3["ar"], ys[0], "S", "B", 4)
-          and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month link, a changed address or the Print button")
-    # The line by the year buttons: only until the newest year starts (Chicago), and gone once today's year is picked.
+    # A saved value the hours page never writes; a month picked, kept with another zone and said aloud; a changed address and Print.
+    o0, o1, o2, o2b, o3, o4 = odd
+    check(st(o0) == ("N", "A", new) and "Pick your area and zone." in o0["now"] and st(o1) == ("N", "D", new) and (o2["on"], o2["cur"], o2["hash"], o2["said"]) == ([5], [5], f"#north-d-{new}-5", f"May {new}") and (o2b["on"], o2b["hash"]) == ([5], f"#north-f-{new}-5")
+          and (st(o3), o3["on"]) == (("S", "B", ys[0]), [7]) and all(rows(o3, m) == want(ys[0], "S", m, 4) for m in range(12)) and not labels(o3, ys[0], "S", "B", 4)
+          and (o3["printed"], o4["printed"]) == (0, 1), "/chart/: a bad saved value, a month picked, a changed address or the Print button")
+    # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
+    # too, and marked anew after midnight; "Go to today" from another year and month. The line by the year buttons says where today's times are.
     if len(ys) > 1:
-        hint = play(t, [["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, [], f"{new}-01-01T06:01Z"]])
-        check(hint and [s["today"] for r in hint for s in r] == [f"For today’s times, pick {ys[0]}.", "", ""], f"/chart/: the line that says where today's times are: {hint and [s['today'] for r in hint for s in r]}")
+        dec = f"{ys[0]}-12-23T18:00Z"
+        a, b, c, d, e = play(t, [["", {}, [ys[0], "m2", "td", f"@{ys[0]}-12-25T05:59Z", f"@{ys[0]}-12-25T06:01Z"], dec], ["", {}, ["td", "m2"], dec, {"wide": 1}], ["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, ["m4", "td"], f"{new}-01-01T06:01Z"], ["", {}, [], dec, {"app": 1}]])
+        mk = lambda d_: [[f"{date.fromisoformat(d_):%a} {int(d_[8:])} (today)", "date", True]]
+        check([(x["year"], x["on"], x["mark"]) for x in a] == [(new, [1], []), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [2], [[mk(f"{ys[0]}-12-23")[0][0], "date", False]]), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [12], mk(f"{ys[0]}-12-24")), (ys[0], [12], mk(f"{ys[0]}-12-25"))]
+              and a[3]["focus"].startswith("Wed 23") and a[3]["hash"] == f"#north-a-{ys[0]}" and [x["today"] for x in a[:2]] == [f"For today’s times, pick {ys[0]}.", ""], f"/chart/: the month shown, today's row or Go to today: {[(x['year'], x['on'], x['mark'], x['focus']) for x in a]}")
+        check([(x["on"], x["cur"], x["said"]) for x in b] == [([1, 2, 3],) * 2 + ("",), ([10, 11, 12],) * 2 + ("",), ([2, 3, 4],) * 2 + (f"February to April {ys[0]}",)], f"/chart/: the three months on a computer: {[(x['on'], x['cur'], x['said']) for x in b]}")
+        check([x["today"] for x in c + d] == [f"For today’s times, pick {ys[0]}.", "", "", "", ""] and d[2]["on"] == [1] and d[2]["mark"] == mk(f"{new}-01-01") and all(x["td"] for x in a + b + c + d) and (e[0]["pr"], e[0]["on"]) == ("", [1]), "/chart/: around New Year in Chicago, or the Print button in the iPhone app")
     # Deliberately broken: one caption whose zone is plain text.
     head = re.search(r'<caption><h3 id="n7".*?</caption>', t, re.S).group(0)
     broken = play(t.replace(head, head.replace('<span class="z">A</span>', "A")), [["", {}, ["E"]]])
-    check(head.count('<span class="z">A</span>') == 1 and broken and [x[:8] for x in labels(broken[0][1]["ar"], new, "N", "E", 16)] == ["captions"], "/chart/: a caption stuck on Zone A wasn't reported")
+    check(head.count('<span class="z">A</span>') == 1 and broken and [x[:8] for x in labels(broken[0][1], new, "N", "E", 16)] == ["captions"], "/chart/: a caption stuck on Zone A wasn't reported")
     print(f"/chart/: {n} times in {len(seen)} year, area and zone sets match the DNR PDFs; {len(days)} days of waterfowl = deer - 20")
 
 
