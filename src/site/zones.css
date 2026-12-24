@@ -1,13 +1,33 @@
-.zmap{display:block;width:100%;max-width:480px;height:auto;margin:0 auto}
-.zmap .land{fill:var(--card)}.zmap .north{fill:var(--north)}.zmap path{stroke-linejoin:round}
+/* The panel: the zone of the town picked, or of the saved spot; without either there is no letter and the search leads */
+html:not(.kept) #ans,.js.kept .lead:not([id]){display:none}#ans:focus{outline:none}.wn{color:var(--soft)}.wn b{font-weight:600;color:var(--on)}
+.tm .m{font-size:32px;line-height:1.1}.tm .m u{margin-left:0;font-size:17px}.tm .m+small{margin-top:8px}
+#find{position:relative}#find label{display:block;font-weight:600}
+/* The whole field is the box to tap, its icon too. Its edge shows in night mode, where the field is nearly as dark as the panel. */
+.fd{position:relative;margin-top:8px;color:var(--fh)}.fd svg{position:absolute;left:12px;top:50%;margin-top:-11px;pointer-events:none}
+#q{width:100%;min-height:48px;padding:0 12px 0 42px;border:1.5px solid var(--fe);border-radius:10px;background:var(--fd);color:var(--fi);-webkit-appearance:none;appearance:none}#q::placeholder{color:var(--fh);opacity:1}
+:root{--ho:.14;--fd:#fff;--fe:#fff;--fh:#566059;--fi:#18211d;--nf:light-dark(#cfdccf,#2b4238)}
+:root.night{--ho:.22;--fd:#240602;--fe:#a33525;--fh:#d94c37;--fi:#e8553f;--nf:#3b0e08}
+#list{margin-top:8px;padding:0 12px;border-radius:10px;background:var(--card);color:var(--ink);--focus:var(--ink)}#list:empty{display:none}
+#list .r:first-child{border-top:0}#list .r>span+span{flex:none;max-width:60%;font-weight:400;font-size:15px;color:var(--mute)}#list p{padding:12px 0;line-height:1.3}#list .r:focus-visible{outline-offset:-1px}
+/* The map. Its text is in the map's own units, about 13 px on the smallest phone; from 560 px the map is large and its text needs fewer. */
+figure{margin:0}.zmap{display:block;width:100%;max-width:560px;height:auto;margin:0 auto;overflow:visible}
+.zmap .land{fill:var(--card)}.zmap .north{fill:var(--nf)}.zmap path{stroke-linejoin:round}
 .zmap .cl{fill:none;stroke:var(--mute);stroke-width:1.5;opacity:.45}.zmap .ol{fill:none;stroke:var(--mute);stroke-width:2.5}
-.zmap .zl{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:9 9}.zmap .al{fill:none;stroke:var(--ink);stroke-width:6}
-.zmap text{fill:var(--ink);font:600 34px var(--sans)}.zmap .z{font-size:52px;font-weight:700;text-anchor:middle}.zmap .m{font-size:34px;font-weight:400;text-anchor:middle}
-.zmap .in{stroke:var(--card);stroke-width:8;paint-order:stroke;stroke-linejoin:round}.zmap .e{text-anchor:end}.zmap .a{font-weight:700;font-size:36px;text-anchor:middle}
-.zmap circle{fill:var(--ink)}figure{margin:0}figcaption{margin-top:16px}
-#find label{display:block;font-weight:600}#q{width:100%;min-height:48px;margin-top:8px;padding:0 14px;border:1.5px solid var(--edge);border-radius:10px;background:none}
-#list .r{justify-content:space-between}#list .r>span+span{flex:none;max-width:60%;font-weight:400;font-size:15px;color:var(--mute)}
-#ans{margin-top:16px}#ans:empty{display:none}#ans:focus{outline:none}#ans p+p{margin-top:8px}
-.sc{overflow-x:auto}.zt{width:100%;border-collapse:collapse}.zt th,.zt td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
-.zt thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.zt tbody th{font-weight:600}.zt th:first-child{width:18%}.sc+p{margin-top:8px}
-@media print{#find>:not(#ans){display:none}}
+.zmap .zl{stroke:var(--ink);stroke-width:3.5;stroke-dasharray:9 9}.zmap .al{fill:none;stroke:var(--ink);stroke-width:8}
+/* The column of the zone found: a soft shade; stronger in night mode, whose reds are close (the names on it keep their own edge) */
+.zmap .hi{display:none;fill:var(--ink);fill-opacity:var(--ho)}.zmap .on .hi{display:block}
+.zmap text{fill:var(--ink);font:600 34px var(--sans)}.zmap .z{font:700 60px var(--cond);text-anchor:middle}.zmap .m{font-weight:400;text-anchor:middle}
+.zmap .in{stroke:var(--card);stroke-width:8;paint-order:stroke;stroke-linejoin:round}.zmap .e{text-anchor:end}.zmap .a{font-size:36px;text-anchor:middle}.zmap circle{fill:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;margin:16px 0;padding:0;list-style:none;font-size:15px;line-height:1.3}.key li{display:flex;align-items:center;gap:8px}
+.key i{flex:none;width:20px;height:20px;border:1.5px solid var(--mute);background:var(--card)}.key i:not(.ka):not(.kd){border-radius:5px}.key .kn{background:var(--nf)}
+.key .ka,.key .kd{width:33px;height:0;border:0;border-top:4px solid var(--ink)}.key .kd{border-top:3px dashed var(--ink)}
+.key .kz{position:relative;background:none}.kz::before{content:"";position:absolute;inset:0;background:var(--ink);opacity:var(--ho);print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.sc{margin-bottom:8px}.zt :is(th,td):nth-child(2){text-align:left;white-space:normal}.zt .me>:first-child{box-shadow:inset 3px 0 var(--ink)}
+/* The one thing to do next: a gray button, as wide as its column on a phone */
+.qt{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:16px;padding:6px 16px;border-radius:10px;background:var(--sel);font-weight:600;line-height:1.3;text-align:center;text-decoration:none}@media(hover:hover){.qt:hover,#list .r:hover{text-decoration:underline}}
+@media(min-width:560px){.zmap text,.zmap .m{font-size:25px}.zmap .a{font-size:27px}.zmap .z{font-size:46px}.zmap .zl{stroke-width:2.5}.zmap .al{stroke-width:6}}
+/* A computer: the towns found lie over the page instead of pushing it down */
+@media(min-width:900px){.zmap{max-width:600px;margin:0}#list{position:absolute;z-index:5;left:0;right:0;top:100%;box-shadow:0 8px 24px rgba(0,0,0,.35)}}
+@media(forced-colors:active){.zt .me,.key i,.qt{border:2px solid}}
+/* Paper: the zone found, not the box; and the counties */
+@media print{:root,:root.night,:root[data-theme]{--nf:#ddd;--ho:.14}#find,.qt{display:none}.key i{print-color-adjust:exact;-webkit-print-color-adjust:exact}.zmap{max-width:400px}summary>svg{display:none}details::details-content{content-visibility:visible;block-size:auto}}
