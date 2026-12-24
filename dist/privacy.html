@@ -6,7 +6,6 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="WI Hours">
 <link rel="icon" href="icons/icon-192.png">
-<!-- The frame of every plain page (site_pages.py fills it in). No visit counter here. -->
 <title>Privacy · WI Shooting Hours</title>
 <meta name="description" content="Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you type is sent to us.">
 <link rel="canonical" href="https://wishootinghours.com/privacy.html">
@@ -23,12 +22,6 @@
 <meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Wisconsin shooting hours", "item": "https://wishootinghours.com/"}, {"@type": "ListItem", "position": 2, "name": "Privacy", "item": "https://wishootinghours.com/privacy.html"}]}</script>
 <script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
-// App check, decided here before anything third-party is requested. The iOS app (Capacitor) and the Android app (TWA of
-// this site) load no web fonts and no GoatCounter, so both can say "Data Not Collected"; they use system fonts (--sans/--cond).
-// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa in sessionStorage remembers that for reloads and
-// later pages (privacy.html and back) in the same app session only. The TWA shares Chrome's storage, so localStorage would make
-// later normal Chrome visits act as the app (QA B20); the old localStorage copy is removed.
-// Android + standalone (TWA or a Home Screen install) also counts as the app. Only these if(!wiApp) blocks may load fonts/counter.
 var wiApp=location.protocol==='capacitor:';
 try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
 try{localStorage.removeItem('wiTwa')}catch(e){}
@@ -36,19 +29,13 @@ try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){w
 try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
 try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
 if(wiApp)document.documentElement.classList.add('inapp');
-// The website's lettering (HP3; MP1's files): Barlow, latin, from our own domain. The apps get no font rule and keep the phone's own.
-// swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
 if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]
   .map(([f,w,u])=>`@font-face{font-family:"${f}";font-style:normal;font-weight:${w};font-display:swap;src:url(map/vendor/fonts/${u}.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join('');document.head.append(s)}
 </script>
+<script>{const c=document.documentElement.classList,off=()=>c.remove('js');c.add('js');addEventListener('error',off);document.addEventListener('DOMContentLoaded',()=>removeEventListener('error',off));try{c.toggle('kept',/^[A-F]$/.test(localStorage.getItem('wiZone')))}catch(e){}}</script>
 <style>
-/* The style every page shares (docs/home-page.md, Plain pages).
-   HP3 "One style" (Dec 22): one dark panel, then plain rows with thin lines and no boxes; boxes only for windows. Six text sizes
-   (13, 15, 17, 22, 32 and the times), spacing in 8s, corners 10 on controls and 16 on windows. Orange marks legal light and
-   the one main button (Notify me; Use my location on a first visit, when Notify me is hidden), never a link, an outline or a warning. */
 :root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#e6e2d6,#263a32);--north:light-dark(#dfe7df,#2b4238);--hero:#13201b;--on:#fff;--soft:#b7c4bc;--rail:#2f423a;--tint:#2b3732;--org:#ff5f00;--go:#ff5f00;--oi:#18211d;--focus:var(--ink);--gl:max(16px,env(safe-area-inset-left));--gr:max(16px,env(safe-area-inset-right))}
 @supports not (color:light-dark(#000,#fff)){:root{--bg:#f4f2ec;--card:#fff;--ink:#18211d;--mute:#566059;--line:#dcd8cc;--edge:#7f8780;--sel:#e6e2d6;--north:#dfe7df}@media(prefers-color-scheme:dark){:root{--bg:#101b16;--card:#1b2b25;--ink:#eef1ea;--mute:#a9b6ae;--line:#2c3f37;--edge:#6f8278;--sel:#263a32;--north:#2b4238}}.night{--bg:#101b16;--card:#1b2b25;--ink:#eef1ea;--mute:#a9b6ae;--line:#2c3f37;--edge:#6f8278;--sel:#263a32;--north:#2b4238}}
-/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
 :root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--sel:#240602;--north:#240602;--hero:#000;--on:#e8553f;--soft:#d94c37;--rail:#180401;--tint:#240602;--org:#b4250f;--go:#d8402f;--oi:#000}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
@@ -59,7 +46,6 @@ h1,h2,h3{font:700 22px/1.2 var(--cond)}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 .nt{font-size:15px;line-height:1.45;color:var(--mute)}
-/* Header: 56 px on a phone, 64 on a computer, the name on one line. With a wide stand-in font the name gives way, never a link; with large text the header wraps. */
 .hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
 .logo{flex:1 1 80px;display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
 .logo span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
@@ -71,10 +57,8 @@ h1,h2,h3{font:700 22px/1.2 var(--cond)}
 #moonbtn[aria-pressed=true]{background:var(--tint)}
 @media(max-width:399.98px){.inapp .hd nav a{padding:0 6px}}
 @media(max-width:349.98px){.hd{padding-left:12px}.logo svg{display:none}}
-/* iOS app: the header clears the notch, and the clock keeps a cover of the header's color once the header has scrolled away */
 .app .hd{padding-top:env(safe-area-inset-top)}
 .app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
-/* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
 .r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
 .r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
 .r>.tog,.r>svg{flex:none}.r>svg{color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
@@ -86,7 +70,6 @@ summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rota
 details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}details>ul{padding-left:20px}details li{margin-bottom:12px}
 .lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
-/* Paper: dark text on white, the header's name too, whatever the screen shows (browsers leave the dark backgrounds out). chart.css has its own layout. */
 @media print{
 :root,:root.night,:root[data-theme]{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#bbb;--edge:#666;--sel:#eee;--north:#ddd;--hero:#fff;--on:#000;--soft:#333;--rail:#ddd;--tint:#eee;--org:#000;--go:#eee;--oi:#000}
 .ib{display:none}
@@ -95,23 +78,68 @@ details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}
 :root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
 .hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
 }
-main,footer{max-width:760px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
-main{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}footer{padding-top:32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
-footer .r:first-child{border-top:0}footer .lgl{margin-top:24px}
-h1{font-size:32px;line-height:1.1}.lead{margin-top:8px}main h2{margin-bottom:4px}
-@media(min-width:900px){main{padding-top:40px}}
-/* /privacy.html: the four lines at the top, then the long parts as rows (privacy.js folds them) and the short ones in the open. */
+html:not(.js) .live,html:not(.js) #moonbtn,.js .still{display:none!important}
+@media screen{body{display:flex;flex-direction:column;min-height:100vh}main{flex:1 0 auto}}
+h1{font-size:32px;line-height:1.1}
+.sn{display:flex;flex-wrap:wrap;padding:8px calc(var(--gr) - 8px) 0 calc(var(--gl) - 8px);border-top:1px solid var(--rail);background:var(--hero);color:var(--on);--focus:var(--on)}
+.sn a{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;border-radius:10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
+.sn a[aria-current]{background:var(--tint);color:var(--on)}.sn a:focus-visible{outline-offset:-3px}
+@media(hover:hover){.sn a:hover,.ff a:hover{color:var(--on)}}
+@media(forced-colors:active){.sn a[aria-current]{border:2px solid}}
+.night .sn a[aria-current]{box-shadow:inset 0 0 0 2px var(--edge)}
+@media(max-width:349.98px){.sn a{padding:0 4px}}
+.hero{background:var(--hero);color:var(--on);--focus:var(--on)}.hi{padding:16px var(--gr) 20px var(--gl)}
+.hero :is(.lead,.nt){margin-top:4px;font-size:15px;line-height:1.4;color:var(--soft)}.rt{margin-top:16px}.rt.sp{margin-top:0}
+.exlbl{margin-top:12px;font-size:15px;line-height:1.4;font-weight:600}
+.wn{margin-top:8px;font-size:15px;line-height:1.4}
+.hi>:is(p,.lead),.hi :is(.lead,.nt,.wn,.exlbl),.mn :is(p,li:not([class])){max-width:32em}
+.dy{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-top:8px}.dy b{font:700 32px/1.1 var(--cond)}.dy small{font-size:15px;color:var(--soft);white-space:nowrap}
+.tm{display:flex;flex-wrap:wrap;gap:12px 16px;margin-top:16px}.tm>div{flex:1 1 auto;min-width:calc(50% - 8px)}
+.tm small{display:block;font-size:15px;line-height:1.3;color:var(--soft)}.tm b+small{width:0;min-width:100%}
+.tm b{display:block;margin:2px 0 4px;font:700 72px/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.tm b:empty::before,.dy>:empty::before{content:"\a0"}
+.tm u{display:inline-block;margin-left:4px;text-decoration:none;font-size:22px;line-height:1;letter-spacing:0;color:var(--soft)}
+.hn{margin-top:12px;font-size:15px;line-height:1.4;color:var(--soft)}
+.wh{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:8px;font-weight:600;line-height:1.25;color:var(--soft);text-decoration:none}.wh>svg{flex:none}.wh>span{color:var(--on);overflow-wrap:anywhere}
+.wh small{display:block;font-size:15px;font-weight:400;color:var(--soft)}html:not(.kept) .wh{min-height:48px;margin-top:16px;padding:6px 12px;border-radius:10px;background:var(--tint)}html:not(.kept) .wh>span{flex:1}
+.lt{height:12px;background:var(--rail)}.lt i{display:block;min-width:16px;height:100%;margin-left:auto;background:var(--org)}
+.mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) 48px var(--gl)}.mn>*{width:100%;max-width:760px}.mn>.full,.two>*{max-width:none}
+.col,.aside{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-content:start}.mn h2{margin-bottom:4px}.nt a,.src a{color:var(--ink)}.nt+.nt{margin-top:8px}
+.gl{padding:20px 0 4px;font:600 15px/1.3 var(--sans);color:var(--mute)}.gl small{display:block;margin-top:2px;font-size:15px;font-weight:400}
+.tg{display:inline-block;padding:3px 8px;border-radius:7px;background:var(--sel);color:var(--ink);font:600 13px/1.3 var(--sans);white-space:nowrap}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.3}
+.t :is(th,td){padding:9px 8px;border-top:1px solid var(--line);font-weight:400;text-align:right}.t :is(th,td):first-child{text-align:left}.t tbody :is(th,td){white-space:nowrap}
+.t thead :is(th,td){padding-block:4px 6px;border:0;font-size:13px;color:var(--mute);vertical-align:bottom}.t thead b{display:block;font-weight:600;font-size:15px;color:var(--ink)}.t tbody th{font-weight:600}
+.t .me>*{background:var(--sel);font-weight:600}.t .me>:first-child{border-radius:7px 0 0 7px}.t .me>:last-child{border-radius:0 7px 7px 0}.sc{overflow-x:auto}
+@media screen{.wide::before{content:"Swipe the table sideways to see every column.";position:sticky;left:0;display:block;margin-bottom:8px;font-size:15px;line-height:1.4}}
+footer{padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl);background:var(--hero);color:var(--soft);--focus:var(--on);font-size:15px;line-height:1.45}
+.ff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px;margin-bottom:16px}.ff p{margin-bottom:4px;color:var(--on);font-weight:600}
+.ff a{display:flex;align-items:center;min-height:44px;line-height:1.3;text-decoration:none}.ff a[aria-current],footer .lgl a{color:var(--on)}footer .lgl{color:var(--soft)}
+@media print{.sn,.ff,.lt,.wh{display:none}.hi,.mn,footer{padding-left:0;padding-right:0}}
+@media(max-width:349.98px){.tm b{font-size:62px}}
+@media(min-width:900px){
+.sn{gap:4px;padding:8px calc(var(--gr) - 14px) 0 calc(var(--gl) - 14px)}.sn a{flex:none;padding:0 14px}
+.hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(8,auto) 1fr;gap:0 64px;align-items:start;padding-top:24px;padding-bottom:32px}.hi>*{grid-column:1}.hi>.rt{grid-column:2;grid-row:1/span 9;margin-top:0}html .hi>.sp .wh{margin-top:0}
+.dy{margin-top:16px}.tm b{font-size:112px}.tm u{font-size:32px}
+.mn{gap:40px;padding-top:40px;padding-bottom:64px}.two,footer{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;align-items:start}
+footer{padding-top:32px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}.ff{margin:0}
+}
+@media print{.two,footer{display:block}}
 .sum li{padding:12px 0;border-top:1px solid var(--line)}.sum li:first-child{border-top:0;padding-top:0}.sum+p{margin-top:4px}
 section p{overflow-wrap:anywhere}summary>h2{margin:0}details>p,details>ul{padding-bottom:12px}
-/* Paper: every word, also where the browser prints without telling the page. */
 @media print{summary>svg{display:none}}
 @media print{details::details-content{content-visibility:visible;block-size:auto}}
 </style></head><body>
 <header class="hd"><a class="logo" href="./"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg><span>WI Shooting Hours</span></a>
   <div class="hr"><nav aria-label="Site"><a href="./">Hours</a><a id="navmap" href="map/">Land map</a></nav>
   <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div></header>
+<nav class="sn" aria-label="Hours pages"><a href="./">Today</a><a href="seasons/">Seasons</a><a href="deer/">Deer</a><a href="chart/">Chart</a><a href="zones/">Zones</a></nav>
 <main>
-<div><h1>Privacy</h1><p class="nt">WI Shooting Hours (wishootinghours.com and its apps)<br>Updated December 23, 2026</p></div>
+<div class="hero"><div class="hi">
+<h1>Privacy</h1><p class="nt">WI Shooting Hours (wishootinghours.com and its apps)<br>Updated December 23, 2026</p>
+</div>
+</div>
+<div class="mn">
 <div><ul class="rows sum">
 <li>No accounts, ads or cookies.</li>
 <li>Your location and saved spots stay on your device, unless you choose to share a spot or a backup.</li>
@@ -167,15 +195,10 @@ section p{overflow-wrap:anywhere}summary>h2{margin:0}details>p,details>ul{paddin
 
 <section><h2>Changes and contact</h2>
 <p>If this policy changes, we’ll update this page and its date. Questions, problems or suggestions about the website or apps: email <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a>. We use those emails only to answer you, and we don’t share them or add you to any list. Name removal requests go to removals@wishootinghours.com (see “For landowners” above).</p></section>
+</div>
 </main>
 <footer>
-<a class="r" href="./"><span>Today’s shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="seasons/"><span>What’s open today</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="chart/"><span>2027 shooting hours chart</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="zones/"><span>Shooting hours zone map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="deer/"><span>Deer hunting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="questions/"><span>Questions about shooting hours</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<a class="r" href="map/"><span>Hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<nav class="ff" aria-label="All pages"><div><p>Shooting hours</p><a href="./">Today</a><a href="seasons/">Open seasons</a><a href="deer/">Deer hours</a><a href="chart/">2027 chart</a><a href="zones/">Zone map</a></div><div><p>More</p><a href="map/">Hunting land map</a><a href="questions/">Questions</a><a href="privacy.html" aria-current="page">Privacy</a></div></nav>
 <p class="lgl">Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html" target="_blank" rel="noopener">DNR <span>regulations<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></span></a>. Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </footer>
 <script>
@@ -184,14 +207,12 @@ const root=document.documentElement,b=document.getElementById('moonbtn'),m=docum
 const show=on=>{root.classList.toggle('night',on);b.setAttribute('aria-pressed',on);m.content=on?'#000000':day};
 show(root.classList.contains('night'));
 b.addEventListener('click',()=>{const on=!root.classList.contains('night');show(on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}});
-// iPhone app: clear the notch, and name the file of a page in a folder (Capacitor serves the home page for a path without a file name).
 if(window.Capacitor?.isNativePlatform?.()){root.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
 if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?:\.\.?\/)*[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}
 }
 </script>
 <script>
 {
-// The long parts are open in the HTML, so every word is there without script. This folds them, and opens them again for paper.
 const parts=[...document.querySelectorAll('main details')];let shut=[];
 for(const d of parts)d.open=false;
 addEventListener('beforeprint',()=>{shut=shut.concat(parts.filter(d=>!d.open));for(const d of parts)d.open=true});
