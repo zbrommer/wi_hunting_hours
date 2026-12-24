@@ -5,6 +5,8 @@ const AREALINE=__AREALINE__;
 const WIMAP=__OUTLINE__;
 const COUNTIES=__COUNTIES__;
 const TRIBAL=__TRIBAL__;
+// ISL1: boxes around islets no outline has (data/map-counties.json): [county, west, south, east, north].
+const ISLETS=__ISLETS__;
 // LA3a: land trusts with a hunting page of their own (data/grant-owners.json): [how the owner name starts, page, last day the link shows].
 const GRANTORS=__GRANT_OWNERS__;
 let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}

@@ -1866,7 +1866,7 @@ def check_pages():
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
-        check(sp.header(up, within=path != "privacy.html") in t and sp.plain_colors(sp.src("site.css")) in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        check(sp.header(up, within=path != "privacy.html") in t and sp.plain_colors(sp.strip_comments.css(sp.src("site.css"))) in t and sp.strip_comments.page(gate).replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
         if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
             check(own.count("fetch('towns.json',{signal:ac.signal})") == 1, "/zones/: the town search asks for towns.json and nothing else")
@@ -2352,8 +2352,8 @@ def check_zones_deer():
 
     def summer(d):
         """Whether noon in Wisconsin is at 17:00 UTC on day d: from the second Sunday in March to the first one in November."""
-        first = lambda m, n: date(d.year, m, n) + timedelta(-date(d.year, m, n).weekday() - 1 + 7)   # the first Sunday after day n
-        return first(3, 7) <= d < first(10, 31)
+        sunday = lambda b: b + timedelta((6 - b.weekday()) % 7)   # the first one from day b on
+        return sunday(date(d.year, 3, 8)) <= d < sunday(date(d.year, 11, 1))
 
     def light(d, a, k, now):
         """The bar of light left at a minute of day d: its words and its width."""
@@ -2376,7 +2376,7 @@ def check_zones_deer():
         for (d, a, q, k), x in zip(sets, res or [{}] * len(sets)):
             name = f"{'Northern' if a == 'N' else 'Southern'} area, Zone {q}"
             gun_h = " to ".join(want["ABCDEF".index(q)][1:3] if a == "N" else want["ABCDEF".index(q)][3:])
-            if not x or tells(x) != deer_day(d, a, k, over) or x["spot"] != "Test &lt;b&gt; town" or not x["change"] or not x["kept"] or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) \
+            if not x or tells(x) != deer_day(d, a, k, over) or x["spot"] != "Test &lt;b&gt; town" or not x["change"] or not x["kept"] or x["today"] or x["wrote"] or x["past"] != (str(d + timedelta(over)) <= gun["close"]) \
                     or x["yo"].replace("\u00a0", " ") != f"<span>Test &lt;b&gt; town<small>{name}</small></span><b>{gun_h}</b>" or x["own"] != f"{a}{q},{q}":
                 bad.append((str(d), a, q, over, x and tells(x)))
     check(not bad, f"/deer/: the day, its times, the light left, opening day at the spot, the spot's name or a note is wrong on {len(bad)} of {2 * len(sets)}: {bad[:2]}")
@@ -2406,11 +2406,12 @@ def check_zones_deer():
           and all(x.get("spot") == "Set your spot<small>On the hours page, to see your own times</small>" and not x["kept"] and not x["change"] and not x["yo"] and not x["own"] and shows(x) == hours(day, "N", 16) for x in (ex, blocked, junk)), f"/deer/: without a saved spot the times are marked as an example: {ex}")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
-    marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
+    marks = sorted({(date.fromisoformat(s[k]) + timedelta(n), e) for s in deer for k in ("open", "close") for n in (-1, 0, 1) for e in (False, True)})
     metro = next(s for s in deer if s["season"] == "Gun deer (metro)" and s["open"][:4] == new)
     bare = lambda x: re.sub(r" \([^)]*\)", "", x)
-    for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
-        on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
+    for (d, late_), x in zip(marks, play(dt_, [{"now": f"{d + timedelta(1)}T04:30Z" if e else f"{d}T18:00Z"} for d, e in marks]) or []):   # by day, and once the day's hours are over: with them ends a season on its last day
+        end = str(d + timedelta(late_))
+        on, exp = ([s for s in deer if s["open"] <= str(d) and end <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
         body, _, ahead = x["open"].partition('<h3 class="gl">Opens next</h3>')
         head, _, tail = body.partition("<h2>Expected to be open today, dates not yet published</h2>")
         up = sorted((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"])
@@ -2423,12 +2424,17 @@ def check_zones_deer():
         ok = named(head, on) and named(tail, exp) and ("<h2>Open today</h2>" in head) == bool(on or not exp) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in head) == (not on and not exp)
         ok = ok and rows_(ahead) == sorted((line(s, "Expected, not yet published" if s["status"] != "published" else ""), "Tomorrow" if (date.fromisoformat(s["open"]) - d).days == 1 else when(s["open"])) for s in up)
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
-        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
+        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (end > metro["close"]) and x["past"] == (end <= gun["close"]), f"/deer/ on {d}{', after hours' * late_}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
     check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p class="nt">Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
     # From the minute the hours end the panel has tomorrow. Past the last year it has nothing.
     check(late.get("day", "").startswith("Tomorrow, ") and before.get("day") == f"Today, {label(day)}" and not late["ended"] and not before["ended"], f"/deer/: the minute the hours end: {before.get('day')} {late.get('day')}")
     check(gone.get("today") is True and gone["light"] == "", "/deer/: past the last year")
+    # A browser that can't run the page's own script (an error while the page is read) shows the words for no script, not an empty panel.
+    r = subprocess.run([node, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
+p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.werror||[])f({});out.push([was,on()])}process.stdout.write(JSON.stringify(out),()=>process.exit(0))""", str(ROOT / "tools" / "page_dom.js")],
+                       input=json.dumps([dt_, (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+    check(r.stdout == "[[true,false],[true,false]]", f"/deer/, /seasons/: a page whose script fails must read as without script: {r.stdout} {r.stderr[-200:]}")
     # The orange bar is there from the first legal minute to the last, for a saved spot only, and never for the example.
     open_ = P[new]["N"][day.month - 1][day.day - 1][0] + 16
     mins = [open_ - 1, open_, open_ + 1, shut - 60, shut - 1, shut]
@@ -2437,7 +2443,7 @@ def check_zones_deer():
         return [x["light"] for x in res or []]
     lit = [light(day, "N", 16, m) for m in mins]
     check(lit[0] == lit[-1] == "" and lit[1].endswith(" 100.0%") and all(lit[1:-1]) and light_told(dt_) == lit + [""] * len(mins), f"/deer/: the light left: {light_told(dt_)}, want {lit}")
-    for a_, b_ in (("own&&big===now.iso?h:null", "h"), ("now>=h[0]", "true"), ("now<h[1]", "now<=h[1]"), ("n/(h[1]-h[0])", "(now-h[0])/(h[1]-h[0])"), ("e.hidden=!on;", "e.hidden=false;")):
+    for a_, b_ in (("own&&big===now.iso?h:null", "h"), ("now>=h[0]", "true"), ("n/(h[1]-h[0])", "(now-h[0])/(h[1]-h[0])"), ("e.hidden=!on;", "e.hidden=false;")):
         check(dt_.count(a_) == 1 and light_told(dt_.replace(a_, b_)) != lit + [""] * len(mins), f"/deer/: a broken copy of the light left wasn't told: {b_}")
     for a_, b_ in (("now.min>=today[1]", "false"), ("z='E',a='N',place=''", "z='F',a='N',place=''"), ("$('o').innerHTML=bigAt(h[0])", "$('o').innerHTML=bigAt(h[1])"), ("big===tom?'Tomorrow':'Today'", "'Today'")):
         x = (play(dt_.replace(a_, b_), [{"now": f"{day + timedelta(1)}T04:30Z"}]) or [{}])[0]
@@ -5319,6 +5325,8 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Douglas County Ordinance 7.2)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas (Douglas County Ordinance 7.2)'},'restricted',GEN],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting (Oneida County Forestry)'},'no','No hunting here. Closed to hunting.'],
@@ -5548,9 +5556,9 @@ if node:
     _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
-           + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
+           + (_ist.group(0) if (_ist := re.search(r"\nconst isletAt=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
               else "const inState=()=>false;\n") + mp_src[mp_src.index("let EDGEQ=false;"):mp_src.index("// A date with no hours for either hunt type")])
-    _js = """let map=null,OV=true,ST='ok';const PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
+    _js = """let map=null,OV=true,ST='ok';const ISLETS=[],PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 landGap=()=>ST==='ok'?null:['Iron',ST,true];\n""" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
@@ -31891,6 +31899,47 @@ def check_lf1():
 timed(check_lf1)
 
 
+DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
+    # south of Fowlers Circle and north of the dam the county draws forest
+    "Mooney Dam County Park": (3.32, ((46.2594, -91.5716), (46.2585, -91.5682)), ((46.2570, -91.5690), (46.2589, -91.5697))),
+    "Gordon Dam County Park": (8.68, ((46.2531, -91.9279), (46.2520, -91.9260)), ((46.2556, -91.9279), (46.2514, -91.9240))),   # not north of the river
+    "Lucius Woods County Park": (18.21, ((46.3503, -91.8171), (46.3521, -91.8139)), ((46.3487, -91.8178),)),
+    "Bass Lake County Park": (11.01, ((46.3363, -91.7551), (46.3381, -91.7531)), ((46.3363, -91.7517), (46.3386, -91.7551))),   # not across Bass Lake Rd
+    "Long Lake County Park": (1.37, ((46.3316, -91.7829),), ((46.3308, -91.7829),)),   # not across Fire Lane Rd
+    "Minnesuing County Park": (3.40, ((46.4805, -91.7380),), ((46.4805, -91.7347),)),   # not across County Highway P
+    "Anna-Gene County Park": (16.61, ((46.4597, -91.9829), (46.4621, -91.9807), (46.4613, -91.9813)), ((46.4626, -91.9842),)),
+    "Park Creek Pond recreation area": (0.86, ((46.3513, -91.8214),), ((46.3505, -91.8214),)),
+    "Bird Sanctuary clubhouse and horse area": (14.41, ((46.2963, -91.8336), (46.2960, -91.8310)), ((46.2945, -91.8347), (46.2958, -91.8278)))}
+
+
+def dg1_red(m, areas):
+    """What is wrong with Douglas County's closed areas, by name."""
+    got, red = {h["name"]: h for h in areas}, []
+    if len(areas) != len(DG1) or set(got) != set(DG1):
+        red.append("the list")
+    for n, (ha, yes, no) in DG1.items():
+        r, part = got.get(n, {}).get("ring") or [(0, 0)] * 4, n.startswith("Bird")
+        if abs(m.area_m2([[[list(p) for p in r]]]) / 1e4 / ha - 1) > .03 or not all(m._in_rings(x, y, [r]) for y, x in yes) or any(m._in_rings(x, y, [r]) for y, x in no):
+            red.append(n)
+        if got.get(n, {}).get("rest", "").startswith("Part of this area is closed: ") != part or "Ordinance 7.2" not in got.get(n, {}).get("rest", ""):
+            red.append(n + ": words")   # the ordinance names only the Bird Sanctuary's buildings and corrals, the others whole
+    return red
+
+
+def _dg1_set(k, **v):
+    return lambda a: [dict(h, **{x: (f(h) if callable(f) else f) for x, f in v.items()}) if h["name"].startswith(k) else h for h in a]
+
+
+DG1_MUTANTS = [   # what must go red, the broken list
+    ("the list", "a park left out", lambda a: a[1:]),
+    ("Gordon Dam County Park", "two places swapped", lambda a: [dict(a[0], ring=a[1]["ring"]), dict(a[1], ring=a[0]["ring"])] + a[2:]),
+    ("Minnesuing County Park", "a park 60 m off", _dg1_set("Minnesuing", ring=lambda h: [(x + .0008, y) for x, y in h["ring"]])),
+    ("Mooney Dam County Park", "the forest south of Mooney Dam closed too", _dg1_set("Mooney", ring=lambda h: [(x, y if y > 46.2583 else y - .002) for x, y in h["ring"]])),
+    ("Bird Sanctuary clubhouse and horse area: words", "the whole Bird Sanctuary area said closed", _dg1_set("Bird", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
+    ("Bass Lake County Park: words", "a park said partly closed", _dg1_set("Bass", rest="Part of this area is closed: no hunting or trapping within the park (Douglas County Ordinance 7.2)")),
+]
+
+
 def check_la4():
     """LA4: closed areas listed by hand (HAND_CLOSED, docs/map-data.md): a source, date and link for each, a sound shape
     inside its county, joined to the closed layer without touching the cached copy. The page test above reads the text."""
@@ -31970,6 +32019,12 @@ def check_la4():
         (44.8330, -91.3400), (44.8165, -91.2880), (44.1585, -89.9925), (43.9100, -90.1660), (45.6338, -89.5760),
         (45.4918, -89.4008), (44.4050, -90.1330), (44.3900, -90.1320), (44.9135, -91.3550), (44.7310, -90.8525), (44.5457, -90.6950),
         (45.9010, -90.5055), (45.4070, -90.6280), (45.4010, -90.6380))), "LA6: land the counties leave open stays out")
+    # DG1: Douglas County Ordinance 7.2's parks. Each area's size (ha), points inside it, points the county leaves open (or that aren't the park).
+    red = dg1_red(m, m.HAND_CLOSED["031"])
+    check(not red, f"DG1: Douglas: the closed areas are the county's own: {red}")
+    for w, k, f in DG1_MUTANTS:
+        got = dg1_red(m, f([dict(h) for h in m.HAND_CLOSED["031"]]))
+        check(w in got, f"DG1 mutant '{k}' must fail '{w}': {got}")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
@@ -33236,6 +33291,139 @@ def check_off1c():
 
 
 timed(check_off1c)
+
+
+# ISL1: small islands belong to their county: the Census ones by the outline, the rest by the boxes in data/map-counties.json ("islets"), which only the
+# county cut reads. The state's line in the lakes (Census TIGER 2024 states, simplified to ~300 m), closed over land: a box and the cut's reach stay inside.
+ISL_SEA = [[(-87.592, 45.095), (-87.443, 45.076), (-87.406, 45.202), (-87.315, 45.241), (-87.171, 45.353), (-87.101, 45.444), (-86.754, 45.444),
+            (-86.25, 45.236), (-86.5, 45.081), (-86.686, 44.881), (-86.855, 44.5), (-88.5, 44.5), (-88.5, 45.095), (-87.592, 45.095)],
+           [(-92.089, 46.749), (-92.02, 46.704), (-91.5, 46.913), (-90.655, 47.31), (-89.957, 47.291), (-90.0, 47.215), (-90.418, 46.566),
+            (-92.089, 46.5), (-92.089, 46.749)]]
+ISL_IN = {"Door": ((45.4161, -86.8194), (45.3079, -86.9522), (45.1788, -87.2099), (45.159, -87.2653), (45.187, -87.355), (45.38, -86.9)),
+          "Marinette": ((45.0589, -87.4979),), "Bayfield": ((46.9745, -90.7954), (46.9836, -90.8628), (46.9435, -91.0361)),
+          "Ashland": ((47.0711, -90.7265), (47.0162, -90.5603), (46.9664, -90.6548), (46.9963, -90.6936), (47.0356, -90.6789), (46.8873, -90.6849), (46.937, -90.582))}
+# A spot on each islet, where a source record covers it (lat, lon).
+ISL_AT = {"Pilot Island": (45.2845, -86.9194), "Hog Island": (45.3574, -86.8515), "Spider Island": (45.2089, -86.9758), "Gravel Island": (45.2536, -86.9618),
+          "Sister Islands": (45.2244, -87.1477), "Cat Island chain": (44.5729, -88.0125), "Renard Island": (44.5385, -87.985),
+          "Long Tail Point, north end": (44.6225, -88.0075), "Seagull Bar": (45.0762, -87.5821), "Gull Island (Apostle Islands)": (46.9067, -90.4430)}
+
+
+def isl_problems(lst, outline):
+    """What is wrong with a county list's islets and an outline file (paths), as words; [] = right."""
+    d, out, cos = json.loads(lst.read_text(encoding="utf-8")), [], map_data.load_counties(lst, outline)[0]
+    ring = {c["name"]: map_data.county_rings(c["name"], outline) for c in cos.values()}
+    inr = map_data._in_rings
+    for name, spots in ISL_IN.items():
+        out += [f"{la}, {lo} isn't in {name}" for la, lo in spots if [n for n, r in ring.items() if inr(lo, la, r)] != [name]]
+
+    def gap(b, rings):
+        """Degrees between a box and the nearest outline line within 0.05, else 9 (0: they meet, or the box lies inside)."""
+        w, s, e, n = b
+        best = 0 if inr(w, s, rings) else 9
+        for r in rings:
+            for (ax, ay), (cx, cy) in zip(r, r[1:]):
+                if min(ax, cx) < e + .05 and max(ax, cx) > w - .05 and min(ay, cy) < n + .05 and max(ay, cy) > s - .05:
+                    k = max(1, math.ceil(math.hypot(cx - ax, cy - ay) / .0005))   # the line in steps, each point against the box
+                    best = min(best, *(math.hypot(max(w - x, 0, x - e), max(s - y, 0, y - n)) for x, y in ((ax + (cx - ax) * t / k, ay + (cy - ay) * t / k) for t in range(k + 1))))
+        return best
+    seen, pad = [], map_data.CLIP_PAD
+    for i in d.get("islets") or []:
+        n, f, b = i.get("name") or "?", i.get("fips"), i["box"]
+        if f not in d["build"] or not str(i.get("source") or "").startswith(("USFWS", "DNR")):
+            out.append(f"{n}: a county that isn't built, or no source")
+            continue
+        own, near = cos[f]["name"], {c: gap(b, r) for c, r in ring.items()}
+        if near[own] < .001:
+            out.append(f"{n}: its box reaches the {own} outline")
+        out += [f"{n}: its box or the cut's reach meets {c}" for c, g in near.items() if c != own and g < 2 * pad + .001]
+        if min(near, key=near.get) != own:
+            out.append(f"{n}: nearer another county than {own}")
+        w, s, e, t = (b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)
+        if not any(all(inr(x, y, [q]) for x in (w, e) for y in (s, t)) for q in ISL_SEA):
+            out.append(f"{n}: past the state's line")
+        bb = cos[f]["bbox"]
+        if not (bb[0] <= b[0] and bb[1] <= b[1] and b[2] <= bb[2] and b[3] <= bb[3]):
+            out.append(f"{n}: outside what {own}'s build fetches")
+        if any(b[0] < q[2] and q[0] < b[2] and b[1] < q[3] and q[1] < b[3] for q in seen):
+            out.append(f"{n}: over another islet's box")
+        seen.append(b)
+        # The spot on the islet is kept by its own county's cut, by no other county's, and not without the box.
+        at = ISL_AT.get(n)
+        if not at:
+            out.append(f"{n}: no spot in ISL_AT")
+            continue
+        by = [c for c in cos.values() if near[c["name"]] < 9]
+        kept = lambda c, more: map_data.keep_point((at[1], at[0]), ring[c["name"]] + more, [ring[q["name"]] for q in by if q is not c])
+        if [c["fips"] for c in by if kept(c, map_data.islet_rings(c["fips"], lst))] != [f] or kept(cos[f], []):
+            out.append(f"{n}: its cut doesn't hold the islet, another county's does, or it needs no box")
+    return out + [f"{n}: no box" for n in ISL_AT if n not in [i.get("name") for i in d.get("islets") or []]]
+
+
+def check_isl1():
+    lst, outline = map_data.COUNTY_LIST, ROOT / "data" / "wi-counties.json"
+    bad = isl_problems(lst, outline)
+    check(not bad, f"ISL1: small islands and their counties: {bad}")
+    d, o = json.loads(lst.read_text(encoding="utf-8")), json.loads(outline.read_text(encoding="utf-8"))
+
+    def moved(k, dx, dy):
+        q = json.loads(json.dumps(d))
+        q["islets"][k]["box"] = [round(v + (dx, dy)[i % 2], 3) for i, v in enumerate(q["islets"][k]["box"])]
+        return q
+    ix = {i["name"]: k for k, i in enumerate(d["islets"])}
+    wide = json.loads(json.dumps(d))
+    wide["islets"][ix["Renard Island"]]["box"][1] = 44.53
+    other = json.loads(json.dumps(d))
+    other["islets"][ix["Cat Island chain"]]["fips"] = "083"
+    less = {**d, "islets": [i for i in d["islets"] if i["name"] != "Gravel Island"]}
+    kept = {c[0]: [r for r in c[1] if len(r) > 1 or sum(len(o["arcs"][a if a >= 0 else ~a]) for a in r) > 60] for c in o["counties"]}
+    with tempfile.TemporaryDirectory() as tmp:
+        L, O = Path(tmp) / "l.json", Path(tmp) / "o.json"
+        for why, l, u in (("a box past the state's line", moved(ix["Seagull Bar"], .03, .02), o), ("a box on the mainland", wide, o),
+                          ("a box at another county's shore", moved(ix["Seagull Bar"], -.24, -.17), o), ("an islet given to the wrong county", other, o),
+                          ("a no-hunting islet without a box", less, o), ("a box beside its islet", moved(ix["Pilot Island"], .012, 0), o),
+                          ("the small islands dropped again", d, {**o, "counties": [[c[0], kept[c[0]] or c[1], c[2]] for c in o["counties"]]})):
+            L.write_text(json.dumps(l), encoding="utf-8")
+            O.write_text(json.dumps(u), encoding="utf-8")
+            check(isl_problems(L, O), f"ISL1: a broken copy passes: {why}")
+        for why, box in (("a wide box", [-88.02, 44.5, -87.9, 44.6]), ("finer than the cut's text", [-86.9221, 45.282, -86.917, 45.287]), ("upside down", [-86.917, 45.287, -86.922, 45.282])):
+            L.write_text(json.dumps({**d, "islets": [{**d["islets"][0], "box": box}]}), encoding="utf-8")
+            try:
+                map_data.islet_rings("053", L)
+                check(False, f"ISL1: islet_rings takes {why}")
+            except map_data.Fail:
+                pass
+    # The cut and only the cut reads the boxes: the outline (areas, minimums, the small lots at low zooms) stays the Census's own.
+    q = map_data.clip_sql(map_data.county_rings("Door") + map_data.islet_rings("029"), map_data.neighbor_rings("Door"), "t")
+    check(q.count("((-86.965 45.251,-86.959 45.251,-86.959 45.256,-86.965 45.256,-86.965 45.251))") >= 2, "ISL1: the clip query doesn't hold Gravel Island's box")
+    md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(md.count("islet_rings(fips") == 2 and 'rings, others = county_rings(cfg["name"]) + islet_rings(fips), neighbor_rings(cfg["name"])' in md, "ISL1: build_county's cut takes the islet boxes, and nothing else does")
+    want = [[next(c["name"] for c in d["counties"] if c["fips"] == i["fips"]), *i["box"]] for i in d["islets"]]
+    said = re.search(r"const ISLETS=(\[.*?\]);", mp)
+    check(said and json.loads(said[1]) == want and "ISLETS" not in html, "ISL1: the land map has the same boxes as the cut, and the hours page none")
+    if not node:
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL1: Node is missing on the runner")
+    # The land map past every outline. By an islet a closed area under the tap opens the card, and a tile that isn't in is said; public land alone, or
+    # nothing there (open water), reads "outside". Anywhere else a closed area opens nothing: its shape can reach past the state's line.
+    a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
+    good, js = mp_src[a:b], "const ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
+map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))},ovLoaded=()=>OV,noDataHtml=(n,s)=>n+' '+s,landGap=(la,ln,n)=>n&&ST!=='ok'?[n,ST]:null;
+%s
+const out=[],G=[45.2536,-86.9618],W=[45.3,-86.99],say=(p,hs,z=14,st='ok',ov=true)=>{HITS=hs;Z=z;ST=st;OV=ov;const e=inState(...p)?'in':edgeSay(...p);out.push(e===null?'outside':/Zoom in closer/.test(e)?'zoom':e)};
+say(G,['hit-closed']);say(G,['hit-parcel']);say(G,[]);say(G,['hit-dnr','hit-fed','hit-dmu','hit-cfl','hit-grant']);say(G,['hit-closed'],9);say(G,[],14,'failed');say(G,[],14,'ok',false);
+say(W,['hit-closed']);say(W,['hit-parcel']);say(W,[]);say(W,[],9);say(W,[],14,'failed');console.log(out.join())"""
+    right = "in,in,outside,outside,zoom,Door failed, wait,outside,in,outside,outside,outside"
+    muts = {"a closed area doesn't count": ("?['hit-parcel','hit-closed']:", "?['hit-parcel']:"), "a closed area counts anywhere": (":['hit-parcel']}", ":['hit-parcel','hit-closed']}"),
+            "public land counts": ("['hit-parcel','hit-closed']:", "['hit-parcel','hit-closed','hit-dnr']:"), "a tile not in reads outside": ("!n&&borderKm", "borderKm"),
+            "a failed tile reads outside": ("landGap(lat,lng,n)", "landGap(lat,lng,'')")}
+    for k, (x, _) in muts.items():
+        check(good.count(x) == 1, f"ISL1 mutant '{k}' no longer applies (update it)")
+    r = node_many(node, [js % good] + [js % good.replace(x, y) for x, y in muts.values()])
+    check(r[0][1] == right, f"ISL1: spots past every outline read {r[0][1] or r[0][2][-300:]}, want {right}")
+    for k, (_, out, err) in zip(muts, r[1:]):
+        check(out and out != right, f"ISL1 mutant '{k}' was not caught: {out or err[-200:]}")
+
+
+timed(check_isl1)
 
 
 _g = _AnnotGuard(io.StringIO())

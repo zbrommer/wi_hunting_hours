@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="__DESC__">
 <meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
 __JSONLD__
-__SITE_HEAD__<script>{const c=document.documentElement.classList;c.add('js');try{c.toggle('kept',/^[A-F]$/.test(localStorage.getItem('wiZone')))}catch(e){}}</script>
+__SITE_HEAD__<script>{const c=document.documentElement.classList,off=()=>c.remove('js');c.add('js');addEventListener('error',off);document.addEventListener('DOMContentLoaded',()=>removeEventListener('error',off));try{c.toggle('kept',/^[A-F]$/.test(localStorage.getItem('wiZone')))}catch(e){}}</script>
 <style>
 __SITE_CSS____FRAME_CSS____PAGE_CSS__</style></head><body>
 __SITE_HEADER____ROW__<main>
