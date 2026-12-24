@@ -1170,9 +1170,9 @@ t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 
 {const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',/^Early teal \(Sept 1–9\): shooting starts at sunrise, \d+:\d\d AM, 30 min after geese/.test(seen(p,'teal')))}
 {const p=mk('2026-12-22T23:27:00Z',{ls:E});t('after the close the panel is on tomorrow',p.$('date').value==='2026-12-23'&&seen(p,'dayname')==='Tomorrow'&&seen(p,'today')+seen(p,'ended')==='');p.$('prev').click();t('back on today, it says the hours are over',seen(p,'dayname')==='Today'&&seen(p,'today')==='Deer hours are over. See tomorrow'&&!seen(p,'standbtn'))}
 {const y=Math.max(...Object.keys(JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]))),p=mk(`${y}-12-31T23:27:00Z`,{ls:E});t('ended',seen(p,'dayname')==='Today'&&seen(p,'ended')==='Deer hours are over. We have no times after today yet.'&&!seen(p,'standbtn')&&!seen(p,'today'))}
-{const p=mk('2026-10-16T18:00:00Z',{ls:E});day(p,'2026-10-17');t('nine',/^Pheasant.*: opening day starts at 9:00 AM, not at legal light\.$/.test(seen(p,'nine')));p.$('next').click();t('nine only on the opening day',seen(p,'nine')==='')}
+{const p=mk('2026-10-16T18:00:00Z',{ls:E});day(p,'2026-10-17');t('nine',/^Hungarian partridge and Pheasant: opening day starts at 9:00 AM, not at legal light\.$/.test(seen(p,'nine')));p.$('next').click();t('nine only on the opening day',seen(p,'nine')==='')}
 // Two notices at most stand above the day; the rest go under the times, none is lost.
-{const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Fairchild',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
+{const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Hamburg',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
 {const p=mk('2027-04-21T18:00:00Z',{ls:K});t('tkline',/^Deer hours would run to \d+:\d\d PM; spring turkey ends 20 min earlier\.$/.test(seen(p,'tkline')))}
 return bad};
 // Rows with a second box beside the name that .r>span would stretch.
@@ -1266,7 +1266,14 @@ for(const k of ['big','bird','turkey']){const d='2026-10-20',h=hrs(d,k),noon=whe
   p.at(when(plus(d,1),h[1]+5));p.$('prev').click();see(p,k,'today after its close',plus(d,1));p.$('today').click();see(p,k,'see tomorrow');
   day(plus(d,30));see(p,k,'a day picked',plus(d,30));p.at(when(plus(d,1),1439));see(p,k,'still picked',plus(d,30));p.at(when(plus(d,5),600));see(p,k,'days later');
   p.$('rows').rows[2].querySelector('button').click();see(p,k,'a row',plus(d,8));const first=p.$('rows').rows[0].getAttribute('data-d');t('the rows stay when one is picked',first===plus(d,6),first);
-  day('');see(p,k,'the date taken out')}
+  const at=plus(d,8);day('');see(p,k,'the date taken out',at);
+  // A year typed digit by digit, and a day outside the data: nothing changes and what is typed stays, until the field is left.
+  p.$('date').focus();for(const v of ['0002-11-20','0020-11-20','0202-11-20','1999-01-01','']){day(v);p.at(p.clock.t+1000);p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());t('a date being typed stays',p.$('date').value===v&&tx(p,'dayname')===word(at),`${k} ${v} ${p.$('date').value}`)}
+  p.doc.activeElement=null;p.$('date').dispatchEvent(new Ev('blur'));see(p,k,'the field left',at);
+  // A day far off starts its own list; a row picked in it stays, with the focus.
+  day(plus(d,60));const row=p.$('rows').rows[3],to=row.getAttribute('data-d'),top=p.$('rows').rows[0].getAttribute('data-d');row.querySelector('button').click();
+  t('a row of a far list',top===plus(d,61)&&p.$('rows').rows[0].getAttribute('data-d')===top&&tx(p,'dayname')===word(to)&&p.$('rows').querySelector(`[data-d="${to}"] button`)===p.doc.activeElement,`${k} ${top} ${to}`);
+  p.$('today').click();see(p,k,'back from a far list')}
 // Another hunt between the two closes: each has its own day.
 {const d='2026-12-23',p=mk(when(d,hrs(d,'bird')[1]+5),HUNT.big);see(p,'big','between the closes');for(const k of ['bird','turkey','big']){p.$('kinds').querySelector(`[data-k="${k}"]`).click();see(p,k,'hunt changed')}}
 // Every zone and area, for each hunt, on days over the whole data: the charts' own times.
@@ -1292,7 +1299,7 @@ def check_hp4():
     muts = {"the day": ("t&&now.sec>=t[1]*60&&get(m)?m:", "false?m:"), "the day ": ("if(picked1!==now.iso||pick===home)pick='';", ""), "its times": ("phase(now)===render.at?tick(now):render(now)", "tick(now)"),
             "the other hunt’s close": ("now.sec>=m*60?'closed ':''", "''"), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
             "the band": ("const lit=!first&&isToday&&s>=o*60&&!done", "const lit=!first&&s>=o*60&&!done"), "the band ": ("gs=!!tealT&&s<(o+30)*60&&o+30<c", "gs=false"), "the way back": ("done&&isToday?`${CLOSES[hunt]} hours are over. See tomorrow`:", ""),
-            "the next days": ("const from0=addDays(home,1)", "const from0=home"), "a first visit": ("const live=!first&&to1===shown", "const live=to1===shown")}
+            "the next days": ("const from0=addDays(home,1)", "const from0=home"), "a row of a far list": ("if(!ownFrom||iso<ownFrom||iso>addDays(ownFrom,13))", ""), "a date being typed stays": ("&&(left||document.activeElement!==$('date'))", ""), "a first visit": ("const live=!first&&to1===shown", "const live=to1===shown")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP4: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     few = ("2026-11-01", "2026-10-31", "2026-09-05", "2026-12-23")
     runs = [([html], HP4_DAYS[k::4], HP4_DEEP[k::4]) for k in range(4)] + [([html.replace(o, n)], few, HP4_DEEP[4:5]) for o, n in muts.values()]
@@ -2648,7 +2655,11 @@ for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;f
  t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);
  // Its small text: nothing while this hunt has a season open; else what comes next, or that nothing does.
  const say=h.$('openn').textContent,nx=h.$('oplist').querySelector('li');
- if(kept)t('the words under it',on.length?!say:nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
+ // "No ... season is open" is about the hunt picked: another hunt's season, or its zone, never stands in for it.
+ if(kept&&hunt==='turkey'&&!on.length)t('the words under it: spring turkey only',/^No spring turkey season in our list is open\./.test(say)&&!/duck|goose/.test(say),id+' '+say);
+ // A season the DNR hasn't published yet that should be open today is named first, and /seasons/ has it under its own heading.
+ const late=(/^(.+): expected to be open, not yet published by the DNR\.$/.exec(say)||[])[1];
+ if(kept)t('the words under it',on.length?!say:late?s.$('list').innerHTML.split('<h2>Expected today, not yet published</h2>')[1]?.split('</section>')[0].includes(late):nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
  none+=!!kept&&!on.length&&!nx&&n>3}
 t('days when this hunt has nothing left and many others are open',none>0);
 t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
@@ -2845,7 +2856,7 @@ def check_open1():
         return json.loads(r.stdout) if not r.returncode else [f"crashed: {r.stderr.strip()[-400:]}"]
     home_ = season_lists(html)
     said, *broken = par_map(link, [home_, *(home_.replace(o, n) if home_.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
-                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("if(!first&&!openNow(now).length)", "if(!first)"), ("r.status==='expected'?'expected ':''", "''")))])
+                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("if(!first&&!openNow(now).length)", "if(!first)"), ("(x.mode||x.kind)===hunt", "x.kind===kind"), ("r.status==='expected'?'expected ':''", "''")))])
     check(not said, f"the hours page's link to /seasons/: {said}")
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
@@ -4498,7 +4509,7 @@ def check_strip():
     import site_pages, strip_comments as sc
     from html.parser import HTMLParser
     parts = lambda t, data=False: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip() and ("json" in g) == data]
-    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 3)}   # with comments, without, at most this much of it, scripts
+    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 4)}   # with comments, without, at most this much of it, scripts
     full, bare = ([p for x in sent.values() for p in parts(x[k])] for k in (0, 1))
     for name, (a, b, most, n) in sent.items():
         check(b == site_pages.plain_colors(sc.page(a)) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
@@ -19774,7 +19785,7 @@ def check_s1b():
             ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
             ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
             ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
-            ("deer shows the waterfowl close", "plain(closeAs('bird',iso))}", "plain(closeAs('big',iso))}", 0),
+            ("deer shows the waterfowl close", "m=closeAs(ob?'bird':'big',iso);", "m=closeAs('big',iso);", 0),
             ("deer shows the teal start", "duck=hunt==='big'&&tealAs(iso)", "duck=false", 0),
             ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
             ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
@@ -27517,8 +27528,8 @@ def check_in3():
           "IN3: the panel ticks just after each minute and when the page shows again, re-arming even when a tick throws; the chip, "
           "line and row statuses are aria-hidden; show() and clearSpot() drop the old spot's live state")
     _tp = build.home_src()
-    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=until(now.iso,tealT);hero=tbLeft(l);" in _tp
-          and "sr=`Legal light at ${plain(o)}, in ${spoken(l)}.`" in _tp and _tp.count("realLeft(") == 2,
+    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);lbl=until(tealT);hero=tbLeft(l);" in _tp
+          and _tp.count("${spoken(l)}, at ${plain(") == 2 and _tp.count("realLeft(") == 2,
           "IN3: the home top bar counts down to legal light with realLeft (shared.js) both today and overnight, like the land map, "
           "so the two pages agree on a DST day")
     dm = re.search(r"const D=(\{.*?\}),EST=new Set\((\[.*?\])\);", mp)

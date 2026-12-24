@@ -107,7 +107,7 @@ HP4 (owner, Dec 23: "It should be simplified", then an approved mockup) took the
 
 ## Page features: Next days
 
-`#rows`: 14 days, from the day after the one the panel shows by itself. The list stays there while the picked day is in it, so only the mark moves; a day farther off, or before today, starts its own 14 after it. Five show until "Show 14 days" (`#all14`). Each date is a button that picks the day, and on a phone brings the times back into view. DST changes ("clocks change"), estimated days ("est.") and teal starts are marked in the row; "Estimated from Jan 1" stands under the list when only its last days are. Links to the plain pages of this build that ask for one stand among the plain rows (`.lks`) (`days` in a `Page`; `home_links()`).
+`#rows`: 14 days, from the day after the one the panel shows by itself. The list stays there while the picked day is in it, so only the mark moves; a day farther off, or before today, starts its own 14 after it, which stay in the same way (`ownFrom`). Five show until "Show 14 days" (`#all14`). Each date is a button that picks the day, and on a phone brings the times back into view. DST changes ("clocks change"), estimated days ("est.") and teal starts are marked in the row; "Estimated from Jan 1" stands under the list when only its last days are. Links to the plain pages of this build that ask for one stand among the plain rows (`.lks`) (`days` in a `Page`; `home_links()`).
 
 ## Page features: In season and Opens next
 

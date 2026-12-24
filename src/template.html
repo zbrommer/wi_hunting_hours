@@ -175,7 +175,7 @@ dialog{display:block}dialog:not([open]){display:none}
 .sh[open]{animation:up .2s ease-out}@keyframes up{from{opacity:0;translate:0 24px}}
 [aria-busy=true] svg{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
 @media(max-width:349.98px){.tm>div>b{font-size:calc(var(--fit,1)*62px)}}
-@media print{.nb,.cd,.bk,.lt,.mini,#all14{display:none}}
+@media print{.nb,.cd,#today,.lt,.mini,#all14{display:none}}
 /* Computer: the countdown beside the times, the rows beside the next days */
 @media(min-width:900px){
 .hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;padding-top:16px;padding-bottom:32px}
@@ -618,7 +618,7 @@ function tick(now=chi()){
   const [o,c]=t,s=now.sec,where=`${AN()} Zone ${zone} · ${KINDS[hunt].short}`;
   // One label and one number (HP4), the same in the panel and in the phone's strip. to1 = the day it counts to. They stand only beside that day:
   // beside another one the panel has the way back, so a headline, its times and a countdown always belong together.
-  let lbl,hero,sr,head,to,to1=now.iso,alt=[];const shown=$('date').value,tealT=teal(now.iso),until=tl=>tl?'Geese open in':'Opens in';
+  let lbl,hero,sr,head,to,to1=now.iso,alt=[];const shown=dayOn,tealT=teal(now.iso),until=tl=>tl?'Geese open in':'Opens in';
   // The other hunt's close on the stand countdown, as under the times: a duck hunter must not go by the deer close, or the other way round.
   const tealD=hunt==='turkey'?null:tealAs(now.iso),tealAt=(m,tl)=>`${tl==='maybe'?'Teal, if open, starts':'Teal starts'} ${plain(m+30)}`,oc=closeAs(hunt==='big'?'bird':'big',now.iso),
     other=hunt==='big'?`Waterfowl ${s<oc*60?'ends':'ended'} ${plain(oc)}`:`${hunt==='turkey'?'Deer and fall turkey end':'Deer ends'} ${plain(oc)}`;
@@ -665,9 +665,12 @@ const put=(id,v,html)=>{const e=$(id);if(e._v===v)return;e._v=v;if(html)e.innerH
 // The day the panel shows by itself: today, or tomorrow once today's hours have ended for the hunt picked. pick = another day the hunter chose,
 // for the rest of that day; choosing the one it shows by itself is no pick, so the panel still turns at the close and at midnight. Both are worked
 // out from the clock each time, never moved along, so a page that slept through a close or for days wakes on the right day.
-let pick='',picked1='';
+// dayOn = the day drawn. ownFrom = where the next days start for a picked day that isn't in the usual list.
+let pick='',picked1='',dayOn='',ownFrom='';
 const isTom=(iso,now)=>addDays(now.iso,1)===iso,
   homeDay=now=>{const t=get(now.iso),m=addDays(now.iso,1);return t&&now.sec>=t[1]*60&&get(m)?m:clampIso(now.iso)};
+// The field behind the date is written only while nobody is in it: a computer's browser reports every digit of a typed year.
+function syncDate(left){if($('date').value!==dayOn&&(left||document.activeElement!==$('date')))$('date').value=dayOn}
 function go(iso){pick=iso&&clampIso(iso);picked1=chi().iso;render()}
 // The seconds at which more changes than the number: midnight, both opens and both closes. Every second: draw all of it at one of them, else only the number and the band.
 const phase=now=>{const t=get(now.iso);return now.iso+(t?[t[0],t[0]+30,t[1],closeAs(hunt==='big'?'bird':'big',now.iso)].map(m=>now.sec>=m*60?1:0).join(''):'')};
@@ -675,7 +678,7 @@ function beat(){const now=chi();phase(now)===render.at?tick(now):render(now)}
 function render(now=chi()){
   natSync();liveSync();fTimes();if('wakeLock' in navigator)wake();
   const home=homeDay(now);if(picked1!==now.iso||pick===home)pick='';
-  const iso=pick||home;if($('date').value!==iso)$('date').value=iso;
+  const iso=dayOn=pick||home;syncDate();
   render.at=phase(now);tick(now);
   const t=get(iso);if(!t)return;
   const [o,c]=t,tl=teal(iso);
@@ -703,8 +706,9 @@ function render(now=chi()){
       row(tl?'Geese and other waterfowl':first?'Hours shown':'Your hours',to(o,c),' class="sum"')+(tl?row('Teal, from sunrise',to(o+30,c),' class="sum"'):'')+row('Legal light',tl?`${hm(c-o-30)} for teal, ${hm(c-o)} for geese`:hm(c-o)),1);
     put('mathnote',`${est?`The DNR hasn’t published its ${y} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`:'The DNR’s charts are set for Zone A.'} Each zone to the west adds 4 minutes.${hunt==='turkey'?' Spring turkey has the same hours as waterfowl.':''}`)}
   // The next days start after the day the panel shows by itself and stay there while the picked day is in them (or is today, after its close), so picking
-  // a row only moves the mark; a day farther off, or before today, starts its own 14.
-  const from0=addDays(home,1),from=iso>addDays(from0,13)||iso<now.iso?addDays(iso,1):from0;
+  // a row only moves the mark; a day farther off, or before today, starts its own 14, which stay while the picked day is in them.
+  const from0=addDays(home,1);if(!pick)ownFrom='';else if(!ownFrom||iso<ownFrom||iso>addDays(ownFrom,13))ownFrom=iso>addDays(from0,13)||iso<now.iso?addDays(iso,1):'';
+  const from=ownFrom||from0;
   // An estimated day says so above its times; when only the rows below run into an estimated year, the line is under them.
   $('est').hidden=!est;const y14=addDays(from,13).slice(0,4),jan=!est&&EST.has(y14);$('est14').hidden=!jan;if(jan)put('est14',`Estimated from Jan 1. The DNR hasn’t published its ${y14} chart yet.`);
   put('est',`Estimated. The DNR hasn’t published its ${y} chart yet.`);
@@ -761,8 +765,8 @@ function allOpen(now){
   const day=iso=>iso===now.iso?'today':isTom(iso,now)?'tomorrow':sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.iso.slice(0,4)?', '+iso.slice(0,4):''),
     say=r=>`${r.season}${r.label&&!r.yours?` (${r.label})`:''}, ${r.status==='expected'?'expected ':''}${day(r.open)}${r.opens_9am?' at 9:00 AM':''}`;
   let h='';
-  if(!first&&!openNow(now).length){const late=hereRows(now.iso).find(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),r=nextUp(now,[])[0];
-    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:(teal(now.iso)||openNow(now,x=>x.kind===kind).length?'':`No ${HUNTW[hunt]} season in our list is open. `)+(r?`Next: ${say(r)}.`:hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`)}
+  if(!first&&!openNow(now).length){const any=teal(now.iso)||openNow(now,x=>every(x)&&(x.mode||x.kind)===hunt).length,late=hereRows(now.iso).find(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),r=nextUp(now,[])[0];  // nextUp last: its zones without dates are in hid
+    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:(any?'':`No ${HUNTW[hunt]} season in our list is open. `)+(r?`Next: ${say(r)}.`:hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`)}
   put('opent',n?`Season${n>1?'s':''} open now`:all?'Opens next':'Seasons');put('openc',n||'');put('openn',h||(!n&&all?say(all)+'.':''))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old it is.
 function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
@@ -1188,9 +1192,11 @@ $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 // The note's buttons go away with it, so focus moves to the spot button.
 $('tkgo').addEventListener('click',()=>{setHunt(hunt==='turkey'?'big':'turkey');$('spotbtn').focus({preventScroll:true})});
 $('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',turkeyNote.y)}catch(e){}render();$('spotbtn').focus({preventScroll:true})});
-$('date').addEventListener('change',()=>{countEv('day-change','Another day');go($('date').value)});
-$('prev').addEventListener('click',()=>{countEv('day-change','Another day');go(addDays($('date').value,-1))});
-$('next').addEventListener('click',()=>{countEv('day-change','Another day');go(addDays($('date').value,1))});
+// A date half typed, or outside the data, changes nothing; leaving the field puts the day on screen back in it.
+$('date').addEventListener('change',()=>{const v=$('date').value;if(!v||v!==clampIso(v))return syncDate();countEv('day-change','Another day');go(v)});
+$('date').addEventListener('blur',syncDate);
+$('prev').addEventListener('click',()=>{countEv('day-change','Another day');go(addDays(dayOn,-1))});
+$('next').addEventListener('click',()=>{countEv('day-change','Another day');go(addDays(dayOn,1))});
 // A row of the next days shows that day. On a phone the times are above it, so they come back into view. Focus stays on the row.
 $('rows').addEventListener('click',e=>{const d=e.target.closest('tr')?.dataset.d;if(!d)return;go(d);
   $('rows').querySelector(`[data-d="${d}"] button`)?.focus({preventScroll:true});
