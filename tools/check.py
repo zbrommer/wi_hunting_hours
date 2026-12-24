@@ -1585,7 +1585,7 @@ timed(check_tc1)
 
 # TC2: a phone that had one of the towns of HOURS_MOVE saved, or gets a link made before, has the new hours by itself (src/site/moved.js), on every page.
 TC2_JS = r"""const {page}=require(process.argv[1]),{pages,moves,all,zip,lines}=JSON.parse(require('fs').readFileSync(0,'utf8')),NOW=Date.parse('2026-11-25T09:00:00-06:00'),tick=()=>new Promise(f=>setTimeout(f,30));
-const run=(H,ls,o={})=>{const p=page(H,{now:NOW,ls,...o});p.doc.title='x';p.w.history.replaceState=(a,b,u)=>{const i=new URL(u,'https://x.y/');p.w.location.search=i.search;p.w.location.hash=i.hash};p.code.forEach(c=>p.run(c));return p};
+const run=(H,ls,o={})=>{const {blocked,...q}=o,p=page(H,{now:NOW,ls,...q});p.doc.title='x';if(blocked)for(const k of ['getItem','setItem','removeItem'])p.w.localStorage[k]=()=>{throw new Error('blocked')};p.w.history.replaceState=(a,b,u)=>{const i=new URL(u,'https://x.y/');p.w.location.search=i.search;p.w.location.hash=i.hash};p.code.forEach(c=>p.run(c));return p};
 const ls=(place,pair,more)=>({wiZone:pair[1],wiRegion:pair[0],...(place?{wiPlace:place}:{}),wiKind:'big',...more}),has=p=>(p.store.get('wiRegion')||'')+(p.store.get('wiZone')||''),said=p=>p.$('mvline').hidden?'':p.$('mvline').textContent,times=p=>p.$('open').textContent+p.$('close').textContent+p.$('spotbtn').textContent;
 const lists=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML).join()+p.$('znote').textContent+p.$('allopen').textContent,plain=x=>x.replace(/<[^>]+>/g,' '),open=p=>p.$('day').textContent+p.$('spot').textContent+p.$('hrs').innerHTML+p.$('list').innerHTML+p.$('notes').innerHTML;
 const phone=(H,s)=>{const sent=[],q=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[{id:1}]}),schedule:async o=>{q.push(...o.notifications)},cancel:async()=>{q.push('cancelled')}}},nativePromise:async(a,b,o)=>{if(b==='start')sent.push(o);return {ok:true}}};
@@ -1598,6 +1598,7 @@ for(const [n,was,now] of moves){const p=run(home,ls(n,was)),w=run(home,ls(n,now)
   const d=run(deer,ls(n,was)),h=run(deer,ls(n,now));t('the deer page too',has(d)===now&&d.$('rows').innerHTML===h.$('rows').innerHTML&&d.$('spot').textContent===`${n}: ${now[0]==='N'?'Northern':'Southern'} area, Zone ${now[1]}`&&d.$('edge').hidden===!lines[n],n+' '+d.$('spot').textContent+d.$('edge').textContent);
   const c=run(chart,ls(n,was));t('the chart page too',has(c)===now&&c.$('pr').textContent.includes('Zone '+now[1]),n+' '+c.$('pr').textContent);
   for(const o of [{},{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]){const l=run(home,ls('Madison','SC'),{search:`?area=${was[0]}&zone=${was[1]}&type=big&place=${encodeURIComponent(n)}`,...o});t('a link made before',has(l)===now&&l.store.get('wiPlace')===n&&!said(l)&&times(l)===times(w)&&lists(l)===lists(w),n+' '+has(l))}
+  {const l=run(home,{},{search:`?area=${was[0]}&zone=${was[1]}&type=big&place=${encodeURIComponent(n)}`,blocked:1});t('a link where storage is blocked',times(l)===times(w),n+' '+times(l))}
   for(const x of n==='Green Bay'||n==='Eleva'?['Near '+n,'Around '+n,'44.5000, -88.0000','']:['Near '+n])t('an exact spot, or a zone picked by hand, is left alone',(q=>has(q)===was&&!said(q))(run(home,ls(x,was))),x);
   if(n==='Green Bay'||n==='Eleva')for(const z of 'ABCDEF')for(const a of 'NS')if(a+z!==was)t('only from the pair the town had',(q=>has(q)===a+z&&!said(q))(run(home,ls(n,a+z))),n+' '+a+z)}
 // A phone where nothing can be written (here: without the script) keeps the area and zone it has, and the seasons that go with them: the same lists as before, never those of every zone, and it is told of the line.
@@ -1622,12 +1623,12 @@ def check_tc2():
     given = json.dumps(table, ensure_ascii=False, separators=(",", ":"))
     for f in ("index.html", "seasons/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "questions/index.html", "privacy.html"):
         t = (ROOT / "dist" / f).read_text(encoding="utf-8")
-        check(t.count(f"const M={given},L=localStorage") == 1 and "__" + "TOWN_MOVES__" not in t and t.index("const M=[[") < t.index("<style>"), f"TC2: dist/{f}: src/site/moved.js must be in its head, before anything reads the saved spot")
+        check(t.count(f"{{const M={given},to=(p,az)=>") == 1 and "__" + "TOWN_MOVES__" not in t and t.index("const M=[[") < t.index("<style>"), f"TC2: dist/{f}: src/site/moved.js must be in its head, before anything reads the saved spot")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "TC2: Node is missing on the runner")
     good = {"home": html, "bare": html.replace(moves, "")} | {k: (ROOT / "dist" / k / "index.html").read_text(encoding="utf-8") for k in ("chart", "deer", "seasons", "zones")}
     muts = {"not moved: the seasons it had": (":all.map(otherAt).filter(fits).map(p=>[...own(p),1])", ":[]"), "only from the pair": ("m[0]===p&&m[1]===az", "m[0]===p"), "an exact spot": ("to(L.getItem('wiPlace'),", "to((L.getItem('wiPlace')||'').replace(/^Near /,''),"),
-            "a saved town has its new hours": ("L.setItem('wiZone',t[1]);", ""), "a link made before": ("q.set('zone',u[1]);", ""), "and says so once": ("sessionStorage.setItem('wiMoved',L.getItem('wiPlace'))", ""), "a phone from before": ("(L.getItem('wiRegion')==='S'?'S':'N')", "L.getItem('wiRegion')")}
+            "a saved town has its new hours": ("L.setItem('wiZone',t[1]);", ""), "a link made before": ("q.set('zone',u[1]);", ""), "a link where storage is blocked": ("try{const q=new URLSearchParams(location.search)", "try{localStorage.getItem('wiZone');const q=new URLSearchParams(location.search)"), "and says so once": ("sessionStorage.setItem('wiMoved',L.getItem('wiPlace'))", ""), "a phone from before": ("(L.getItem('wiRegion')==='S'?'S':'N')", "L.getItem('wiRegion')")}
     check(all(good["home"].count(o) == 1 for o, _ in muts.values()), f"TC2: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if good['home'].count(o) != 1]}")
     others = [[p[0], ("N" if p[1] in NORTH else "S") + "ABCDEF"[max(0, min(5, int(p[3]) - 87))]] for p in places]
     zips = re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(build.build_places(None), separators=(',', ':'))};", html, count=1).replace(moves, "")
