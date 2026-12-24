@@ -20588,7 +20588,7 @@ def check_na5():
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to wishootinghours.com to look up owner names." in mp_src
-          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=new Set();" in mp_src and "NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
+          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=tap.asked;" in mp_src and "{own:!!(mine||quiet),asked:new Set()," in mp_src and "if(!heal)NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -25602,10 +25602,10 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
 const ASK=[];const napiGet=async(p,q,h)=>{ASK.push([p,h]);return {status:200,body:{n:null}}};
 const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',childNodes:[],querySelector:()=>null,classList:cl()});
 globalThis.document={documentElement:{classList:cl()}};
-const TYPED='typed numbers';let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
+const TYPED='typed numbers';let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,LTAP=null,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
-let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=(la,lo)=>{LANDK='private';OWNB={pid:pidAt(la,lo)};return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
@@ -29967,7 +29967,7 @@ def _pl4_pre(src):
         r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*", r"const tileBox=[^\n]*",
         r"const meets=[^\n]*", r"const hasData=[^\n]*", r"const OVOK=[^\n]*", r"const ovMark=[^\n]*", r"const ovForget=[^\n]*",
         r"function ovBadTile[^\n]*", r"function ovErr[^\n]*", r"const SLOWC=[^\n]*", r"const slowC=[^\n]*", r"const savedFile=[^\n]*"))
-    la = re.search(r"function landAt\(lat,lng,mine,quiet\)\{.*?landIdle\(run,false,\(\)=>landOwn\(lat,lng\)\)\}\}", src, re.S).group(0)
+    la = re.search(r"function landAt\(lat,lng,mine,quiet,heal\)\{.*?landIdle\(run,false,\(\)=>landOwn\(lat,lng\)\)\}\}", src, re.S).group(0)
     la += "\nconst FOL=false;" + src[src.index("const LAND_FOL="):src.index("function landAt(", src.index("const LAND_FOL="))]
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
@@ -31688,6 +31688,25 @@ fresh();await card([PV(A)]);await run(1e3);await ans(200,{n:[NAMEA]});FOLD=false
  for(const [n,hs,yes,no] of [['private land',[PV(A)],/Private land.*Vernon County.s land data didn.t load here/,/open to hunting/i],['closed MFL land',[PA('mfl-closed',A)],/MFL land closed to the public.*Vernon County.s land data didn.t load here/,/open to hunting/i],['private land with a DNR shape on it',[PV(A),D()],/Vernon County.s land data didn.t load here/,/open to hunting|Private land/i]]){
   fresh();mark();await card(hs);const h0=rest(),x=txt(h0.split('<h3>Owner')[0]);t('at the line of a county that isn’t in, '+n+': the land stands first',yes.test(x)&&!no.test(x)&&words()===WAIT1&&ASKED.join()===A);const w0=WR.length;await run(300);await ans(200,{n:[NAMEA]});await run(2e4);
   t('... then the name, one request, nothing else written',words()===NAMEA&&rest()===h0&&ASKED.length===1&&WR.slice(w0).every(w=>w==='line')&&HTM0===EL.innerHTML&&!NAPI.w.size)}
+ // A repaired tile (landHeal) draws that card again while its owner is being looked up, or after: it is still the tap's own card, and asks for nothing itself. at(ms): the tile comes in then.
+ const once0=map.once,at0=lastShow,heal=async(hs=[PV(A)],there=true)=>{let f=null;ovMark(GEN,'123',TILEZ+'/'+tileXY(LNG0,LAT0,TILEZ).join('/'),there);for(let z=PZ;z<TILEZ;z++)ovMark(GEN,'123',z+'/'+tileXY(LNG0,LAT0,z).join('/'),there);const [x,y]=tileXY(LNG0,LAT0,TILEZ);
+   HITS=hs;map.once=(e,g)=>{if(e==='idle')f=g};landHeal({x,y,z:TILEZ});map.once=once0;if(!f){r.push('no heal');return}f();await tick()},OWNS=()=>SAID.filter(x=>x[0]==='own').map(x=>x[1]).join('|'),own=async(...a)=>{fresh();mark();await card(...a)},MINE=NAPI_DOWN.mine;lastShow=[LAT0,LNG0,''];
+ await own([PV(A)]);await run(1e3);await heal();t('a repaired tile while the owner is looked up: the card is whole, the lookup goes on',!/Vernon/.test(EL.innerHTML)&&words()===WAIT1&&ASKED.join()===A);await ans(200,{n:[NAMEA]});await run(3e3);
+ t('... the name is written and said, once, from the one request',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===1&&!NAPI.w.size);
+ await own([PV(A)]);await run(1e3);await heal();await ans(200,{n:null});await run(3e3);t('... a private one is said the same way',words()==='Private'&&OWNS()==='Owner: Private.'&&ASKED.length===1);
+ await own([PV(A)]);await heal();await ans(429,{});t('... refused after it: still being looked up',words()===WAIT1);await run(800);t('... and asked once more',ASKED.join()===A+','+A);await ans(200,{n:[NAMEA]});await run(3e3);t('... then the name, said once',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===2);
+ await own([PV(A)]);await ans(429,{});await run(100);await heal();await run(800);t('... refused before it: asked once more all the same',ASKED.length===2);await ans(429,{});await run(3e3);t('... refused twice: that is what it says, and no third request',words()===BUSY&&OWNS()===BUSY+'.'&&ASKED.length===2);
+ await own([PV(A)]);await ans(500,{});await run(3e3);await heal();await run(3e3);t('a repaired tile after a failed lookup: the same words, said once, nothing asked again',words()===BUSY&&OWNS()===BUSY+'.'&&ASKED.length===1);
+ await own([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);await heal();await run(3e3);t('... after the name: not said again, nothing asked again',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===1);
+ await own([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);NAPI.t.clear();SAID=[];await heal();await run(3e3);t('... an answer that ran out since: it says to tap, not that it failed, nothing asked again',words()===MINE&&!OWNS()&&ASKED.length===1);
+ fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)]);await heal();await run(3e3);t('... a name that was known: said, nothing asked',OWNS()==='Owner: '+NAMEA+'.'&&!ASKED.length);
+ await own([PV(A)]);await heal();landAt(LAT0,LNG0,false,true,true);await tick();await ans(429,{});await run(800);await ans(429,{});await run(3e3);t('two repairs in one lookup: still one retry, and what it came to',ASKED.length===2&&words()===BUSY&&OWNS()===BUSY+'.');
+ await own([PV(A)]);await heal([PV(B)]);await ans(429,{});await run(3e3);t('the repaired tile draws another parcel: not asked for, not said to have failed, the first one’s retry dropped',words()===MINE&&!OWNS()&&ASKED.join()===A);
+ await own([PV(A)]);await heal([PV(B)]);await ans(200,{n:[NAMEA]});await run(3e3);t('... and the first one’s name never gets in',!HASA()&&words()===MINE);
+ for(const [n,m,q] of [['the phone’s place',true,false],['a saved spot',false,true],['a sent spot',true,true]]){await own([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+': no owner asked for, none said',!ASKED.length&&words()===MINE&&!OWNS());
+  fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+', a known name: written, not said',!ASKED.length&&words()===NAMEA&&!OWNS())}
+ await own([PV(A)]);await card([PV(A)],false,true);await heal();await ans(429,{});await run(3e3);t('a saved spot opened on the parcel being looked up, then repaired: the old tap’s retry is dropped, no owner said',!ASKED.length&&words()===MINE&&!OWNS());
+ await own([PV(A)]);landTok++;await heal();await ans(429,{});await run(3e3);t('a card whose tap is over (landTok) is repaired as a quiet one',!OWNS()&&words()===MINE&&ASKED.length===1);lastShow=at0;
  MAN.counties.pop();delete MAN.files.o123;EDGE=E0}
 console.log(JSON.stringify(r))})().catch(e=>console.log(JSON.stringify([...r,'threw '+e.stack])));}"""
 LF1_MUTANTS = [
@@ -31715,6 +31734,16 @@ LF1_MUTANTS = [
     ("the land waits to be said", "SAY_WAIT=/^Reading the land data/", "SAY_WAIT=/Looking up the owner|^Reading the land data/", "the land is said before the owner is known"),
     ("the land waits for the owner", "try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}", "try{if(ask){asked.add(pid);await napiTap(pid,lat,lng,false,cls,()=>tok===landTok)}draw()}", "the land stands while the owner is looked up"),
     ("its own places looked up", "&&!own&&!asked.has(pid)", "&&!asked.has(pid)", "a saved spot: no owner asked for, none said"),
+    ("a repaired card is a saved spot from then on", "if(heal)NAPI.mine=tap.own||!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid));", "if(heal)NAPI.mine=true;", "... the name is written and said, once, from the one request"),
+    ("a repair ends the second try", "on=()=>tap.tok===landTok&&", "on=()=>tok===landTok&&", "... and asked once more"),
+    ("a repair asks again", "&&!own&&!asked.has(pid)", "&&!tap.own&&(heal||!asked.has(pid))", "... the name is written and said, once, from the one request"),
+    ("a repair forgets the tap", "const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:", "const tap=", "... refused after it: still being looked up"),
+    ("a repaired saved spot is a tap", "if(heal)NAPI.mine=tap.own||", "if(heal)NAPI.mine=", "a repaired tile, a saved spot, a known name: written, not said"),
+    ("another parcel is said to have failed", "!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid))", "false", "the repaired tile draws another parcel: not asked for, not said to have failed, the first one’s retry dropped"),
+    ("a known name isn't said after a repair", "||!napiKnown(pid)&&(!asked", "||(!asked", "... a name that was known: said, nothing asked"),
+    ("an answer that ran out is a failure", "||tap.got.has(pid)", "", "... an answer that ran out since: it says to tap, not that it failed, nothing asked again"),
+    ("a card that is over lends its tap", "LTAP&&LTAP.tok===landTok?LTAP", "LTAP?LTAP", "a card whose tap is over (landTok) is repaired as a quiet one"),
+    ("the redraw isn't marked as a repair", "false,true,true);if(kb)", "false,true);if(kb)", "... the name is written and said, once, from the one request"),
 ]
 
 
@@ -31736,11 +31765,12 @@ def _lf1_js(src):
 let MO=()=>{},WR=[],SAID=[],NOWOWN='',spotGen=0,lastShow=[44,-91],FOLD=true,MOQ=false;const wrote=w=>{WR.push(w);if(!MOQ){MOQ=true;Promise.resolve().then(()=>{MOQ=false;MO()})}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
 const txt=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return txt(this._h)},set textContent(v){this._h=v}});globalThis.document={createElement:node,activeElement:null,hidden:false};
 const row=i=>({get className(){return (/^<\w+ class="([^"]*)"/.exec(EL.K[i])||[])[1]||''},remove(){EL.K.splice(i,1)},get nextElementSibling(){return i+1<EL.K.length?row(i+1):null},set outerHTML(v){EL.K.splice(i,1,...kids(v));wrote('line')}}),
-  EL={K:[],get innerHTML(){return this.K.join('')},set innerHTML(v){this.K=kids(v);wrote('all')},get textContent(){return txt(this.innerHTML)},contains:()=>false,querySelectorAll:()=>[],querySelector(){const i=this.K.findIndex((k,i)=>i&&/^<p[ >]/.test(k)&&/^<h3/.test(this.K[i-1]));return i<0?null:row(i)}};
+  EL={K:[],get innerHTML(){return this.K.join('')},set innerHTML(v){this.K=kids(v);wrote('all')},get textContent(){return txt(this.innerHTML)},contains:()=>false,querySelectorAll:()=>[],querySelector(s){if(s==='[data-reland]')return /data-reland/.test(this.innerHTML)?{}:null;const i=this.K.findIndex((k,i)=>i&&/^<p[ >]/.test(k)&&/^<h3/.test(this.K[i-1]));return i<0?null:row(i)}};
 const VH=node(),PNL=node();VH.innerHTML='Near Hayward.';PNL.firstChild=null;PNL.querySelector=()=>VH;PNL.querySelectorAll=()=>[];
 const LEADEL={get innerHTML(){const h=EL.innerHTML,i=h.indexOf('<h3>Land</h3>');return i<0?h:h.slice(i,(h.indexOf('<h3>Owner</h3>')+1||h.length+1)-1)}},SPK={land:{set textContent(v){if(v)SAID.push(['land',v,NOW])}},own:{set textContent(v){NOWOWN=v;if(v)SAID.push(['own',v,NOW])}}};
 const $=id=>id==='land'?NOLAND?null:EL:id==='lead'?NOLAND?null:LEADEL:id==='panel'?PNL:id==='landsay'?SPK.land:id==='ownsay'?SPK.own:null,samePlace=()=>false,CHECK_MSG='<p>Move the map.</p>'.replace(/<[^>]+>/g,''),GRANTORS=[[['TEST TRUST'],'https://trust.test/hunt','2999-01-01']];globalThis.chi=()=>({iso:'2026-12-23'});
 """ + js[b:]
+    js += "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0) + "\n"
     a = src.index("let SAYT=0")
     return js + src[a:src.index("\n", src.index("new MutationObserver(cardSay)"))] + "\n" + LF1_JS
 
@@ -32865,7 +32895,7 @@ OFF1C_MUTANTS = {
     "MP2: the open card is told only of a whole tile": ("if(o&&r&&q.k==='ov'", "if(o&&r&&!r.part&&q.k==='ov'"),
     "MP2: a tap waits for a stalled test": ("if(now){LOSTW=now;LOSTX()}return}", "return}"),
     "MP2: a tile that came back is asked for again": ("&&LOST.has(lostId(q))&&!LOSTF.has(lostId(q)))", ")"),
-    "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
+    "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!got.length)throw gave;\n", ""),
     "MP2: a county whose lines failed isn't noticed": ("const part=!!gave&&k!=='base';", "const part=false;"),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
@@ -33055,7 +33085,7 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('oD');FAIL.add('oW');await one('ov');FAIL.clear();FAIL.add('oW');FR.length=HEAL.length=0;await L.lostTry('back');await sleep(10);T('MP2 one of two missing counties comes back: drawn, the open card hears of it, the rest is still asked for',FR.join()==='ov:0/0/0'&&ok('025')&&bad('139')&&HEAL.length===1&&!B().hidden);
    // The card: answered again when its own tile came back, without a look-up (quiet), and only when it had said that its land didn't load.
    {const run=(t,btn=true,g2=1,re=false)=>{const A=[],M={},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','landIdle','relandRe','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,(ln,la)=>[3,la>44?5:4],(...a)=>A.push(a.join()),()=>{},{},g2,(f,need)=>{if(need)M.f=f},(a,b,here)=>re==='point'?!here:re);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
-    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true');T('LINE1 only an open-lands point near by is still left out: answered again',run({x:3,y:4,z:14},true,1,'point')==='44,-90,false,true')}
+    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true,true');T('LINE1 only an open-lands point near by is still left out: answered again',run({x:3,y:4,z:14},true,1,'point')==='44,-90,false,true,true')}
    rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
