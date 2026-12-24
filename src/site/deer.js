@@ -1,5 +1,5 @@
 {
-// The deer hours of today, or of tomorrow once today's are over, and of the day after that, for the spot saved on the hours page (this phone only: read, never changed or sent), else an example.
+// The deer hours of today, or of tomorrow once today's are over, for the spot saved on the hours page (this phone only: read, never changed or sent), else an example.
 // Y[year][area] = per day the opening, then the closing time: minutes after midnight in Zone A, two base-36 digits each.
 const Y=__DATA__,EST=__EST__,ADD=__ADD__,OPENS='__OPENS__',CLOSED='__CLOSED__',METRO='__METRO__',$=i=>document.getElementById(i),AREA={N:'Northern',S:'Southern'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
@@ -7,7 +7,8 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const S=__SEASONS__;
 // The towns really across a line from where their hours are for: name, area and zone -> [the zone line's degree or 0, 1 = across the area line].
 const EDGE=__EDGE__;
-__BAND_JS__
+__LIGHT_JS__
+const plainAt=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`,bigAt=m=>plainAt(m).replace(/ (\w+)$/,'<u>$1</u>');
 const both=([o,c])=>`${plainAt(o)} to ${plainAt(c)}`.replace(/ (?=[AP]M)/g,'\u00a0');   // a time and its AM or PM stay together
 const chicago=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
 const noon=iso=>new Date(iso+'T12:00:00Z'),next=iso=>new Date(+noon(iso)+864e5).toISOString().slice(0,10);
@@ -30,15 +31,13 @@ function show(){
   try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion');if(/^[A-F]$/.test(s)){own=true;z=s;if(r==='S')a='S';place=localStorage.getItem('wiPlace')||''}}catch(e){}
   document.documentElement.classList.toggle('kept',own);
   const now=chicago(),today=hours(now.iso,a,z),over=!!today&&now.min>=today[1],key=[now.iso,now.min,own,a,z,place].join();if(key===was)return;was=key;
-  // The day in the big type: today, or tomorrow once today's hours are over and tomorrow has a chart; then the day after it.
-  const tom=next(now.iso),big=over&&hours(tom,a,z)?tom:now.iso,h=hours(big,a,z),after=next(big),n=hours(after,a,z);
-  $('today').hidden=!h;band(h,big===now.iso?now.min:null);
-  if(h){$('day').textContent=(big===tom?'Tomorrow, ':'Today, ')+name(big);$('ended').hidden=!over;$('ended').textContent=over?big===tom?`Today ended at ${plainAt(today[1])}`:'Hours are over for today':'';
-    $('o').innerHTML=bigAt(h[0]);$('c').innerHTML=bigAt(h[1])}
-  $('next').hidden=!n;if(n)$('next').innerHTML=`<span>${after===tom?'Tomorrow, ':''}${name(after)}</span><b>${both(n)}</b>`;
-  $('spot').querySelector('span').innerHTML=own?`${esc(place||'Your zone')} <em>${AREA[a]} area, Zone ${z}</em>`:'Set your spot<small>On the hours page, to see your own times</small>';$('change').hidden=!own;
+  // The day in the big type: today, or tomorrow once today's hours are over and tomorrow has a chart. The bar of light is only for a spot of one's own.
+  const tom=next(now.iso),big=over&&hours(tom,a,z)?tom:now.iso,h=hours(big,a,z);
+  $('today').hidden=!h;lightLeft($('lt'),own&&big===now.iso?h:null,now.min);
+  if(h){$('day').textContent=big===tom?'Tomorrow':'Today';$('date').textContent=name(big);$('ended').hidden=!over||big===tom;$('o').innerHTML=bigAt(h[0]);$('c').innerHTML=bigAt(h[1])}
+  $('spot').querySelector('span').innerHTML=own?esc(place||`${AREA[a]} area, Zone ${z}`):'Set your spot<small>On the hours page, to see your own times</small>';$('change').hidden=!own;
   $('past').hidden=now.iso<=CLOSED;if($('metro'))$('metro').hidden=now.iso>METRO;$('open').innerHTML=seasons(now.iso);
-  const e=[big,after].find(x=>EST.includes(x.slice(0,4))&&hours(x,a,z));$('est').hidden=!e;if(e)$('est').textContent=`${e===big?'Estimated.':`${name(e)} is estimated.`} The DNR hasn’t published its ${e.slice(0,4)} chart yet.`;
+  const est=!!h&&EST.includes(big.slice(0,4));$('est').hidden=!est;if(est)$('est').textContent=`Estimated. The DNR hasn’t published its ${big.slice(0,4)} chart yet.`;
   const [l,x]=EDGE[place+a+z]||[0,0];$('edge').hidden=!l&&!x;
   $('edge').textContent=[l&&`${place} is by a zone line (${l}° W). On its other side, times are 4 minutes ${l===88+'ABCDEF'.indexOf(z)?'later':'earlier'}.`,x&&`${place} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`].filter(Boolean).join(' ');
   // Opening day at the saved spot, and its row in the table.
