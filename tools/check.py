@@ -808,9 +808,9 @@ check(re.findall(r'<button[^>]*class="go[^>]*>', html) == ['<button type="button
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("const live=!first&&to1===shown" in html and "const lit=!first&&isToday" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
-      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`" in html
+      and "e.textContent=e.className==='exs'?`Times for ${exName()}. Set your spot to see yours.`:`Example: ${exName()}, ${CLOSES[hunt].toLowerCase()}`}" in html
       and re.findall(r'<p class="(exlbl|exs)"(?: hidden)?></p>', html) == ["exlbl", "exs"] and ".hero:not(.first) .exlbl{display:none}" in html,
-      "a first visit shows no countdown for the example spot, and every section with example times says 'Example', the first one with its hunt")
+      "a first visit shows no countdown for the example spot, and every section with example times says whose they are: 'Example', the town and the hunt on the first, the town on the next days")
 # w1: a town / location / coordinates pick closes the window and scrolls to the times (HP3: every pick, the window covers them,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("if(!near)showAnswer();" in html and "if(edge||areaEdge){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class=\"ftimes\"></span>');fTimes()}\n  return edge||areaEdge" in html
@@ -1167,7 +1167,7 @@ const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},B={...E,wiKind:'bird'},K=
 {const p=mk(N,{ls:E});day(p,`${Y+1}-10-05`);t('est',seen(p,'est')===`Estimated. The DNR hasn’t published its ${Y+1} chart yet.`);
 day(p,'2026-10-05');t('no note on a plain day',!['est','est14','teal','ended','tkline','nine','lnline','oldnote'].some(i=>seen(p,i)))}
 t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 1. The DNR hasn’t published its ${Y+1} chart yet.`);
-{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',/^Early teal \(Sept 1–9\): shooting starts at sunrise, \d+:\d\d AM, 30 min after geese/.test(seen(p,'teal')))}
+{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',seen(p,'teal')==='Early teal, Sept 1–9: teal starts at sunrise.'&&seen(p,'openl')==='Teal opens'&&/^Geese and other waterfowl \d+:\d\d AM$/.test(seen(p,'openalt')))}
 {const p=mk('2026-12-22T23:27:00Z',{ls:E});t('after the close the panel is on tomorrow',p.$('date').value==='2026-12-23'&&seen(p,'dayname')==='Tomorrow'&&seen(p,'today')+seen(p,'ended')==='');p.$('prev').click();t('back on today, it says the hours are over',seen(p,'dayname')==='Today'&&seen(p,'today')==='Deer hours are over. See tomorrow'&&!seen(p,'standbtn'))}
 {const y=Math.max(...Object.keys(JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]))),p=mk(`${y}-12-31T23:27:00Z`,{ls:E});t('ended',seen(p,'dayname')==='Today'&&seen(p,'ended')==='Deer hours are over. We have no times after today yet.'&&!seen(p,'standbtn')&&!seen(p,'today'))}
 {const p=mk('2026-10-16T18:00:00Z',{ls:E});day(p,'2026-10-17');t('nine',/^Hungarian partridge and Pheasant: opening day starts at 9:00 AM, not at legal light\.$/.test(seen(p,'nine')));p.$('next').click();t('nine only on the opening day',seen(p,'nine')==='')}
@@ -1642,7 +1642,7 @@ const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=(p,f=p.$('found'
  // [season, its row, its date]: near a line the row's small text says both sides, and its date may stand there.
  items=p=>(rows(p).join('').match(/<li class="r">.*?<\/li>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'|').split('|').filter(Boolean)).map(x=>[x[0],x.join(' '),x.at(-1)]);
 // By the times: the window's own sentence, without "below", for a town whose hours moved (a line runs between it and its ZIP area), and for no other.
-const line=(p,w,id)=>{const l=p.$('lnline');t('a saved town: the warning by the times',w?!l.hidden&&l.textContent.startsWith(w)&&/, (pick that zone|check its area)\.$/.test(l.textContent):l.hidden,id+' '+(l.hidden?'':l.textContent))};
+const line=(p,w,id)=>{const l=p.$('lnline');t('a saved town: the warning by the times',w?!l.hidden&&l.textContent.startsWith(w)&&[...l.textContent.matchAll(/, tap (.+?) to (pick that zone|check its area)\./g)].some(m=>m[1]===p.$('spotsum').textContent):l.hidden,id+' '+(l.hidden?'':l.textContent))};
 // The page loaded anew with one of them saved, as it is now and as it was before its hours moved, on the website and in the app, and from a link to it; "Near" it is an exact spot, which has no line.
 for(const [who,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}],['link',{}]])for(const [n,...pairs] of saved)for(const az of pairs){const near=who!=='link'&&n===saved[0][0];for(const as of near?[n,'Near '+n]:[n]){
  const p=page(now,{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:who==='link'?{}:{wiZone:az[1],wiRegion:az[0],wiPlace:as},...o,...(who==='link'?{search:'?area='+az[0]+'&zone='+az[1]+'&place='+encodeURIComponent(n)}:{})});p.w.history.replaceState=(a,b,u)=>{p.w.location.search=new URL(u,'https://x.y/').search};p.code.forEach(c=>p.run(c));line(p,as===n&&by[n],who+' '+as+' '+az);
@@ -2657,7 +2657,7 @@ for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;f
  // Its small text: nothing while this hunt has a season open; else what comes next, or that nothing does.
  const say=h.$('openn').textContent,nx=h.$('oplist').querySelector('li');
  // "No ... season is open" is about the hunt picked: another hunt's season, or its zone, never stands in for it.
- if(kept&&hunt==='turkey'&&!on.length)t('the words under it: spring turkey only',/^No spring turkey season in our list is open\./.test(say)&&!/duck|goose/.test(say),id+' '+say);
+ if(kept&&hunt==='turkey'&&!on.length)t('the words under it: spring turkey only',/^No spring turkey season open(?: in our list\. Next: |, and no later dates in our list\.)/.test(say)&&!/duck|goose/.test(say),id+' '+say);
  // A season the DNR hasn't published yet that should be open today is named first, and /seasons/ has it under its own heading.
  const late=(/^(.+): expected to be open, not yet published by the DNR\.$/.exec(say)||[])[1];
  if(kept)t('the words under it',on.length?!say:late?s.$('list').innerHTML.split('<h2>Expected today, not yet published</h2>')[1]?.split('</section>')[0].includes(late):nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
@@ -19533,7 +19533,7 @@ def check_ou1():
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
     check(all(x in (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8") for x in ("Not every season is listed", "https://dnr.wisconsin.gov/topic/hunt/dates.html"))
-          and "season in our list is open" in tp and "dates in our list." in tp,
+          and "none+' in our list. '" in tp and "and no later dates in our list." in tp and "dates in our list.`" in tp,
           "OU1: the seasons never read as complete: /seasons/ says so and links to the DNR's dates, and the hours page's row speaks of our list")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)

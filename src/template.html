@@ -50,7 +50,7 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .ask{display:none}.first .ask{display:grid;gap:8px}.first .wh{display:none}.ask p{margin-bottom:8px;line-height:1.4}.ask p span{color:var(--soft)}
 #slow{max-height:0;overflow:hidden;visibility:hidden;font-size:15px;animation:slow 0s 5s forwards}@keyframes slow{to{max-height:none;margin-top:12px;visibility:visible}}
 .note{margin-top:12px;font-size:15px;line-height:1.4}.note:empty{display:none}.note .w{display:block;width:auto}.note button{min-height:44px;margin:8px 8px 0 0;padding:0 16px;border:0;border-radius:10px;background:var(--sel);font-weight:600}.hero .note{margin:4px 0 8px}.hero .note button{background:var(--tint)}
-.hero:not(.first) .exlbl{display:none}.exlbl{min-height:44px;margin-top:16px;font-size:15px;font-weight:600}.exs{padding:0 0 8px;font-size:15px;font-weight:600;color:var(--mute)}
+.hero:not(.first) .exlbl{display:none}.exlbl{min-height:24px;margin-top:16px;font-size:15px;font-weight:600}.exs{padding:0 0 8px;font-size:15px;font-weight:600;color:var(--mute)}
 /* Notices for the day shown: only on the days and at the spots they are about. Two at most above the day, so the times stay on the first screen of
    the smallest phone (notices()); the others go under the times. */
 .hn{padding:4px 0 8px;font-size:15px;line-height:1.4}.hn b{font-weight:600}#under .hn{padding:12px 0 0}
@@ -74,7 +74,7 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .cd b{margin-right:auto;font:700 32px/1.1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.cd u,.mini u{text-decoration:none}.cd svg{flex:none;margin-right:8px;color:var(--soft)}
 .bk{display:block;min-height:48px;margin-top:16px;padding:0;border:0;background:none;font-weight:600;line-height:1.3;text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}p.bk{text-decoration:none}
 /* The light band: only while it is legal to shoot, and then as wide as what is left of it. Hatched = geese and other waterfowl only. */
-.lt{height:12px;background:var(--rail);forced-color-adjust:none}.lt i{display:block;height:100%;margin-left:auto;background:var(--org)}
+.lt{height:12px;background:var(--rail);forced-color-adjust:none}.lt i{display:block;height:100%;min-width:16px;margin-left:auto;background:var(--org)}
 .lt.gs i{background:repeating-linear-gradient(135deg,var(--org) 0 5px,transparent 5px 10px)}
 /* Strip on a phone once the panel has scrolled away. Never more than a quarter of the screen (strip()), so large text can't fill it. */
 .mini{position:fixed;z-index:10;left:0;right:0;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px var(--gr) 8px var(--gl);background:var(--hero);color:var(--on);--focus:var(--on);transform:translateY(-110%);visibility:hidden}
@@ -88,8 +88,8 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 .zn:empty{display:none}#calsee{border-top:0;padding-top:0}#calist{padding:0 0 8px}#calist li{margin:0}.zn{padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;color:var(--mute)}
 /* Next days: five rows until "Show 14 days" */
 #rows:empty{display:block;height:220px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.days th{width:84px;padding:0 0 6px 8px;font-weight:400;font-size:13px;line-height:1.2;color:var(--mute);text-align:right;vertical-align:bottom}.days th h2{color:var(--ink)}.days th:first-child{width:auto;padding-left:0;text-align:left}
-.days td{height:44px;padding:0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.days tr:first-child td{border-top:0}.days td:first-child{text-align:left}
+.days th{width:84px;padding:0 0 6px 12px;font-weight:400;font-size:13px;line-height:1.2;color:var(--mute);text-align:right;vertical-align:bottom}.days th h2{color:var(--ink)}.days th:first-child{width:auto;padding-left:0;text-align:left}
+.days td{height:44px;padding:0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.days tr:first-child td{border-top:0}.days td+td{padding-left:12px}.days td:first-child{text-align:left}
 .days td small{font-size:13px;color:var(--mute)}.days td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
 .days td button{width:100%;min-height:44px;padding:0;border:0;background:none;line-height:1.3;font-weight:inherit;text-align:left}
 #rows tr{cursor:pointer}@media(hover:hover){#rows tr:hover td{background:var(--sel)}}
@@ -175,7 +175,7 @@ dialog{display:block}dialog:not([open]){display:none}
 .sh[open]{animation:up .2s ease-out}@keyframes up{from{opacity:0;translate:0 24px}}
 [aria-busy=true] svg{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
 @media(max-width:349.98px){.tm>div>b{font-size:calc(var(--fit,1)*62px)}}
-@media print{.nb,.cd,#today,.lt,.mini,#all14{display:none}}
+@media print{.nb,.cd,#today,.lt,.mini,.promo,#all14{display:none}}
 /* Computer: the countdown beside the times, the rows beside the next days */
 @media(min-width:900px){
 .hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;padding-top:16px;padding-bottom:32px}
@@ -194,7 +194,7 @@ __SITE_HEADER__<main>
 <script>/* A phone with a spot never sees the first visit's question while the page still loads. */try{if(localStorage.getItem('wiZone'))document.getElementById('spotbox').classList.remove('first')}catch(e){}</script>
 <div class="hi">
   <h1>__SEO_H1__</h1>
-  <div class="wr"><button type="button" class="wh" id="spotbtn" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.4 7-11.5a7 7 0 0 0-14 0C5 14.6 12 21 12 21zM12 7.5a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4"/></svg><span class="vh">Change spot: </span><span id="spotsum"></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+  <div class="wr"><button type="button" class="wh" id="spotbtn" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.4 7-11.5a7 7 0 0 0-14 0C5 14.6 12 21 12 21zM12 7.5a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4"/></svg><span class="vh">Change spot or hunt: </span><span id="spotsum"></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <button type="button" class="nb" id="alertsw" aria-haspopup="dialog"><span>Notify me</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"/></svg></button></div>
   <div class="ask"><p id="askp"><b>Where are you hunting?</b> <span>Hours differ by area and zone, so set yours first.</span></p>
     <button type="button" class="go" id="loc"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="locl">Use my location</span></button><button type="button" class="btn" id="asktown" aria-haspopup="dialog">Type a town</button></div>
@@ -335,7 +335,7 @@ const KINDS={big:{short:'Deer & small game',rule:'30 min before sunrise to 20 mi
  bird:{short:'Waterfowl',rule:'30 min before sunrise to sunset',data:'bird'},
  turkey:{short:'Spring turkey',rule:'30 min before sunrise to sunset',data:'bird'}};
 // The hunt in front of "closes", and as a word in a sentence.
-const CLOSES={big:'Deer',bird:'Waterfowl',turkey:'Spring turkey'},HUNTW={big:'deer or small game',bird:'waterfowl',turkey:'spring turkey'};
+const CLOSES={big:'Deer',bird:'Waterfowl',turkey:'Spring turkey'},HUNTW={big:'deer or small game',bird:'duck or goose',turkey:'spring turkey'};
 let kind='big',hunt='big';
 const PLACES=__PLACES__;
 // Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, label, region?, kind, mode?, open, close, status, opens_9am?}.
@@ -408,11 +408,11 @@ function renderZones(){
   $('adjfrom').textContent=first?'An example until you set your spot':!place?'Picked by hand':/\d/.test(place)?'Set from your coordinates':/^(Near|Around) /.test(place)?`Set from a spot ${place[0].toLowerCase()+place.slice(1)}`:`Set from the center of ${place}`;
   showFirst();drawMap();drawLand();$('navmap').setAttribute('href',navHref());$('mapplain').setAttribute('href',navHref());
 }
-const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
+const exName=()=>ZONES.find(z=>z.z===zone)[region].split(',')[0];
 function showFirst(){
   $('spotbox').classList.toggle('first',first);for(const i of ['card','rows'])$(i).classList.toggle('example',first);
-  // The example is named in every section that shows it: in full on the times, in a short line over the next days.
-  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`}
+  // The example is named in every section that shows it: "Example" once, on the times, and whose times they are over the next days.
+  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=e.className==='exs'?`Times for ${exName()}. Set your spot to see yours.`:`Example: ${exName()}, ${CLOSES[hunt].toLowerCase()}`}
   // The example is nobody's spot: it is never shared.
   $('share').hidden=first;$('alertsw').hidden=first&&!alertOn;strip();
 }
@@ -714,8 +714,7 @@ function render(now=chi()){
   put('est',`Estimated. The DNR hasn’t published its ${y} chart yet.`);
   const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
-    put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b>, 30 min after geese and other waterfowl (${plain(o)}). Both close at sunset, as shown.`+
-      (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:''),1)}
+    put('teal',tl==='yes'?`<b>Early teal, ${ds}:</b> teal starts at sunrise.`:`<b>Early teal is usually ${ds};</b> check the DNR’s ${y2} regulations.`,1)}   // both openings stand under Opens
   let rows='',prev=get(addDays(from,-1));
   for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
@@ -764,9 +763,9 @@ function allOpen(now){
   try{[region,zone,place,first]=keptSpot();spotPt=null;n=openList(now).length;all=nextUp(now,[],every)[0]}finally{[region,zone,place,first,spotPt,hid]=was}
   const day=iso=>iso===now.iso?'today':isTom(iso,now)?'tomorrow':sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.iso.slice(0,4)?', '+iso.slice(0,4):''),
     say=r=>`${r.season}${r.label&&!r.yours?` (${r.label})`:''}, ${r.status==='expected'?'expected ':''}${day(r.open)}${r.opens_9am?' at 9:00 AM':''}`;
-  let h='';
+  let h='';const none=`No ${HUNTW[hunt]} season open`;
   if(!first&&!openNow(now).length){const any=teal(now.iso)||openNow(now,x=>every(x)&&(x.mode||x.kind)===hunt).length,late=hereRows(now.iso).find(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),r=nextUp(now,[])[0];  // nextUp last: its zones without dates are in hid
-    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:(any?'':`No ${HUNTW[hunt]} season in our list is open. `)+(r?`Next: ${say(r)}.`:hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`)}
+    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:r?`${any?'':none+' in our list. '}Next: ${say(r)}.`:any?hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`:`${none}${hid.length?' at your spot':''}, and no later dates in our list.`}
   put('opent',n?`Season${n>1?'s':''} open now`:all?'Opens next':'Seasons');put('openc',n||'');put('openn',h||(!n&&all?say(all)+'.':''))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old it is.
 function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
@@ -1051,11 +1050,11 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   if(!near)showAnswer();
   return near
 }
-// A town's two warnings. By the times they are said for a town with a line between it and its ZIP area (townOff, TC1), without "below".
-const zoneSay=(l,km)=>`${km>=0?`This map spot is about ${miTxt(km)} from a zone line`:'This is close to a zone line'} (${l}° W). If you're hunting on the other side of it, pick that zone below.`,
-  AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.";
+// A town's two warnings. By the times they are said for a town with a line between it and its ZIP area (townOff, TC1), with the spot button's own words in place of "below".
+const zoneSay=(l,km)=>`${km>=0?`This map spot is about ${miTxt(km)} from a zone line`:'This is close to a zone line'} (${l}° W). If you’re hunting on the other side of it, pick that zone below.`,
+  AREA_SAY="This town is near the Northern/Southern Area line (a county line). If you’re hunting in the next county, check its area below.";
 function townLines(){const t=townOff();
-  return t?[t.line&&zoneSay(t.line),t.area&&AREA_SAY].filter(Boolean).join(' ').replace(/ below\./g,'.'):''}
+  return t?[t.line&&zoneSay(t.line),t.area&&AREA_SAY].filter(Boolean).join(' ').replace(/, (pick|check) (that zone|its area) below\./g,(_,a,b)=>`, tap ${$('spotsum').textContent} to ${a} ${b}.`):''}
 // Your spot opened with a saved town: the warnings it had when it was picked.
 function townFound(){const p=!$('found').innerHTML&&pickedTown();if(p&&!foundAt(...p.slice(0,4)))$('found').innerHTML=''}
 // The place, its area and zone and its line warnings, in the Your spot window. True = there is a warning.
@@ -1071,7 +1070,7 @@ function foundAt(name,county,lat,lon,exact,acc,tapKm){
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${zoneSay(line,tapKm?zd*78.8:-1)}</span>`:'')+
-    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:AREA_SAY}</span>`:'');
+    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you’re in, and if it’s on the other side, pick that area below.`:exact?`You’re within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you’re hunting on the other side of it, pick that area below.`:AREA_SAY}</span>`:'');
   if(edge||areaEdge){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class="ftimes"></span>');fTimes()}
   return edge||areaEdge
 }
