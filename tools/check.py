@@ -2673,7 +2673,7 @@ def check_open1():
                     d = (on(end) - on(iso)).days
                     to = f"to {say(end, end[:4] != iso[:4] and d > 60)}"
                     tills.append("All year" if end > "9" else to if d > 6 else "Last day today" if d == 0 else "Last day tomorrow" if d == 1 else f"{d + (mn < c)} days left, {to}")
-                if len(R) > 1 and all(r["label"] for r in R):   # no statewide row: every last day at the right too
+                if len(lines[name]) > 1 and all(r["label"] for r in R):   # more than one line and no statewide row: every last day at the right too
                     last_ = [say(c_, c_[:4] != iso[:4] and (on(c_) - on(iso)).days > 60) for c_ in sorted({r["close"] for r in R})]
                     tills.append("to " + " or ".join([", ".join(last_[:-1])] * (len(last_) > 1) + last_[-1:]))
                 h = "No set hours" if no(R[0]) else " to ".join(map(clock, own[name])) if s and own[name] != usual else ""
