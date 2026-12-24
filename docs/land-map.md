@@ -333,7 +333,7 @@ then "Closed or restricted area: <name>" (`closedCard`; `closedState(q)` / `clos
 | Horicon Marsh Fur Farm (1) | NR 11.09: no hunting or trapping of furbearers without a permit | restricted |
 | Early waterfowl closed area (1) | NR 11.12: no waterfowl hunting before the duck season | restricted |
 | No hunting of migratory birds (Winx Flowage, ours) | Clark County Code 28-81 (b) | restricted |
-| No rifles or shotgun slugs on this trail (Wrenshall Grade, ours) | Douglas County Ordinance 7.2 IV.C | restricted |
+| No rifles or shotgun slugs on this trail (Wrenshall Grade and three more trails' gaps, ours; the words say the edge is approximate) | Douglas County Ordinance 7.2 IV.C | restricted |
 | Closed to jump shooting dove hunting (1) | NR 10.24 (10): doves only from assigned spots; the card says nothing about other hunting (NR 10.24 has more rules) | restricted |
 | Waterfowl closed area with yearly dates (3) | NR 11.14: every animal, not only waterfowl, during the waterfowl seasons (statewide from Sept 1: teal and Canada geese, NR 10.01 (1)), except gun and muzzleloader deer (NR 10.01 (3)(e) and (es); the October youth and disabled hunt is (ev), so not excepted) | restricted |
 
