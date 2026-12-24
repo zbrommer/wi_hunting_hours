@@ -7,6 +7,7 @@
 <link rel="icon" href="/icons/icon-192.png">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--blazeInk:light-dark(#c24300,#ff8a3d)}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#f4f2ec;--ink:#18211d;--mute:#5c665f;--blazeInk:#c24300}@media(prefers-color-scheme:dark){:root{--bg:#13201b;--ink:#eef1ea;--mute:#a3b0a8;--blazeInk:#ff8a3d}}.night{--bg:#13201b;--ink:#eef1ea;--mute:#a3b0a8;--blazeInk:#ff8a3d}}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
 main{max-width:680px;margin:0 auto;padding:48px max(4vw,16px)}
 h1{font-size:30px;line-height:1.15;margin:0 0 8px}p{margin:0 0 12px}.mute{color:var(--mute);font-size:15px}a{color:var(--blazeInk)}
