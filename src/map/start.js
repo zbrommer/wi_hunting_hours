@@ -81,7 +81,7 @@ async function start(){if(NOPIECE&&map&&!PLAIN)return wholeCounty();plainEnd();
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
   if(RANGE)pieceCheck(view).catch(e=>console.error('Land map: the check for parts of files stopped:',e));
   maplibregl.addProtocol('wi',lostTile);
-  try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
+  try{map=new maplibregl.Map({container:'map',style:style(),transformRequest:ctrReq,...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
   catch(err){say('This device can’t draw the map (WebGL is off or not supported).');sentAuto();return}
