@@ -156,7 +156,7 @@ function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=Stri
   if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then.${ex} Check the rules below.`
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
-function closedCard(q,today){if(q.rest===APIS_NO)return apisCard(1);const u=dnrHref(q.url)||dnrHref(q.auth),c=closedRule(q),l0=esc(closedLead(q,today)),soft=c&&!c[0];return `<div class="lc${soft?'':' stop'}"><p><b>${c&&c[1]||`Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}`}</b></p>`+[soft?l0:warnTxt(l0),!c&&val(q.rest)?'Restrictions: '+esc(q.rest):'',!c&&val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function closedCard(q,today){if(q.rest===APIS_NO)return apisStop();const u=dnrHref(q.url)||dnrHref(q.auth),c=closedRule(q),l0=esc(closedLead(q,today)),soft=c&&!c[0];return `<div class="lc${soft?'':' stop'}"><p><b>${c&&c[1]||`Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}`}</b></p>`+[soft?l0:warnTxt(l0),!c&&val(q.rest)?'Restrictions: '+esc(q.rest):'',!c&&val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',except:'No entry or hunting here now, except as the refuge rule above says.',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
@@ -246,15 +246,20 @@ function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRul
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 // ISL2: two federal places whose own pages ask for a permit (read Dec 23 2026). Plum Island: by the refuge's unit name; the rest of that refuge has other rules. The Apostle Islands: federal
 // land by the tax roll inside the DNR's marten area for them, which on the map files is the National Lakeshore and nothing else (3,011 points, all in the park's own boundary); not its mainland or Long Island, which need no permit.
-// Eagle and Gull Islands (BIRDI: a box around each) are closed to all hunting and trapping there, for the birds that nest on them.
+// Eagle and Gull Islands (BIRDI: a box around each) are closed to all hunting and trapping there, for the birds that nest on them: said also with no parcel under the tap, on what the marten area covers
+// (most of Gull). apisIs: '' not the park, 'shut' or 'open'. The one closed card: where the map data's own closed area says no hunting all year, this one isn't added (shutSay; it stands with the closed areas, so also where a county's land isn't in and below LOTZ). The weapons are the page's for deer and bear, and it gives none for turkey; its ban on bow hunting in the October muzzleloader hunt names no species, so it's a sentence of its own.
 const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
   PLUM='Federal rules for this unit apply. Deer hunting here is by permit only. <a href="https://www.fws.gov/refuge/green-bay/visit-us/activities/hunting" target="_blank" rel="noopener">Refuge hunting page</a>',
   BIRDI=[[-91.041,46.939,-91.031,46.948],[-90.448,46.904,-90.439,46.909]],apisShut=(lat,lng)=>BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n),
-  apisIs=(cls,cl,lat,lng)=>cls==='fed'&&(apisShut(lat,lng)||cl.some(q=>/^apostle islands marten/i.test(q.name||''))),
-  apisCard=shut=>(shut?stopCard:card)('Federal land: Apostle Islands National Lakeshore',[(shut?APIS_SAY:'You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day.')+' <a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>','National Park Service']),
-  // DG2: the closed areas at a spot. On those two islands the park's own (map_data.py's APIS_SHUT) and the DNR's marten area there, which reaches past the shore, are one closure, said once.
-  apisOne=(cl,lat,lng)=>{const is=q=>q.rest===APIS_NO||/^apostle islands marten/i.test(q.name||'');if(!apisShut(lat,lng)||!cl.some(is))return cl;
-    const o=cl.find(q=>q.rest===APIS_NO);return [o||{rest:APIS_NO},...cl.filter(q=>!is(q))]};
+  apisHere=(cls,cl,lat,lng)=>cl.some(q=>q.rest===APIS_NO)||apisIs(cls,cl,lat,lng)==='shut',apisMar=q=>/^apostle islands marten/i.test(q.name||''),apisIs=(cls,cl,lat,lng)=>{const m=cl.some(apisMar),f=cls==='fed';return apisShut(lat,lng)?f||m&&!cls?'shut':'':f&&m?'open':''},
+  APISP='<a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>',APIST='Federal land: Apostle Islands National Lakeshore',
+  APIS_OPEN=['You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite. '],
+  apisCard=cz=>(cz?stopCard:card)(APIST,[...cz?[warnTxt(esc(CZ_LINE[cz]))]:[],...cz==='no'?[APISP]:[APIS_OPEN[0],APIS_OPEN[1],APIS_OPEN[2]+APISP]]),
+  // shutYear: the area says no hunting with no dates. A dated one (entry code N too, and "dates established annually"), or one that only restricts, leaves the park's card in place.
+  shutYear=q=>{const c=closedRule(q),x=undate((val(q.rest)?q.rest:'')+' '+(val(q.closed)?q.closed:''));return c?c[0]==='no':!/\bdates\b/i.test(x)&&(closedInfo(q).no||/^\s*N\s*$/i.test(String(q.entry||''))&&!timed(x))},
+  shutSay=(cls,cl,lat,lng)=>apisIs(cls,cl,lat,lng)==='shut'&&!cl.some(shutYear)?apisStop():'',
+  // DG2: the park's own area on those two islands (map_data.py's APIS_SHUT) is drawn with this same card, so it reads the same with and without it.
+  apisStop=()=>stopCard(APIST,[APIS_SAY+' '+APISP]);
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -486,13 +491,13 @@ function landHtml(lat,lng){
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
   const uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     // The closed or restricted areas alone, strictest first and outlined, over the one line (tail) that is all there is to say about the land; '' = none here.
-    closedOnly=(q,tail)=>{const z=czOrder(q.filter(x=>closedState(x)));highlight(z.length?{closed:z[0].name}:{});return z.length?'<h3>Land</h3><div class="land">'+z.map(x=>closedCard(x)).join('')+'</div>'+tail:''};
+    closedOnly=(q,tail)=>{const z=czOrder(q.filter(x=>closedState(x)));highlight(z.length?{closed:z[0].name}:{});const s=shutSay('',q,lat,lng);return z.length||s?'<h3>Land</h3><div class="land">'+s+z.map(x=>closedCard(x)).join('')+'</div>'+tail:''};
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     // A refuge can reach over water past every county's outline (Green Bay): its card comes first, read off the spot's own tile; with any
     // land tile in view still on the way, drawn once more (LANDC). A county near by whose land isn't in: landGap.
-    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng),cl=apisOne(uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed')),lat,lng);
-      if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(cl,cl.some(q=>q.rest===APIS_NO)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+    let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng),cl=uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed'));
+      if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(cl,apisHere('',cl,lat,lng)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
       if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
@@ -506,7 +511,7 @@ function landHtml(lat,lng){
   const mr=mflPx(lat);
   const got=landHits(lat,lng),
     pts=map.queryRenderedFeatures([[p.x-mr,p.y-mr],[p.x+mr,p.y+mr]],{layers:['hit-mfl']}),
-    by=k=>{const l=uniq(got.filter(f=>f.layer.id==='hit-'+k));return k==='closed'?apisOne(l,lat,lng):l},
+    by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below but a closed area is said unless the land tile for the spot was read, for this county and any at its line (landGap),
   // and is on the map (nothing there from the spot's own tile, and tiles on their way: an open-lands point near by can be in the next tile, already in).
@@ -525,7 +530,10 @@ function landHtml(lat,lng){
   const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
   const dmu=by('dmu').map(q=>card(`<span class="vh">Deer unit </span>${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
-  let cz='';const after=[];for(const q of czOrder(by('closed'))){if(!closedState(q)){after.push(closedCard(q));continue}if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
+  // On Eagle and Gull the marten card isn't shown: its "Hunting isn't closed by this area" would stand under "No hunting here".
+  const bird=apisHere(parcel?cls||'none':'',by('closed'),lat,lng);
+  let cz='';const after=[];for(const q of czOrder(by('closed'))){if(!closedState(q)){if(!(bird&&apisMar(q)))after.push(closedCard(q));continue}if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
+  {const s=shutSay(parcel?cls||'none':'',by('closed'),lat,lng);if(s){L.unshift(s);cz='no'}}
   // A closed or restricted area says nothing about whose land it is: the parcel's own card (private: ask) still follows its card (nc: how many of those), and a
   // card that reads as an invitation (open MFL, public access, trust land) says the closed line first (lim).
   const nc=L.length,lim=(t,ls)=>cz?stopCard(t,[warnTxt(esc(CZ_LINE[cz])),...ls]):card(t,ls);
@@ -570,8 +578,9 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   // gl: the parcels of a state grant card, for the link in the owner block; not in a closed area, nor without a land answer (gap), nor where a reservation's note takes the card's place.
   let priv=false,gl=null;
-  if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    if(cls!=='fed'||!by('closed').some(q=>q.rest===APIS_NO))L.push(apisIs(cls,by('closed'),lat,lng)?apisCard(apisShut(lat,lng)):tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+  const ap=L.length===nc?apisIs(parcel?cls||'none':'',by('closed'),lat,lng):'';if(ap){if(ap==='open')L.push(apisCard(cz))}
+  else if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).

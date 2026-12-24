@@ -102,7 +102,7 @@ h1{font-size:32px;line-height:1.1}
 .dy{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-top:8px}.dy b{font:700 32px/1.1 var(--cond)}.dy small{font-size:15px;color:var(--soft);white-space:nowrap}
 .tm{display:flex;flex-wrap:wrap;gap:12px 16px;margin-top:16px}.tm>div{flex:1 1 auto;min-width:calc(50% - 8px)}
 .tm small{display:block;font-size:15px;line-height:1.3;color:var(--soft)}.tm b+small{width:0;min-width:100%}
-.tm b{display:block;margin:2px 0 4px;font:700 72px/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.tm b{display:block;margin:2px -12px 4px 0;font:700 72px/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .tm b:empty::before,.dy>:empty::before{content:"\a0"}
 .tm u{display:inline-block;margin-left:4px;text-decoration:none;font-size:22px;line-height:1;letter-spacing:0;color:var(--soft)}
 .hn{margin-top:12px;font-size:15px;line-height:1.4;color:var(--soft)}
@@ -265,7 +265,7 @@ const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,4
   for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
-const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+const inLand=(lat,lon,P=WIMAP)=>{const x=-lon;let c=false;for(const R of P)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const WHOLE={'Cottontail rabbit':['DNR’s Northern rabbit zone only','DNR’s Southern rabbit zone only'],Raccoon:['Wisconsin residents','Nonresidents']};
 const hoursOf=(r,iso)=>{if(r.hours==='none')return [0,1440];const was=kind;kind=r.kind;try{return get(iso)}finally{kind=was}};
 const opensAt=r=>r.opens_9am?540:hoursOf(r,r.open)?.[0],begun=(r,now)=>r.open<now.iso||r.open===now.iso&&opensAt(r)!=null&&now.min>=opensAt(r);

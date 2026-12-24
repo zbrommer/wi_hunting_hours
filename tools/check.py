@@ -1183,6 +1183,10 @@ const l=seen(at({wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},'2026-10-05'),'lnl
 // but with half a spot picked it asks for the other half.
 {const p=mk(N,{ls:E});p.$('promox').click();t('focus after the install row’s ✕',p.doc.activeElement===p.$('addhome')&&!p.$('addhome').hidden)}
 {const p=mk(N);p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=null;no({code:1})}};p.$('loc').focus();p.$('loc').click();t('focus after a refused location',p.doc.activeElement===p.$('loc')&&!p.$('loc').disabled&&/blocked/.test(seen(p,'herenote')))}
+// Try again is gone while it looks: the focus comes to the new note's first button, in the panel and in the window, but never away from where the hunter went meanwhile.
+for(const [src,note,o] of [['loc','herenote',{}],['here','winnote',{ls:E}]]){const p=mk(N,o),at=()=>p.doc.activeElement,on=h=>at()?.dataset?.h===h&&p.$(note).querySelector(`[data-h="${h}"]`)===at();let code=3,go=null;
+p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=go;no({code})}};const again=()=>{const b=p.$(note).querySelector('[data-h="retry"]');b.focus();b.click()};
+if(src==='here')p.$('spotbtn').click();p.$(src).click();again();t('focus after Try again found nothing',on('retry'),src);go=p.$('moonbtn');again();t('focus moved meanwhile stays',at()===go,src);go=null;code=1;again();t('focus after Try again is refused',on('town')&&!p.$(note).querySelector('[data-h="retry"]'),src)}
 {const p=mk(N);p.$('asktown').click();t('Type a town is in the search box',p.doc.activeElement===p.$('q'));p.root.querySelector('#regions [data-r="S"]').click();p.$('asktown').click();t('half a spot asks for the other half',p.$('settings').open&&p.doc.activeElement!==p.$('q'))}
 // Two notices at most stand above the day; the rest go under the times, none is lost.
 {const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Hamburg',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
@@ -1210,7 +1214,7 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+    muts = {"focus after Try again is refused": ("had=at===b||at?.dataset?.h==='retry'", "had=at===b"), "focus moved meanwhile stays": ("if(had&&(!document.activeElement||document.activeElement===document.body))", "if(had)"), "a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
             "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
@@ -1309,6 +1313,10 @@ def check_hp4():
     And for every zone, area and hunt the times drawn are the charts' own."""
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP4: Node is missing on the runner")
+    # With a spot the band's 12 px are the panel's from its first paint: it lies in them, so it moves nothing when it comes or goes (HP7). The class is right before the panel is drawn.
+    head = html.split('id="spotbox"')[1].split("</script>")[0]
+    check("\n.lt{height:12px;" in html and "\n.hero:not(.first){padding-bottom:12px}.hero:not(.first) .lt{margin-bottom:-12px}\n" in html and "if(localStorage.getItem('wiZone'))document.getElementById('spotbox').classList.remove('first')" in head and "<div" not in head
+          and html.count('<div class="lt" id="bar" role="img" hidden><i id="win"></i></div>\n</section>') == 1, "HP7: the light band's room in the panel of a phone with a spot")
     muts = {"the day": ("t&&now.sec>=t[1]*60&&get(m)?m:", "false?m:"), "the day ": ("if(picked1!==now.iso||pick===home)pick='';", ""), "its times": ("phase(now)===render.at?tick(now):render(now)", "tick(now)"),
             "the other hunt’s close": ("now.sec>=m*60?'closed ':''", "''"), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
             "the band": ("const lit=!first&&isToday&&s>=o*60&&!done", "const lit=!first&&s>=o*60&&!done"), "the band ": ("gs=!!tealT&&s<(o+30)*60&&o+30<c", "gs=false"), "the way back": ("done&&isToday?`${CLOSES[hunt]} hours are over. See tomorrow`:", ""),
@@ -2429,8 +2437,28 @@ def check_chart():
                  ["#n7", {"wiZone": "E", "wiRegion": "S"}, ["=SE"]], ["#n7", {}, ["=SF"]], ["", {}, ["=NA"]], [f"#south-{new}-5", {}, []]]) or [[]] * 9
     see = [[(*st(x)[:2], x["on"], x["now"] == pick) for x in r] for r in c]
     check(see == [[("N", "A", [6], True), ("N", "A", [5], True), ("N", "F", [5], False)], [("N", "A", [5], True)], [("S", "F", [5], False)] * 2, [("N", "A", [6], True), ("N", "A", [5], True), ("N", "A", [5], False), ("N", "A", [5], False)], [("S", "C", [5], False)] * 2,
-                  [("N", "E", [7], False)] * 2, [("N", "A", [7], True), ("N", "F", [7], False)], [("N", "A", [6], True), ("N", "A", [6], False)], [("S", "A", [5], True)]] and c[0][1]["hash"] == f"#north-{new}-5" and not labels(c[0][2], new, "N", "F", 20),
+                  [("N", "E", [7], False)] * 2, [("N", "A", [7], True), ("N", "F", [7], False)], [("N", "A", [6], True), ("N", "A", [6], False)], [("S", "A", [5], True)]] and c[0][1]["hash"] == f"#north-{new}-5" and not labels(c[0][2], new, "N", "F", 20, False),
           f"/chart/: a month tapped before a zone is known, a reload, or a spot set later: {see}")
+    # HP7: the saved spot's zone is never in an address. A month, a year or "Go to today" tapped, then another spot on the hours page, or a reload: the new spot shows, on the month tapped.
+    # An area picked beside it stays (#southern-...) while the zone follows the spot; a zone picked here or in a link stays, and so does an address made before (#north-e-...).
+    E_, B_, y0 = {"wiZone": "E", "wiRegion": "S"}, {"wiZone": "B", "wiRegion": "N"}, ys[0]
+    runs = [["", E_, ["m5", "=NB"]], [f"#south-{new}-5", B_, []], ["", E_, [y0, "td", "=NB"], f"{y0}-12-23T18:00Z"], ["", E_, ["N", "m5", "=SF"]], [f"#northern-{new}-5", {"wiZone": "F", "wiRegion": "S"}, ["m7"]], [f"#northern-{new}-5", {}, ["=SF"]],
+            ["", E_, ["C", "N", "=SF"]], [f"#north-e-{new}-5", {**B_, "wiRegion": "S"}, ["m7", "=SF"]], ["#n7", E_, ["m5", "=SB"]],
+            ["", E_, ["C", f"#south-{new}-11", "=NB"]], ["", E_, ["N", f"#south-{new}-11"]], ["", {}, ["C", f"#south-{new}-11", "m7"]]]
+    tell = lambda page: [[(*st(x)[:2], x["on"], x["hash"]) for x in r] for r in play(page, runs) or []]
+    due = [[("S", "E", [6], ""), ("S", "E", [5], f"#south-{new}-5"), ("N", "B", [5], f"#south-{new}-5")], [("N", "B", [5], f"#south-{new}-5")],
+           [("S", "E", [12 if y0 == new else 1], ""), ("S", "E", [12], f"#south-{y0}"), ("S", "E", [12], f"#south-{y0}"), ("N", "B", [12], f"#south-{y0}")],
+           [("S", "E", [6], ""), ("N", "E", [6], f"#northern-{new}"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "F", [5], f"#northern-{new}-5")],
+           [("N", "F", [5], f"#northern-{new}-5"), ("N", "F", [7], f"#northern-{new}-7")], [("N", "A", [5], f"#northern-{new}-5"), ("N", "F", [5], f"#northern-{new}-5")],
+           [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [6], f"#north-c-{new}")],
+           [("N", "E", [5], f"#north-e-{new}-5"), ("N", "E", [7], f"#north-e-{new}-7"), ("N", "E", [7], f"#north-e-{new}-7")],
+           [("N", "E", [7], "#n7"), ("N", "E", [5], f"#northern-{new}-5"), ("N", "B", [5], f"#northern-{new}-5")],
+           [("S", "E", [6], ""), ("S", "C", [6], f"#south-c-{new}"), ("S", "E", [11], f"#south-{new}-11"), ("N", "B", [11], f"#south-{new}-11")],
+           [("S", "E", [6], ""), ("N", "E", [6], f"#northern-{new}"), ("S", "E", [11], f"#south-{new}-11")],
+           [("N", "A", [6], ""), ("N", "C", [6], f"#north-c-{new}"), ("N", "C", [11], f"#south-{new}-11"), ("N", "C", [7], f"#north-c-{new}-7")]]
+    check((g_ := tell(t)) == due, f"/chart/: the saved spot's zone in the address, or a pick that didn't stay: {[(a, b) for a, b in zip(g_, due) if a != b][:2]}")
+    for a_, b_ in (("${pin>1?'-'", "${known?'-'"), (":pin?'ern':''}", ":''}"), ("if(pin<2)saved()", "if(!pin)saved()"), ("if(pin)area=a;", ""), ("(n>1||saved()||pin<n)", "(pin<n)")):
+        check(t.count(a_) == 1 and tell(t.replace(a_, b_)) != due, f"/chart/: a broken copy of the address wasn't reported: {b_}")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
     # too, and marked anew after midnight; "Go to today" from another year and month.
     if len(ys) > 1:
@@ -2571,6 +2599,8 @@ def check_zones_deer():
           and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"), f"/deer/: the opening day table or its date ({said}) isn't the data's: {got[:2]}")
     check(dt_.count("20 minutes after sunset, not&nbsp;30") == 2 and '<small>20 min after sunset, not&nbsp;30</small>' in dt_ and all(x in dt_ for x in ('<div class="live" id="today">', '<b id="day"></b>', '<small id="date"></small>', '<b id="o"></b>', '<b id="c"></b>', '<div id="open"></div>')), "/deer/: the rule, with script and without, and no dated 'today' in the built HTML")
     check('<div class="sc"><table class="t">' in dt_ and "table-layout:fixed" not in dt_ and ".wide::before{content:" in dt_ and "b.classList.toggle('wide',b.scrollWidth>b.clientWidth+1)" in dt_ and ".lt i{display:block;min-width:16px;" in dt_, "/deer/: with large text the opening day table scrolls and says so, no time over another; a last bit of light still shows")
+    # The panel keeps its height (HP7): the bar's 12 px are there from the first paint with a saved spot, and a number may reach 12 px into the 16 px gap, so the wider stand-in lettering doesn't put the times under each other.
+    check("\n.kept .hero{padding-bottom:12px}.kept .lt{margin-bottom:-12px}\n" in dt_ and "\n.lt{height:12px;" in dt_ and "\n.tm{display:flex;flex-wrap:wrap;gap:12px 16px;" in dt_ and "\n.tm b{display:block;margin:2px -12px 4px 0;" in dt_, "/deer/: the panel's height while the page loads")
     # "The same hours" names these; each has its row (kind big) in the season data.
     big = " / ".join(s["season"].lower() for s in seasons if s["kind"] == "big")
     check(all(w in big for w in ("archery and crossbow", "gun deer", "muzzleloader", "youth deer", "december 4-day antlerless-only", "holiday")), "/deer/: a season it names has no deer row in data/season-dates.json")
@@ -26851,8 +26881,8 @@ def check_ft4():
     check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
           "FT4: Measure makes no request, count, log line or stored value of its own")
     rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
-    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.'", "", 1))) == 1,
-          "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide (Jackson's campground rule, once in cflRule, is another)")
+    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.'", "", 1).replace("or within 100 yards of a building, dock or campsite. '", "", 1))) == 1,
+          "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide (Jackson's campground rule, once in cflRule, and the Apostle Islands', once in APIS_OPEN, are others)")
     # QA Dec 22: at large text "GPS ±44 yd" was cut to "GPS ±4...": the number and the words beside it wrap, and nothing cuts them.
     css = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "map" / "page.css").read_text(encoding="utf-8"), flags=re.S)
     own = [(s, b) for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"\.mea(?![\w-])(?!\))|\.rul|#mea(?:sub|also|big)", s) and "::before" not in s]
@@ -27615,7 +27645,10 @@ await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
 // The fonts: only when the page asks (the website), each once; one that can't be had leaves the kept page alone.
 {const FN=['barlow-v13-400','barlow-v13-500','barlow-v13-600','barlow-condensed-v13-700'].map(f=>'/map/vendor/fonts/'+f+'.woff2');await fresh();for(const f of FN)NET.set(f,'font');await msg('keep-map');t('the fonts are not asked for by themselves',!kept().some(x=>/fonts/.test(x))&&ASK.length===0);
- await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
+ await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]));
+ // From the hours page (HP8): a font that fails costs no other font, and one that stalls neither the hours page nor the map its copy.
+ await fresh('');for(const f of FN)NET.set(f,'font');NET.set(FN[1],404);await msg('keep-fonts');t('a font that fails costs no other one',has(FN[0],FN[2],FN[3])&&!has(FN[1]));
+ await fresh('');for(const f of FN)NET.set(f,'font');NET.set('/','<div id="card">hours');NET.set(FN[0],'stall');H.message({data:'keep-fonts',waitUntil(){}});await tick();await get('/');await settle();await msg('keep-map');t('a font that stalls costs no page its copy',(await text('/')).includes('hours')&&await whole('1')&&!has(FN[0]));t('nor another font',has(FN[1],FN[2],FN[3]));await expire()}
 const HM='<div id="card">home';
 // The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
 await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/','seasons/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
@@ -27692,6 +27725,9 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
         "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r, n)) : c.add(p)).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
+        "a font that fails costs no other one": ("await Promise.all(FONTS.map(p => have(c, p).catch(() => {})));", "for (const p of FONTS) await have(c, p);"),
+        "nor another font": ("await Promise.all(FONTS.map(p => have(c, p).catch(() => {})));", "for (const p of FONTS) await have(c, p).catch(() => {});"),
+        "a font that stalls costs no page its copy": ("lettering = lettering.then(", "keeping = keeping.then("),
         "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode, n)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode, n))).catch(() => {})"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
@@ -27699,7 +27735,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 40, f"FT1b: {len(res)} of 40 worker runs")
+    check(len(res) == 43, f"FT1b: {len(res)} of 43 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
@@ -27712,6 +27748,23 @@ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWo
     tw = node_many(node, [side(pg.group(0), "https:", "", "true")])[0]
     check(tw[1] == '["register ../sw.js","old keep-map","new keep-map"]', f"MP1: an installed app on https asks for no fonts: {tw[1][:200]}")
     check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[4:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[4:]]}")
+    # HP8: the hours page asks for the fonts too, so it and the plain pages look the same with no signal: only once the page is drawn and its fonts are here (their files
+    # are in the browser's own copy by then), or after 10 seconds when one hangs, never waiting for the load event (the visit counter can hold it up); again when a new worker takes over, on https and never in an app.
+    hp = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('sw\.js'\)\.catch\(\(\)=>\{\}\)\}", (ROOT / "dist" / "index.html").read_text(encoding="utf-8"), re.S)
+    check(bool(hp) and hp.group(0).count("postMessage(") == 1, "HP8: the hours page registers the worker and asks it for one thing, the fonts")
+    if not hp:
+        return
+    ask = lambda s, proto="https:", app="false", hung=False: (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old',here,draw,late;const T=setTimeout;globalThis.setTimeout=(f,ms)=>ms===1e4?void(late=f):T(f,ms);const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
+globalThis.document={fonts:{get ready(){return new Promise(k=>{here=k})}}};globalThis.addEventListener=()=>{};globalThis.requestAnimationFrame=f=>{draw=f};Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""'};
+""" + s + r"""
+(async()=>{const w=()=>new Promise(f=>setTimeout(f,5));await w();POST.push('drawn');draw?.();await w();""" + ("POST.push('10 s');late?.();" if hung else "POST.push('fonts');here?.();") + r"""await w();W='new';L.controllerchange?.();await w();console.log(JSON.stringify(POST))})();""")
+    due, none = '["register sw.js","drawn","fonts","old keep-fonts","new keep-fonts"]', '["drawn","fonts"]'
+    muts = [("[sw.ready,drawn]", "[sw.ready]"), (".then(()=>document.fonts?.ready)", ""), ("if(!wiApp){", "{"), (",new Promise(k=>setTimeout(k,1e4))", "")]
+    check(all(hp.group(0).count(a) == 1 for a, _ in muts), "HP8: a broken copy no longer applies (update it)")
+    fs = node_many(node, [ask(hp.group(0)), ask(hp.group(0), "capacitor:"), ask(hp.group(0), "https:", "true"), *(ask(hp.group(0).replace(a, b), "https:", str("wiApp" in a).lower(), "1e4" in a) for a, b in muts), ask(hp.group(0), hung=True)])
+    app, slow = '["register sw.js","drawn","fonts"]', due.replace("fonts\"", "10 s\"", 1)
+    check([x[1] for x in fs[:3] + fs[-1:]] == [due, none, app, slow], f"HP8: the hours page asks for the fonts after it has drawn, on the website only: {[x[1][:160] + x[2][:160] for x in fs[:3] + fs[-1:]]}")
+    check(all(x[0] == 0 and x[1].startswith("[") for x in fs[3:]) and fs[3][1] != due and fs[4][1] != due and fs[5][1] != app and fs[6][1] != slow, f"HP8: a broken copy of the hours page's request wasn't reported: {[x[1][:160] for x in fs[3:]]}")
 
 timed(check_ft1b)
 
@@ -31184,8 +31237,22 @@ t('a federal unit is named only when it says more than the title ('+[U(CN,'CNNF'
 const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
 const PLU=u=>hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:u}),APM=hit('closed',{name:'Apostle Islands Marten Protection Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'}),PMT=/permit/;
 for(const [n,hs] of [['Detroit Island, the same refuge',[PLU('Detroit Island'),PA('fed')]],['a Plum Island of another refuge',[hit('fed',{name:'TEST REFUGE',agency:'USFWS',unit:'Plum Island'}),PA('fed')]],['other federal land',[PA('fed')]],['federal land in another marten area',[MA,PA('fed')]],['private land in the islands’ marten area',[APM,PA(null)]],['the islands’ water',[APM]]]){HITS=hs;t('no permit line: '+n,!PMT.test(landHtml(LAT0,LNG0).split('<details>')[0]))}
-for(const [n,la,ln,shut] of [['Eagle Island',46.94383,-91.03631,1],['Gull Island',46.9064,-90.4444,1],['Sand Island',46.98,-90.95,0],['Michigan Island',46.88,-90.49,0]]){HITS=[APM,PA('fed')];const c=apisCard(apisShut(la,ln));t('closed all year or not: '+n,apisShut(la,ln)===!!shut&&/No hunting here\. The park closes this island/.test(c)===!!shut&&c.includes('lc stop')===!!shut&&PMT.test(c)!==!!shut)}
-t('a bird island without the marten area is the park’s too',apisIs('fed',[],46.9064,-90.4444)&&!apisIs('fed',[],46.98,-90.95)&&!apisIs('',[],46.9064,-90.4444));
+// ISL3: the park's card on the real card builder, at the islands' own places (AT), with and without a parcel, and with the map data's own closed area for them.
+const PJ=map.project,AT=(la,ln,...hs)=>{HITS=hs;for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(ln,la,z).join('/'),true);map.project=([x,y])=>PJ([x-ln+LNG0,y-la+LAT0]);try{return landHtml(la,ln).split('<h3>Owner</h3>')[0].split('<details>')[0]}finally{map.project=PJ}},EA=[46.94383,-91.03631],GU=[46.9064,-90.4444],SA=[46.98,-90.95],SHUT='No hunting here. The park closes this island to hunting and trapping all year.',PK='Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.',
+  DC=hit('closed',{name:'Gull Island',entry:'Y',rest:'No hunting or trapping'}),NO=h=>h.split('No hunting here').length-1,NEST=on=>{const m=new Date(todayIso()+'T12:00:00Z').getUTCMonth(),M=n=>MONS[(m+n+12)%12];return hit('closed',{name:'Nesting area',entry:'Y',rest:'No hunting',closed:on?`${M(-1)} 1 - ${M(1)} 28`:`${M(3)} 1 - ${M(4)} 28`})},NEN=closed=>hit('closed',{name:'Gull Island',entry:'N',rest:'No entry',closed}),RS=hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'});
+for(const [n,q] of [['Eagle Island',EA],['Gull Island',GU]]){for(const [w,hs] of [['federal land',[APM,PA('fed')]],['federal land past the marten area',[PA('fed')]],['no parcel',[APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+': closed all year, once',h.includes(SHUT)&&NO(h)===1&&h.includes('lc stop')&&!PMT.test(h)&&!/No public land here|tax roll|isn't closed/.test(h))}
+  for(const [w,hs] of [['federal land',[DC,APM,PA('fed')]],['no parcel',[DC,APM]]]){const h=AT(...q,...hs);t('ISL3 '+n+', '+w+', closed in the map data too: that one card',!h.includes(SHUT)&&NO(h)===1&&h.includes('Closed or restricted area: Gull Island')&&!PMT.test(h)&&!h.includes("isn't closed"))}
+  t('ISL3 '+n+', the water by it: not said',!AT(...q,hit('dmu',{unit:'104',zone:'Northern Forest Zone'})).includes(SHUT));for(const [w,z] of [['another area that only restricts',RS],['a closure with dates, in force today',NEST(1)],['the same outside its dates',NEST(0)],['a no-entry area with dates',NEN(NEST(0).properties.closed)],['a no-entry area with dates, in force today',NEN(NEST(1).properties.closed)],['a no-entry area in the seasons',NEN('Open and closed dates established annually')]])for(const o of [[PA('fed')],[]])t('ISL3 '+n+', '+w+(o.length?'':', no parcel')+': still closed all year',AT(...q,z,APM,...o).includes(SHUT));
+  t('ISL3 '+n+', a no-entry area all year: that one card',[NEN(''),NEN('Jan 1 - Dec 31')].every(z=>{const h=AT(...q,z,APM,PA('fed'));return !h.includes(SHUT)&&NO(h)===1}));
+  t('ISL3 '+n+', a beaver and otter area too: its card stays',AT(...q,hit('closed',{name:'Test',entry:'Y',rest:'Beaver/otter closed area',closed:'Jan 1 - Dec 31'}),APM,PA('fed')).includes('Trapping limits: beaver and otter'));
+  {const z0=Z;Z=12;t('ISL3 '+n+', zoom 12, no parcel: closed all the same',AT(...q,APM).includes(SHUT)&&NO(AT(...q,DC,APM))===1);Z=z0}
+  {const e=EDGE,V={fips:'123',name:'Vernon',api:1,base:'b123',overlays:'o123',bbox:[-92,46,-90,48]};MAN.counties.push(V);MAN.files.o123={};EDGE=f=>f('Vernon')?.2:Infinity;for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'123',z+'/'+tileXY(q[1],q[0],z).join('/'),false);const a=AT(...q,APM),b=AT(...q,APM,PA('fed'));MAN.counties.pop();delete MAN.files.o123;EDGE=e;t('ISL3 '+n+', a county at the line isn’t in: closed all the same',[a,b].every(h=>h.includes(SHUT)&&/Vernon/.test(h)))}}
+// Past every county's outline, as Gull Island is: the same one card there, and the map data's own in its place.
+{const c0=CNAT;CNAT=()=>'';const a=AT(...GU,APM),b=AT(...GU,DC,APM),w=AT(...GU),x=AT(...SA,APM);CNAT=c0;t('ISL3 Gull Island past every outline, no parcel: closed all year, once',a.includes(SHUT)&&NO(a)===1&&a.includes('lc stop'));
+ t('... closed in the map data too: that one card',!b.includes(SHUT)&&NO(b)===1&&b.includes('Closed or restricted area: Gull Island'));t('... the water by it, and another island: no land data',[w,x].every(h=>/No land data here/.test(h)&&!NO(h)))}
+{const h=AT(...SA,APM,PA('fed'));t('ISL3 Sand Island: the permit, the weapons, the distance; no warning',PMT.test(h)&&h.includes(PK)&&h.includes('or within 100 yards of a building, dock or campsite.')&&!h.includes('lc stop')&&!NO(h));t('ISL3 Sand Island, no parcel: nothing of the park',!/National Lakeshore/.test(AT(...SA,APM)));
+ const c=AT(...SA,CL('N'),APM,PA('fed'));t('ISL3 Sand Island in a closed area: that line first, no word on how to hunt',c.includes('National Lakeshore')&&c.includes(CZ_LINE.no)&&!PMT.test(c)&&!/muzzleloader/.test(c));
+ const x=AT(...SA,RS,APM,PA('fed'));t('ISL3 Sand Island in a restricted area: that line, then the permit',x.indexOf(CZ_LINE.restricted)>0&&x.indexOf(CZ_LINE.restricted)<x.indexOf(PK)&&PMT.test(x))}
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
 console.log(JSON.stringify([r,[
@@ -31201,14 +31268,23 @@ console.log(JSON.stringify([r,[
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
  // ISL2: Plum Island by the refuge's unit, no other unit of it; the Apostle Islands by federal land in their own marten area, nothing else there, and no other federal land.
  O('Plum Island',[PLU('Plum Island'),PA('fed')],'info','Green Bay National Wildlife Refuge','Federal rules for this unit apply. Deer hunting here is by permit only.','U.S. Fish and Wildlife Service','Unit: Plum Island'),
- O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day.','National Park Service','Trapping limits: marten protection area'),
+ O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap.','Deer and bear: bow or muzzleloader only. No bow hunting in October. Deer by muzzleloader: October only.','No hunting May 15 through Labor Day, or within 100 yards of a building, dock or campsite.','Trapping limits: marten protection area'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
   O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on state grant land',[z,PA('exempt'),hit('grant',{})],'stop','Marsh',w,'Bought with state grant money: check the rules first'),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
   O(n+' area on open MFL',[z,PA('mfl-open')],'stop','Marsh',w,'Likely open MFL land',over),O(n+' area on private land with an open MFL point',[z,PA(null),MF('O',10,0)],'stop','Marsh',w,'Likely open MFL land',over),
   O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
-    rc, so, se = node_many(node, [states])[0]
+    # ISL3: each broken copy of the park's card must fail on its own line.
+    muts = {"the October bow ban": (" No bow hunting in October.", "", "Sand Island: the permit, the weapons"), "the marten card on a closed island": ("if(!(bird&&apisMar(q)))", "", "federal land: closed all year, once"),
+            "every trapping card gone there": ("if(!(bird&&apisMar(q)))", "if(!bird)", "its card stays"), "a no-entry area with dates": ("&&!timed(x))}", ")}", "a no-entry area with dates"), "dates set each year": ("!/\\bdates\\b/i.test(x)&&(", "(", "a no-entry area in the seasons")}
+    pre = _pl4_pre(mp_src)
+    for k, (x, _, _) in muts.items():
+        check(pre.count(x) == 1, f"ISL3 mutant '{k}' no longer applies (update it)")
+    (rc, so, se), *mr = node_many(node, [states] + [states.replace(x, y, 1) for x, y, _ in muts.values()])
+    for (k, (_, _, w)), (_, out, err) in zip(muts.items(), mr):
+        bad = json.loads(out)[0] if out.startswith("[") else []
+        check(any(w in b for b in bad), f"ISL3 mutant '{k}' was not caught: {bad[:3]} {err[:200]}")
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
     check(got[0] == [] and len(got[1]) == 34, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
@@ -32470,14 +32546,16 @@ for(const [n,la,ln] of [['Eagle',46.9435,-91.0361],['Gull',46.9066,-90.4440]])fo
   for(const hs of [[PK],[APM],[PK,APM],[APM,PK],[PA('fed'),PK,APM],[APM,PK,PA('fed')],[PA('fed'),APM],[PA('fed'),PK],[PA('fed')]]){const h=see(la,ln,hs),k=n+' '+(cn||'no county')+' '+hs.map(f=>f===PK?'park':f===APM?'marten':'parcel').join('+'),w=text(h);
     t('one card: '+k+' ['+w.slice(0,300)+']',N(h,TITLE)===1&&N(h,SAY)===1&&N(h,'No hunting here')===1&&h.includes('lc stop')&&N(h,'Park hunting page')===1);
     t('nothing against it: '+k,!/isn.t closed|permit|NR 11|Restrictions|No land data|Federal land \(tax roll|Private land|No public land/.test(w))}
-  CN='Eau Claire';let h=see(la,ln,[PK,APM,PA(null)]);t(n+': a private lot there still asks for the owner',N(h,SAY)===1&&text(h).includes('Private land'));
+  CN='Eau Claire';let h=see(la,ln,[PK,APM,PA(null)]);t(n+': a private lot there still asks for the owner',N(h,SAY)===1&&text(h).includes('Private land')&&!/isn.t closed/.test(text(h)));
   h=see(la,ln,[hit('closed',{name:'Marsh',entry:'N'}),PK,APM]);t(n+': another closed area there keeps its card',N(h,SAY)===1&&h.includes('Closed or restricted area: Marsh'))}
 CN='Eau Claire';let h=see(46.98,-90.95,[APM,PA('fed')]);t('Sand Island: the permit and the trapping limits, as before',/free permit/.test(h)&&h.includes("Hunting isn't closed by this area.")&&!h.includes(SAY));
 h=see(46.98,-90.95,[APM]);t('the water by the other islands says no closure',!h.includes(SAY)&&!h.includes('permit'));CN='';h=see(46.98,-90.95,[APM]);t('... nor past the outlines',!h.includes(SAY));
 console.log(JSON.stringify(r));"""
-    muts = {"the park's card next to the parcel's": ("if(cls!=='fed'||!by('closed').some(q=>q.rest===APIS_NO))L.push(", "L.push("), "the trapping card stays under it": ("...cl.filter(q=>!is(q))]};", "...cl.filter(q=>q.rest!==APIS_NO)]};"),
-            "the general closed card": ("if(q.rest===APIS_NO)return apisCard(1);", ""), "\"No land data\" under it": ("cl.some(q=>q.rest===APIS_NO)?'':", ""), "old tiles forgotten": ("if(!apisShut(lat,lng)||!cl.some(is))return cl;", "if(!cl.some(q=>q.rest===APIS_NO))return cl;"),
-            "every island closed": ("if(!apisShut(lat,lng)||!cl.some(is))", "if(!cl.some(is))"), "other words in the data": ("APIS_NO='No hunting or trapping (Apostle", "APIS_NO='No hunting (Apostle"), "a private lot left unsaid": ("if(cls!=='fed'||!by", "if(!by")}
+    muts = {"the park's card twice": ("&&!cl.some(shutYear)?apisStop()", "?apisStop()"), "the trapping card stays under it": ("const bird=apisHere(parcel?cls||'none':'',by('closed'),lat,lng);", "const bird=false;"),
+            "the trapping card on a private lot there": ("cl.some(q=>q.rest===APIS_NO)||apisIs(cls,cl,lat,lng)==='shut'", "apisIs(cls,cl,lat,lng)==='shut'"), "the general closed card": ("if(q.rest===APIS_NO)return apisStop();", ""),
+            "\"No land data\" under it": ("apisHere('',cl,lat,lng)?'':", ""), "old tiles forgotten": ("&&!cl.some(shutYear)?apisStop():''", "&&!cl.some(shutYear)?'':''"),
+            "every island closed": ("BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)", "true"), "other words in the data": ("APIS_NO='No hunting or trapping (Apostle", "APIS_NO='No hunting (Apostle"),
+            "a private lot left unsaid": ("if(ap){if(ap==='open')", "if(ap||bird){if(ap==='open')")}
     for k, (x, _) in muts.items():
         check(mp_src.count(x) == 1, f"DG2 mutant '{k}' no longer applies (update it)")
     res = node_many(node, [js(mp_src)] + [js(mp_src.replace(x, y)) for x, y in muts.values()])
@@ -34008,6 +34086,8 @@ for(const [n,la,ln] of [['water by Gravel Island',45.2515,-86.9645],['Gravel Isl
 // Really outside.
 for(const [n,la,ln] of [['Menominee MI',45.108,-87.61],['Ironwood MI',46.4547,-90.171],['St. Martin Island MI',45.505,-86.76],['Michigan’s Lake Michigan',43.5,-86.9],['Michigan’s Lake Superior',46.9,-90.0],['Isle Royale',48,-88.8],['Winona MN',44.05,-91.64],['Duluth MN',46.78,-92.1],['Minnesota’s Lake Superior',47.0,-91.4],['Dubuque IA',42.5,-90.66],['Zion IL',42.45,-87.83],['Illinois’s Lake Michigan',42.47,-87.5]])
   for(const z of [11,14]){see(la,ln,z);t(n+' at zoom '+z+': outside',T===OUT&&W.includes('That spot is outside Wisconsin.')&&!Q.length);t(n+': by its numbers',findHits(la+', '+ln)[0].s==='outside Wisconsin')}
+// ISL3: 120 m on each side of the state's line, mid-lake: ours is never outside, theirs always is.
+for(const [n,x,y] of [['Lake Superior, north',[47.30065,-90.32007],[47.30281,-90.31994]],['Lake Superior, west',[47.03151,-91.24951],[47.03329,-91.2513]],['Lake Superior, east',[46.90559,-90.20194],[46.90471,-90.19906]],['off Kenosha',[42.59878,-87.03629],[42.599,-87.03337]],['off Milwaukee',[43.02983,-87.09735],[43.03004,-87.09441]],['off Manitowoc',[44.07006,-87.03049],[44.06968,-87.02754]],['off Kewaunee',[44.62087,-86.80387],[44.62022,-86.80098]],['off Bailys Harbor',[45.05015,-86.53032],[45.04896,-86.52777]],['off Rock Island',[45.33895,-86.50088],[45.34081,-86.49931]],['off Washington Island',[45.44287,-86.9],[45.44503,-86.89999]],['Green Bay',[45.22042,-87.3595],[45.22227,-87.36109]],['Green Bay, south',[45.14993,-87.4195],[45.15037,-87.42249]]]){see(...x);t('just inside the line, '+n,T===SHORE);see(...y);t('just past the line, '+n,T===OUT)}
 // A border river, 60 m past the county's line: the page can't tell the state, and says so.
 see(46.4402,-90.1745);t('a border river',T==='At the state line'&&/Check which state/.test(W)&&findHits('46.4402, -90.1745')[0].s==='at the state line');see(46.4402,-90.1745,11);t('... zoomed out',/Zoom in closer to see whether this spot is in Wisconsin/.test(W));see(45.2515,-86.9645,11);t('by Gravel Island, zoomed out',/Zoom in closer to see what land this is/.test(W));
 // A saved spot opened with a jump: no answer before the map has drawn it, then the island's own card, or the words for the water.
@@ -34016,7 +34096,8 @@ for(const [n,hit,want] of [['on Gravel Island',true,'the land card'],['by Gravel
 {const l=map.loaded;map.loaded=()=>false;HIT=false;NEW=true;Q=[];show(45.2536,-86.9618,'saved spot','x');Q.splice(0).forEach(f=>f());t('photos still loading: it is answered all the same',T===SHORE&&!Q.length);map.loaded=l}
 console.log(JSON.stringify(r));"""
     muts = {"the lakes read outside": ("LAKES.some(P=>inRing(lng,lat,P))", "false"), "judged before the map has drawn": ("(EDGEQ||map.loaded())&&ovLoaded()", "ovLoaded()"), "the second look waits for the photos": ("(EDGEQ||map.loaded())", "map.loaded()"),
-            "a border river reads outside": (":map&&atEdge(lat,lng)?", ":false?"), "the shape reaches Michigan": ("[-87.02,42.494],[-87.108,43.125],[-87.147,43.38],[-87.125,43.67]", "[-86.5,42.494],[-86.5,43.67]"), "the shape leaves out Lake Superior": ("[-90,47.215],[-89.957,47.291],[-90.655,47.31],", ""),
+            "a border river reads outside": (":map&&atEdge(lat,lng)?", ":false?"), "the shape reaches Michigan": ("[-87.1084,43.125],[-87.1251,43.2277],[-87.1472,43.3799],[-87.1382,43.5],", "[-86.5,43.3],[-86.5,43.6],"), "the shape leaves out Lake Superior": ("[-90.0001,47.215],[-89.9571,47.2911],[-90.0001,47.293],[-90.1251,47.2966],[-90.6547,47.3098],", ""),
+            "the line cut short off Door County": ("[-86.5001,45.3399],", "[-86.52,45.33],"),
             "the second look comes too early": ("finally{EDGEQ=false}}},true)", "finally{EDGEQ=false}}})"), "the search says outside at a river": (":atEdge(a,-b)?'at the state line'", ""), "the search says outside": (":inLake(a,-b)?'off the edge of our land map'", ""), "the water's words at every zoom": ("${lk?'what land this is':'whether", "${false?'':'whether")}
     for k, (x, _) in muts.items():
         check(good.count(x) == 1, f"ISL2 mutant '{k}' no longer applies (update it)")
@@ -34027,6 +34108,32 @@ console.log(JSON.stringify(r));"""
 
 
 timed(check_isl2)
+
+
+ISL4_JS = r"""const {page}=require(process.argv[1]),r=[],p=page(require('fs').readFileSync(0,'utf8').replace("$('slow').remove();",m=>m+"window.T=(a,o)=>{probe=[a,o];mapResult();return [$('maptxt').innerHTML,$('mapuse').hidden]};"),{now:Date.parse('2026-11-25T12:00:00-06:00')});p.code.forEach(c=>p.run(c));
+const t=(n,ok,x)=>{if(!ok)r.push(n+': '+String(x).slice(0,160))},OUT='That’s outside Wisconsin. Tap a spot in the state.',WATER='That’s on or by the water. Tap a spot on land for its hours.';
+for(const [n,a,o,w] of [['Lake Michigan off Kenosha',42.6,87.5,WATER],['off Milwaukee',43.03,87.5,WATER],['off Manitowoc',44.1,87.3,WATER],['off Door County',45.0,86.8,WATER],['Green Bay',44.85,87.75,WATER],['Lake Superior by the Apostle Islands',47.0,90.3,WATER],['off Port Wing',46.9,91.4,WATER],
+  ['Michigan’s side of Lake Michigan',43.5,86.7,OUT],['Lake Michigan off Chicago',42.2,87.5,OUT],['Minnesota’s side of Lake Superior',47.25,91.0,OUT],['Michigan’s side of Lake Superior',47.0,89.6,OUT],['Duluth',46.8,92.13,OUT],['Dubuque',42.5,90.7,OUT],['Minneapolis',44.98,93.2,OUT]]){const g=p.w.T(a,o);t(n,g[0]===w&&g[1]===true,g)}
+for(const [n,a,o] of [['Madison',43.07,89.4],['Milwaukee',43.04,87.93],['Bayfield',46.81,90.83],['Washington Island',45.38,86.9]]){const g=p.w.T(a,o);t(n+': its hours',/° N, /.test(g[0])&&g[1]===false,g)}
+console.log(JSON.stringify(r));"""
+
+
+def check_isl4():
+    """ISL4: on the hours page's mini map, Wisconsin's own Great Lakes water is never "outside Wisconsin"; other states and their water still are, and land gives its hours."""
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL4: Node is missing on the runner")
+    lakes = re.compile(r"^const LAKES=(\[.*?\]);$", re.S | re.M)
+    check(json.loads(lakes.search(html)[1]) == json.loads(lakes.search(mp_src)[1]), "ISL4: the two maps' lake shapes differ (build.py copies src/map/hours.js's)")
+    muts = {"the lakes read outside": ("inLand(lat,lon,LAKES)?", "false?"), "every place outside is water": ("inLand(lat,lon,LAKES)?", "true?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
+    for k, (x, _) in muts.items():
+        check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
+    res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
+    check(res[0].returncode == 0 and res[0].stdout.strip() == "[]", f"ISL4: the mini map's words: {res[0].stdout.strip()[:900]} {res[0].stderr.strip()[-300:]}")
+    for k, x in zip(muts, res[1:]):
+        check(x.returncode == 0 and x.stdout.strip() != "[]", f"ISL4 mutant '{k}' was not caught: {x.stdout[:200]} {x.stderr[-200:]}")
+
+
+timed(check_isl4)
 
 
 _g = _AnnotGuard(io.StringIO())
