@@ -1866,19 +1866,26 @@ def check_pages():
         crumbs = [o for o in data(t) if o["@type"] == "BreadcrumbList"]
         check(len(crumbs) == 1 and [i["item"] for i in crumbs[0]["itemListElement"]] == [sp.SITE, url], f"{w}: breadcrumb data goes from the hours page to this page")
         check(bool(re.fullmatch(r"20\d\d-[01]\d-[0-3]\d", sm.get(url) or "")), f"{w}: a sitemap line with the date its words last changed, got {sm.get(url)!r}")
-        check(sp.header(up) in t and sp.plain_colors(sp.src("site.css")) in t and gate.replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
+        check(sp.header(up, within=path != "privacy.html") in t and sp.plain_colors(sp.strip_comments.css(sp.src("site.css"))) in t and sp.strip_comments.page(gate).replace("__ROOT__", up) in t, f"{w}: the shared header, style and app check (src/site/)")
         own = re.sub(r'<script type="application/ld\+json">.*?</script>|<a\b[^>]*>|<meta\b[^>]*>|<link rel="canonical"[^>]*>', "", t, flags=re.S)
         if path == "zones/":   # its one request: its own town list, when the search is used (check_zones_deer)
             check(own.count("fetch('towns.json',{signal:ac.signal})") == 1, "/zones/: the town search asks for towns.json and nothing else")
             own = own.replace("fetch('towns.json',{signal:ac.signal})", "")
         check(not outside(own), f"{w}: asks another site for something or counts something: {outside(own)}")
-        kept = stored(own.replace(gate.replace("__ROOT__", up), ""))
+        kept = stored(own.replace(sp.strip_comments.page(gate).replace("__ROOT__", up), ""))
         check(kept == ["wiNight"], f"{w}: stores more than night mode: {kept}")
         for h in set(re.findall(r'<a\b[^>]* href="([^"#]*)', t) + re.findall(r'<link rel="(?!canonical)[\w-]+" href="([^"]*)', t)):
             if h and not re.match(r"https://|mailto:", h):
                 f = (ROOT / "dist" / path.rpartition("/")[0] / h).resolve()
                 check((f / "index.html" if h.endswith("/") else f).is_file(), f"{w}: the link {h!r} goes to nothing in this build")
-        check('href=""' not in t and f'<footer>\n<a class="r" href="{up or "./"}"><span>Today’s shooting hours' in t, f"{w}: a link with no address, or the footer's first link isn't the hours page")
+        # The row under the header and the footer (NP1a): the same links on every page, the hours page first, this page marked in both; every page of the build is in the footer.
+        nav = {n: re.findall(r'<a href="([^"]*)"( aria-current="page")?>([^<]*)</a>', one(rf'<nav class="{n}"[^>]*>(.*?)</nav>', t)) for n in ("sn", "ff")}
+        check('href=""' not in t and [(h, x) for h, _, x in nav["sn"]] == [(up or "./", "Today"), (up + "seasons/", "Seasons"), (up + "deer/", "Deer"), (up + "chart/", "Chart"), (up + "zones/", "Zones")]
+              and nav["ff"][0][::2] == (up or "./", "Today") and sorted(h for h, *_ in nav["ff"]) == sorted([up or "./", up + "map/", *(up + p for p in H)]),
+              f"{w}: a link with no address, or the row under the header or the footer lacks a page: {nav}")
+        check([h for h, c, _ in nav["ff"] if c] == [up + path] and [h for h, c, _ in nav["sn"] if c] == [up + path] * (path in ("seasons/", "deer/", "chart/", "zones/")), f"{w}: the page you are on is marked in the row and the footer: {nav}")
+        panel = one(r'<main>\n<div class="hero">(.*?)<div class="mn', t)
+        check(panel.count("<h1>") == 1 and t.count('class="hero"') == 1, f"{w}: the title stands in the dark panel, first in <main>")
         gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
         check(not gone, f"{w}: links inside the page go to nothing: {gone}")
         check(rows(t) == asked(t) and t.count('class="q"') == len(rows(t)), f"{w}: its question data isn't word for word the closed rows it shows")
@@ -1902,9 +1909,17 @@ def check_pages():
         def col(k):
             m = re.fullmatch(r"light-dark\((#\w+),(#\w+)\)", root[k])
             return hx(night[k] if mode == "night" and k in night else m.group(2 if mode != "day" else 1) if m else root[k])
-        for fg, bg in (("ink", "bg"), ("mute", "bg"), ("on", "hero"), ("soft", "hero"), ("on", "tint")):
+        for fg, bg in (("ink", "bg"), ("mute", "bg"), ("on", "hero"), ("soft", "hero"), ("on", "tint"), ("soft", "tint"), ("ink", "sel")):
             a, b = sorted((lum(col(fg)), lum(col(bg))))
             check((b + .05) / (a + .05) >= 4.5, f"src/site/site.css, {mode}: --{fg} on --{bg} is under 4.5:1")
+    # The panel of the plain pages is the hours page's (NP1a): the same sizes for the times at each width. Sizes and corners of the One style.
+    tp_, fr = (ROOT / "src" / "template.html").read_text(encoding="utf-8"), sp.src("frame.css")
+    size = lambda s: re.findall(r"\.(?:times|tm) b\{(?:[^}]*;)?font(?:-size)?:(?:700 )?(?:calc\(var\(--fit,1\)\*)?(\d+)px", s)
+    check(size(fr) == ["72", "62", "112"] and size(tp_) == size(fr), f"src/site/frame.css: the times aren't the hours page's: {size(tp_)} {size(fr)}")
+    for f in ("frame.css", "seasons.css", "deer.css"):
+        c = re.sub(r"/\*.*?\*/", "", sp.src(f), flags=re.S)
+        check({int(x) for x in re.findall(r"font(?:-size)?:[^;}]*?(\d+)px", c)} <= {13, 15, 17, 22, 32, 62, 72, 112} and set(re.findall(r"border-radius:([^;}]+)", c)) <= {"10px", "5px", "7px", "7px 0 0 7px", "0 7px 7px 0"}
+              and "var(--go)" not in c and [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", c) if "var(--org)" in d] == ([".lt i"] if f == "frame.css" else []), f"src/site/{f}: a text size, a corner or an orange outside the One style")
 
 
 timed(check_pages)
@@ -2116,9 +2131,9 @@ timed(check_chart)
 
 # /zones/ and /deer/ (SEO2b): the real page scripts in Node on a few stand-in elements; [script, runs] in, what each run shows out.
 ZD_JS = r"""const [js,runs]=JSON.parse(require('fs').readFileSync(0,'utf8')),out=[],RD=Date,G={};
-const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:''},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s==='p'){const m=/<p>(.*?)<\/p>/.exec(this.innerHTML);return m&&{textContent:m[1]}}if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m?{dataset:{i:m[1]}}:/data-again/.test(this.innerHTML)?{dataset:{again:''}}:null}});
+const CL=()=>({s:new Set(),toggle(k,v){v?this.s.add(k):this.s.delete(k)}}),el=()=>({style:{},parentNode:{classList:CL()},classList:CL(),innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'../chart/'},kid:{textContent:'',style:{}},focused:0,focus(){this.focused++;G.at=this},addEventListener(k,f){const g=this.on[k];this.on[k]=g?e=>{g(e);f(e)}:f},querySelectorAll(){if(this.was!==this.innerHTML){this.was=this.innerHTML;this.bs=[...this.innerHTML.matchAll(/data-i="(\d+)"/g)].map(m=>({i:m[1],focus(){G.at=this}}))}return this.bs},getAttribute(k){return this.at[k]},setAttribute(k,v){this.at[k]=v},querySelector(s){if(s==='p'){const m=/<p>(.*?)<\/p>/.exec(this.innerHTML);return m&&{textContent:m[1]}}if(s!=='button')return this.kid;const m=/data-i="(\d+)"/.exec(this.innerHTML);return m?{dataset:{i:m[1]}}:/data-again/.test(this.innerHTML)?{dataset:{again:''}}:null}});
 (async()=>{for(const r of runs){const E={},asks=[],wrote=[];let up=r.up!==false;
-  const doc={getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
+  const cells=['N','S',''].flatMap(a=>[...'ABCDEF'].map(z=>Object.assign(el(),{dataset:{z:a+z}}))),doc={documentElement:{classList:CL()},querySelectorAll:()=>cells,getElementById:i=>E[i]||(E[i]=el()),addEventListener(){},get activeElement(){return G.at}};
   const st={getItem:k=>{if(r.blocked)throw new Error('blocked');return k in (r.saved||{})?r.saved[k]:null},setItem:k=>wrote.push(k)};
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const TM=new Map();let tn=0;const later=(f,ms)=>{TM.set(++tn,[f,ms]);return tn},drop=i=>TM.delete(i),pass=ms=>{for(const [i,[f,m]] of [...TM])if(m<=ms){TM.delete(i);f()}};
@@ -2131,7 +2146,7 @@ const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'
     if(s.pass){pass(s.pass);await tick();await tick()}if(s.again){E.list.on.click({target:{closest:()=>({dataset:{again:''}})}});await tick();await tick()}
     if(s.pick!==undefined)E.list.on.click({target:{closest:()=>({dataset:{i:String(s.pick)}})}});
     shown.push({told:E.say?E.say.textContent:'',list:E.list.innerHTML,ans:E.ans.innerHTML,href:E.tochart&&E.tochart.at.href,say:E.tochart&&E.tochart.kid.textContent,focused:E.ans.focused,at:G.at===E.q?'box':E.list.querySelectorAll().indexOf(G.at)})}
-  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').textContent,open:g('open').innerHTML,set:g('setspot').kid.textContent,metro:g('metro').hidden,rows:g('rows').innerHTML,est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
+  const g=k=>E[k]||el();out.push({shown,before,asks,wrote,find:g('find').hidden,today:g('today').hidden,past:g('past').hidden,spot:g('spot').kid.innerHTML,change:!g('change').hidden,kept:doc.documentElement.classList.s.has('kept'),open:g('open').innerHTML,metro:g('metro').hidden,day:g('day').textContent+', '+g('date').textContent,ended:!g('ended').hidden,o:g('o').innerHTML,c:g('c').innerHTML,light:g('lt').hidden?'':g('lt').at['aria-label']+' '+g('lt').kid.style.width,yo:g('yo').hidden?'':g('yo').innerHTML,own:cells.filter(c=>c.classList.s.has('own')).map(c=>c.dataset.z).join(),est:g('est').hidden?'':g('est').textContent,edge:g('edge').hidden?'':g('edge').textContent})}
 console.log(JSON.stringify(out))})().catch(e=>{console.error(e);process.exit(1)})"""
 
 
@@ -2224,11 +2239,14 @@ def check_zones_deer():
     day = date.fromisoformat(gun["open"])
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
     want = [(q, *(clock(m + n) for a in "NS" for m in P[new][a][day.month - 1][day.day - 1])) for q, n, _ in z]
-    said = f"{day:%A}, {day:%B} {day.day}, {new}{' (expected)' if gun['status'] != 'published' else ''}."
-    check([(q, *a, *b) for (q, *a), (q2, *b) in zip(*(re.findall(r'<tr><th scope="row">(\w)</th><td>(.*?)</td><td>(.*?)</td></tr>', x) for x in re.findall(r"<caption>(?:Northern|Southern) area</caption>(.*?)</table>", dt_)[:2])) if q == q2] == want
-          and re.findall(r"<caption>(\w+) area</caption>", dt_) == ["Northern", "Southern"] and f"<b>{said}</b>" in dt_ and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"),
-          f"/deer/: the opening day table or its date ({said}) isn't the data's")
-    check("20 minutes after sunset, not 30" in dt_ and '<section id="today" hidden>' in dt_ and '<tbody id="rows"></tbody>' in dt_, "/deer/: the rule, and no dated 'today' in the built HTML")
+    said = f'<h2>Gun deer opening day, {new}</h2><p class="dt">{day:%A}, {day:%b} {day.day}{"<span class=" + chr(34) + "tg" + chr(34) + ">Expected</span>" if gun["status"] != "published" else ""}</p>'
+    # The table: AM and PM stand in the headings, so they are put back here from the heading of each column.
+    tb = re.search(r'<table class="t"><thead><tr class="gr"><td></td>(.*?)</tr><tr>(.*?)</tr></thead><tbody>(.*?)</tbody>', dt_, re.S)
+    half = re.findall(r'<th scope="col"><b>(Opens|Closes)</b> (AM|PM)</th>', tb[2])
+    got = [(r_[0], *(f"{c} {m}" for c, (_, m) in zip(r_[1:], half))) for r_ in (re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", x) for x in re.findall(r"<tr>(.*?)</tr>", tb[3]))]
+    check(got == want and re.findall(r">(\w+) area</th>", tb[1]) == ["Northern", "Southern"] and [x for x, _ in half] == ["Opens", "Closes"] * 2 and tb[2].startswith('<th scope="col">Zone</th>') and said in dt_
+          and ("hasn’t published this date yet" in dt_) == (gun["status"] != "published"), f"/deer/: the opening day table or its date ({said}) isn't the data's: {got[:2]}")
+    check(dt_.count("20 minutes after sunset, not 30") == 2 and '<small>20 min after sunset, not 30</small>' in dt_ and all(x in dt_ for x in ('<div class="live" id="today">', '<b id="day"></b>', '<small id="date"></small>', '<b id="o"></b>', '<b id="c"></b>', '<div id="open"></div>')), "/deer/: the rule, with script and without, and no dated 'today' in the built HTML")
     # "The same hours" names these; each has its row (kind big) in the season data.
     big = " / ".join(s["season"].lower() for s in seasons if s["kind"] == "big")
     check(all(w in big for w in ("archery and crossbow", "gun deer", "muzzleloader", "youth deer", "december 4-day antlerless-only", "holiday")), "/deer/: a season it names has no deer row in data/season-dates.json")
@@ -2294,15 +2312,42 @@ def check_zones_deer():
               and (warn is None or [w for w in ("zone line", "Northern and Southern areas") if w in x["ans"]] == list(warn)), f"/zones/: the answer for a town ({k}): {x['ans'][:200]}")
     check('@media print{#find>:not(#ans){display:none}}' in (ROOT / "dist/zones/index.html").read_text(encoding="utf-8"), "/zones/: the town box is left off paper (its answer stays)")
     # /deer/: every day of every year in the page, both areas, six zones; at noon in Chicago (18:00 UTC is noon or 1 PM there).
-    row = r'<tr><th scope="row">([\w&;]+)<small>(.*?)</small></th><td>(.*?)</td><td>(.*?)</td></tr>'
     days = [date(int(y), 1, 1) + timedelta(k) for y in years for k in range(366 if int(y) % 4 == 0 else 365)]
     hours = lambda d, a, add: tuple(clock(m + add) for m in (P.get(str(d.year), {}).get(a) or D[str(d.year)]["big"][a])[d.month - 1][d.day - 1])
     label = lambda d: f"{d:%a}, {d:%b} {d.day}"
     sets = [(d, a, q, k) for a in "NS" for q, k, _ in z for d in (days if q == "C" else days[::9])]
-    res = play(dt_, [{"now": f"{d}T18:00Z", "saved": {"wiZone": q, "wiRegion": a, "wiPlace": "Test town"}} for d, a, q, _ in sets])
-    bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomor&shy;row", d + timedelta(1))) if str(e.year) in years]
-           or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["set"] != "Change your spot on the hours page" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
-    check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
+    shows = lambda x: tuple(re.sub(r"<u>(\w+)</u>", r" \1", x[k]) for k in "oc")
+
+    def summer(d):
+        """Whether noon in Wisconsin is at 17:00 UTC on day d: from the second Sunday in March to the first one in November."""
+        sunday = lambda b: b + timedelta((6 - b.weekday()) % 7)   # the first one from day b on
+        return sunday(date(d.year, 3, 8)) <= d < sunday(date(d.year, 11, 1))
+
+    def light(d, a, k, now):
+        """The bar of light left at a minute of day d: its words and its width."""
+        o, c = (int(x[:-3].split(":")[0]) % 12 * 60 + int(x[:-3].split(":")[1]) + 720 * x.endswith("PM") for x in hours(d, a, k))
+        n = c - now
+        return f"{' '.join([f'{n // 60} hr'] * (n > 59) + [f'{n % 60} min'] * (n % 60 > 0))} of legal light left today {n / (c - o) * 100:.1f}%" if o <= now < c else ""
+
+    def deer_day(d, a, k, over=False):
+        """What the panel says on day d, at noon or once its hours are over: the big day and its times (tomorrow's once they are, where there is a chart), and the light left (none after closing)."""
+        tom, has = d + timedelta(1), lambda e: str(e.year) in years
+        big = tom if over and has(tom) else d
+        h = hours(big, a, k)
+        return {"day": f"{'Today' if big == d else 'Tomorrow'}, {label(big)}", "times": h, "ended": over and big == d, "light": "" if over else light(d, a, k, 720 + 60 * summer(d)),
+                "est": f"Estimated. The DNR hasn’t published its {big.year} chart yet." if str(big.year) in EST else ""}
+    tells = lambda x: {"day": x["day"], "times": shows(x), "ended": x["ended"], "light": x["light"], "est": x["est"]}
+    bad = []
+    for over, clock_ in ((False, "T18:00Z"), (True, "T05:30Z")):   # noon in Chicago (18:00 UTC is noon or 1 PM there), and close to midnight, 05:30 UTC on the next day in winter, 04:30 in summer
+        at_ = lambda d: f"{d}{clock_}" if not over else f"{d + timedelta(1)}T04:30Z"
+        res = play(dt_, [{"now": at_(d), "saved": {"wiZone": q, "wiRegion": a, "wiPlace": "Test <b> town"}} for d, a, q, _ in sets])
+        for (d, a, q, k), x in zip(sets, res or [{}] * len(sets)):
+            name = f"{'Northern' if a == 'N' else 'Southern'} area, Zone {q}"
+            gun_h = " to ".join(want["ABCDEF".index(q)][1:3] if a == "N" else want["ABCDEF".index(q)][3:])
+            if not x or tells(x) != deer_day(d, a, k, over) or x["spot"] != "Test &lt;b&gt; town" or not x["change"] or not x["kept"] or x["today"] or x["wrote"] or x["past"] != (str(d + timedelta(over)) <= gun["close"]) \
+                    or x["yo"].replace("\u00a0", " ") != f"<span>Test &lt;b&gt; town<small>{name}</small></span><b>{gun_h}</b>" or x["own"] != f"{a}{q},{q}":
+                bad.append((str(d), a, q, over, x and tells(x)))
+    check(not bad, f"/deer/: the day, its times, the light left, opening day at the spot, the spot's name or a note is wrong on {len(bad)} of {2 * len(sets)}: {bad[:2]}")
     # A saved town really across a line from where its hours are for says so, each of HOURS_MOVE; no other town does, nor one of them saved with another zone or "Near" it.
     moved = {} if build.HOURS_AT_CENTRES else {m[1]: (m[2], m[3]) for m in re.finditer(r"([^,]+?) ([NS][A-F]) ([NS][A-F])(?:,\s+|$)", HOURS_MOVE)}
     far = max(abs(a - b) for y in years for M, N in zip(D[y]["big"]["N"], D[y]["big"]["S"]) for p, q in zip(M, N) for a, b in zip(p, q))
@@ -2321,28 +2366,56 @@ def check_zones_deer():
     for a_, b_ in (("$('edge').hidden=!l&&!x", "$('edge').hidden=true"), ("EDGE[place+a+z]||[0,0]", "EDGE[place+a+z]||[88,0]"), ("EDGE[place+a+z]", "EDGE[place.replace('Near ','')+a+z]"), ("?'later':'earlier'", "?'earlier':'later'")):
         check(not moved or dt_.count(a_) == 1 and bool(edge_problems(dt_.replace(a_, b_))), f"/deer/: a broken copy of the line warning wasn't told: {b_}")
     d0 = f"{day}"
-    ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
-                                                     {"now": f"{d0}T23:30Z"}, {"now": f"{day + timedelta(1)}T05:30Z"}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
-    check(all(x.get("spot", "").startswith("Example: Northern area, Zone E") and x["set"] == "Set your spot on the hours page" and re.findall(row, x["rows"])[0][2:] == hours(day, "N", 16) for x in (ex, blocked, junk)), "/deer/: without a saved spot the times are marked as an example")
+    shut = P[new]["N"][day.month - 1][day.day - 1][1] + 16   # the example spot's closing time that day; Wisconsin is 6 hours behind UTC in November
+    utc_ = lambda m: f"{d0}T{m // 60 + 6}:{m % 60:02d}Z"
+    ex, blocked, junk, late, before, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
+                                                     {"now": utc_(shut)}, {"now": utc_(shut - 1)}, {"now": f"{int(years[-1]) + 1}-01-02T18:00Z"}]) or [{}] * 6
+    check('<p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area). Set your spot to see your own times.</p>' in dt_ and ".kept #eg{display:none}" in dt_
+          and all(x.get("spot") == "Set your spot<small>On the hours page, to see your own times</small>" and not x["kept"] and not x["change"] and not x["yo"] and not x["own"] and shows(x) == hours(day, "N", 16) for x in (ex, blocked, junk)), f"/deer/: without a saved spot the times are marked as an example: {ex}")
     # What is open: "open" only for published dates, the next one when none is, the metro sub-units after the statewide gun season.
     deer = [s for s in seasons if s["kind"] == "big" and "deer" in s["season"]]
-    marks = sorted({date.fromisoformat(s[k]) + timedelta(n) for s in deer for k in ("open", "close") for n in (-1, 0, 1)})
+    marks = sorted({(date.fromisoformat(s[k]) + timedelta(n), e) for s in deer for k in ("open", "close") for n in (-1, 0, 1) for e in (False, True)})
     metro = next(s for s in deer if s["season"] == "Gun deer (metro)" and s["open"][:4] == new)
     bare = lambda x: re.sub(r" \([^)]*\)", "", x)
-    for d, x in zip(marks, play(dt_, [{"now": f"{d}T18:00Z"} for d in marks]) or []):
-        on, exp = ([s for s in deer if s["open"] <= str(d) <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
-        head, _, tail = x["open"].partition("<p><b>Expected to be open today, dates not yet published</b></p>")
-        nxt = min((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"], default=None)
-        # A line each: the season, its units under it, its last day (with the year when it is another one).
-        named = lambda text, rows: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>to (.*?)</i></li>', text)) == sorted((bare(s["season"]) + f"<small>{bare(s['label'])}</small>" if s["label"] else s["season"], f"{(c := date.fromisoformat(s['close'])):%b} {c.day}" + f", {c.year}" * (c.year != d.year)) for s in rows) and text.count("<li") == len(rows)
-        ok = named(head, on) and named(tail, exp) and ("<b>Open today</b>" in head) == bool(on) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in x["open"]) == (not on and not exp)
-        if not on and not exp and nxt:
-            ok = ok and f"{date.fromisoformat(nxt['open']):%b} {int(nxt['open'][8:])}" in x["open"] and ("(expected)" in x["open"]) == (nxt["status"] != "published")
+    for (d, late_), x in zip(marks, play(dt_, [{"now": f"{d + timedelta(1)}T04:30Z" if e else f"{d}T18:00Z"} for d, e in marks]) or []):   # by day, and once the day's hours are over: with them ends a season on its last day
+        end = str(d + timedelta(late_))
+        on, exp = ([s for s in deer if s["open"] <= str(d) and end <= s["close"] and (s["status"] == "published") == p] for p in (True, False))
+        body, _, ahead = x["open"].partition('<h3 class="gl">Opens next</h3>')
+        head, _, tail = body.partition("<h2>Expected to be open today, dates not yet published</h2>")
+        up = sorted((s for s in deer if s["open"] > str(d)), key=lambda s: s["open"])
+        up = [s for s in up if s["open"] == up[0]["open"] and (not on + exp or (date.fromisoformat(s["open"]) - d).days <= 30)]
+        # A line each: the season, its units under it, its last day (with the year when it is another one), or its first.
+        when = lambda iso: f"{(c := date.fromisoformat(iso)):%b} {c.day}" + f", {c.year}" * (c.year != d.year)
+        line = lambda s, *more: "".join([bare(s["season"]) if s["label"] else s["season"], *(f"<small>{m}</small>" for m in (bare(s["label"]), *more) if m)])
+        rows_ = lambda text: sorted(re.findall(r'<li class="r"><span>(.*?)</span><i>(.*?)</i></li>', text)) if text.count("<li") == text.count('<li class="r"') else None
+        named = lambda text, rows: rows_(text) == sorted((line(s), f"to {when(s['close'])}") for s in rows)
+        ok = named(head, on) and named(tail, exp) and ("<h2>Open today</h2>" in head) == bool(on or not exp) and bool(tail) == bool(exp) and ("No deer season in our list is open today." in head) == (not on and not exp)
+        ok = ok and rows_(ahead) == sorted((line(s, "Expected, not yet published" if s["status"] != "published" else ""), "Tomorrow" if (date.fromisoformat(s["open"]) - d).days == 1 else when(s["open"])) for s in up)
         al = [s for s in on + exp if "ntlerless-only" in s["season"]]
-        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (str(d) > metro["close"]), f"/deer/ on {d}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
+        check(ok and ("No bucks where" in x["open"]) == bool(al and len(on + exp) > len(al)) and x["metro"] == (end > metro["close"]) and x["past"] == (end <= gun["close"]), f"/deer/ on {d}{', after hours' * late_}: what is open: {x['open']!r}, metro line hidden: {x['metro']}")
     md = date.fromisoformat(metro["close"])
-    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p>Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
-    check("Over for today" in late.get("rows", "") and "Over for today" not in ex.get("rows", "x") and label(day) in after.get("rows", "") and gone.get("today") is True, "/deer/: after closing, just before midnight in Wisconsin, and past the last year")
+    check(f'hidden>The statewide season is over.<span id="metro"> Metro sub-units run to {md:%B} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span></p>' in dt_ and '<div id="open"></div><p class="nt">Not every season is listed. <a' in dt_, "/deer/: the words after the statewide season, or 'Not every season is listed'")
+    # From the minute the hours end the panel has tomorrow. Past the last year it has nothing.
+    check(late.get("day", "").startswith("Tomorrow, ") and before.get("day") == f"Today, {label(day)}" and not late["ended"] and not before["ended"], f"/deer/: the minute the hours end: {before.get('day')} {late.get('day')}")
+    check(gone.get("today") is True and gone["light"] == "", "/deer/: past the last year")
+    # A browser that can't run the page's own script (an error while the page is read) shows the words for no script, not an empty panel.
+    r = subprocess.run([node, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
+p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.werror||[])f({});out.push([was,on()])}process.stdout.write(JSON.stringify(out),()=>process.exit(0))""", str(ROOT / "tools" / "page_dom.js")],
+                       input=json.dumps([dt_, (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+    check(r.stdout == "[[true,false],[true,false]]", f"/deer/, /seasons/: a page whose script fails must read as without script: {r.stdout} {r.stderr[-200:]}")
+    # The orange bar is there from the first legal minute to the last, for a saved spot only, and never for the example.
+    open_ = P[new]["N"][day.month - 1][day.day - 1][0] + 16
+    mins = [open_ - 1, open_, open_ + 1, shut - 60, shut - 1, shut]
+    def light_told(page):
+        res = play(page, [{"now": utc_(m), "saved": {"wiZone": "E", "wiRegion": "N"} if s else {}} for s in (1, 0) for m in mins])
+        return [x["light"] for x in res or []]
+    lit = [light(day, "N", 16, m) for m in mins]
+    check(lit[0] == lit[-1] == "" and lit[1].endswith(" 100.0%") and all(lit[1:-1]) and light_told(dt_) == lit + [""] * len(mins), f"/deer/: the light left: {light_told(dt_)}, want {lit}")
+    for a_, b_ in (("own&&big===now.iso?h:null", "h"), ("now>=h[0]", "true"), ("n/(h[1]-h[0])", "(now-h[0])/(h[1]-h[0])"), ("e.hidden=!on;", "e.hidden=false;")):
+        check(dt_.count(a_) == 1 and light_told(dt_.replace(a_, b_)) != lit + [""] * len(mins), f"/deer/: a broken copy of the light left wasn't told: {b_}")
+    for a_, b_ in (("now.min>=today[1]", "false"), ("z='E',a='N',place=''", "z='F',a='N',place=''"), ("$('o').innerHTML=bigAt(h[0])", "$('o').innerHTML=bigAt(h[1])"), ("big===tom?'Tomorrow':'Today'", "'Today'")):
+        x = (play(dt_.replace(a_, b_), [{"now": f"{day + timedelta(1)}T04:30Z"}]) or [{}])[0]
+        check(dt_.count(a_) == 1 and tells(x) != deer_day(day, "N", 16, True), f"/deer/: a broken copy of the panel wasn't told: {b_}")
     print(f"/zones/: {len(towns)} towns answer as the hours page does; /deer/: {len(sets)} days, areas and zones match the charts")
 
 
@@ -2350,9 +2423,14 @@ timed(check_zones_deer)
 
 
 OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
-p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent.replace(/\u00a0/g,' '):''},was=[...p.store.keys()].length;
-for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();
- out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'.bow'),d.map(x=>[x.querySelector('.bow')?'':text(x,'span'),text(x,'i')])]})]),p.$('hrs').hidden?'':text(p.$('hrs'),'b'),p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length,p.$('hrs').hidden?'':p.$('hrs').innerHTML])}
+p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],tx=e=>e?e.textContent.replace(/\u00a0/g,' '):'',text=(e,s)=>tx(e.querySelector(s)),was=[...p.store.keys()].length;
+// A row: its name, its hours, the bow line, its last days, its small lines, and its bar [dark part, light part] in % of the view. What a group's heading says stands for each of its rows.
+const row=(l,g)=>[text(l,'b'),text(l,'.h')||(g&&/^No set hours/.test(text(g,'h3'))?'No set hours':''),text(l,'.bow')||(g?text(g,'.bow'):''),l.querySelectorAll('.to').map(tx),l.querySelectorAll('small').map(tx).join(' '),l.querySelector('.bar')?[...l.querySelectorAll('.bar i')].map(e=>+/width:([\d.]+)/.exec(e.getAttribute('style'))[1]).reverse():null];
+for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();const at=tx(p.$('day')),u=/\d+:\d\d [AP]M to \d+:\d\d [AP]M/.exec(at),G=p.$('list').querySelectorAll('.g'),R=(e,g)=>e.querySelectorAll('li').map(l=>row(l,g));
+ out.push([`${tx(p.$('head'))}. ${at}.`,
+  [...G.map(g=>[g.querySelector('h3').childNodes[0].textContent,R(g,g)]),...p.$('list').querySelectorAll('.exp').map(g=>[text(g,'h2'),R(g)]),...(p.$('next').hidden?[]:[[text(p.$('next'),'h2'),R(p.$('next'))]])],
+  u?u[0]:'',p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length,p.$('warn').innerHTML,
+  p.$('own').hidden?'':tx(p.$('own')),p.doc.documentElement.classList.contains('kept')])}
 process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
 
 LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the counties on Lake Michigan or Green Bay
@@ -2372,6 +2450,20 @@ def shore_km(lat, lon):
 
 
 
+def bar_problems(bars, ends):
+    """The bars of /seasons/ (NP1a): on one scale from today, dark to the day the first part of a season closes and light to its last one. ends = {season: [days
+    left to the first close, to the last], None = all year}. A season with a last day never fills its bar, one that is open never has an empty one, and only a season open all year is full."""
+    bad = [f"seasons without a bar, or bars without a season: {set(bars) ^ set(ends)}"] if set(bars) != set(ends) else []
+    last = max((e[1] for e in ends.values() if e), default=0)
+    unit = next((bars[n][-1] / e[1] for n, e in ends.items() if e and e[1] == last and bars.get(n)), 0)
+    for n, e in ends.items():
+        want = [100] if not e else [e[0] * unit] + [e[1] * unit] * (e[1] > e[0])
+        got = bars.get(n) or []
+        if len(got) != len(want) or any(abs(a - b) > .2 or not 0 < a <= 100 for a, b in zip(got, want)) or e and max(got) >= 96:
+            bad.append(f"{n}: {got}, {e and e[1]} of {last} days left")
+    return bad
+
+
 def open1_problems(node, page, sets, want):
     """What the page says at each [[instant, saved spot], name] of sets that isn't in want."""
     r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
@@ -2380,11 +2472,13 @@ def open1_problems(node, page, sets, want):
     got, stored, opened, hidden = json.loads(r.stdout)
     out = [] if not stored and opened is False and hidden is False else ["the page stored something, its list isn't shown, or the dates aren't folded away"]
     late, ahead = "Expected today, not yet published", "Opens next"
-    for (_, name), (line, groups, usual, notes, dates, bare, by), w in zip(sets, got, want):
+    for (_, name), (line, groups, usual, notes, dates, bare, by, own, kept), w in zip(sets, got, want):
         tail = {k: next((x for g, x in groups if g == k), []) for k in (late, ahead)}
-        said = {g: {x[0]: [x[1], x[2], sorted(d[1] for d in x[3] if d[1]), " ".join(d[0] for d in x[3])] for x in L} for g, L in groups if g not in tail}
-        for part, a, b in (("line", line, w["line"]), ("the hours told once", usual, w["usual"]), ("groups", list(said), list(w["groups"])), ("next", [x[:2] for x in tail[ahead]], w["next"]), ("expected", sorted(x[0] for x in tail[late]), w["expected"]),
-                           ("dates", dates, w["dates"]), ("groups of dates with nothing in them", bare, w["bare"]), ("estimated", "Hours are estimated" in by, w["est"]), ("the hours line without its exceptions", bool(usual) and "<small>Unless a season shows its own</small>" not in by, False)):
+        said = {g: {x[0]: [x[1], x[2], sorted(x[3]), x[4]] for x in L} for g, L in groups if g not in tail}
+        bars = {x[0]: x[5] for g, L in groups if g not in tail for x in L}
+        for part, a, b in (("line", line, w["line"]), ("the hours told once", usual, w["usual"]), ("groups", list(said), list(w["groups"])), ("next", [[x[0], *x[3]] for x in tail[ahead]], w["next"]), ("expected", sorted(x[0] for x in tail[late]), w["expected"]),
+                           ("dates", dates, w["dates"]), ("groups of dates with nothing in them", bare, w["bare"]), ("estimated", "Hours are estimated" in by, w["est"]), ("the hours line without its exceptions", own, w["said"]),
+                           ("a saved spot", kept, w["kept"]), ("the bars", bar_problems(bars, w["ends"]), [])):
             if a != b:
                 out.append(f"{name}: {part}: {a!r}, want {b!r}")
         for g, L in w["groups"].items():
@@ -2403,8 +2497,8 @@ const EX="window.T={go(k,at,g){hunt=g;kind=KINDS[g].data;[region,zone,place,firs
 const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...o});p.code.forEach(c=>p.run(c));return p},h=open(home.replace("$('slow').remove();",m=>m+EX)),s=open(html),show=s.timers.find(x=>x[1]===30000)[0];
 const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0,none=0;
 for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])}
- const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=+(/ (\d+) seasons? open/.exec(s.$('day').textContent)||[0,0])[1],a=h.$('allopen');seen.add(n>3);
- t('the number',a.textContent===(n>3?`All ${n} open today`:'Season dates'),id+' '+a.textContent+' / '+s.$('day').textContent);t('the spot of this visit is left alone',same,id);
+ const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=parseInt(s.$('head').textContent)||0,a=h.$('allopen');seen.add(n>3);
+ t('the number',a.textContent===(n>3?`All ${n} open today`:'Season dates'),id+' '+a.textContent+' / '+n);t('the spot of this visit is left alone',same,id);
  if(here)continue;   // a spot of this visit that isn't kept: the link counts for the kept one, the lists are for this one
  const names=new Set(s.$('list').querySelectorAll('.s').map(l=>base(l.querySelector('b').textContent))),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
  t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);t('its place',h.$(on.length?'onlist':'oplist').nextElementSibling===a&&!a.hidden&&!h.$('opener').hidden,id);none+=!on.length&&!h.$('oplist').innerHTML&&n>3}
@@ -2412,7 +2506,7 @@ t('days when this hunt has nothing left and many others are open',none>0);
 t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
 // The app: files are named, our lettering stays on the website, nothing is counted or asked for.
 for(const [w,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]]){const app=w==='app',a=open(home,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}}),b=open(html,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});
- t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^All \d+ open today$/.test(a.$('allopen').textContent)&&b.$('day').textContent.includes(' '+a.$('allopen').textContent.match(/\d+/)[0]+' seasons open at your spot'),b.$('day').textContent);
+ t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^All \d+ open today$/.test(a.$('allopen').textContent)&&b.$('head').textContent===a.$('allopen').textContent.match(/\d+/)[0]+' seasons open today'&&!/Every zone/.test(b.$('day').textContent),b.$('head').textContent);
  const L=b.root.querySelectorAll('a').map(x=>x.getAttribute('href')).filter(x=>!/^(https:|mailto:)/.test(x));t(w+': links back to the hours page',L.filter(x=>x==='../').length>=3,L);if(app)t('app: a link the app would answer with the hours page',L.every(x=>x==='../'||/\.html$/.test(x)),L);
  t(w+': our lettering',b.doc.head.querySelectorAll('style').some(x=>x.textContent.includes('@font-face'))!==app);t(w+': counts',!b.counts.length,b.counts);t(w+': stored',[...b.store.keys()].join()==='wiZone,wiRegion,wiPlace',[...b.store.keys()])}
 process.stdout.write(JSON.stringify(bad),()=>process.exit(0))"""
@@ -2433,7 +2527,7 @@ def check_open1():
     dates = re.findall(r'<li class="r" data-to="(\S+)"><span>([^<]*)(.*?)</span><i>(.*?)</i></li>', t)
     goose = lambda s: s.replace("Canada goose", "Goose")
     full = sorted((goose(r["season"]), "All year" if r.get("all_year") else f"{say(r['open'], r['open'][:4] != r['close'][:4])} to {say(r['close'])}", r["status"] != "published") for r in ALL_SEASONS)
-    check(sorted((htmllib.unescape(n), w, "Expected, not yet published" in x) for _, n, x, w in dates) == full and all(k in t for k in ('<details id="dates" open>', '<div id="today" hidden>', '<div id="list"></div>')),
+    check(sorted((htmllib.unescape(n), w, "Expected, not yet published" in x) for _, n, x, w in dates) == full and all(k in t for k in ('<details id="dates" open>', '<div id="today" hidden>', '<div id="list"></div>', '<h1><span id="head">What’s open today</span></h1>', '<p class="lead" id="day">&nbsp;</p>', '<div id="warn"></div>')),
           "/seasons/: the built page doesn't have every season's dates, or it says what is open without the script")
     # The build stops when the rows that give a bow or crossbow the deer hours run out before the newest chart does (from bear's opener to Dec 31).
     top = int(max(y for y in years if y not in EST))
@@ -2449,7 +2543,7 @@ def check_open1():
             check(gap(f) == day_, f"OPEN1: the build doesn't stop for a season table with {word}: {gap(f)!r}, want {day_}")
     check("if gap := bow_gap(" in (ROOT / "site_pages.py").read_text(encoding="utf-8"), "OPEN1: the build no longer asks bow_gap()")
     title = re.search(r"<title>(.*?)</title>", t)[1].lower()
-    check("hours" not in title and "https://dnr.wisconsin.gov/topic/hunt/dates.html" in t and "Some state parks, wildlife areas and federal land have their own hours." in t and "Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t." in t
+    check("hours" not in title and "https://dnr.wisconsin.gov/topic/hunt/dates.html" in t and "Some state parks, wildlife areas and federal land have their own hours." in t and "<h2>Check before you go</h2>" in t and "Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t." in t
           and all(r["hours_url"] in t for r in ALL_SEASONS if r.get("hours") == "none"), "/seasons/: its title, the places with their own hours, the DNR's dates or the DNR's page on night hunting")
     check(len(t) < 160_000, f"/seasons/ is {len(t)} characters (160,000 at most: it has to open on a weak signal)")
     if not (node := shutil.which("node")):
@@ -2505,6 +2599,10 @@ def check_open1():
         long = [r for r, a in out if a and r["season"] != base(r["season"])] if s else []
         return [(r, a) for r, a in out if not any(base(q["season"]) == r["season"] and q["open"] == r["open"] and q["close"] >= r["close"] for q in long)]
 
+    def whole(r, s, rows):
+        """A row for the whole state, or one that is surely the spot's and has no unit in its name."""
+        return not r["label"]
+
     def want(iso, mn, s, rows):
         start = lambda r: 540 if r.get("opens_9am") else 0 if no(r) else hours(r["open"], r["kind"], s)[0]
         begun = lambda r: r["open"] < iso or r["open"] == iso and mn >= start(r)
@@ -2517,9 +2615,10 @@ def check_open1():
         own = {n: (540 if all(r["open"] == iso and r.get("opens_9am") for r in R) else hours(iso, R[0]["kind"], s)[0], hours(iso, R[0]["kind"], s)[1]) for n, R in by.items() if s and not no(R[0])}
         usual = (h := hours(iso, "big", s)) if s and hours(iso, "big", s) in own.values() else None
         bow = [a for r, a in rows if r.get("bow_hours") and r["open"] <= iso <= r["close"]]
-        for g, rx in zip(sp.group_names(), (x for _, x in sp.SEASON_GROUPS)):
+        # Animals with no set hours stand in a group of their own, the last one, whose heading has their bow line.
+        for g, rx in (*zip(sp.group_names(), (x for _, x in sp.SEASON_GROUPS)), ("No set hours", "")):
             for name, R in by.items():
-                if not re.search(rx, name, re.I):
+                if not re.search(rx, name, re.I) or no(R[0]) != (not rx):
                     continue
                 o, c = (0, 1440) if no(R[0]) else hours(iso, R[0]["kind"], s)
                 tills = []
@@ -2530,14 +2629,19 @@ def check_open1():
                 h = "No set hours" if no(R[0]) else " to ".join(map(clock, own[name])) if s and own[name] != usual else ""
                 words = ["ermit needed" for r in R if r.get("permit")] + ([] if s or name in ("Cottontail rabbit", "Raccoon") and len(R) > 1 else [re.sub(r"^DNR’s | only\b", "", r["label"]) for r in R])
                 line = f"Bow or crossbow{'' if any(bow) else ' where archery deer is open'}: {' to '.join(map(clock, hours(iso, 'big', s))) if s else 'deer hours'}" if no(R[0]) and bow else ""
-                groups.setdefault(g, {})[name] = (tills[0], line, [], words) if not h and len(tills) == 1 else (h, line, sorted(tills), words)
+                groups.setdefault(g, {})[name] = [h, line, sorted(tills), words]
         up = sorted(((r, a) for r, a in rows if r["open"] >= iso and not (r["status"] == "published" and begun(r))), key=lambda x: (x[0]["open"], x[0]["season"]))
         if live:
             up = [x for x in up if x[0]["open"] <= str(on(iso) + timedelta(30)) or x[0]["open"] == up[0][0]["open"]]
         name = lambda r, a: base(r["season"]) if s and a else r["season"]
         when = lambda r: "Today" + f", {clock(start(r))}" * bool(start(r) and (s or r.get("opens_9am"))) if r["open"] == iso else "Tomorrow" if (d := (on(r["open"]) - on(iso)).days) == 1 else say(r["open"], r["open"][:4] != iso[:4] and d > 60)
         n = len(by)
-        return {"line": f"{on(iso):%A, %B} {int(iso[8:])}. {n or 'No'} season{'s' * (n != 1)} open {'at your spot' if s else 'in Wisconsin'}.", "usual": f"Today’s hours: {' to '.join(map(clock, usual))}" if usual else "", "groups": groups, "next": [[name(*x), when(x[0])] for i, x in enumerate(up) if i < 3 or x[0]["open"] == iso],
+        day_n = lambda c: (on(c) - on(iso)).days + 1
+        # A statewide row's own end is the dark part, else the zone or unit that closes first; the light part goes to the last one.
+        ends = {k: None if R[0]["close"] > "9" else [day_n(next((r["close"] for r in R if whole(r, s, rows)), min(r["close"] for r in R))), day_n(max(r["close"] for r in R))] for k, R in by.items()}
+        said = "These hours are over for today. " * bool(usual and mn >= usual[1]) + "A season with other hours shows its own." if usual else "Each season shows its own hours." if own else ""
+        told = " to ".join(map(clock, usual)) if usual else ""
+        return {"said": said, "kept": bool(s), "ends": ends, "line": f"{n or 'No'} season{'s' * (n != 1)} open today. {on(iso):%A, %B} {int(iso[8:])}." + f" {told}." * bool(told) + " Every zone in Wisconsin." * (not s), "usual": told, "groups": groups, "next": [[name(*x), when(x[0])] for i, x in enumerate(up) if i < 3 or x[0]["open"] == iso],
                 "expected": sorted(name(r, a) for r, a in rows if r["status"] != "published" and r["open"] < iso <= r["close"]), "bare": 0, "dates": sum(r.get("close", "9") >= iso for r in ALL_SEASONS), "est": bool(s) and iso[:4] in EST}
 
     def utc(iso, mn, again):
@@ -2561,10 +2665,10 @@ def check_open1():
     size = -(-len(sets) // 6)
     got = [x for part in par_map(lambda k: open1_problems(node, t, sets[k:k + size], wants[k:k + size]), range(0, len(sets), size)) for x in part]
     check(not got, f"OPEN1, /seasons/: {len(got)} problem(s) in {len(sets)}: {got[:3]}")
-    # Only an area and a zone, or a rough spot: every zone is listed, so the line doesn't say "at your spot", and why stands under the list.
+    # Only an area and a zone, or a rough spot: every zone is listed, so the line says so, and why stands under the list.
     r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": "B", "wiRegion": "S", "wiPlace": p}] for p in ("", "Around Eau Claire")]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
-    said = [(x[0].split(" open ")[-1], x[3]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
-    check(said == [("in Wisconsin.", "No town or spot is set, so every zone is listed."), ("in Wisconsin.", "Your saved spot is a rough one, so every zone is listed.")], f"/seasons/: without an exact spot: {said}")
+    said = [(x[0].split(". ")[-1], x[3]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
+    check(said == [("Every zone in Wisconsin.", "No town or spot is set, so every zone is listed."), ("Every zone in Wisconsin.", "Your saved spot is a rough one, so every zone is listed.")], f"/seasons/: without an exact spot: {said}")
     # Partridge is closed in three counties: "Near" a town in one of them may be a spot across the county line, so it stays, with its label.
     r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": z, "wiRegion": "N", "wiPlace": p}] for p, z in (("Near Hamburg", "D"), ("Hamburg", "D"), ("Medford", "D"))]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
     said = ["Hungarian partridge" in str(x[1]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
@@ -2573,7 +2677,7 @@ def check_open1():
     kept_ = lambda n: re.sub(r'<div id="today"', f'<div id="today" data-kept="{utc("2026-12-20", 720, 0) - n * 86_400_000}"', t)
     def beside(page, *runs):
         r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
-        return [(re.findall(r"<small>(.*?)</small>", x[6])[bool(x[2]):], x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
+        return [(re.findall(r'<p class="wn">(.*?)</p>', x[6]), x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     pl_ = json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1])
     lon_ = lambda n: next(p[3] for p in pl_ if p[0] == n)
     est, gone, mad, by_ = min(EST), int(max(EST)) + 1, ("Madison", "C", "S"), lambda n, l, w: f"{n} is by a zone line ({l}° W). On its other side, times are 4 minutes {w}."
@@ -2635,9 +2739,11 @@ def check_open1():
     check(sp.group_names() == [g if g != "Bear and elk" else " and ".join(w for w in ("Bear", "elk") if any(re.search(w, r["season"], re.I) for r in ALL_SEASONS)).capitalize() or g for g, _ in sp.SEASON_GROUPS] and all(f"<h3>{g}</h3>" in t for g in sp.group_names() if g != "Bear and elk"), f"/seasons/: its headings: {sp.group_names()}")
     # Broken copies, each on the days it is about.
     muts = (("open after its last day's hours", "&&(c==null||now.min<c)", "", " 23:59"), ("open before its first hours", "if(!begun(r,now))continue;", "", " 8:59"), ("an expected season called open", "if(r.status==='published'&&", "if(", "2027-10-"),
-            ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("a season with other hours that doesn't say so", "return t===usual?'':t}", "return ''}", "2026-10-20"), ("a 9 AM opener that doesn't say so", "return t===usual?'':t}", "return t===usual||r.kind==='big'?'':t}", "2026-10-17 9:00"),
-            ("the goose without its time", "return t===usual?'':t}", "return t===usual||r.kind==='bird'?'':t}", "2026-12-20"), ("the deer hours above the list in April", "return t&&on.some(r=>{const x=hours(r,now);return x&&span(...x)===t})?t:''}", "return t}", "2027-04-20"),
-            ("the hours line without its exceptions", "<small>Unless a season shows its own</small>", "", "2026-12-20"), ("a bow line only from the archery opener", "r.bow_hours&&r.open", "r.bow_hours&&r.id!=='bear-2027'&&r.season!=='Bear'&&r.open", "2027-09-1"), ("no bow line", "rows[0].hours==='none'&&bow?", "false?", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
+            ("a time for an animal with none", "&&r.hours!=='none'&&hoursOf(r,now.iso)", "&&hoursOf(r,now.iso)", "2026-12-20"), ("a season with hours under No set hours", "none=x=>x.rows[0].hours==='none'", "none=x=>x.rows[0].hours==='none'||/^Bobcat/.test(x.name)", "2026-12-20"),
+            ("a bar that ends too soon", "(left(c)/all*100)", "((left(c)-1)/all*100)", "2026-12-20"), ("a bar that is full on the last day", "*1.08)", ")", "2026-12-20"), ("a scale that ends on March 31", "all=Math.max(14,", "all=Math.min(102,", "2026-10-20"),
+            ("a bar for the last part only", "from=main?main.close:ends[0]", "from=ends[ends.length-1]", "2026-12-20"), ("hours that are over told as running", "now.min<usual[1]", "true", " 23:59"), ("a season with other hours that doesn't say so", "return t===usual?'':t}", "return ''}", "2026-10-20"), ("a 9 AM opener that doesn't say so", "return t===usual?'':t}", "return t===usual||r.kind==='big'?'':t}", "2026-10-17 9:00"),
+            ("the goose without its time", "return t===usual?'':t}", "return t===usual||r.kind==='bird'?'':t}", "2026-12-20"), ("the deer hours above the list in April", "return h&&on.some(r=>{const x=hours(r,now);return x&&span(...x)===span(...h)})?h:null}", "return h}", "2027-04-20"),
+            ("the hours line without its exceptions", "A season with other hours shows its own.", "", "2026-12-20"), ("a bow line only from the archery opener", "r.bow_hours&&r.open", "r.bow_hours&&r.id!=='bear-2027'&&r.season!=='Bear'&&r.open", "2027-09-1"), ("no bow line", "bow&&`<p", "false&&`<p", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
             ("a bow line for every unit after Jan 3", "' where archery deer is open'", "''", "2027-01-20"), ("the bow line only for a sure unit", "r=>every(r)&&r.bow_hours&&", "r=>every(r)&&r.bow_hours&&!r.zone&&", "2027-01-20"), ("birds with deer hours", "[o,c-20]", "[o,c]", "2026-10-20"),
             ("partridge in a closed county", "if(r.closed_counties&&", "if(false&&", "Clark"), ("a zone that isn't here", "if(!hit.length)continue;", "", "2026-12-20"), ("a 9 AM opener from first light", "r.nine.length===r.label.length?540:h[0]", "h[0]", "2026-10-17"),
             ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "localStorage.getItem('wiRegion')==='S'?'S':'N'", "'N'", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))

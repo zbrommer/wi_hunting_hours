@@ -1,9 +1,10 @@
-/* No break inside a time or a word, at any text size: AM and PM may go under the time, and a table wider than the screen scrolls in its own box. */
-.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.3}
-.t th,.t td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}.t tr>:last-child{padding-right:0}
-.t thead th{font:700 15px/1.2 var(--cond);vertical-align:bottom}.t tbody th{font-weight:600}
-.t caption{padding-bottom:4px;text-align:left;font:700 17px/1.2 var(--cond)}
-#today td{font-weight:600}#today th small{display:block;font-weight:400;font-size:15px;color:var(--mute)}#today p{margin-top:8px}#spot{margin:0 0 8px}
-.two{display:flex;flex-wrap:wrap;gap:24px;margin-top:16px}.two>div{flex:1 1 auto;max-width:100%;overflow-x:auto}.sc{overflow-x:auto}
-#open{margin:16px 0 8px}#open>*+*{margin-top:8px}#setspot,.which{margin-top:16px}
-main p+p{margin-top:8px}
+/* The day is the headline, so the title is the smaller of the two. Without a saved spot the times are an example: the words say so, and the numbers are dimmed as on the hours page. */
+.hi h1{font-size:22px;line-height:1.2}.kept #eg{display:none}html:not(.kept) .tm b{color:var(--soft)}
+/* Opening day: its date, the saved spot's hours, then every zone */
+.dt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 4px;font:700 32px/1.1 var(--cond)}
+.yo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;margin-top:16px;padding:12px 0;border-top:1px solid var(--line);line-height:1.25}
+.yo span{font-weight:600}.yo small{display:block;font-size:15px;font-weight:400;color:var(--mute)}.yo b{font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums}
+#gun .sc{margin:16px 0 8px}#gun .t{table-layout:fixed;min-width:264px}#gun .t tr:last-child>:first-child,#gun .t .gr>:first-child{width:15%}
+.gr :is(td,th){font-size:15px;font-weight:600;color:var(--ink)}#gun tbody tr>:nth-child(4),#gun .gr>:nth-child(3),#gun .gr+tr>:nth-child(4){border-left:1px solid var(--line)}
+.t .me>:not(.own){font-weight:400}
+.nt+.r,.r+.nt,p+.gl{margin-top:8px}
