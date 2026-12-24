@@ -1,0 +1,62 @@
+/* The frame of the plain pages (NP1a; docs/home-page.md, Plain pages): the row of page links, the dark panel with the answer, the bar of light left, the two
+   columns of a computer, the footer. Sizes, corners and names are the hours page's (src/template.html); that page doesn't load this file.
+   .live shows only with script, .still only without (page.html sets .js); .kept = this phone has a saved spot, known before the first paint. */
+html:not(.js) .live,html:not(.js) #moonbtn,.js .still{display:none!important}
+@media screen{body{display:flex;flex-direction:column;min-height:100vh}main{flex:1 0 auto}}
+h1{font-size:32px;line-height:1.1}
+/* One row joins the hours pages */
+.sn{display:flex;flex-wrap:wrap;padding:8px calc(var(--gr) - 8px) 0 calc(var(--gl) - 8px);border-top:1px solid var(--rail);background:var(--hero);color:var(--on);--focus:var(--on)}
+.sn a{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;border-radius:10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
+.sn a[aria-current]{background:var(--tint);color:var(--on)}.sn a:focus-visible{outline-offset:-3px}
+@media(hover:hover){.sn a:hover,.ff a:hover{color:var(--on)}}
+@media(forced-colors:active){.sn a[aria-current]{border:2px solid}}
+/* Night mode's reds are too close to tell the current page by its color */
+.night .sn a[aria-current]{box-shadow:inset 0 0 0 2px var(--edge)}
+@media(max-width:349.98px){.sn a{padding:0 4px}}
+/* The panel. .rt goes under the answer on a phone and beside it on a computer (.sp: the spot, close under the times on a phone). */
+.hero{background:var(--hero);color:var(--on);--focus:var(--on)}.hi{padding:16px var(--gr) 20px var(--gl)}
+.hero :is(.lead,.nt){margin-top:4px;font-size:15px;line-height:1.4;color:var(--soft)}.rt{margin-top:16px}.rt.sp{margin-top:0}
+.exlbl{margin-top:12px;font-size:15px;line-height:1.4;font-weight:600}
+.wn{margin-top:8px;font-size:15px;line-height:1.4}
+/* Lines of about 75 characters at most */
+.hi>:is(p,.lead),.hi :is(.lead,.nt,.wn,.exlbl),.mn :is(p,li:not([class])){max-width:32em}
+/* The day as the headline, its date small beside it */
+.dy{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-top:8px}.dy b{font:700 32px/1.1 var(--cond)}.dy small{font-size:15px;color:var(--soft);white-space:nowrap}
+/* The times: side by side, under each other where a number is wider than its half, and AM or PM under a number wider than the page (large text) */
+.tm{display:flex;flex-wrap:wrap;gap:12px 16px;margin-top:16px}.tm>div{flex:1 1 auto;min-width:calc(50% - 8px)}
+.tm small{display:block;font-size:15px;line-height:1.3;color:var(--soft)}.tm b+small{width:0;min-width:100%}
+.tm b{display:block;margin:2px 0 4px;font:700 72px/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.tm b:empty::before,.dy>:empty::before{content:"\a0"}
+.tm u{display:inline-block;margin-left:4px;text-decoration:none;font-size:22px;line-height:1;letter-spacing:0;color:var(--soft)}
+.hn{margin-top:12px;font-size:15px;line-height:1.4;color:var(--soft)}
+/* The saved spot: a link to the hours page, which sets it. A box only while there is none to show. */
+.wh{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:8px;font-weight:600;line-height:1.25;color:var(--soft);text-decoration:none}.wh>svg{flex:none}.wh>span{color:var(--on);overflow-wrap:anywhere}
+.wh small{display:block;font-size:15px;font-weight:400;color:var(--soft)}html:not(.kept) .wh{min-height:48px;margin-top:16px;padding:6px 12px;border-radius:10px;background:var(--tint)}html:not(.kept) .wh>span{flex:1}
+/* What is left of today's light, from edge to edge, only while it is legal to shoot (light.js) */
+.lt{height:12px;background:var(--rail)}.lt i{display:block;min-width:16px;height:100%;margin-left:auto;background:var(--org)}
+/* Under the panel: one column of lines up to 760 px (.full: as wide as the page), or on a computer two (.two: .col and .aside) */
+.mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) 48px var(--gl)}.mn>*{width:100%;max-width:760px}.mn>.full,.two>*{max-width:none}
+.col,.aside{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-content:start}.mn h2{margin-bottom:4px}.nt a,.src a{color:var(--ink)}.nt+.nt{margin-top:8px}
+/* A group's name over its rows, a tag beside a date, a table of times (.me = the saved spot's row) */
+.gl{padding:20px 0 4px;font:600 15px/1.3 var(--sans);color:var(--mute)}.gl small{display:block;margin-top:2px;font-size:15px;font-weight:400}
+.tg{display:inline-block;padding:3px 8px;border-radius:7px;background:var(--sel);color:var(--ink);font:600 13px/1.3 var(--sans);white-space:nowrap}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.3}
+.t :is(th,td){padding:9px 8px;border-top:1px solid var(--line);font-weight:400;text-align:right}.t :is(th,td):first-child{text-align:left}.t tbody :is(th,td){white-space:nowrap}
+.t thead :is(th,td){padding-block:4px 6px;border:0;font-size:13px;color:var(--mute);vertical-align:bottom}.t thead b{display:block;font-weight:600;font-size:15px;color:var(--ink)}.t tbody th{font-weight:600}
+.t .me>*{background:var(--sel);font-weight:600}.t .me>:first-child{border-radius:7px 0 0 7px}.t .me>:last-child{border-radius:0 7px 7px 0}.sc{overflow-x:auto}
+/* A table wider than the screen (very large text; the page's script sets .wide) says that it scrolls */
+@media screen{.wide::before{content:"Swipe the table sideways to see every column.";position:sticky;left:0;display:block;margin-bottom:8px;font-size:15px;line-height:1.4}}
+/* The footer: every page, then the notice */
+footer{padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl);background:var(--hero);color:var(--soft);--focus:var(--on);font-size:15px;line-height:1.45}
+.ff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px;margin-bottom:16px}.ff p{margin-bottom:4px;color:var(--on);font-weight:600}
+.ff a{display:flex;align-items:center;min-height:44px;line-height:1.3;text-decoration:none}.ff a[aria-current],footer .lgl a{color:var(--on)}footer .lgl{color:var(--soft)}
+@media print{.sn,.ff,.lt,.wh{display:none}.hi,.mn,footer{padding-left:0;padding-right:0}}
+@media(max-width:349.98px){.tm b{font-size:62px}}
+@media(min-width:900px){
+.sn{gap:4px;padding:8px calc(var(--gr) - 14px) 0 calc(var(--gl) - 14px)}.sn a{flex:none;padding:0 14px}
+.hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:repeat(8,auto) 1fr;gap:0 64px;align-items:start;padding-top:24px;padding-bottom:32px}.hi>*{grid-column:1}.hi>.rt{grid-column:2;grid-row:1/span 9;margin-top:0}html .hi>.sp .wh{margin-top:0}
+.dy{margin-top:16px}.tm b{font-size:112px}.tm u{font-size:32px}
+.mn{gap:40px;padding-top:40px;padding-bottom:64px}.two,footer{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;align-items:start}
+footer{padding-top:32px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}.ff{margin:0}
+}
+@media print{.two,footer{display:block}}

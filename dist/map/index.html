@@ -931,10 +931,15 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 const isletAt=(lat,lng)=>(ISLETS.find(([,w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)||[''])[0];
 const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:isletAt(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||landUnder(lat,lng)}
+const LAKES=[[[-90.418,46.567],[-90.41,46.579],[-90,47.215],[-89.957,47.291],[-90.655,47.31],[-91.117,47.095],[-91.5,46.913],[-91.592,46.875],[-92.01,46.708],[-92.01,46.66],[-91.2,46.8],[-91,46.6],[-90.6,46.5]],
+  [[-87.8,42.493],[-87.02,42.494],[-87.108,43.125],[-87.147,43.38],[-87.125,43.67],[-87.114,43.734],[-87.047,44],[-87.013,44.132],[-87,44.163],[-86.848,44.5],[-86.855,44.5],[-86.686,44.881],[-86.5,45.081],[-86.433,45.125],[-86.25,45.236],[-86.754,45.444],[-87.101,45.444],[-87.171,45.353],[-87.315,45.241],[-87.406,45.202],[-87.443,45.076],[-87.571,45.095],[-87.6,45.09],[-87.7,45.05],[-88.05,44.7],[-88.1,44.4],[-88,42.6]]];
+const inLake=(lat,lng)=>LAKES.some(P=>inRing(lng,lat,P)),atEdge=(lat,lng)=>!!isletAt(lat,lng)||borderKm(lat,lng,()=>true)<=EDGE_KM;
+const offSay=(lat,lng)=>inLake(lat,lng)?['On or by the water','<p>This spot is off the edge of our land map. Shore and islands here can be private or closed to hunting: check before you hunt.</p>']
+  :map&&atEdge(lat,lng)?['At the state line','<p>This spot is at the state line, off the edge of our land map. Check which state it’s in and who owns it before you hunt.</p>']:['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'];
 let EDGEQ=false;
-function edgeSay(lat,lng){const n=isletAt(lat,lng);if(!map||!n&&borderKm(lat,lng,()=>true)>EDGE_KM)return null;
-  if(map.getZoom()<LOTZ)return '<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
-  if(!MAN||PLAIN)return null;const g=landGap(lat,lng,n);return g?noDataHtml(...g):ovLoaded()?null:noDataHtml('','wait')}
+function edgeSay(lat,lng){if(!map)return null;const n=isletAt(lat,lng),lk=inLake(lat,lng),nr=atEdge(lat,lng);if(!nr&&!lk)return null;
+  if(nr&&map.getZoom()<LOTZ)return `<p>Zoom in closer to see ${lk?'what land this is':'whether this spot is in Wisconsin'}.</p>`+'<button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
+  if(!MAN||PLAIN||map.getZoom()<PZ)return null;const g=nr?landGap(lat,lng,n):null;return g?noDataHtml(...g):(EDGEQ||map.loaded())&&ovLoaded()?null:noDataHtml('','wait')}
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
 const KSH={big:'deer & small game',bird:'waterfowl & spring turkey'},upf=s=>s[0].toUpperCase()+s.slice(1);
@@ -996,8 +1001,8 @@ function showSpot(lat,lng,why,acc){
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
-  if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?isletAt(lat,lng)?'By a small island':'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
-    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&map.getZoom()>=LOTZ&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
+  if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
+    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
@@ -1746,12 +1751,17 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   row:'On a road right-of-way here, not a county forest parcel. Road shooting rules apply; check posted signs before you hunt.',
   water:DNR_SOFT.water,near:'County forest lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
-const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
+const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.':'';
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
   if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
+const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
+  PLUM='Federal rules for this unit apply. Deer hunting here is by permit only. <a href="https://www.fws.gov/refuge/green-bay/visit-us/activities/hunting" target="_blank" rel="noopener">Refuge hunting page</a>',
+  BIRDI=[[-91.041,46.939,-91.031,46.948],[-90.448,46.904,-90.439,46.909]],apisShut=(lat,lng)=>BIRDI.some(([w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n),
+  apisIs=(cls,cl,lat,lng)=>cls==='fed'&&(apisShut(lat,lng)||cl.some(q=>/^apostle islands marten/i.test(q.name||''))),
+  apisCard=shut=>(shut?stopCard:card)('Federal land: Apostle Islands National Lakeshore',[(shut?'No hunting here. The park closes this island to hunting and trapping all year.':'You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day.')+' <a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>','National Park Service']);
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -1916,7 +1926,7 @@ function landHtml(lat,lng){
   if(bc.length)L.push(lim('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',fedUnit(q)?'Unit: '+esc(fedUnit(q)):'']))}
+    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[plumIs(q)?PLUM:'Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',fedUnit(q)?'Unit: '+esc(fedUnit(q)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(lim(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
@@ -1937,7 +1947,7 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   let priv=false,gl=null;
   if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(apisIs(cls,by('closed'),lat,lng)?apisCard(apisShut(lat,lng)):tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
@@ -2667,7 +2677,7 @@ function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||
     SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
 let OWSX='';
 function ownSay(){const g=$('panel').firstChild,b=OWNB,n=$('ownsay');if(!g||SAYG!==g)return;const k=!!b&&napiKnown(b.pid),s=b&&ownEl()&&!NAPI.mine&&(k||!NAPI.w.has(b.pid))?(k?'Owner: ':'')+ownerOf(b.pid)+'.':'';
-  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD)n.textContent=s},150)}
+  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD){if(OWNB&&OWNB.pid===b.pid)n.textContent=s;else{OWSX='';ownSay()}}},150)}
 new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});
 const FIND_MAX=6,TYPED='typed numbers';
 const findNorm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
@@ -2676,7 +2686,7 @@ function findHave(have){FINDON=new Set(have.map(c=>c.name));if($('findq').value)
 const findNo=n=>!!FINDON&&!FINDON.has(n);
 function findHits(raw){const v=raw.trim(),m=/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/.exec(v);
   if(m){let a=Math.abs(+m[1]),b=Math.abs(+m[2]);if(a>b)[a,b]=[b,a];const ok=linkIn(a,-b);
-    return [{k:'at',t:`${a}, -${b}`,s:ok?'near '+PLACES[nearest(a,b)][0]:'outside Wisconsin',no:!ok,lat:a,lng:-b}]}
+    return [{k:'at',t:`${a}, -${b}`,s:ok?'near '+PLACES[nearest(a,b)][0]:inLake(a,-b)?'off the edge of our land map':atEdge(a,-b)?'at the state line':'outside Wisconsin',no:!ok,lat:a,lng:-b}]}
   const q=findNorm(v.replace(/\s+(county|co\.?)$/i,''));if(q.length<2)return [];
   if(!FINDNP)FINDNP=PLACES.map(p=>[p[0],...(p[5]||'').split('|').filter(Boolean)].map(findNorm));
   const only=/\s(county|co\.?)$/i.test(v),rank=n=>n.some(x=>x.startsWith(q))?0:n.some(x=>x.includes(q))?1:2,by=(a,b)=>a.r-b.r||a.t.localeCompare(b.t);
@@ -3283,7 +3293,7 @@ async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;bkSay('Opening the bac
     const n=v.add.length,full=v.full+g.over,on=new Set(v.add.map(r=>r.id)),far=v.add.filter(r=>!inLand(r.lat,-r.lon)&&!countyAt(r.lat,r.lon)).length,cut=l.filter(x=>x.long&&on.has(x.r.id)).length;
     if(n){MKV++;v.add.forEach(markIn);BKNEW=v.add;marksDraw();marksList()}
     bkSay([n?bkSpots(n)+' added.':l.length||bad||g.over?'No spots added.':'There are no spots in that file.',v.dup&&bkN(v.dup,'was already here.','were already here.'),bad&&bkN(bad,'couldn’t be read and was skipped.','couldn’t be read and were skipped.'),
-      full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' outside Wisconsin, where this page has no hours.',
+      full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' off the edge of our land map, where this page has no hours.',
       g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '))}
   finally{BKBUSY=false}}
 async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;const cut=new Set();
