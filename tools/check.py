@@ -4382,6 +4382,15 @@ def root_look(page, new, mode):
     return {k: pick(v) for k, (_, v) in best.items()}
 
 
+OLD_WINDOWS_JS = r"""const {page}=require(process.argv[1]);
+console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')).map(h=>{const bad=[],p=page(h,{now:Date.parse('2026-12-22T18:27:00Z'),ls:{wiZone:'C',wiRegion:'N',wiPlace:'Wausau'}});
+// An element this browser doesn't know: no showModal, no close, and "open" is only an attribute.
+for(const d of p.root.querySelectorAll('dialog'))for(const k of ['showModal','close','open'])Object.defineProperty(d,k,{value:undefined,writable:true,configurable:true});
+p.code.forEach(c=>p.run(c));
+for(const [b,w] of [['spotbtn','settings'],['alertsw','alertwin'],['mathbtn','mathwin'],['standbtn','stand']]){const d=p.$(w),on=()=>d.hasAttribute('open');p.$(b).click();if(!on())bad.push(w+" doesn't open");p.clock.t+=1000;d.querySelector('[data-x]').click();if(on())bad.push(w+' stays open')}
+return bad})));process.exit(0)"""
+
+
 def check_old_colors():
     """Browsers without light-dark() (iPhones before iOS 17.5): every built page has the same colors there, by day, dark and in night mode, as everywhere else
     (site_pages.plain_colors), and light-dark() stands nowhere else. Below iOS 15.4: the hours page's script has no word that stops it there, and its closed windows are hidden."""
@@ -4410,6 +4419,13 @@ def check_old_colors():
     js = lambda p: "".join(re.findall(r"<script>(.*?)</script>", p, re.S))
     check(all(not old.search(js(p)) for n, p in P.items() if n != "map/index.html"), f"a page's script has a word iPhones before iOS 15.4 stop at: {[n for n, p in P.items() if old.search(js(p))]}")
     check("dialog:not([open]){display:none}" in t, "the hours page: a closed window is hidden where <dialog> isn't known")
+    # There a window opens and closes by its attribute alone; without the page's own "open" none would ever close.
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "old browsers: Node is missing on the runner")
+    own = "if(!d.showModal)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open')});"
+    r = subprocess.run([node, "-e", OLD_WINDOWS_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, t.replace(own, "")]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    got = json.loads(r.stdout) if not r.returncode else r.stderr[-400:]
+    check(t.count(own) == 1 and got == [[], ["settings stays open", "alertwin stays open", "mathwin stays open", "stand stays open"]], f"the hours page's windows where <dialog> isn't known: {got}")
 
 
 timed(check_old_colors)
