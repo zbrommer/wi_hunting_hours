@@ -26,9 +26,9 @@ function look(){
   const hits=[];T.forEach((t,i)=>{const n=[t[0],...(t[6]||'').split('|').filter(Boolean)].map(norm);if(n.some(v=>v.startsWith(x)))hits.push([0,i]);else if(n.some(v=>v.includes(x)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||T[a[1]][0].localeCompare(T[b[1]][0]));
   list.innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" class="r" data-i="${i}"><span>${esc(T[i][0])}</span><span>${esc(T[i][1])} Co.</span></button>`).join('')||'<p>No match. Try a nearby town.</p>';say(hits.length)}
-// The answer: whose zone it is (n), its letter, area, minutes and line warnings in the panel, its column on the map, its row in the table, its chart.
-function show(n,a,z,line,near,own){
-  $('who').textContent=n;$('own').hidden=!own;$('zn').textContent=z;$('ar').textContent=AREA[a];$('mi').innerHTML=`${ADD[z]}<i>min</i>`;
+// The answer: whose zone it is (n, by: its county, or that it is the saved spot), its letter, area, minutes and line warnings in the panel, its column on the map, its row in the table, its chart.
+function show(n,by,a,z,line,near){
+  $('who').textContent=n;$('own').textContent=by;$('zn').textContent=z;$('ar').textContent=AREA[a];$('mi').innerHTML=`${ADD[z]} <u>min</u>`;
   $('wz').hidden=!line;$('wz').innerHTML=line?`<b>This is close to a zone line</b> (${line}° W). If you’re hunting on the other side of it, use that zone.`:'';
   $('wa').hidden=!near;$('wa').innerHTML=near?'<b>This town is near the line between the Northern and Southern areas</b> (a county line). If you’re hunting in the next county, check its area.':'';
   for(const k of 'ABCDEF')$('z'+k).classList.toggle('on',k===z);
@@ -37,7 +37,7 @@ function show(n,a,z,line,near,own){
   const c=$('tochart');c.setAttribute('href',c.getAttribute('href').split('#')[0]+`#${AREA[a].slice(0,5).toLowerCase()}-${z.toLowerCase()}`);c.querySelector('span').textContent=`See the chart for ${AREA[a]} area, Zone ${z}`;
   document.documentElement.classList.add('kept')}
 // A town picked: it takes the place of the saved spot until the page is left. The box is empty again, and the focus goes to the answer.
-function pick(t){const [name,county,a,z,line,near]=t;q.value='';list.innerHTML='';say(0);show(`${name}, ${county} County`,a,z,line,near,false);$('ans').focus()}
+function pick(t){const [name,county,a,z,line,near]=t;q.value='';list.innerHTML='';say(0);show(name,county+' County',a,z,line,near);$('ans').focus()}
 // A row: a town, or "Try again" (the button goes, so the focus is put back in the box; the words said are cleared, so a second failure is heard too).
 const go=b=>{if(b.dataset.i)return pick(T[+b.dataset.i]);$('say').textContent='';q.focus();load();look()};
 q.addEventListener('focus',load);q.addEventListener('input',look);
@@ -48,6 +48,6 @@ for(const el of [q,list])el.addEventListener('keydown',e=>{const d=e.key==='Arro
 // The saved spot. "Near Wausau" and "Around Wausau" are places picked on the hours page's map, not the town: how close those are to a line isn't known here.
 document.documentElement.classList.remove('kept');
 try{const s=localStorage.getItem('wiZone'),r=localStorage.getItem('wiRegion'),p=localStorage.getItem('wiPlace')||'';
-  if(/^[A-F]$/.test(s)&&/^[NS]$/.test(r)){const k=p+r+s,e=Object.prototype.hasOwnProperty.call(EDGE,k)?EDGE[k]:[0,0];show(p||'Your saved spot',r,s,e[0],e[1],!!p);
+  if(/^[A-F]$/.test(s)&&/^[NS]$/.test(r)){const k=p+r+s,e=Object.prototype.hasOwnProperty.call(EDGE,k)?EDGE[k]:[0,0];show(p||'Your saved spot',p&&'Your saved spot',r,s,e[0],e[1]);
     if(!e[0]&&!e[1]&&/^$|^(Near|Around) /.test(p)){$('wz').hidden=false;$('wz').textContent='If your spot is close to a line on the map, check which side of it you hunt.'}}}catch(e){}
 }

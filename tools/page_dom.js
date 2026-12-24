@@ -1,7 +1,7 @@
 // A small DOM for running the hours page's own scripts in Node, without a browser (check_hp3_page in check.py): parses the HTML,
 // simple selectors, events, a fake clock, storage, GPS and counter. No layout and no CSS: every element is 300 x 40.
 const VOID=new Set('area base br col hr img input link meta source'.split(' '));
-const dec=s=>s.replace(/&(amp|lt|gt|quot|nbsp|#x27|#39);/g,(m,k)=>({amp:'&',lt:'<',gt:'>',quot:'"',nbsp:'\u00a0','#x27':"'",'#39':"'"})[k]);
+const dec=s=>s.replace(/&(amp|lt|gt|quot|nbsp|shy|#x27|#39);/g,(m,k)=>({amp:'&',lt:'<',gt:'>',quot:'"',nbsp:'\u00a0',shy:'\u00ad','#x27':"'",'#39':"'"})[k]);
 class Ev{constructor(type,o={}){this.type=type;Object.assign(this,o)}preventDefault(){this.defaultPrevented=true}stopPropagation(){this.stop=true}}
 class Node_{constructor(doc){this.doc=doc;this.parentNode=null;this.childNodes=[]}}
 class Text_ extends Node_{constructor(d,v){super(d);this.data=v}get textContent(){return this.data}set textContent(v){this.data=v}}

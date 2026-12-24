@@ -1,8 +1,5 @@
-/* Without a saved spot the times are an example: the words say so, and the times and the light are dimmed as on the hours page. */
-.kept #eg{display:none}html:not(.kept) .times b{color:var(--soft)}html:not(.kept) .br{opacity:.45}.kept #today .dy{margin-top:8px}
-.hn+.hn{margin-top:4px}
-/* The day after, under the spot */
-.nx{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--rail);line-height:1.3;color:var(--soft)}.nx b{font-weight:600;color:var(--on);font-variant-numeric:tabular-nums}html:not(.kept) .nx b{color:var(--soft)}
+/* The day is the headline, so the title is the smaller of the two. Without a saved spot the times are an example: the words say so, and the numbers are dimmed as on the hours page. */
+.hi h1{font-size:22px;line-height:1.2}.kept #eg{display:none}html:not(.kept) .tm b{color:var(--soft)}
 /* Opening day: its date, the saved spot's hours, then every zone */
 .dt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 4px;font:700 32px/1.1 var(--cond)}
 .yo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;margin-top:16px;padding:12px 0;border-top:1px solid var(--line);line-height:1.25}

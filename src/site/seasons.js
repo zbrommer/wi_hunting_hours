@@ -9,7 +9,6 @@ __SEASONS_JS__
 {const Y=__DATA__;for(const y in Y){D[y]={big:{},bird:{}};for(const a of ['N','S']){const v=Y[y][a];let i=0;const m=[...Array(12)].map((_,k)=>[...Array(new Date(Date.UTC(+y,k+1,0)).getUTCDate())].map(()=>{const t=[parseInt(v.substr(i,2),36),parseInt(v.substr(i+2,2),36)];i+=4;return t}));
   D[y].big[a]=m;D[y].bird[a]=m.map(x=>x.map(([o,c])=>[o,c-20]))}}}
 const get=iso=>hoursAt(iso,region,zone),$=i=>document.getElementById(i),GROUPS=__GROUPS__;
-__BAND_JS__
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const day=(iso,now)=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.slice(0,4)&&iso>addDays(now,60)?', '+iso.slice(0,4):''),span=(a,b)=>`${plain(a)} to ${plain(b)}`.replace(/ (?=[AP]M)/g,'\u00a0');   // a time and its AM or PM stay together
 // "to Jan 3"; in its last week, the days left to hunt too (today counts until its hours are over), at the right of a name (own) on a line of their own.
@@ -61,15 +60,15 @@ function show(){
   const now=chi(),key=[now.iso,now.min,first,region,zone,place].join();if(key===was)return;was=key;
   const bow=bowLine(now),L=openList(now),on=L.flatMap(x=>x.rows),next=nextUp(now,on,every).filter((r,i)=>i<3||r.open===now.iso),
     exp=hereRows(now.iso,every).filter(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),notes=note([...on,...next,...exp]),usual=common(on,now),u=usual?span(...usual):'',{pct,ax}=scale(on,now);
-  $('day').textContent=new Date(now.iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'});
-  $('nl').textContent=`Season${L.length===1?'':'s'} open`;$('n').textContent=L.length;$('where').textContent=first||!spotFor()?'in Wisconsin':'at your spot';
-  $('hl').hidden=!usual;$('hl').parentNode.classList.toggle('solo',!usual);if(usual){$('op').innerHTML=bigAt(usual[0]);$('cl').innerHTML=bigAt(usual[1])}band(usual,now.min);
-  $('spot').querySelector('span').innerHTML=first?'Set your spot<small>For today’s hours and your own zones</small>':`${esc(place||'Your zone')} <em>${region==='N'?'Northern':'Southern'} area, Zone ${zone}</em>`;$('change').hidden=first;
-  const more=[usual?`Today’s hours${now.min<usual[1]?'':' are over'}, unless a season shows its own.`:on.some(r=>hours(r,now))&&'Each season shows its own hours.',...beside(now)].filter(Boolean);
-  $('hrs').hidden=!more.length;$('hrs').innerHTML=more.map(x=>`<p class="hn">${x}</p>`).join('');
+  // The panel: how many, then the day with today's hours (none without a spot) and whether every zone is counted; the warnings stand above the hours.
+  $('head').textContent=`${L.length||'No'} season${L.length===1?'':'s'} open today`;
+  $('day').textContent=[new Date(now.iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'}),u,(first||!spotFor())&&'Every zone in Wisconsin'].filter(Boolean).join('. ');
+  const own=usual?(now.min<usual[1]?'':'These hours are over for today. ')+'A season with other hours shows its own.':on.some(r=>hours(r,now))?'Each season shows its own hours.':'';$('own').hidden=!own;$('own').textContent=own;
+  $('warn').innerHTML=beside(now).map(x=>`<p class="wn">${x}</p>`).join('');
+  $('spot').querySelector('span').innerHTML=first?'Set your spot<small>For today’s hours and your own zones</small>':esc(place||`${region==='N'?'Northern':'Southern'} area, Zone ${zone}`);$('change').hidden=first;
   // Animals with no set hours stand under a heading of their own, so what it says of a bow or crossbow is true of every row there.
-  const none=x=>x.rows[0].hours==='none',group=(g,G,extra='')=>G.length?`<div class="g"><h3 class="gl">${g}${extra}</h3><ul class="rows">${G.map(x=>season(x,now,u,pct)).join('')}</ul></div>`:'';
-  $('list').innerHTML=`<section><h2>Open today</h2>${ax}${GROUPS.map((g,i)=>group(g,L.filter(x=>!none(x)&&x.rows[0].g===i))).join('')}${group('No set hours',L.filter(none),bow&&`<small class="bow">${bow}</small>`)}</section>`+
+  const none=x=>x.rows[0].hours==='none',group=(g,G,extra='')=>G.length?`<div class="g"><h3 class="gl">${g}</h3>${extra}<ul class="rows">${G.map(x=>season(x,now,u,pct)).join('')}</ul></div>`:'';
+  $('list').innerHTML=`<section><h2>Open today</h2>${ax}${GROUPS.map((g,i)=>group(g,L.filter(x=>!none(x)&&x.rows[0].g===i))).join('')}${group('No set hours',L.filter(none),bow&&`<p class="nt bow">${bow}</p>`)}</section>`+
     (exp.length?`<section class="exp"><h2>Expected today, not yet published</h2><ul class="rows">${exp.map(r=>plainRow(r.season,[r.label],`to ${day(r.close,now.iso)}`)).join('')}</ul></section>`:'');
   $('next').hidden=!next.length;$('next').querySelector('ul').innerHTML=next.map(r=>{const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r);
     return plainRow(r.season,[r.label,r.permit&&!/permit/.test(r.label)&&'Permit needed',r.opens_9am&&d>0&&'From 9:00 AM on opening day',r.status!=='published'&&'Expected, not yet published'],
