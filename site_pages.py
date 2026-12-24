@@ -109,6 +109,13 @@ def row(href: str, text: str) -> str:
     return f'<a class="r" href="{href}"><span>{esc(text)}</span>{src("arrow-right.svg").strip()}</a>'
 
 
+def spot_link(text: str) -> str:
+    """The saved spot in the panel: a link to the hours page, which sets it (these pages only read it). The page's script writes the spot's name in."""
+    pin = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+           '<path d="M12 21s7-6.4 7-11.5a7 7 0 0 0-14 0C5 14.6 12 21 12 21zM12 7.5a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4"/></svg>')
+    return f'<a class="wh" id="spot" href="../">{pin}<span>{text}</span><i class="vh" id="change" hidden>. Change your spot on the hours page</i>{src("arrow-right.svg").strip()}</a>'
+
+
 def plain_colors(page: str) -> str:
     """A built page with colors for phones that don't know light-dark() (iPhones before iOS 17.5, Chrome before 123), where a color made with it is
     none at all and the cards are see-through. The source holds each color once, as --name:light-dark(#day,#dark) in a :root rule; after that rule
@@ -381,32 +388,43 @@ def deer(ctx: dict) -> Page:
     metro = next((s for s in deer_rows if s["season"] == "Gun deer (metro)" and s["open"][:4] == y and s["close"] > gun[0]["close"]), None)
     md = metro and dt.date.fromisoformat(metro["close"])
     later = f'<span id="metro"> {metro["label"].removesuffix(" only")} run to {MONTHS[md.month - 1]} {md.day}{" (expected)" if metro["status"] != "published" else ""}.</span>' if metro else ""
-    times = lambda a, n: [clock(m + n) for m in D[y]["big"][a][day.month - 1][day.day - 1]]
-    # One table per area, side by side where both fit and under each other where they don't (a small phone, large text).
-    table = lambda a, name: (f'<div><table class="t"><caption>{name} area</caption><thead><tr><th scope="col">Zone</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody>'
-                             + "".join(f'<tr><th scope="row">{z}</th>' + "".join(f"<td>{t}</td>" for t in times(a, n)) + "</tr>" for z, n, _ in zones()) + "</tbody></table></div>")
-    when = f"{day:%A}, {MONTHS[day.month - 1]} {day.day}, {y}"
-    panel = ('<h1>Wisconsin deer hunting hours</h1><p class="lead">Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30.</p>')
+    # Every zone's hours that day in one table: AM and PM are in the headings, because every opening is before noon and every closing after it.
+    at = lambda a, n: [m + n for m in D[y]["big"][a][day.month - 1][day.day - 1]]
+    if any(not at(a, n)[0] < 720 <= at(a, n)[1] for a, _ in AREAS for _, n, _ in zones()):
+        sys.exit("/deer/: a time on opening day isn't AM for opening and PM for closing, as the table's headings say")
+    hour = lambda m: clock(m).split(" ")[0]
+    table = ('<table class="t"><thead><tr class="gr"><td></td>' + "".join(f'<th scope="colgroup" colspan="2">{n} area</th>' for _, n in AREAS) + '</tr><tr><th scope="col">Zone</th>'
+             + '<th scope="col"><b>Opens</b>AM</th><th scope="col"><b>Closes</b>PM</th>' * 2 + "</tr></thead><tbody>"
+             + "".join(f'<tr><th scope="row" data-z="{z}">{z}</th>' + "".join(f'<td data-z="{a}{z}">{hour(m)}</td>' for a, _ in AREAS for m in at(a, n)) + "</tr>" for z, n, _ in zones()) + "</tbody></table>")
+    rule = "Deer hours run from 30 minutes before sunrise to 20 minutes after sunset, for bow, crossbow, gun and muzzleloader. It’s 20 minutes after sunset, not 30."
+    panel = "\n".join([
+        f'<h1>Wisconsin deer hunting hours</h1><p class="lead still">{rule}</p>',
+        '<div class="live" id="today"><p class="exlbl" id="eg">Example: Northern area, Zone E (Eau Claire area). Set your spot to see your own times.</p>'
+        '<p class="dy"><span id="day"></span><small id="ended" hidden></small></p>'
+        '<div class="times"><div><span>Opens</span><b id="o"></b><p class="rule">30 min before sunrise</p></div><div><span>Closes</span><b id="c"></b><p class="rule">20 min after sunset, not 30</p></div></div>'
+        '<p class="hn" id="est" hidden></p><p class="hn" id="edge" hidden></p></div>',
+        f'<div class="rt live">{spot_link("Set your spot<small>On the hours page, to see your own times</small>")}<p class="nx" id="next"><span>&nbsp;</span><b></b></p></div>'])
+    tag = '<span class="tg">Expected</span>' if est else ""
+    out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
-        '<section id="today" hidden><h2>Today’s deer hours</h2><p id="spot"></p><div class="sc"><table class="t"><thead><tr><th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Closes</th></tr></thead><tbody id="rows"></tbody></table></div>'
-        f'<p id="est" hidden></p><p id="edge" hidden></p><div id="open"></div><p>Not every season is listed. <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">See the DNR’s dates</a></p>{row("../", "Set your spot on the hours page").replace("<a ", '<a id="setspot" ', 1)}</section>',
-        f'<section><h2>Gun deer opening day, {y}</h2><p><b>{when}{" (expected)" if est else ""}.</b> '
-        + ("The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date.") + '</p><p id="past" hidden>The statewide season is over.' + later + '</p>'
-        f'<p class="nt">Shooting hours that day, by area and zone:</p><div class="two">{"".join(table(a, n) for a, n in AREAS)}</div>'
-        '<p class="which"><a href="../zones/">Which zone am I in?</a></p></section>',
-        "<section><h2>Every deer season, the same hours</h2><p>The DNR has one shooting hours chart for deer. It covers the archery, crossbow, gun and muzzleloader seasons, the youth hunt, the December antlerless-only hunt and the holiday hunt.</p></section>",
-        f'<section><h2>More</h2>{row("../chart/", ctx["copy"]["chart"]["link"])}{row("../map/", "Find public land on the hunting land map")}</section>',
-        f'<p class="nt">Source: the Wisconsin DNR’s {y} <a href="https://dnr.wisconsin.gov/node/119961" target="_blank" rel="noopener">charts for deer, bear, small game and fall turkey</a>. This isn’t a DNR page.</p>'])
-    js = src("deer.js")
+        '<div class="col">',
+        f'<section id="gun"><h2>Gun deer opening day, {y}</h2><p class="dt">{day:%A}, {day:%b} {day.day}{tag}</p>'
+        f'<p class="nt">{"The DNR hasn’t published this date yet, so check it before you go." if est else "This is the DNR’s published date."}</p><p id="past" hidden>The statewide season is over.{later}</p>'
+        f'<div class="yo" id="yo" hidden></div><div class="sc">{table}</div>{row("../zones/", "Which zone am I in?")}</section>', "</div>", '<div class="aside">',
+        f'<section class="live"><div id="open"></div><p class="nt">Not every season is listed. {out(DNR_DATES, "See the DNR’s dates")}</p></section>',
+        f"<section><h2>Every deer season, the same hours</h2><p>{rule}</p><p>The DNR has one shooting hours chart for deer. It covers the archery, crossbow, gun and muzzleloader seasons, the youth hunt, the December antlerless-only hunt and the holiday hunt.</p>"
+        f'{row("../chart/", f"Every day of {y}")}<p class="nt">Source: the Wisconsin DNR’s {y} {out("https://dnr.wisconsin.gov/node/119961", "charts for deer, bear, small game and fall turkey")}. This isn’t a DNR page.</p></section>', "</div>"])
+    js = src("deer.js").replace("__BAND_JS__", src("band.js").rstrip()).replace("__OPENS__", str(day))
     for k, v in (("__DATA__", {yr: {a: packed(D[yr]["big"][a]) for a, _ in AREAS} for yr in D}), ("__EST__", [str(x) for x in ctx["estimated"]]), ("__ADD__", {z: n for z, n, _ in zones()}),
                  ("__EDGE__", across(ctx["places"])), ("__SEASONS__", [[s["season"], s["label"], s["open"], s["close"], int(s["status"] == "published")] for s in deer_rows])):
         js = js.replace(k, json.dumps(v, ensure_ascii=False, separators=(",", ":")))
-    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, tab="Deer", foot="Deer hours", css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
+    return Page("deer/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, tab="Deer", foot="Deer hours", band=True, two=True, css=src("deer.css"), script=js.replace("__CLOSED__", gun[0]["close"]).replace("__METRO__", metro["close"] if metro else "").strip())
 
 
 # The groups of /seasons/, in its order; every season of data/season-dates.json is in exactly one.
-SEASON_GROUPS = (("Deer", r"\bdeer\b"), ("Bear and elk", r"\b(bear|elk)\b"), ("Turkey", r"\bturkey\b"), ("Small game", r"squirrel|rabbit"),
-                 ("Birds", r"\b(duck|teal|goose|pheasant|grouse|partridge|quail|crow|woodcock|dove|snipe|rail)\b"), ("Predators and other animals", r"bobcat|coyote|raccoon|\bfox\b(?! squirrel)|opossum"))
+SEASON_GROUPS = (("Deer", r"\bdeer\b"), ("Bear and elk", r"\b(bear|elk)\b"),
+                 ("Turkey and birds", r"\b(turkey|duck|teal|goose|pheasant|grouse|partridge|quail|crow|woodcock|dove|snipe|rail)\b"),
+                 ("Small game", r"squirrel|rabbit|bobcat"), ("Predators and other animals", r"coyote|raccoon|\bfox\b(?! squirrel)|opossum"))
 DNR_DATES = "https://dnr.wisconsin.gov/topic/hunt/dates.html"
 
 
@@ -459,21 +477,28 @@ def seasons_page(ctx: dict) -> Page:
                       + f"</span><i>{dates(r)}</i></li>")
     every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, g in enumerate(group_names()) if (G := [r for r in rows if r["g"] == i]))
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
-    panel = f'<h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p>'
+    panel = "\n".join([
+        f'<h1>{esc(c["h1"])}</h1><p class="lead still">{esc(c["lead"])}</p><p class="lead live" id="day">&nbsp;</p>',
+        '<div class="times live"><div><span id="nl">Seasons open</span><b id="n"></b><p class="rule" id="where">in Wisconsin</p></div>'
+        '<div id="hl"><span>Opens</span><b class="m" id="op"></b><span>Closes</span><b class="m" id="cl"></b></div></div>',
+        '<div class="live" id="hrs" hidden></div>',
+        f'<div class="rt live">{spot_link("Set your spot<small>For today’s hours and your own zones</small>")}</div>'])
     main = "\n".join([
-        f'<div id="today" hidden>{row("../", "Set your spot").replace("<a ", '<a id="spot" ', 1).replace("</span>", '</span><i id="change" hidden>Change</i>', 1)}<p id="hrs" hidden></p><div id="list"></div><div id="notes"></div></div>',
-        f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>',
-        f'<div><p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
-        f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p>'
-        f'<p class="nt">“No set hours”: see the {out(night.pop(), "DNR’s night hunting rules")}.</p></div>'])
+        '<div class="col">', '<div id="today" hidden><div id="list"></div></div>',
+        f'<details id="dates" open><summary><h2>All season dates</h2>{src("arrow-down.svg").strip()}</summary>\n{every}\n</details>', "</div>", '<div class="aside">',
+        '<section id="next" class="live" hidden><h2>Opens next</h2><ul class="rows"></ul></section>',
+        '<section><h2>Check before you go</h2><div id="notes"></div>'
+        f'<p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
+        f'<p class="nt">“No set hours”: see the {out(night.pop(), "DNR’s night hunting rules")}.</p>'
+        f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p></section>', "</div>"])
     part = lambda f: (ROOT / "src" / f).read_text(encoding="utf-8")
     js, co = src("seasons.js"), geo("wi-counties.json")
     fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
              "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
              "__PLACES__": packed_json([p[:5] + [""] + p[6:] for p in ctx["places"]]), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
-             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names())}
+             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names()), "__BAND_JS__": src("band.js").rstrip()}
     js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))
-    return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, days=False, tab="Seasons", foot="Open seasons", css=src("seasons.css"), script=js.strip())
+    return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, days=False, tab="Seasons", foot="Open seasons", band=True, two=True, css=src("seasons.css"), script=js.strip())
 
 
 def packed_json(v) -> str:

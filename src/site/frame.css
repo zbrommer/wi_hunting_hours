@@ -26,7 +26,7 @@ h1{font-size:32px;line-height:1.1}
 .hn{margin-top:12px;font-size:15px;line-height:1.4;color:var(--soft)}
 /* The saved spot: a link to the hours page, which sets it */
 .wh{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:6px 12px;border-radius:10px;background:var(--tint);font-weight:600;line-height:1.3;text-decoration:none}
-.wh>svg{flex:none}.wh>span:not(.vh){flex:1;overflow-wrap:anywhere}.wh em{font-style:normal;font-weight:400;color:var(--soft)}
+.wh>svg{flex:none}.wh>span{flex:1;overflow-wrap:anywhere}.wh :is(em,small){font-style:normal;font-weight:400;color:var(--soft)}.wh small{display:block;font-size:15px}
 /* The day's light from edge to edge, 4 AM to 10 PM */
 .bl{position:relative;display:flex;justify-content:space-between;padding:0 16px 6px;font-size:13px;color:var(--soft)}
 .bl span:nth-child(2),.bl span:nth-child(3){position:absolute;left:33.333%;transform:translateX(-50%)}.bl span:nth-child(3){left:66.667%}
@@ -35,13 +35,13 @@ h1{font-size:32px;line-height:1.1}
 /* Under the panel: one column of lines up to 760 px (.full: as wide as the page), or on a computer two (.two: .col and .aside) */
 .mn{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding:24px var(--gr) 48px var(--gl)}.mn>*{width:100%;max-width:760px}.mn>.full,.two>*{max-width:none}
 .col,.aside{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-content:start}.mn h2{margin-bottom:4px}.nt a,.src a{color:var(--ink)}.nt+.nt{margin-top:8px}
-/* A group's name over its rows, a tag beside a date, a table of times (.me = the row or cells of the saved spot) */
+/* A group's name over its rows, a tag beside a date, a table of times (.me = the saved spot's row) */
 .gl{padding:20px 0 4px;font:600 15px/1.3 var(--sans);color:var(--mute)}.gl small{display:block;margin-top:2px;font-size:15px;font-weight:400}
 .tg{display:inline-block;padding:3px 8px;border-radius:7px;background:var(--sel);color:var(--ink);font:600 13px/1.3 var(--sans);white-space:nowrap}
 .t{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;line-height:1.3}
 .t :is(th,td){padding:9px 8px;border-top:1px solid var(--line);font-weight:400;text-align:right}.t :is(th,td):first-child{text-align:left}.t tbody :is(th,td){white-space:nowrap}
 .t thead :is(th,td){padding-block:4px 6px;border:0;font-size:13px;color:var(--mute);vertical-align:bottom}.t thead b{display:block;font-weight:600;font-size:15px;color:var(--ink)}.t tbody th{font-weight:600}
-.t .me{background:var(--sel);font-weight:600}.sc{overflow-x:auto}
+.t .me>*{background:var(--sel);font-weight:600}.t .me>:first-child{border-radius:7px 0 0 7px}.t .me>:last-child{border-radius:0 7px 7px 0}.sc{overflow-x:auto}
 /* The footer: every page, then the notice */
 footer{padding:24px var(--gr) calc(32px + env(safe-area-inset-bottom)) var(--gl);background:var(--hero);color:var(--soft);--focus:var(--on);font-size:15px;line-height:1.45}
 .ff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px;margin-bottom:16px}.ff p{color:var(--on);font-weight:600}
