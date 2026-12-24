@@ -2166,19 +2166,48 @@ def check_chart():
     css = re.search(r"<style>\n(.*?)</style>", t, re.S)[1]
     check(css.count(".mo:not(.on)") == 1 and "@media screen{.js .mo:not(.on){display:none}" in css
           and not re.search(r'class="(?:ar|mo|half|m3)[^"]*"[^>]* hidden|class="mo[^"]*\bon\b', t) and ".app .ch thead th{top:env(safe-area-inset-top)}" in css and ".ch thead th{position:sticky;top:0;" in css, "/chart/: a month hidden without script or on paper, or headings that don't stay in view")
-    check(".ch :is(th,td):first-child{width:22%;" in t and "table-layout:fixed" not in css and ".wide{overflow-x:auto}" in t and '.wide::before{content:"Swipe the table sideways to see every column."' in css and '.mn .po{display:block;max-width:none;' in css and "over=m=>m.scrollWidth>m.clientWidth+1" in t and "m.classList.toggle('wide',over(m))" in t and t.count("<caption>") == 24 and len(re.findall("<tr[^>]*><th scope=row>", t.split("</main>")[0])) == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls and says so, captions, row headers, print style")
+    check(".ch :is(th,td):first-child{width:22%;" in t and "table-layout:fixed" not in css and ".wide{overflow-x:auto}" in t and '.wide::before{content:"Swipe the table sideways to see every column."' in css and "over=m=>m.scrollWidth>m.clientWidth+1" in t and "m.classList.toggle('wide',over(m))" in t and t.count("<caption>") == 24 and len(re.findall("<tr[^>]*><th scope=row>", t.split("</main>")[0])) == 2 * sum(map(len, P[new]["big"]["N"])) and "@media print" in t, "/chart/: the same columns in every month, a month that is too wide scrolls and says so, captions, row headers, print style")
+    # Paper: the line over each half year has the whole width, or the half doesn't fit its page (qa). Every rule that sets a paragraph's width under .mn is weighed as a browser
+    # does (:is and :not count as their strongest part, the later of two equals wins), so a rule that is there but loses is reported, as the first try was.
+    def parts(s):
+        """The selectors of a list: split at the commas outside every bracket."""
+        out, deep = [""], 0
+        for c in s:
+            deep += (c == "(") - (c == ")")
+            if c == "," and not deep:
+                out.append("")
+            else:
+                out[-1] += c
+        return [x.strip() for x in out]
+
+    def weight(s):
+        n = [0, 0, 0]
+        while m := re.search(r":(?:is|not)\(((?:[^()]|\([^()]*\))*)\)", s):
+            n = [a + b for a, b in zip(n, max(weight(x) for x in parts(m[1])))]
+            s = s[:m.start()] + s[m.end():]
+        return [n[0] + len(re.findall(r"#[\w-]+", s)), n[1] + len(re.findall(r"\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+", s)), n[2] + len(re.findall(r"(?:^|[\s>+~])[a-z][\w-]*", s))]
+
+    def paper_width(css):
+        """The max-width that wins for <p class="po"> under .mn on paper."""
+        got = []
+        for i, (sel, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", css)):
+            for s in parts(sel):
+                if (w := re.search(r"(?:^|;)max-width:([^;]+)", body)) and re.fullmatch(r"(?:\.mn[ >]+)?(?:p|\.po|p\.po|:is\((?:[^()]|\([^()]*\))*\bp\b.*\))", s):
+                    got.append((weight(s), i, w[1]))
+        return max(got)[2] if got else ""
+    check(paper_width(css) == "none" and css.count(".mn p.po{") == 1 and paper_width(css.replace(".mn p.po{", ".mn .po{")) == "32em", f"/chart/: on paper the line over a half year is {paper_width(css)!r} wide at most, or a rule that loses wasn't reported")
     check(f'<a class="r" href="chart/"><span>{new} shooting hours chart</span>' in html, "the hours page links to the chart under the 14-day table")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "/chart/: Node is missing on the runner")
     name = {"N": "Northern", "S": "Southern"}
 
-    def labels(s, y, a, zone, add):
+    def labels(s, y, a, zone, add, known=True):
         """What is wrong with the words an area shows (a snapshot): title, heading, 12 captions, 2 print lines, 12 month links, the Print button."""
         said = f"{add} minutes added to" if add else "The same as"
         return [f"{k}: {g}" for k, g, e in (
             ("title", s["h1"], f"Wisconsin shooting hours chart, {y}"), ("heading", s["head"], f"{name[a]} area, {y}"), ("captions", s["caps"], [f"{m} {y} {name[a]} area, Zone {zone}" for m in sp.MONTHS]),
             ("print lines", [x.split(" charts, which")[0] for x in s["papers"]], [f"Wisconsin shooting hours {y}, {name[a]} area, Zone {zone}{said} the Wisconsin DNR’s {y}"] * 2),
-            ("month links", s["links"], [f"#{name[a][:5].lower()}-{zone.lower()}-{y}-{m}" for m in range(1, 13)]), ("print button", s["pr"], f"Print {name[a]} area, Zone {zone}")) if g != e]
+            ("month links", s["links"], [f"#{name[a][:5].lower()}{f'-{zone.lower()}' * known}-{y}-{m}" for m in range(1, 13)]), ("print button", s["pr"], f"Print {name[a]} area, Zone {zone}")) if g != e]
     # As built, before any script: the title, both areas' headings, captions and print lines are Zone A's of the newest year.
     bare = lambda x: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?(?:span|b)\b[^>]*>", "", x)))).strip()
     for a in "NS":
@@ -2210,8 +2239,8 @@ def check_chart():
         ok = all(rows(s, m) == want(s["year"], s["area"], m, add) for m in range(12)) and s["dst"] == [str(j[0]) for j in jump[s["year"], s["area"]]] and s["areas"] == ["area" + s["area"]] and [h[1:] for h in s["heads"]] == [HEADS] * 12
         check(ok, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: the times, the clock-change days or the area shown are wrong")
         check(s["now"] == (f"The {add} minutes for Zone {s['zone']} are added." if add else mine if k_ > 1 else pick) and s["title"].count(s["year"]) == 1
-              and s["hash"] == f"#{name[s['area']][:5].lower()}-{s['zone'].lower()}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['title']!r} {s['hash']!r}")
-        wrong = labels(s, s["year"], s["area"], s["zone"], add)
+              and s["hash"] == f"#{name[s['area']][:5].lower()}{'-' + s['zone'].lower() if k_ > 1 else ''}-{s['year']}" and s["writes"] == 0, f"/chart/: the line that says what is shown, the title or the address: {s['now']!r} {s['title']!r} {s['hash']!r}")
+        wrong = labels(s, s["year"], s["area"], s["zone"], add, k_ > 1)
         check(not wrong, f"/chart/: {s['year']} area {s['area']} zone {s['zone']}: a wrong label: {wrong}"[:400])
         if ok and (k := (s["year"], s["area"], s["zone"])) not in seen:
             seen.add(k)
@@ -2229,6 +2258,14 @@ def check_chart():
     # The spot changed on the hours page shows when the reader comes back, unless something was picked here.
     bk = play(t, [["", {"wiZone": "E", "wiRegion": "S"}, ["=NB", "C", "=SF"]]])
     check(bool(bk) and [st(x) for x in bk[0]] == [("S", "E", new), ("N", "B", new), ("N", "C", new), ("N", "C", new)], "/chart/: a changed spot after going back, or a pick that didn't stay")
+    # A month tapped before any zone is known leaves the zone out of the address: after a reload the page still asks for it, and a spot set later on the hours page
+    # (Hudson: Northern, Zone F) shows on the way back, with the month tapped. A link with a zone, and a zone picked here, stay. "#n7" keeps its area when the page is shown.
+    c = play(t, [["", {}, ["m5", "=NF"]], [f"#north-{new}-5", {}, []], [f"#north-{new}-5", {"wiZone": "F", "wiRegion": "S"}, ["=SF"]], ["", {}, ["m5", "A", "=NF"]], [f"#south-c-{new}-5", {"wiZone": "F", "wiRegion": "N"}, ["=NF"]],
+                 ["#n7", {"wiZone": "E", "wiRegion": "S"}, ["=SE"]], ["#n7", {}, ["=SF"]], ["", {}, ["=NA"]], [f"#south-{new}-5", {}, []]]) or [[]] * 9
+    see = [[(*st(x)[:2], x["on"], x["now"] == pick) for x in r] for r in c]
+    check(see == [[("N", "A", [6], True), ("N", "A", [5], True), ("N", "F", [5], False)], [("N", "A", [5], True)], [("S", "F", [5], False)] * 2, [("N", "A", [6], True), ("N", "A", [5], True), ("N", "A", [5], False), ("N", "A", [5], False)], [("S", "C", [5], False)] * 2,
+                  [("N", "E", [7], False)] * 2, [("N", "A", [7], True), ("N", "F", [7], False)], [("N", "A", [6], True), ("N", "A", [6], False)], [("S", "A", [5], True)]] and c[0][1]["hash"] == f"#north-{new}-5" and not labels(c[0][2], new, "N", "F", 20),
+          f"/chart/: a month tapped before a zone is known, a reload, or a spot set later: {see}")
     # Which months show, and today: today's month when the year shown has it, else January; three on a computer, never past December; today's row marked once, in words
     # too, and marked anew after midnight; "Go to today" from another year and month.
     if len(ys) > 1:
@@ -2236,7 +2273,7 @@ def check_chart():
         a, b, c, d, e = play(t, [["", {}, [ys[0], "m2", "td", f"@{ys[0]}-12-25T05:59Z", f"@{ys[0]}-12-25T06:01Z"], dec], ["", {}, ["td", "m2"], dec, {"wide": 1}], ["", {}, [ys[0]], f"{new}-01-01T05:59Z"], ["", {}, ["m4", "td"], f"{new}-01-01T06:01Z"], ["", {}, [], dec, {"app": 1}]])
         mk = lambda d_: [[f"{date.fromisoformat(d_):%a} {int(d_[8:])} (today)", "date", True]]
         check([(x["year"], x["on"], x["mark"]) for x in a] == [(new, [1], []), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [2], [[mk(f"{ys[0]}-12-23")[0][0], "date", False]]), (ys[0], [12], mk(f"{ys[0]}-12-23")), (ys[0], [12], mk(f"{ys[0]}-12-24")), (ys[0], [12], mk(f"{ys[0]}-12-25"))]
-              and a[3]["focus"].startswith("Wed 23") and a[3]["hash"] == f"#north-a-{ys[0]}", f"/chart/: the month shown, today's row or Go to today: {[(x['year'], x['on'], x['mark'], x['focus']) for x in a]}")
+              and a[3]["focus"].startswith("Wed 23") and a[3]["hash"] == f"#north-{ys[0]}", f"/chart/: the month shown, today's row or Go to today: {[(x['year'], x['on'], x['mark'], x['focus']) for x in a]}")
         check([(x["on"], x["cur"], x["said"]) for x in b] == [([1, 2, 3],) * 2 + ("",), ([10, 11, 12],) * 2 + ("",), ([2, 3, 4],) * 2 + (f"February to April {ys[0]}",)], f"/chart/: the three months on a computer: {[(x['on'], x['cur'], x['said']) for x in b]}")
         check(d[2]["on"] == [1] and d[2]["mark"] == mk(f"{new}-01-01") and all(x["td"] for x in a + b + c + d) and (e[0]["pr"], e[0]["on"]) == ("", [1]), "/chart/: around New Year in Chicago, or the Print button in the iPhone app")
     # Deliberately broken: one caption whose zone is plain text.

@@ -11,7 +11,8 @@ function times(m){let i=0;for(let k=1;k<m;k++)i+=days(year,k);
   return Array.from({length:days(year,m)},(_,d)=>{const s=Y[year][area].substr((i+d)*4,4);return[parseInt(s.slice(0,2),36),parseInt(s.slice(2),36)]})}
 const rows=(m,add,[tm,td,ty])=>times(m).map(([o,c],d)=>{const w=new Date(Date.UTC(+year,m-1,d+1)).getUTCDay(),t=ty===+year&&tm===m&&td===d+1;
   return`<tr${t?` class="${w%6?'':'we '}me" aria-current="date"`:w%6?'':' class=we'}><th scope=row${t?' tabindex=-1':''}><small>${WD[w]}</small> ${d+1}${t?'<span class="vh"> (today)</span>':''}<td>${time(o+add)}<td>${time(c+add)}<td>${time(c-WF+add)}`}).join('\n');
-const link=m=>`#${NAME[area].slice(0,5).toLowerCase()}-${zone.toLowerCase()}-${year}${m?'-'+m:''}`;
+// The zone is in an address only once one is saved or picked: a month tapped before that must not pin Zone A's times on a hunter who sets a spot later
+const link=m=>`#${NAME[area].slice(0,5).toLowerCase()}${known?'-'+zone.toLowerCase():''}-${year}${m?'-'+m:''}`;
 const shown=()=>{const [m,,y]=today(),a=month||(y===+year?m:1),f=three.matches?Math.min(a,10):a;return[f,three.matches?f+2:f]};
 function render(){
   const add=ADD[zone],box=$('area'+area),now=today(),[f,l]=shown(),y=String(now[2]);day=now.join();
@@ -31,10 +32,10 @@ function render(){
   $('td').hidden=!Y[y];document.title=title.replace(NEW,year)}
 // For a screen reader: the months a tap brought up
 const say=()=>{const [f,l]=shown();$('say').textContent=`${MONTH[f-1]}${l>f?' to '+MONTH[l-1]:''} ${year}`};
-// The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11 (or #s11, the built page's own month links)
+// The address can hold the picked area, zone, year and month after the "#": #south-c-2027-11, #south-2027-11 without a zone (or #s11, the built page's own month links)
 function read(){
-  const h=location.hash.toLowerCase(),p=/^#(north|south)-([a-f])(?:-(20\d\d))?(?:-(1[0-2]|[1-9]))?$/.exec(h),q=/^#([ns])(1[0-2]|[1-9])$/.exec(h);
-  if(p){area=p[1][0].toUpperCase();zone=p[2].toUpperCase();year=Y[p[3]]?p[3]:NEW;month=+(p[4]||0);known=true}else if(q){area=q[1].toUpperCase();month=+q[2]}
+  const h=location.hash.toLowerCase(),p=/^#(north|south)(?:-([a-f]))?(?:-(20\d\d))?(?:-(1[0-2]|[1-9]))?$/.exec(h),q=/^#([ns])(1[0-2]|[1-9])$/.exec(h);
+  if(p){if(p[2]||!known)area=p[1][0].toUpperCase();if(p[2]){zone=p[2].toUpperCase();known=true}year=Y[p[3]]?p[3]:NEW;month=+(p[4]||0)}else if(q){area=q[1].toUpperCase();month=+q[2]}
   render()}
 const keep=()=>{try{history.replaceState(null,'',link(month))}catch(e){}};
 // The area and zone saved on the hours page (this phone only) are picked at the start, and again when the page comes back into view, until something is picked here (the address has it then)
@@ -44,7 +45,7 @@ for(const a of all('.ms a'))a.addEventListener('click',e=>{if(e.ctrlKey||e.metaK
 $('td').addEventListener('click',()=>{year=String(today()[2]);month=0;render();keep();const r=$('area'+area).querySelector('.me');r.scrollIntoView({block:'center'});r.querySelector('th').focus({preventScroll:true})});
 addEventListener('hashchange',read);three.addEventListener?.('change',render);
 // Back in view: the spot may have changed, and past midnight there is a new day to mark
-const back=()=>{const w=area+zone;if(!location.hash)saved();if(area+zone!==w||today().join()!==day)render()};
+const back=()=>{const w=area+zone,k=known,h=location.hash,q=/^#([ns])\d/i.exec(h);if(!/^#(north|south)-[a-f]/i.test(h))saved();if(q)area=q[1].toUpperCase();if(area+zone!==w||known!==k||today().join()!==day)render()};
 addEventListener('pageshow',back);document.addEventListener('visibilitychange',()=>{if(!document.hidden)back()});
 // The iPhone app can't print
 if(location.protocol==='capacitor:'||!window.print)$('pr').hidden=true;$('pr').addEventListener('click',()=>print());

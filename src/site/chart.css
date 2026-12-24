@@ -40,7 +40,7 @@ caption{padding-bottom:4px;font-size:15px;line-height:1.4;text-align:left;color:
 :root,:root.night,:root[data-theme]{--mute:#000;--sel:#fff;--we:#fff}
 .hd,.sn,.hero,footer,.ms,.tl,.hw,.zn,.src,.app body::before{display:none!important}
 .mn,.m3,.half{display:block;max-width:none;padding:0}
-.mn .po{display:block;max-width:none;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
+.mn p.po{display:block;max-width:none;font-size:8pt;line-height:1.3;margin-bottom:2mm}.po b{font-size:12pt}
 .ar>h2{display:none}.half::after{content:"";display:block;clear:both}
 .half+.half,.ar:not([hidden])~.ar{break-before:page;margin:0}
 .mo{float:left;width:31.5%;margin:0 0 2mm 2.7%;break-inside:avoid}.mo:nth-of-type(3n+1){margin-left:0;clear:left}
