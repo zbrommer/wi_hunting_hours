@@ -688,7 +688,8 @@ function render(now=chi()){
   put('daydate',[isToday||tom?sname(iso):iso.slice(0,4),pr0&&Math.abs(o-pr0[0])>30&&'clocks change'].filter(Boolean).map((x,i)=>`<span>${i?', ':''}${x}</span>`).join(''),1);
   {const l=townLines();$('lnline').hidden=!l;if(l)put('lnline',l)}
   // An opening morning that starts later than legal light, for a season that applies here.
-  {const N9=first?[]:hereRows(iso).filter(r=>r.opens_9am&&r.open===iso).map(r=>r.season).filter((x,i,a)=>a.indexOf(x)===i);$('nine').hidden=!N9.length;if(N9.length)put('nine',`<b>${esc(N9.join(' and '))}:</b> opening day starts at 9:00 AM, not at legal light.`,1)}
+  {const N9=first?[]:hereRows(iso,r=>every(r)&&r.kind===hunt).filter(r=>r.opens_9am&&r.open===iso),L=N9.map(r=>r.season).filter((x,i,a)=>a.indexOf(x)===i);$('nine').hidden=!L.length;
+   if(L.length)put('nine',`<b>${esc(L.join(', ').replace(/, ([^,]+)$/,' and $1'))}:</b> opening day starts at 9:00 AM, not at legal light.${N9.some(r=>r.status!=='published')?' The DNR hasn’t published this date yet.':''}`,1)}
   const tk=turkeyNote(iso,c);
   put('how',(first?'':`${AN()} area, Zone ${zone}. `)+(hunt==='big'?'Deer, bear, small game and fall turkey: ':hunt==='turkey'?'Spring turkey: ':'')+KINDS[hunt].rule+(tl?', teal from sunrise':''));
   // The town's hours moved while it was saved (src/site/moved.js): said until the page is closed or another place is picked.
@@ -760,7 +761,7 @@ function allOpen(now){
     say=r=>`${r.season}${r.label&&!r.yours?` (${r.label})`:''}, ${r.status==='expected'?'expected ':''}${day(r.open)}${r.opens_9am?' at 9:00 AM':''}`;
   let h='';
   if(!first&&!openNow(now).length){const late=hereRows(now.iso).find(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),r=nextUp(now,[])[0];
-    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:(openNow(now,x=>x.kind===kind).length?'':`No ${HUNTW[hunt]} season in our list is open. `)+(r?`Next: ${say(r)}.`:hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`)}
+    h=late?`${late.season}: expected to be open, not yet published by the DNR.`:(teal(now.iso)||openNow(now,x=>x.kind===kind).length?'':`No ${HUNTW[hunt]} season in our list is open. `)+(r?`Next: ${say(r)}.`:hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`)}
   put('opent',n?`Season${n>1?'s':''} open now`:all?'Opens next':'Seasons');put('openc',n||'');put('openn',h||(!n&&all?say(all)+'.':''))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old it is.
 function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
