@@ -14,7 +14,7 @@ const findNo=n=>!!FINDON&&!FINDON.has(n);
 // What a text can mean: [{k: 'county' | 'town' | 'at', t: its name, s: the small words, no: can't be chosen, n / i / lat, lng}].
 function findHits(raw){const v=raw.trim(),m=/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/.exec(v);
   if(m){let a=Math.abs(+m[1]),b=Math.abs(+m[2]);if(a>b)[a,b]=[b,a];const ok=linkIn(a,-b);
-    return [{k:'at',t:`${a}, -${b}`,s:ok?'near '+PLACES[nearest(a,b)][0]:'outside Wisconsin',no:!ok,lat:a,lng:-b}]}
+    return [{k:'at',t:`${a}, -${b}`,s:ok?'near '+PLACES[nearest(a,b)][0]:inLake(a,-b)?'off the edge of our land map':atEdge(a,-b)?'at the state line':'outside Wisconsin',no:!ok,lat:a,lng:-b}]}
   const q=findNorm(v.replace(/\s+(county|co\.?)$/i,''));if(q.length<2)return [];
   if(!FINDNP)FINDNP=PLACES.map(p=>[p[0],...(p[5]||'').split('|').filter(Boolean)].map(findNorm));
   const only=/\s(county|co\.?)$/i.test(v),rank=n=>n.some(x=>x.startsWith(q))?0:n.some(x=>x.includes(q))?1:2,by=(a,b)=>a.r-b.r||a.t.localeCompare(b.t);

@@ -193,8 +193,8 @@ function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||
     if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
     SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
 // LF1: the owner has a line of its own (#ownsay), so it never cuts the land off: once the land was said and the lookup has ended, once a card, and only while Land details,
-// where the owner stands, is open (closed: nothing, also not when it is opened later: then it is read there). Never for the phone's own place or a saved spot. OWSX: the words of this card.
+// where the owner stands, is open (closed: nothing, also not when it is opened later: then it is read there). Never for the phone's own place or a saved spot, nor for a parcel the card has left meanwhile (a repaired tile can put another one under the spot). OWSX: the words of this card.
 let OWSX='';
 function ownSay(){const g=$('panel').firstChild,b=OWNB,n=$('ownsay');if(!g||SAYG!==g)return;const k=!!b&&napiKnown(b.pid),s=b&&ownEl()&&!NAPI.mine&&(k||!NAPI.w.has(b.pid))?(k?'Owner: ':'')+ownerOf(b.pid)+'.':'';
-  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD)n.textContent=s},150)}
+  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD){if(OWNB&&OWNB.pid===b.pid)n.textContent=s;else{OWSX='';ownSay()}}},150)}
 new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});

@@ -16,12 +16,21 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 const isletAt=(lat,lng)=>(ISLETS.find(([,w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)||[''])[0];
 const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:isletAt(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||landUnder(lat,lng)}
-// Just past the outlines (within EDGE_KM of a county's border, or by an islet) "outside" is said only when the land tiles could have shown a lot there: below LOTZ they may leave it out,
-// and later the spot's tile must have been read (OFF1's states). null = plainly outside; else what the card says instead. EDGEQ: the one check again by itself.
+// ISL2: Wisconsin's own part of Lake Superior and Lake Michigan, a rough shape to about 100 m of the state's legal line (Census TIGERweb, State_County layer 0, Dec 2026); its land side runs
+// inside the state. For words only, true on both sides of that line: water and shore the land map doesn't reach are never called "outside Wisconsin", and never sound open.
+const LAKES=[[[-90.418,46.567],[-90.41,46.579],[-90,47.215],[-89.957,47.291],[-90.655,47.31],[-91.117,47.095],[-91.5,46.913],[-91.592,46.875],[-92.01,46.708],[-92.01,46.66],[-91.2,46.8],[-91,46.6],[-90.6,46.5]],
+  [[-87.8,42.493],[-87.02,42.494],[-87.108,43.125],[-87.147,43.38],[-87.125,43.67],[-87.114,43.734],[-87.047,44],[-87.013,44.132],[-87,44.163],[-86.848,44.5],[-86.855,44.5],[-86.686,44.881],[-86.5,45.081],[-86.433,45.125],[-86.25,45.236],[-86.754,45.444],[-87.101,45.444],[-87.171,45.353],[-87.315,45.241],[-87.406,45.202],[-87.443,45.076],[-87.571,45.095],[-87.6,45.09],[-87.7,45.05],[-88.05,44.7],[-88.1,44.4],[-88,42.6]]];
+const inLake=(lat,lng)=>LAKES.some(P=>inRing(lng,lat,P)),atEdge=(lat,lng)=>!!isletAt(lat,lng)||borderKm(lat,lng,()=>true)<=EDGE_KM;
+// Past every outline: [title, what the card says]. Within EDGE_KM of a county's border (the river lines) the page can't tell which state it is, so it says so.
+const offSay=(lat,lng)=>inLake(lat,lng)?['On or by the water','<p>This spot is off the edge of our land map. Shore and islands here can be private or closed to hunting: check before you hunt.</p>']
+  :map&&atEdge(lat,lng)?['At the state line','<p>This spot is at the state line, off the edge of our land map. Check which state it’s in and who owns it before you hunt.</p>']:['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'];
+// Just past the outlines (atEdge) or on the lakes, offSay's words stand only when the land tiles could have shown a lot there: below LOTZ they may leave it out (near a border),
+// and later the spot's tile must have been read (OFF1's states). null = offSay's words; else what the card says instead. EDGEQ: the one check again by itself. Before it the map must have
+// drawn since it last moved (loaded): right after a jump to a saved spot the land source still says "loaded" for the view before (ISL2).
 let EDGEQ=false;
-function edgeSay(lat,lng){const n=isletAt(lat,lng);if(!map||!n&&borderKm(lat,lng,()=>true)>EDGE_KM)return null;
-  if(map.getZoom()<LOTZ)return '<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
-  if(!MAN||PLAIN)return null;const g=landGap(lat,lng,n);return g?noDataHtml(...g):ovLoaded()?null:noDataHtml('','wait')}
+function edgeSay(lat,lng){if(!map)return null;const n=isletAt(lat,lng),lk=inLake(lat,lng),nr=atEdge(lat,lng);if(!nr&&!lk)return null;
+  if(nr&&map.getZoom()<LOTZ)return `<p>Zoom in closer to see ${lk?'what land this is':'whether this spot is in Wisconsin'}.</p>`+'<button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
+  if(!MAN||PLAIN||map.getZoom()<PZ)return null;const g=nr?landGap(lat,lng,n):null;return g?noDataHtml(...g):(EDGEQ||map.loaded())&&ovLoaded()?null:noDataHtml('','wait')}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
@@ -113,8 +122,8 @@ function showSpot(lat,lng,why,acc){
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
-  if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?isletAt(lat,lng)?'By a small island':'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
-    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&map.getZoom()>=LOTZ&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
+  if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
+    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
