@@ -40,6 +40,17 @@ if(wiApp)document.documentElement.classList.add('inapp');
 // swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
 if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]
   .map(([f,w,u])=>`@font-face{font-family:"${f}";font-style:normal;font-weight:${w};font-display:swap;src:url(../map/vendor/fonts/${u}.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join('');document.head.append(s)}
+// Towns whose hours come from another zone or area since they go by the town itself (build.py HOURS_AT_CENTRES), [name, area and zone before, now].
+// A phone that has one saved by its name gets the new ones here, before anything on the page reads them, and so does a link made before. A spot from
+// the phone's location, the map or typed numbers is never saved as a town's plain name ("Near <town>", numbers), and an area or zone picked by hand has none.
+// The link comes first and apart: it needs no storage, which a browser may block. wiMoved = the town and the line that says so, for the page that made
+// the change (#mvline): said once, and nothing is stored for it.
+{const M=[["Adell","SB","SA"],["Barronett","NF","NE"],["Bryant","NB","NC"],["Cedarburg","SB","SA"],["Eau Galle","NE","NF"],["Edgar","ND","NC"],["Eleva","NE","SE"],["Elkhart Lake","SA","SB"],["Green Bay","SA","SB"],["Greenfield","SA","SB"],["Hamburg","ND","NC"],["Kiel","SA","SB"],["Loretta","NE","ND"],["Markesan","SC","SB"],["Melrose","SE","SD"],["Middle Inlet","NB","NA"],["Moquah","ND","NE"],["Niagara","NB","NA"],["Ogdensburg","SB","SC"],["Pembine","NB","NA"],["Reedsburg","SC","SD"],["Rock Falls","SE","NE"]],to=(p,az)=>(M.find(m=>m[0]===p&&m[1]===az)||[])[2];
+try{const q=new URLSearchParams(location.search),u=to(q.get('place'),q.get('area')+q.get('zone'));
+  if(u){q.set('area',u[0]);q.set('zone',u[1]);history.replaceState(null,'',location.pathname+'?'+q+location.hash)}}catch(e){}
+try{const L=localStorage,t=to(L.getItem('wiPlace'),(L.getItem('wiRegion')==='S'?'S':'N')+L.getItem('wiZone'));
+  if(t){L.setItem('wiRegion',t[0]);L.setItem('wiZone',t[1]);const n=L.getItem('wiPlace');
+    var wiMoved=[n,`Hours for ${n} changed by a few minutes: they now come from the town itself, not the middle of its ZIP code area.`]}}catch(e){}}
 </script>
 <style>
 /* The style every page shares (docs/home-page.md, Plain pages).
@@ -143,6 +154,7 @@ if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[
 }
 </script>
 <script>
+if(window.wiMoved){const e=document.createElement('p');e.id='mvline';e.className='lead';e.textContent=wiMoved[1];document.querySelector('h1').parentNode.append(e)}
 {
 // Today's and tomorrow's deer hours for the spot saved on the hours page (this phone only: read, never changed or sent), else an example.
 // Y[year][area] = per day the opening, then the closing time: minutes after midnight in Zone A, two base-36 digits each.
@@ -150,7 +162,7 @@ const Y={"2026":{"N":"bprpbprqbprrbprsbprtboruborvborwborxbnrybns0bms1bms2bls3bl
 // Deer seasons in data/season-dates.json: [name, units or "", first day, last day, 1 = published by the DNR]. The list isn't complete.
 const S=[["Archery and crossbow deer","","2026-09-12","2027-01-03",1],["Archery and crossbow deer (extended)","Metro and extended-season units only","2026-09-12","2027-01-31",1],["Gun deer (metro)","Metro sub-units only","2026-11-21","2026-12-09",1],["Muzzleloader deer","","2026-11-30","2026-12-09",1],["December 4-day antlerless-only deer hunt","","2026-12-10","2026-12-13",1],["Antlerless-only holiday deer hunt","Select Farmland Zone 2 counties only","2026-12-24","2027-01-01",1],["Youth deer hunt","","2027-10-09","2027-10-10",0],["Archery and crossbow deer","","2027-09-18","2028-01-09",0],["Gun deer","","2027-11-20","2027-11-28",0],["Gun deer (metro)","Metro sub-units only","2027-11-20","2027-12-08",0],["Muzzleloader deer","","2027-11-29","2027-12-08",0],["December 4-day antlerless-only deer hunt","Only in units that hold it (set each year)","2027-12-09","2027-12-12",0]];
 // The towns really across a line from where their hours are for: name, area and zone -> [the zone line's degree or 0, 1 = across the area line].
-const EDGE={"AdellSB":[88,0],"BarronettNF":[92,0],"BryantNB":[89,0],"CedarburgSB":[88,0],"Eau GalleNE":[92,0],"EdgarND":[90,0],"ElevaNE":[0,1],"Elkhart LakeSA":[88,0],"Green BaySA":[88,0],"GreenfieldSA":[88,0],"HamburgND":[90,0],"KielSA":[88,0],"LorettaNE":[91,0],"MarkesanSC":[89,0],"MelroseSE":[91,0],"Middle InletNB":[88,0],"MoquahND":[91,0],"NiagaraNB":[88,0],"OgdensburgSB":[89,0],"PembineNB":[88,0],"ReedsburgSC":[90,0],"Rock FallsSE":[0,1]};
+const EDGE={"AdellSB":[88,0],"BarronettNF":[92,0],"BryantNB":[89,0],"CedarburgSB":[88,0],"Eau GalleNE":[92,0],"EdgarND":[90,0],"ElevaNE":[0,1],"Elkhart LakeSA":[88,0],"Green BaySA":[88,0],"GreenfieldSA":[88,0],"HamburgND":[90,0],"KielSA":[88,0],"LorettaNE":[91,0],"MarkesanSC":[89,0],"MelroseSE":[91,0],"Middle InletNB":[88,0],"MoquahND":[91,0],"NiagaraNB":[88,0],"OgdensburgSB":[89,0],"PembineNB":[88,0],"ReedsburgSC":[90,0],"Rock FallsSE":[0,1],"AdellSA":[88,0],"BarronettNE":[92,0],"BryantNC":[89,0],"CedarburgSA":[88,0],"Eau GalleNF":[92,0],"EdgarNC":[90,0],"ElevaSE":[0,1],"Elkhart LakeSB":[88,0],"Green BaySB":[88,0],"GreenfieldSB":[88,0],"HamburgNC":[90,0],"KielSB":[88,0],"LorettaND":[91,0],"MarkesanSB":[89,0],"MelroseSD":[91,0],"Middle InletNA":[88,0],"MoquahNE":[91,0],"NiagaraNA":[88,0],"OgdensburgSC":[89,0],"PembineNA":[88,0],"ReedsburgSD":[90,0],"Rock FallsNE":[0,1]};
 const time=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
 const chicago=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:p.hour*60+ +p.minute}};
 const noon=iso=>new Date(iso+'T12:00:00Z'),next=iso=>new Date(+noon(iso)+864e5).toISOString().slice(0,10);
