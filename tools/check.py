@@ -1319,10 +1319,12 @@ def check_in11():
             "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
             "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
-    r = subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([html, *(html.replace(o, n) for o, n in muts.values())]), capture_output=True, text=True, encoding="utf-8", timeout=240)
-    if r.returncode:
-        return check(False, f"IN11: the page failed in Node: {r.stderr.strip()[-400:]}")
-    got, *broken = json.loads(r.stdout)
+    # One Node run per copy, side by side: all 14 in one run took over its 240 s on a slow GitHub machine (Dec 23).
+    res = par_map(lambda h: subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([h]), capture_output=True, text=True, encoding="utf-8", timeout=240),
+                  [html, *(html.replace(o, n) for o, n in muts.values())])
+    if fails := [r.stderr.strip()[-400:] for r in res if r.returncode]:
+        return check(False, f"IN11: the page failed in Node: {fails[0]}")
+    got, *broken = [json.loads(r.stdout)[0] for r in res]
     check(not got, f"IN11: {got}")
     check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN11: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
 
