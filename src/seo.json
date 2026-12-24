@@ -113,7 +113,7 @@
       "show": "both",
       "group": "Rules",
       "q": "Are hunting hours and shooting hours the same thing?",
-      "a": "For the hunts on this site, yes. Wisconsin's rules and the DNR's charts call them shooting hours; many hunters say hunting hours or legal light. They are the times you may legally shoot at game, and they change every day with sunrise and sunset. The hours page shows them for your area and zone. A few hunts have their own hours, such as coyote, fox and raccoon at night and some public properties that close early, so check the DNR regulations for those."
+      "a": "For the hunts listed here, yes. Wisconsin's rules and the DNR's charts call them shooting hours; many hunters say hunting hours or legal light. They are the times you may legally shoot at game, and they change every day with sunrise and sunset. The hours page shows them for your area and zone. A few hunts have their own hours, such as coyote, fox and raccoon at night and some public properties that close early, so check the DNR regulations for those."
     },
     {
       "show": "both",
@@ -136,7 +136,7 @@
     {
       "show": "both",
       "group": "Zones and charts",
-      "q": "Are the {year} and {next} Wisconsin shooting hours on this site?",
+      "q": "Are the {year} and {next} Wisconsin shooting hours here?",
       "a": "Yes, both are on the hours page. The {year} times come from the DNR's {year} charts, and the {year} shooting hours chart lists every one. {next} and {next2} are estimates: they are calculated from sunrise and sunset and marked \"Estimated\" until the DNR publishes that year's charts, and then the chart times replace them."
     },
     {
@@ -167,7 +167,7 @@
       "show": "both",
       "group": "Land map",
       "q": "Does the land map work without a signal?",
-      "a": "For counties you saved ahead of time, yes. While you have a signal, tap Tools on the land map, go to \"Save offline and map info\" and save your county. A saved county shows its land and property lines, but not owner names. A saved area keeps the owner names inside it, on your device only. The next time it’s online, a saved area with names picks up any name removals, and it is deleted if it hasn’t been updated for 14 days. Some browsers clear saved maps after about a week without a visit, so open the land map once before you go. The shooting hours work without a signal once the hours page has been opened."
+      "a": "For counties you saved ahead of time, yes. While you have a signal, tap Tools on the land map, go to \"Save offline and map info\" and save your county. A saved county shows its land and property lines, but not owner names. A saved area keeps the owner names inside it, on your device only. The next time it’s online, a saved area with names picks up any name removals, and it is deleted if it hasn’t been updated for 14 days. On the website, some browsers clear saved maps after about a week without a visit, so open the land map once before you go. The shooting hours work without a signal once the hours page has been opened."
     },
     {
       "show": "both",

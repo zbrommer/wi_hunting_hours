@@ -297,7 +297,7 @@ def build_map(home: str):
     """dist/map/index.html without its comments (a quarter of the page: strip_comments.py), and the vendored files. dist/map/data/ is
     left alone (built in CI by map-data.yml, never committed)."""
     m = map_page(home)
-    whole, m = len(m.encode()) // 1024, strip_comments.page(m)
+    whole, m = len(m.encode()) // 1024, site_pages.plain_colors(strip_comments.page(m))
     out = ROOT / "dist" / "map"
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(m, encoding="utf-8")
@@ -370,11 +370,13 @@ def main():
     live = site_pages.pages(ctx)
     t = home_page(ctx, live)
     (ROOT / "dist").mkdir(exist_ok=True)
-    (ROOT / "dist" / "index.html").write_text(strip_comments.page(t), encoding="utf-8")
+    (ROOT / "dist" / "index.html").write_text(site_pages.plain_colors(strip_comments.page(t)), encoding="utf-8")
     build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
+    e404 = ROOT / "dist" / "404.html"
+    e404.write_text(site_pages.plain_colors(e404.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     site_pages.build(ctx, live)
     print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join([p.path for p in live] + STATIC))
     # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.

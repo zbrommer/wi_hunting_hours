@@ -2735,7 +2735,7 @@ FAQ8_PUBLIC = ("Not by itself. Tap a spot to see what kind of land it is, but po
 FAQ8_SIGNAL = ('For counties you saved ahead of time, yes. While you have a signal, tap Tools on the land map, go to "Save offline and map info" and save your county. '
                "A saved county shows its land and property lines, but not owner names. A saved area keeps the owner names inside it, on your device only. "
                "The next time it’s online, a saved area with names picks up any name removals, and it is deleted if it hasn’t been updated for 14 days. "
-               "Some browsers clear saved maps after about a week without a visit, so open the land map once before you go. "
+               "On the website, some browsers clear saved maps after about a week without a visit, so open the land map once before you go. "
                "The shooting hours work without a signal once the hours page has been opened.")
 FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
                         r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
@@ -2857,7 +2857,7 @@ def check_faq8_land_map():
         ("saved-area names said to stay on the phone", swap(signal_q, ", on your device only.", "."), "the no-signal answer changed"),
         ("saved-county sentence deleted", swap(signal_q, ", but not owner names", ""), "the no-signal answer changed"),
         ("14-day sentence deleted from the no-signal answer", swap(signal_q, ", and it is deleted if it hasn’t been updated for 14 days", ""), "the no-signal answer changed"),
-        ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
+        ("browser line deleted", swap(signal_q, "some browsers clear saved maps", "saved maps stay"), "a browser can clear saved maps"),
         ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
         ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
         ("second disclosure sentence deleted", swap(removal_q, " A removal also can’t reach a copy of the name that someone saved before it took effect.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
@@ -2868,7 +2868,7 @@ def check_faq8_land_map():
         ("a kept phrase in a reversed sentence", swap(lines_q, "and can be off by many feet", "so it is rare that they can be off by many feet"), "the lines answer changed"),
         ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
         ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
-        ("an owner claim in our own words", swap(signal_q, "Some browsers clear", "It also shows who owns each parcel. Some browsers clear"), "talks about names or owners in its own words"),
+        ("an owner claim in our own words", swap(signal_q, "On the website, some browsers clear", "It also shows who owns each parcel. On the website, some browsers clear"), "talks about names or owners in its own words"),
         ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", "”."), "aren't whole src/privacy.html sentences"),
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
@@ -4178,13 +4178,13 @@ def check_strip():
     """The hours page and /map/ are sent without comments (strip_comments.py), and nothing else is gone: their scripts token by token (STRIP_JS),
     their style and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
     for manifest.json: the page's own manifest() gets that answer, once, and never an old or a failed one."""
-    import strip_comments as sc
+    import site_pages, strip_comments as sc
     from html.parser import HTMLParser
     parts = lambda t, data=False: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip() and ("json" in g) == data]
     sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 3)}   # with comments, without, at most this much of it, scripts
     full, bare = ([p for x in sent.values() for p in parts(x[k])] for k in (0, 1))
     for name, (a, b, most, n) in sent.items():
-        check(b == sc.page(a) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
+        check(b == site_pages.plain_colors(sc.page(a)) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
               f"strip: {name} is not the page without its comments (run python build.py)")
 
     def events(t):
@@ -4290,6 +4290,65 @@ console.log(JSON.stringify(bad));process.exit(0)})()"""
 
 
 timed(check_strip)
+
+
+def root_look(page, new, mode):
+    """The colors a page's :root has, name -> color: new = the browser knows light-dark(), mode = day, dark (the phone's setting), night (the page's
+    button) or night-dark (both). A color that comes out as light-dark() on an old browser is None: it draws nothing there."""
+    css, best = re.sub(r"/\*.*?\*/", "", "\n".join(re.findall(r"<style>(.*?)</style>", page, re.S)), flags=re.S), {}
+
+    def walk(t):
+        i = 0
+        while (m := re.compile(r"\s*([^{};]*)\{").match(t, i)):
+            j, deep = m.end(), 1
+            while deep:
+                j = (b := re.compile(r"[{}]").search(t, j)).end()
+                deep += 1 if b[0] == "{" else -1
+            head, body, i = m[1].strip(), t[m.end():j - 1], j
+            if head.startswith("@"):
+                if head == "@media(prefers-color-scheme:dark)" and "dark" in mode or head == "@supports not (color:light-dark(#000,#fff))" and not new:
+                    walk(body)
+            for s in head.split(","):
+                own = {":root": 1, ".night": 1, ":root.night": 2}.get(s.strip(), 0) * (s.strip() == ":root" or "night" in mode)   # 0: not for this page now
+                for k, v in re.findall(r"(--[\w-]+):((?:\([^)]*\)|[^;(])+)", body) if own else ():
+                    if ("light-dark(" in v or re.fullmatch(r"#[0-9a-f]{3,6}", v)) and own >= best.get(k, (0,))[0]:
+                        best[k] = own, v
+    walk(css)
+    pick = lambda v: v if "light-dark(" not in v else re.fullmatch(r"light-dark\((#\w+),(#\w+)\)", v)[1 if mode == "day" else 2] if new else None
+    return {k: pick(v) for k, (_, v) in best.items()}
+
+
+def check_old_colors():
+    """Browsers without light-dark() (iPhones before iOS 17.5): every built page has the same colors there, by day, dark and in night mode, as everywhere else
+    (site_pages.plain_colors), and light-dark() stands nowhere else. Below iOS 15.4: the hours page's script has no word that stops it there, and its closed windows are hidden."""
+    import site_pages
+    P = {f.relative_to(ROOT / "dist").as_posix(): f.read_text(encoding="utf-8") for f in [ROOT / "dist" / "404.html", ROOT / "dist" / "privacy.html", *sorted((ROOT / "dist").glob("**/index.html"))]}
+
+    def faults(t):
+        rules = "".join(re.findall(r"(?m)^:root\{[^{}]*\}", t))
+        return [m for m in ("day", "dark", "night", "night-dark") if root_look(t, False, m) != root_look(t, True, m)] + ["elsewhere"] * (t.replace("@supports not (color:light-dark(", "").count("light-dark(") != rules.count("light-dark("))
+    for name, t in P.items():
+        check("light-dark(" in t and not faults(t), f"{name}: colors that browsers without light-dark() don't have: {faults(t)}")
+    t, m = P["index.html"], P["map/index.html"]
+    # The shared colors of the hours page, all three ways: night differs from both, so a mode that isn't read would show here.
+    check([root_look(t, False, x)["--card"] for x in ("day", "dark", "night", "night-dark")] == ["#fff", "#1b2b25", "#0a0000", "#0a0000"], "old browsers: the cards' colors")
+    fall = re.compile(r"\n@supports not \(color:light-dark.*")
+    for what, page, want in (("no plain colors", fall.sub("", t, 1), ["day", "dark"]), ("no plain colors on the map", fall.sub("", m), ["day", "dark", "night", "night-dark"]), ("one color without a plain one", m.replace("--ok:#2f7d4f;", "", 1), ["day"]), ("no plain dark colors", re.sub(r"@media\(prefers-color-scheme:dark\)\{:root\{[^}]*\}\}", "", t, count=1), ["dark"]), ("night mode on a phone set to light", re.sub(r"\.night\{--edge[^}]*\}", "", m, count=1), ["night"]),
+                             ("a light-dark() of a rule's own", t.replace("</style>", ".x{color:light-dark(#000,#fff)}</style>", 1), ["elsewhere"])):
+        check(page != t and page != m and faults(page) == want, f"old browsers, broken copy '{what}': {faults(page)}")
+    for bad in (".x{color:light-dark(#000,#fff)}", ":root{--a:light-dark(red,#fff)}", "@media print{:root{--a:light-dark(#000,#fff)}}"):
+        try:
+            site_pages.plain_colors(f"<style>\n{bad}\n</style>")
+            check(False, f"the build must stop at {bad}")
+        except SystemExit:
+            pass
+    old = re.compile(r"\.at\(-|\bstructuredClone\(|\.findLast|Object\.hasOwn\(|\(\?<[=!]")
+    js = lambda p: "".join(re.findall(r"<script>(.*?)</script>", p, re.S))
+    check(all(not old.search(js(p)) for n, p in P.items() if n != "map/index.html"), f"a page's script has a word iPhones before iOS 15.4 stop at: {[n for n, p in P.items() if old.search(js(p))]}")
+    check("dialog:not([open]){display:none}" in t, "the hours page: a closed window is hidden where <dialog> isn't known")
+
+
+timed(check_old_colors)
 
 
 if node:
@@ -20440,7 +20499,7 @@ def check_na5():
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
-    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to wishootinghours.com to look up owner names." in mp_src
           and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=new Set();" in mp_src and "NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")

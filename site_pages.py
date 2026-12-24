@@ -103,6 +103,25 @@ def row(href: str, text: str) -> str:
     return f'<a class="r" href="{href}"><span>{esc(text)}</span>{src("arrow-right.svg").strip()}</a>'
 
 
+def plain_colors(page: str) -> str:
+    """A built page with colors for phones that don't know light-dark() (iPhones before iOS 17.5, Chrome before 123), where a color made with it is
+    none at all and the cards are see-through. The source holds each color once, as --name:light-dark(#day,#dark) in a :root rule; after that rule
+    the same colors follow plain, the dark ones for the phone's dark setting and for night mode (where light-dark() is dark too), and only a browser
+    without light-dark() reads them. The own colors of night mode and of paper win there as they do elsewhere. A light-dark() anywhere else would have no plain color: the build stops."""
+    one = re.compile(r"(--[\w-]+):light-dark\((#[0-9a-f]{3,6}),(#[0-9a-f]{3,6})\)")
+    rule = re.compile(r"^:root\{[^{}]*\}", re.M)
+
+    def add(m):
+        c = one.findall(m[0])
+        day, dark = (";".join(f"{x[0]}:{x[i]}" for x in c) for i in (1, 2))
+        return m[0] + (f"\n@supports not (color:light-dark(#000,#fff)){{:root{{{day}}}@media(prefers-color-scheme:dark){{:root{{{dark}}}}}.night{{{dark}}}}}" if c else "")
+
+    if "light-dark(" in (rest := rule.sub(lambda m: one.sub("", m[0]), page)):
+        at = rest.index("light-dark(")
+        sys.exit(f"light-dark() only as --name:light-dark(#day,#dark) in a :root rule (plain_colors): {rest[max(0, at - 60):at + 40]!r}")
+    return rule.sub(add, page)
+
+
 def header(up: str = "", home: bool = False) -> str:
     """The site header for a page `up` ("../") from the root."""
     return (src("header.html").replace("__HOME__", up or "./").replace("__ROOT__", up)
@@ -459,7 +478,7 @@ def build(ctx: dict, live: list) -> None:
     for p in live:
         out = ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(frame(p, live, ctx["copy"]["image_alt"]), encoding="utf-8")
+        out.write_text(plain_colors(frame(p, live, ctx["copy"]["image_alt"])), encoding="utf-8")
         for f, text in p.files.items():
             (out.parent / f).write_text(text, encoding="utf-8", newline="\n")
         if not p.path.endswith("/"):
