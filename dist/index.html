@@ -126,6 +126,7 @@ details>p,details>ul{padding-bottom:16px;line-height:1.5;overflow-wrap:anywhere}
 .cd b{margin-right:auto;font:700 32px/1.1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.cd u,.mini u{text-decoration:none}.cd svg{flex:none;margin-right:8px;color:var(--soft)}
 .bk{display:block;min-height:48px;margin-top:16px;padding:0;border:0;background:none;font-weight:600;line-height:1.3;text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}p.bk{text-decoration:none}
 .lt{height:12px;background:var(--rail);forced-color-adjust:none}.lt i{display:block;height:100%;min-width:16px;margin-left:auto;background:var(--org)}
+.hero:not(.first){padding-bottom:12px}.hero:not(.first) .lt{margin-bottom:-12px}
 .lt.gs i{background:repeating-linear-gradient(135deg,var(--org) 0 5px,transparent 5px 10px)}
 .mini{position:fixed;z-index:10;left:0;right:0;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px var(--gr) 8px var(--gl);background:var(--hero);color:var(--on);--focus:var(--on);transform:translateY(-110%);visibility:hidden}
 .mini.on{transform:none;visibility:visible}.app .mini{padding-top:calc(8px + env(safe-area-inset-top))}
@@ -1085,8 +1086,8 @@ function locate(src){
   if(was0)countEv('use-location','Use my location');else countEv('here-row','Here row');
   const was=()=>esc(place||`${region==='N'?'Northern':'Southern'}, Zone ${zone}`),
     still=a=>was0?a+'.':`${a}, so your hours still show <b>${was()}</b>.`,
-    had=document.activeElement===b,fail=(msg,retry)=>{hereNote(`<span class="w">${msg}</span>`+(retry?'<button type="button" data-h="retry">Try again</button>':'')+'<button type="button" data-h="town">Type a town</button>');
-      if(had&&(!document.activeElement||document.activeElement===document.body))b.focus({preventScroll:true})};
+    at=document.activeElement,had=at===b||at?.dataset?.h==='retry',fail=(msg,retry)=>{hereNote(`<span class="w">${msg}</span>`+(retry?'<button type="button" data-h="retry">Try again</button>':'')+'<button type="button" data-h="town">Type a town</button>');
+      if(had&&(!document.activeElement||document.activeElement===document.body))(at===b?b:$($('settings').open?'winnote':'herenote').querySelector('button')).focus({preventScroll:true})};
   hereNote('');
   if(!navigator.geolocation){fail(still(`Location isn’t available in this ${LOCAPP}`));return}
   const got=g=>{const {lat,lon,acc}=g;
@@ -1227,7 +1228,8 @@ addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true}
 function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home Screen');if(installEvt){const ev=installEvt;installEvt=null;ev.prompt();
     ev.userChoice?.then(c=>{if(c&&c.outcome==='accepted')countEv('install-prompt','Install prompt accepted')}).catch(()=>{});return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,drawn=Promise.race([new Promise(k=>requestAnimationFrame(()=>setTimeout(k))).then(()=>document.fonts?.ready),new Promise(k=>setTimeout(k,1e4))]),keep=()=>Promise.all([sw.ready,drawn]).then(([r])=>r.active.postMessage('keep-fonts')).catch(()=>{});
+  if(!wiApp){keep();sw.addEventListener('controllerchange',keep)}sw.register('sw.js').catch(()=>{})}
 setInterval(()=>render(),30000);setInterval(beat,1000);addEventListener('pageshow',beat);
 spotPt=placePt();renderZones();render();$('slow').remove();
 }
