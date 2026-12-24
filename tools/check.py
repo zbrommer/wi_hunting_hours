@@ -5408,7 +5408,7 @@ console.log(JSON.stringify(r));""")
 # (Iron) read "outside Wisconsin" with no hours or land. Both maps count a spot as in Wisconsin when it is in the outline
 # or in a county (~100 m borders; the land map also when a parcel is under the tap), and the area / zone stay right there.
 _sh = mp_src[mp_src.index("function show(lat,lng,why,acc){"):mp_src.index("// ---- WX1: wind at the spot")]
-check("if(!inState(lat,lng)){const at=edgeSay(lat,lng)," in _sh and "box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')" in _sh and "&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;" in _sh and "inLand(" not in _sh,
+check("if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng)," in _sh and "box.innerHTML=(at||of[1])" in _sh and "&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;" in _sh and "inLand(" not in _sh,
       "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
 _tp = build.home_src()
 _mr = _tp[_tp.index("function mapResult(){"):]
@@ -5421,7 +5421,7 @@ if node:
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
            + (_ist.group(0) if (_ist := re.search(r"\nconst isletAt=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
-              else "const inState=()=>false;\n") + mp_src[mp_src.index("let EDGEQ=false;"):mp_src.index("// A date with no hours for either hunt type")])
+              else "const inState=()=>false;\n") + mp_src[mp_src.index("// ISL2: Wisconsin"):mp_src.index("// A date with no hours for either hunt type")])
     _js = """let map=null,OV=true,ST='ok';const ISLETS=[],PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 landGap=()=>ST==='ok'?null:['Iron',ST,true];\n""" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -5432,7 +5432,7 @@ t('hurley in state',inState(H[0],H[1]));
 // Just past a county's simplified border: below LOTZ, where a small lot may not be in the tiles, "zoom in"; from there, or well away from the border, "outside".
 let E=null;for(let d=0;d<400&&!E;d++){const x=H[1]+d*5e-5;if(!inState(H[0],x))E=x}
 const say=(la,ln)=>{const s=edgeSay(la,ln);return s===null?'outside':/Zoom in closer/.test(s)?'zoom':s};
-for(const [z,want] of [[8,'zoom'],[10,'zoom'],[12.9,'zoom'],[13,'outside'],[14,'outside']]){map={getZoom:()=>z,getLayer:()=>null};t('state edge at z'+z,!!E&&!inState(H[0],E)&&say(H[0],E)===want);t('Michigan at z'+z,say(46.50,-90.10)==='outside')}
+for(const [z,want] of [[8,'zoom'],[10,'zoom'],[12.9,'zoom'],[13,'outside'],[14,'outside']]){map={getZoom:()=>z,getLayer:()=>null,loaded:()=>true};t('state edge at z'+z,!!E&&!inState(H[0],E)&&say(H[0],E)===want);t('state edge, true on both sides of the line, z'+z,offSay(H[0],E)[0]==='At the state line'&&/Check which state/.test(offSay(H[0],E)[1]));t('Michigan at z'+z,say(46.50,-90.10)==='outside')}
 // Zoomed in, but the spot's tile isn't there: never "outside" (loading, not read yet, failed).
 OV=false;t('state edge, land tiles loading',say(H[0],E)==='nd wait');OV=true;ST='wait';t('state edge, tile not read',say(H[0],E)==='nd Iron wait');t('Michigan, tile not read',say(46.50,-90.10)==='outside');ST='failed';t('state edge, tile failed',say(H[0],E)==='nd Iron failed');ST='ok';
 map=null;
@@ -25189,7 +25189,7 @@ const resized=()=>{VW=CW;VH=CH;ON.resize()};
 const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){this.p={lng,lat};return this}addTo(){return this}getLngLat(){return this.p}remove(){this.gone=true}}};
 let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0,SPOTLV=null,FOLD=false;const highlight=h=>HL.push(h);
 // show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
-const inState=()=>false,edgeSay=()=>null,mkSay=()=>{},countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
+const inState=()=>false,edgeSay=()=>null,offSay=()=>['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'],mkSay=()=>{},countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
 let FIX=null;const markOpen=()=>null,gpsHold=()=>{},sendBtn=()=>{};document.querySelectorAll=()=>[];mk('tbar',{hidden:true});
 const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 // A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
@@ -25749,7 +25749,7 @@ const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COU
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,SLOWALL=false,SLOWC=new Set(),slowC=c=>!!c&&(SLOWALL||SLOWC.has(c.fips)),landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,WATW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
 let HLN=0,OWNB=null,HTM0='';const lostHooks=()=>{},hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=h=>{if(!Object.keys(h).length)HLN++},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',ownEl=()=>OWNB,ownPut=()=>{},READING='<p>Reading the land data</p>',landHtml=(la,lo)=>{if(map.boom)throw new Error('boom');if(map.wlate)WATW=true;if(map.slow){LANDW=true;return 'still loading'}LANDK='private';OWNB={pid:pidAt(la,lo)};return map.wland||'<p>LAND</p>'},waterAt=()=>{if(map.wdead)throw new Error('gone');return []},baseLate=()=>!!map.wlate,publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
-const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
+const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,offSay=()=>['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'],tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
             + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
@@ -26362,7 +26362,7 @@ def check_ft4():
     check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
           "FT4: Measure makes no request, count, log line or stored value of its own")
     rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
-    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a designated campground.'", "", 1))) == 1,
+    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.'", "", 1))) == 1,
           "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide (Jackson's campground rule, once in cflRule, is another)")
     # QA Dec 22: at large text "GPS ±44 yd" was cut to "GPS ±4...": the number and the words beside it wrap, and nothing cuts them.
     css = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "map" / "page.css").read_text(encoding="utf-8"), flags=re.S)
@@ -26664,7 +26664,7 @@ t('another map’s file: kinds and names',MARKS.map(m=>m.kind+':'+m.label).join(
 t('and what was left out is said',note()==='5 spots added. 1 long name was cut to 24 letters. Lines and tracks in the file weren’t added.');
 {const x='<gpx><wpt lat="44.3" lon="-90.8"/><wpt lat="44.4" lon="-90.8"/></gpx>';await go();await open(x);const a=names();await open(x);t('spots with no name are numbered, and not doubled either',a==='Other|Other 2'&&DISK.size===2)}
 {await go();const u=new Uint16Array(('\ufeff'+G(W('Zoë',44.3,-90.8))).split('').map(c=>c.charCodeAt(0)));await open(u.buffer);const a=names();await go();await open(Uint8Array.from([...'<?xml version="1.0" encoding="windows-1252"?><gpx>'+W('Zo\u00eb',44.3,-90.8)+'</gpx>'].map(c=>c.charCodeAt(0))).buffer);t('other text encodings',a==='Zoë'&&names()==='Zoë')}
-{await go();await open(G(W('Out west',48.5,-90.8)));t('outside Wisconsin: kept, and said',DISK.size===1&&note()==='1 spot added. 1 is outside Wisconsin, where this page has no hours.');await open(G('<trk/>'));t('a file with no spots',note()==='There are no spots in that file. Lines and tracks in the file weren’t added.')}
+{await go();await open(G(W('Out west',48.5,-90.8)));t('outside Wisconsin: kept, and said',DISK.size===1&&note()==='1 spot added. 1 is off the edge of our land map, where this page has no hours.');await open(G('<trk/>'));t('a file with no spots',note()==='There are no spots in that file. Lines and tracks in the file weren’t added.')}
 // ---- saving
 await go([A,B,C]);phone(1);$('bksave').click();await settle();{const f=SH[0]&&SH[0].files[0];t('the share sheet gets the one file and nothing else',SH.length===1&&Object.keys(SH[0]).join()==='files'&&SH[0].files.length===1&&DL.length===0&&note()==='Backup file made: 3 spots.'&&(await f.text()).replace(/<metadata>.*/,'')===TXT.replace(/<metadata>.*/,''));t('its name is a date only',!!f&&/^wi-shooting-hours-spots-\d{4}-\d\d-\d\d\.gpx$/.test(f.name)&&f.type==='application/gpx+xml')}
 phone('AbortError');$('bksave').click();await settle();t('closed without saving: said, nothing downloaded',note()==='No backup was saved.'&&DL.length===0);
@@ -30559,7 +30559,7 @@ for(const v of [false,undefined,'throw']){SRC=v;const [l]=tap([CFH()]);SRC=true;
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA(null)]);t('closed area + CFL hedge: no-hunting line kept',CPRIV(l)&&l.includes(CZ_LINE.no))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('fed')]);t('closed area + CFL soft: both lines',l.includes(CZ_LINE.no)&&l.includes(esc(CFL_SOFT.fed))&&!OPEN.test(l))}
 // JX1: Jackson's 100-yard rule: on its own forest's card only (another county's stays letter for letter), never where a closed area stops all hunting, or on land that isn't county forest.
-{const JF={name:'JACKSON COUNTY FOREST'},Y='No hunting or trapping within 100 yards of a designated campground.',ON=(...h)=>tap([CFH(JF),...h])[0].includes(Y),n=(s,x)=>s.split(x).length-1;
+{const JF={name:'JACKSON COUNTY FOREST'},Y='No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.',ON=(...h)=>tap([CFH(JF),...h])[0].includes(Y),n=(s,x)=>s.split(x).length-1;
   {const [l]=tap([CFH(JF),PA('cfl')]);t('Jackson forest: open, then the 100-yard rule, once',n(l,Y)===1&&strip(l).includes('Open to hunting under county forest rules. '+Y+' Parks, campgrounds and boat landings can be')&&!l.includes('lc stop'))}
   for(const x of ['CLARK COUNTY FOREST','MONROE COUNTY FOREST','TEST COUNTY FOREST','NEW JACKSON COUNTY FORESTRY',null,'']){const [l]=tap([CFH({name:x}),PA('cfl')]);t('no 100-yard rule for '+x,!l.includes('100 yards')&&strip(l).includes('Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.'))}
   t('Jackson forest, private land close: the rule too',ON(PA(null,undefined,[40,0])));t('Jackson forest, a gap or water parcel: the rule too',ON(PA(null,'035GAP'))&&ON(PA(null,'035WATER')));
@@ -30692,6 +30692,8 @@ const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=
 {const U=(name,unit)=>{HITS=[hit('fed',{name,agency:'USFS',unit})];const m=landHtml(LAT0,LNG0).match(/Unit: ([^<]*)/);return m?m[1]:''},CN='CHEQUAMEGON-NICOLET NATIONAL FOREST';
 t('a federal unit is named only when it says more than the title ('+[U(CN,'CNNF'),U(CN,'Chequamegon Nicolet'),U(CN,'MEDFORD UNIT')]+')',[[CN,'CNNF'],[CN,'cnnf '],[CN,'CHEQUAMEGON-NICOLET NATIONAL FOREST'],[CN,'Chequamegon Nicolet'],[CN,''],[CN,null],[CN,'N/A'],['OTTAWA NATIONAL FOREST','ONF'],[null,'NWR']].every(([n,u])=>U(n,u)==='')&&U(CN,'MEDFORD UNIT')==='Medford Unit'&&U('HORICON NWR','DIKE ROAD')==='Dike Road')}
 const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
+const PLU=u=>hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:u}),APM=hit('closed',{name:'Apostle Islands Marten Protection Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'}),PMT=/permit/;
+for(const [n,hs] of [['Detroit Island, the same refuge',[PLU('Detroit Island'),PA('fed')]],['a Plum Island of another refuge',[hit('fed',{name:'TEST REFUGE',agency:'USFWS',unit:'Plum Island'}),PA('fed')]],['other federal land',[PA('fed')]],['federal land in another marten area',[MA,PA('fed')]],['private land in the islands’ marten area',[APM,PA(null)]],['the islands’ water',[APM]]]){HITS=hs;t('no permit line: '+n,!PMT.test(landHtml(LAT0,LNG0).split('<details>')[0]))}
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
 console.log(JSON.stringify([r,[
@@ -30705,6 +30707,9 @@ console.log(JSON.stringify([r,[
   O('trapping area in a refuge',[z,CL('N'),D(),PA('state')],'stop','Marsh','No hunting here.','No hunting here: closed area (see above).','Trapping limits: marten protection area'),O('trapping area, nothing else',[z],'stop','No public land here','Treat it as private','Trapping limits: marten protection area')]),
  O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
+ // ISL2: Plum Island by the refuge's unit, no other unit of it; the Apostle Islands by federal land in their own marten area, nothing else there, and no other federal land.
+ O('Plum Island',[PLU('Plum Island'),PA('fed')],'info','Green Bay National Wildlife Refuge','Federal rules for this unit apply. Deer hunting here is by permit only.','U.S. Fish and Wildlife Service','Unit: Plum Island'),
+ O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day, or ever on Eagle and Gull Islands.','National Park Service','Trapping limits: marten protection area'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
@@ -30713,7 +30718,7 @@ console.log(JSON.stringify([r,[
   O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
     rc, so, se = node_many(node, [states])[0]
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 32, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 34, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -31717,6 +31722,8 @@ fresh();await card([PV(A)]);await run(1e3);await ans(200,{n:[NAMEA]});FOLD=false
  fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)]);await heal();await run(3e3);t('... a name that was known: said, nothing asked',OWNS()==='Owner: '+NAMEA+'.'&&!ASKED.length);
  await own([PV(A)]);await heal();landAt(LAT0,LNG0,false,true,true);await tick();await ans(429,{});await run(800);await ans(429,{});await run(3e3);t('two repairs in one lookup: still one retry, and what it came to',ASKED.length===2&&words()===BUSY&&OWNS()===BUSY+'.');
  await own([PV(A)]);await heal([PV(B)]);await ans(429,{});await run(3e3);t('the repaired tile draws another parcel: not asked for, not said to have failed, the first one’s retry dropped',words()===MINE&&!OWNS()&&ASKED.join()===A);
+ for(const [n,a,b,w] of [['nothing known of the second',[NAMEA],undefined,''],['the second is known',[NAMEA],['TEST OWNER TWO'],'Owner: TEST OWNER TWO.'],['both private',null,null,'Owner: Private.']]){await own([PV(A)]);await run(1e3);if(b!==undefined)NAPI.t.set(B,{n:b,at:Date.now()});await ans(200,{n:a});await heal([PV(B)]);await run(3e3);
+  t('ISL2 the card changes to another parcel just before the owner is said, '+n+': only the card’s own',OWNS()===w&&EL.innerHTML.includes('Parcel '+B))}
  await own([PV(A)]);await heal([PV(B)]);await ans(200,{n:[NAMEA]});await run(3e3);t('... and the first one’s name never gets in',!HASA()&&words()===MINE);
  for(const [n,m,q] of [['the phone’s place',true,false],['a saved spot',false,true],['a sent spot',true,true]]){await own([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+': no owner asked for, none said',!ASKED.length&&words()===MINE&&!OWNS());
   fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+', a known name: written, not said',!ASKED.length&&words()===NAMEA&&!OWNS())}
@@ -31741,6 +31748,8 @@ LF1_MUTANTS = [
     ("an empty line for the link", "(b.g?grantLink(b.g):'')", "(b.g?grantLink(b.g)||'<p class=\"ownlk\"></p>':'')", "grant land: the same for four private parcels, no link and no empty line"),
     ("the grant card tells", "(gl=under,grantCard())", "(gl=under,grantLink(under)?grantCard().replace('may be','are'):grantCard())", "grant land, a listed owner known already: the land’s words are the same"),
     ("an old link left", "if(k&&k.className==='ownlk')k.remove();", "", "without the name there is no link"),
+    ("the first parcel's owner said over another's card", "if(OWNB&&OWNB.pid===b.pid)n.textContent=s;", "if(true)n.textContent=s;", "ISL2 the card changes to another parcel just before the owner is said, nothing known of the second: only the card’s own"),
+    ("the second parcel's owner never said", "else{OWSX='';ownSay()}", "", "ISL2 the card changes to another parcel just before the owner is said, both private: only the card’s own"),
     ("said with Land details closed", "&&OWSX===s&&FOLD)", "&&OWSX===s)", "Land details closed: no owner said"),
     ("the phone's place gets a spoken owner", "&&!NAPI.mine&&(k", "&&(k", "the phone’s place: no owner asked for, none said"),
     ("a failure read as an owner", "(k?'Owner: ':'')", "'Owner: '", "a server error: said without \"Owner:\""),
@@ -33314,15 +33323,16 @@ def check_isl1():
     # The land map past every outline. By an islet a closed area under the tap opens the card, and a tile that isn't in is said; public land alone, or
     # nothing there (open water), reads "outside". Anywhere else a closed area opens nothing: its shape can reach past the state's line.
     a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
-    good, js = mp_src[a:b], "const ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
-map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))},ovLoaded=()=>OV,noDataHtml=(n,s)=>n+' '+s,landGap=(la,ln,n)=>n&&ST!=='ok'?[n,ST]:null;
+    ring = re.search(r"\nconst inRing=[^\n]*\n", mp_src).group(0)
+    good, js = mp_src[a:b], ring + "const ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
+map={getZoom:()=>Z,getLayer:()=>1,loaded:()=>true,project:p=>p,queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))},ovLoaded=()=>OV,noDataHtml=(n,s)=>n+' '+s,landGap=(la,ln,n)=>n&&ST!=='ok'?[n,ST]:null;
 %s
 const out=[],G=[45.2536,-86.9618],W=[45.3,-86.99],say=(p,hs,z=14,st='ok',ov=true)=>{HITS=hs;Z=z;ST=st;OV=ov;const e=inState(...p)?'in':edgeSay(...p);out.push(e===null?'outside':/Zoom in closer/.test(e)?'zoom':e)};
 say(G,['hit-closed']);say(G,['hit-parcel']);say(G,[]);say(G,['hit-dnr','hit-fed','hit-dmu','hit-cfl','hit-grant']);say(G,['hit-closed'],9);say(G,[],14,'failed');say(G,[],14,'ok',false);
 say(W,['hit-closed']);say(W,['hit-parcel']);say(W,[]);say(W,[],9);say(W,[],14,'failed');console.log(out.join())"""
     right = "in,in,outside,outside,zoom,Door failed, wait,outside,in,outside,outside,outside"
     muts = {"a closed area doesn't count": ("?['hit-parcel','hit-closed']:", "?['hit-parcel']:"), "a closed area counts anywhere": (":['hit-parcel']}", ":['hit-parcel','hit-closed']}"),
-            "public land counts": ("['hit-parcel','hit-closed']:", "['hit-parcel','hit-closed','hit-dnr']:"), "a tile not in reads outside": ("!n&&borderKm", "borderKm"),
+            "public land counts": ("['hit-parcel','hit-closed']:", "['hit-parcel','hit-closed','hit-dnr']:"), "a tile not in reads outside": ("!!isletAt(lat,lng)||borderKm", "borderKm"),
             "a failed tile reads outside": ("landGap(lat,lng,n)", "landGap(lat,lng,'')")}
     for k, (x, _) in muts.items():
         check(good.count(x) == 1, f"ISL1 mutant '{k}' no longer applies (update it)")
@@ -33333,6 +33343,50 @@ say(W,['hit-closed']);say(W,['hit-parcel']);say(W,[]);say(W,[],9);say(W,[],14,'f
 
 
 timed(check_isl1)
+
+
+def check_isl2():
+    """ISL2: past every outline the card says "Outside Wisconsin" only where that is so, never on Wisconsin's own Great Lakes water and shore, and not before the map has drawn the spot."""
+    if not node:
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL2: Node is missing on the runner")
+    one = lambda pat, src=mp_src: re.search(pat, src, re.S | re.M).group(0) + "\n"
+    a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
+    i = mp_src.index("  if(!inState(lat,lng)){const at=edgeSay")
+    good = mp_src[a:b] + "function show(lat,lng,why,acc){spotGen++;const mk=null,ll='';T='the land card';W='';" + mp_src[i:mp_src.index("return}", i) + 7] + "}\n" + one(r"^function findHits\(raw\)\{.*?\n  if\(m\)\{.*?\]\}$") + "return []}\n"
+    geo = mp_src[mp_src.index("const ARCS="):mp_src.index("// Area line (AREALINE")]
+    js = one(r"const WIMAP=.*?;$", mp) + one(r"const COUNTIES=\{.*?\};", mp) + one(r"const ISLETS=\[.*?\];", mp) + one(r"^const inLand=[^\n]*", mp) + geo + r"""
+const PZ=10,LOTZ=13,PLAIN=false,MAN={},linkIn=(a,b)=>inState(a,b),PLACES=[['X']],nearest=()=>0;let Z=14,HIT=false,NEW=true,T='',W='',Q=[],LANDW=false,spotGen=0;
+const box={set innerHTML(v){W=v}},spotHead=t=>{T=t},highlight=()=>{},markPanel=()=>{},esc=x=>x,ovLoaded=()=>true,landGap=()=>null,noDataHtml=()=>{LANDW=true;return 'still loading'},landIdle=f=>Q.push(f);
+// The map right after a jump (NEW false): the view before is all in, so the land source says "loaded", and nothing of the new view is drawn before the next frame.
+const map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,loaded:()=>NEW,queryRenderedFeatures:(p,{layers})=>NEW&&HIT&&layers.includes('hit-closed')?[1]:[]};
+%s
+const r=[],t=(n,ok)=>{if(!ok)r.push(n+' ['+T+' | '+W.slice(0,60)+']')},see=(la,ln,z=14)=>{Z=z;NEW=true;HIT=false;Q=[];show(la,ln,'')},OUT='Outside Wisconsin',SHORE='On or by the water';
+// Wisconsin's own water and shore, never "outside", never open.
+for(const [n,la,ln] of [['water by Gravel Island',45.2515,-86.9645],['Gravel Island, south tip',45.25142,-86.96214],['off Horseshoe Island',45.219,-87.215],['off Plum Island',45.3165,-86.955],['off Rock Island',45.412,-86.79],['Seagull Bar',45.0765,-87.584],['Sister Islands',45.2235,-87.146],['Gull Island',46.907,-90.4435],
+  ['Lake Superior',47.1,-90.6],['Lake Michigan',43.5,-87.4],['off Milwaukee',43.04,-87.86],['off Superior',46.74,-91.8],['off Kenosha',42.55,-87.7]]){see(la,ln);t(n+': on or by the water',T===SHORE&&/off the edge of our land map/.test(W)&&/private or closed to hunting/.test(W)&&!/open|Wisconsin|legal/i.test(W)&&!Q.length);
+  t(n+': the same by its numbers in the search',findHits(la+', '+ln)[0].s==='off the edge of our land map');see(la,ln,11);t(n+': not outside at zoom 11',[SHORE,'By a small island'].includes(T)&&!/outside/i.test(W))}
+// Really outside.
+for(const [n,la,ln] of [['Menominee MI',45.108,-87.61],['Ironwood MI',46.4547,-90.171],['St. Martin Island MI',45.505,-86.76],['Michigan’s Lake Michigan',43.5,-86.9],['Michigan’s Lake Superior',46.9,-90.0],['Isle Royale',48,-88.8],['Winona MN',44.05,-91.64],['Duluth MN',46.78,-92.1],['Minnesota’s Lake Superior',47.0,-91.4],['Dubuque IA',42.5,-90.66],['Zion IL',42.45,-87.83],['Illinois’s Lake Michigan',42.47,-87.5]])
+  for(const z of [11,14]){see(la,ln,z);t(n+' at zoom '+z+': outside',T===OUT&&W.includes('That spot is outside Wisconsin.')&&!Q.length);t(n+': by its numbers',findHits(la+', '+ln)[0].s==='outside Wisconsin')}
+// A border river, 60 m past the county's line: the page can't tell the state, and says so.
+see(46.4402,-90.1745);t('a border river',T==='At the state line'&&/Check which state/.test(W));see(46.4402,-90.1745,11);t('... zoomed out',/Zoom in closer to see whether this spot is in Wisconsin/.test(W));see(45.2515,-86.9645,11);t('by Gravel Island, zoomed out',/Zoom in closer to see what land this is/.test(W));
+// A saved spot opened with a jump: no answer before the map has drawn it, then the island's own card, or the words for the water.
+for(const [n,hit,want] of [['on Gravel Island',true,'the land card'],['by Gravel Island',false,SHORE]]){Z=14;NEW=false;HIT=hit;Q=[];show(45.2536,-86.9618,'saved spot','x');t('a saved spot '+n+', right after the jump: still loading',W==='still loading'&&T!==OUT&&Q.length===1);NEW=true;Q.splice(0).forEach(f=>f());t('... a frame later: '+want,T===want&&!Q.length)}
+// Slow photos keep the whole map from "loaded": the second look asks the land source alone, so it ends.
+{const l=map.loaded;map.loaded=()=>false;HIT=false;NEW=true;Q=[];show(45.2536,-86.9618,'saved spot','x');Q.splice(0).forEach(f=>f());t('photos still loading: it is answered all the same',T===SHORE&&!Q.length);map.loaded=l}
+console.log(JSON.stringify(r));"""
+    muts = {"the lakes read outside": ("LAKES.some(P=>inRing(lng,lat,P))", "false"), "judged before the map has drawn": ("(EDGEQ||map.loaded())&&ovLoaded()", "ovLoaded()"), "the second look waits for the photos": ("(EDGEQ||map.loaded())", "map.loaded()"),
+            "a border river reads outside": (":map&&atEdge(lat,lng)?", ":false?"), "the shape reaches Michigan": ("[-87.02,42.494],[-87.108,43.125],[-87.147,43.38],[-87.125,43.67]", "[-86.5,42.494],[-86.5,43.67]"), "the shape leaves out Lake Superior": ("[-90,47.215],[-89.957,47.291],[-90.655,47.31],", ""),
+            "the search says outside": (":inLake(a,-b)?'off the edge of our land map'", ""), "the water's words at every zoom": ("${lk?'what land this is':'whether", "${false?'':'whether")}
+    for k, (x, _) in muts.items():
+        check(good.count(x) == 1, f"ISL2 mutant '{k}' no longer applies (update it)")
+    r = node_many(node, [js % good] + [js % good.replace(x, y) for x, y in muts.values()])
+    check(r[0][1].strip() == "[]", f"ISL2: spots past every outline: {r[0][1][:900]} {r[0][2][-300:]}")
+    for k, (_, out, err) in zip(muts, r[1:]):
+        check(out.strip().startswith("[") and out.strip() != "[]", f"ISL2 mutant '{k}' was not caught: {out[:200]} {err[-200:]}")
+
+
+timed(check_isl2)
 
 
 _g = _AnnotGuard(io.StringIO())

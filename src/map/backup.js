@@ -99,7 +99,7 @@ async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;bkSay('Opening the bac
     const n=v.add.length,full=v.full+g.over,on=new Set(v.add.map(r=>r.id)),far=v.add.filter(r=>!inLand(r.lat,-r.lon)&&!countyAt(r.lat,r.lon)).length,cut=l.filter(x=>x.long&&on.has(x.r.id)).length;
     if(n){MKV++;v.add.forEach(markIn);BKNEW=v.add;marksDraw();marksList()}
     bkSay([n?bkSpots(n)+' added.':l.length||bad||g.over?'No spots added.':'There are no spots in that file.',v.dup&&bkN(v.dup,'was already here.','were already here.'),bad&&bkN(bad,'couldn’t be read and was skipped.','couldn’t be read and were skipped.'),
-      full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' outside Wisconsin, where this page has no hours.',
+      full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' off the edge of our land map, where this page has no hours.',
       g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '))}
   finally{BKBUSY=false}}
 async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;const cut=new Set();

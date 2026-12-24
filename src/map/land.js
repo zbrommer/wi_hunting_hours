@@ -234,12 +234,18 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
 // A county's own distance rule (JX1), by the forest's name: Jackson County Code 13.09(1) and the county's hunting handout (Nov 2026). Not drawn: no official
 // map has the campsites. On the open card and where the tap may still be county forest; not where a closed area stops all hunting or on land that isn't county forest.
-const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
+const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.':'';
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
   if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
+// ISL2: two federal places whose own pages ask for a permit (read Dec 23 2026). Plum Island: by the refuge's unit name; the rest of that refuge has other rules. The Apostle Islands: federal
+// land by the tax roll inside the DNR's marten area for them, which on the map files is the National Lakeshore and nothing else (3,011 points, all in the park's own boundary); not its mainland or Long Island, which need no permit.
+const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
+  PLUM='Federal rules for this unit apply. Deer hunting here is by permit only. <a href="https://www.fws.gov/refuge/green-bay/visit-us/activities/hunting" target="_blank" rel="noopener">Refuge hunting page</a>',
+  apisIs=(cls,cl)=>cls==='fed'&&cl.some(q=>/^apostle islands marten/i.test(q.name||'')),
+  apisCard=()=>card('Federal land: Apostle Islands National Lakeshore',['You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day, or ever on Eagle and Gull Islands. <a href="https://www.nps.gov/apis/planyourvisit/hunting.htm" target="_blank" rel="noopener">Park hunting page</a>','National Park Service']);
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -532,7 +538,7 @@ function landHtml(lat,lng){
   if(bc.length)L.push(lim('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',fedUnit(q)?'Unit: '+esc(fedUnit(q)):'']))}
+    L.push(lim(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[plumIs(q)?PLUM:'Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',fedUnit(q)?'Unit: '+esc(fedUnit(q)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(lim(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
@@ -555,7 +561,7 @@ function landHtml(lat,lng){
   // gl: the parcels of a state grant card, for the link in the owner block; not in a closed area, nor without a land answer (gap), nor where a reservation's note takes the card's place.
   let priv=false,gl=null;
   if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(apisIs(cls,by('closed'))?apisCard():tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
