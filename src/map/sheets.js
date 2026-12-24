@@ -64,10 +64,10 @@ function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySe
   const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
   fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
 // Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
-// its warning of a weak place, if it has one, but never with Undo pushed out over the top: on the smallest phone with very large text there is room for Undo only, in the middle of it. The card opens in full where the box needs that.
+// its warning of a weak place, if it has one. The card opens in full where the box needs that.
 function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.querySelector('.go1'),inb=!!g&&x.parentNode===g,w=x.querySelector('.weak:not([role])');if(!g||!all&&!w||inb&&!$('spot').classList.contains('golow'))return;
   if(!WIDE.matches&&p.clientHeight-(inb?0:g.offsetHeight)<x.offsetHeight&&!$('spot').classList.contains('full')){spotFull(true);if(SVB)SVB.full=true}const q=p.getBoundingClientRect(),foot=inb?q.bottom:g.getBoundingClientRect().top;if(all)p.scrollTop+=x.getBoundingClientRect().top-q.top;
-  if(w){const t=w.getBoundingClientRect(),u=x.querySelector('[data-sv=undo]').getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),u.top-q.top-Math.min(8,(foot-q.top-u.height)/2))}}
+  if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
 // The land's answer came in (landLead; led: land cards are there, not only "still loading" or "didn't load"). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
 // until the land's cards are in or the hunter touches the card.
 function svLate(){svPlace();if(!SVW)return;if((($('land')||{}).classList||{contains:()=>false}).contains('led'))SVW=false;svShow();svAt()}
