@@ -271,7 +271,9 @@ async function openPacks(c,onp,stall,keep){const fs=filesOf(c),done={};if(keep&&
 // again (getFile keep.redo), and a kept Save or a Remove takes them off.
 // A read that fails is logged once per file (OVW), by error name only. ovBadTile: a land tile that was read but couldn't
 // be used (the merge threw, or MapLibre reported an error for it) is no answer for any county in it.
-const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;
+// OVOLD (LINE1): 'county/z/x/y' of the parts that failed. When one comes back it is marked as read a moment before the map draws it, and until then the tile there is
+// still the one without that county: landState says 'wait' until the source is loaded. Kept through a retile, whose old tiles stay on the map too.
+const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;const OVOLD=new Set();
 // OFF1c: BASEW: saved base files whose low-zoom read failure was logged; BADSAID: saved counties whose unreadable copy
 // was said in the status line (both cleared by start(); BADSAID also by a kept Save or a Remove of that county).
 const BASEW=new Set(),BADSAID=new Set();
@@ -286,7 +288,7 @@ const BASEW=new Set(),BADSAID=new Set();
 function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
     t=slow?`Your saved ${c.name} County map is slow to open on this device, so it needs your connection for now.`:`Your saved ${c.name} County map couldn’t be read on this device, so it needs your connection. Update it from Save offline in Tools.`;
   NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
-const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
+const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key);if(!ok)OVOLD.add(fips+'/'+key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
 function ovBadTile(g,z,x,y){if(!MAN)return;const bb=tileBox(z,x,y);for(const c of MAN.counties)if(hasData(c)&&c.bbox&&meets(c.bbox,bb))ovMark(g,c.fips,z+'/'+x+'/'+y,false)}
 // MapLibre's error event for a land tile (a tile the worker couldn't parse): marked for the current generation.

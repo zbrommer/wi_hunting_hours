@@ -18,7 +18,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
 function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
 async function start(){if(NOPIECE&&map&&!PLAIN)return wholeCounty();plainEnd();
-  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();OVOLD.clear();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
