@@ -4191,7 +4191,7 @@ def check_an2():
           and "c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;" in mp_src
           and "gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);" in mp_src
           and "else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}" in mp_src
-          and "function help(k){const [title,steps,nt]=HELP[k],d=$('help'),A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k," in _tp_src,
+          and "function help(k){const [title,steps,nt]=HELP[k],A=$('alertwin').open,[T,L,N]=A?['ast','asteps','asnote']:['helpt','helpsteps','helpnote'];countEv('help-'+k," in _tp_src,
           "AN2: layer keys from LAYERS, land kinds from LAND_KINDS (not for My location), county FIPS from the manifest once per "
           "load (never My location's county, never the county the map opens on, saved view or first visit; QA AN2), help keys from HELP")
     for _p, _w in list(AN_EVENTS.items()) + [(k, v[2]) for k, v in AN_FAMILIES.items()]:
