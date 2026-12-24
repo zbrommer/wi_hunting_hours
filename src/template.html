@@ -46,7 +46,7 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .wh svg{flex:none}.wh #spotsum{color:var(--on)}.flash .wh{box-shadow:0 0 0 2px var(--on)}
 /* Notify me: a bell and its words; the bell alone, filled in, once alerts are on (the words are still read out) */
 .nb{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--on);font-weight:600;font-size:15px;white-space:nowrap}
-.nb svg{flex:none}.nb.on svg{fill:currentColor}.nb.on span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.first #alertsw:not(.on){display:none}.nb svg{flex:none}.nb.on svg{fill:currentColor}.nb.on span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ask{display:none}.first .ask{display:grid;gap:8px}.first .wh{display:none}.ask p{margin-bottom:8px;line-height:1.4}.ask p span{color:var(--soft)}
 #slow{max-height:0;overflow:hidden;visibility:hidden;font-size:15px;animation:slow 0s 5s forwards}@keyframes slow{to{max-height:none;margin-top:12px;visibility:visible}}
 .note{margin-top:12px;font-size:15px;line-height:1.4}.note:empty{display:none}.note .w{display:block;width:auto}.note button{min-height:44px;margin:8px 8px 0 0;padding:0 16px;border:0;border-radius:10px;background:var(--sel);font-weight:600}.hero .note{margin:4px 0 8px}.hero .note button{background:var(--tint)}
@@ -62,14 +62,15 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .dpick:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .tm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}.tm.stack{grid-template-columns:minmax(0,1fr)}
 .tm small{display:block;font-size:15px;line-height:1.3;color:var(--soft)}
-.tm>div>b{display:inline-block;min-height:1em;margin:2px 0 4px;font:700 calc(var(--fit,1)*72px)/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.tm>div>b{display:inline-block;vertical-align:top;min-height:1em;margin:2px 0 4px;font:700 calc(var(--fit,1)*72px)/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .tm i{margin-left:4px;font-style:normal;font-size:calc(var(--fit,1)*22px);letter-spacing:0;color:var(--soft)}
 .tm .al{color:var(--on)}.al b{font-weight:600;white-space:nowrap}
 .first .tm>div>b{color:var(--soft)}
 .tkhint{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:start;margin-top:12px;font-size:15px;line-height:1.4}.tkhint .ib{margin:-10px -8px 0 0}.tkhint .btn{grid-column:1/-1;justify-self:start;margin-top:8px;padding:8px 16px;text-align:left}
 /* The countdown is the button for the stand countdown. The number and its icon stay together and are never cut: they go under the words first. */
 .cd{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;width:100%;min-height:48px;margin-top:16px;padding:0;border:0;border-radius:10px;background:none;text-align:left}
-.hero:not(.first) #topbar{min-height:64px}#closeother:empty::before{content:"\00a0"}
+/* Its margin is inside, so the row has its height before the countdown is in it */
+#topbar{display:flow-root}.hero:not(.first) #topbar{min-height:64px}
 .cd .cl{color:var(--soft);line-height:1.3}.cd .cn{flex:1 0 auto;display:flex;align-items:center;gap:10px}
 .cd b{margin-right:auto;font:700 32px/1.1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.cd u,.mini u{text-decoration:none}.cd svg{flex:none;margin-right:8px;color:var(--soft)}
 .bk{display:block;min-height:48px;margin-top:16px;padding:0;border:0;background:none;font-weight:600;line-height:1.3;text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}p.bk{text-decoration:none}
@@ -207,9 +208,10 @@ __SITE_HEADER__<main>
       <button type="button" class="ib" id="prev" aria-label="Previous day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <button type="button" class="ib" id="next" aria-label="Next day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
+    <!-- The rule in words, for a page without its script and for search engines: the script puts the times here. -->
     <div class="tm">
-      <div aria-atomic="true"><small id="openl">Opens</small><b id="open"></b><small class="al" id="openalt" hidden></small></div>
-      <div aria-atomic="true"><small id="closel">Deer closes</small><b id="close"></b><small class="al" id="closeother"></small></div>
+      <div aria-atomic="true"><small id="openl">Opens</small><b id="open"></b><small class="al" id="openalt">30 min before sunrise</small></div>
+      <div aria-atomic="true"><small id="closel">Deer closes</small><b id="close"></b><small class="al" id="closeother">20 min after sunset</small></div>
     </div>
     <div id="under"><p class="hn" id="tkline" hidden></p><p class="hn" id="mvline" hidden></p></div>
     <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" class="ib" id="tkx" aria-label="Hide this until next spring"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><button type="button" class="btn" id="tkgo"></button></div>
@@ -218,7 +220,7 @@ __SITE_HEADER__<main>
   <div id="topbar"><button type="button" class="cd" id="standbtn" aria-haspopup="dialog" hidden><span class="cl" id="tblbl" aria-hidden="true"></span><span class="cn" aria-hidden="true"><b id="tbmain"></b><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></span><span class="vh"><span id="tbsr"></span> Open the stand countdown</span></button>
     <button type="button" class="bk" id="today" hidden></button><p class="bk" id="ended" hidden></p></div>
   <!-- Seen only when the script below, which removes it, isn't here after 5 s: a slow network, or a page that stopped halfway. -->
-  <p id="slow">The hours are slow to load. If they don’t show, check your signal and reload the page.</p>
+  <p id="slow">The hours are slow to load. If they don’t show, check your signal and reload the page. Waterfowl and spring turkey close at sunset.</p>
 </div>
 <div class="lt" id="bar" role="img" hidden><i id="win"></i></div>
 </section>
@@ -691,9 +693,10 @@ function render(now=chi()){
   put('dayname',isToday?'Today':tom?'Tomorrow':sname(iso));
   put('daydate',[isToday||tom?sname(iso):iso.slice(0,4),pr0&&Math.abs(o-pr0[0])>30&&'clocks change'].filter(Boolean).map((x,i)=>`<span>${i?', ':''}${x}</span>`).join(''),1);
   {const l=townLines();$('lnline').hidden=!l;if(l)put('lnline',l)}
-  // An opening morning that starts later than legal light, for a season that applies here.
-  {const N9=first?[]:hereRows(iso,r=>every(r)&&r.kind===hunt).filter(r=>r.opens_9am&&r.open===iso),L=N9.map(r=>r.season).filter((x,i,a)=>a.indexOf(x)===i);$('nine').hidden=!L.length;
-   if(L.length)put('nine',`<b>${esc(L.join(', ').replace(/, ([^,]+)$/,' and $1'))}:</b> opening day starts at 9:00 AM, not at legal light.${N9.some(r=>r.status!=='published')?' The DNR hasn’t published this date yet.':''}`,1)}
+  // An opening morning that starts later than legal light, for a season that applies here. One that is only for a zone or some counties names them, unless it is
+  // surely the hunter's own: the Northern rabbit zone has been open since September when the Southern one starts at 9:00 AM.
+  {const N9=first?[]:hereRows(iso,r=>every(r)&&r.kind===hunt).filter(r=>r.opens_9am&&r.open===iso),L=N9.map(r=>r.season+(r.label&&!r.yours?` (${r.label.replace(/ only$/,'').replace(/^Not /,'not ')})`:'')).filter((x,i,a)=>a.indexOf(x)===i);$('nine').hidden=!L.length;
+   if(L.length)put('nine',`<b>${esc(L.length>1?L.slice(0,-1).join(', ')+' and '+L[L.length-1]:L[0])}:</b> opening day starts at 9:00 AM, not at legal light.${N9.some(r=>r.status!=='published')?' The DNR hasn’t published this date yet.':''}`,1)}
   const tk=turkeyNote(iso,c);
   put('how',(first?'':`${AN()} area, Zone ${zone}. `)+(hunt==='big'?'Deer, bear, small game and fall turkey: ':hunt==='turkey'?'Spring turkey: ':'')+KINDS[hunt].rule+(tl?', teal from sunrise':''));
   // The town's hours moved while it was saved (src/site/moved.js): said until the page is closed or another place is picked.
@@ -718,7 +721,7 @@ function render(now=chi()){
   let rows='',prev=get(addDays(from,-1));
   for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td><span>${plain(r[0])}</span>${teal(d)?`<small class="teal">teal <span>${plain(r[0]+30)}</span></small>`:''}</td><td><span>${plain(r[1])}</span></td></tr>`;prev=r}
   put('rows',rows,1);fitRows();
   allOpen(now);oldNote();calDraw(now);notices();
 }
@@ -1117,7 +1120,9 @@ function locate(src){
   const was=()=>esc(place||`${region==='N'?'Northern':'Southern'}, Zone ${zone}`),
     // On a first visit there are no hours of the hunter's own to keep.
     still=a=>was0?a+'.':`${a}, so your hours still show <b>${was()}</b>.`,
-    fail=(msg,retry)=>hereNote(`<span class="w">${msg}</span>`+(retry?'<button type="button" data-h="retry">Try again</button>':'')+'<button type="button" data-h="town">Type a town</button>');
+    // The button was off while it looked, which drops the focus: it comes back to it.
+    had=document.activeElement===b,fail=(msg,retry)=>{hereNote(`<span class="w">${msg}</span>`+(retry?'<button type="button" data-h="retry">Try again</button>':'')+'<button type="button" data-h="town">Type a town</button>');
+      if(had&&(!document.activeElement||document.activeElement===document.body))b.focus({preventScroll:true})};
   hereNote('');
   if(!navigator.geolocation){fail(still(`Location isn’t available in this ${LOCAPP}`));return}
   const got=g=>{const {lat,lon,acc}=g;
@@ -1150,7 +1155,7 @@ function hereNote(h){const o=$('settings').open;for(const [n,v] of [[$('herenote
 $('loc').addEventListener('click',()=>locate('loc'));
 $('here').addEventListener('click',()=>locate('here'));
 for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.h==='retry')locate(first&&n==='herenote'?'loc':'here');else{const o=$('settings').open;hereNote('');setOpen(true);if(o)$('q').focus()}});
+  if(b.dataset.h==='retry')locate(first&&n==='herenote'?'loc':'here');else{hereNote('');askTown()}});
 // W1: the land map links (website and apps) open the map at this session's exact spot (GPS, typed coordinates or a map spot;
 // zoom 14, "Land map here"; saved typed coordinates too), else at the saved town's center (zoom 12, "Land map at <town>"), else "Open land map".
 // The spot goes only in the link's #fragment, which browsers never send to a server; nothing new is stored.
@@ -1209,7 +1214,9 @@ $('today').addEventListener('click',()=>{go('');$($('standbtn').hidden?'next':'s
 // Closing the window saves the spot as shown, so someone who keeps it as it is counts as returning.
 function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind()}catch(e){}}
 $('spotbtn').addEventListener('click',()=>{countEv('spot-open','Spot panel opened');setOpen(true)});
-$('asktown').addEventListener('click',()=>setOpen(true));
+// In the tap itself, so a phone opens its keyboard. With half a spot picked the button asks for the other half, not for a town.
+function askTown(){setOpen(true);if(!first||!half.size)$('q').focus()}
+$('asktown').addEventListener('click',askTown);
 $('pickbtn').addEventListener('click',()=>mapShow($('mapbox').hidden));
 $('mathbtn').addEventListener('click',()=>winOpen('mathwin'));
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
@@ -1287,7 +1294,7 @@ if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Shooting
 if(appOffer||!installed)$('addhome').hidden=false;
 try{if(seen&&!first&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
 if(!$('promo').hidden)$('addhome').hidden=true;// one of the two at a time: the offer, or the plain row once it's closed
-$('promox').addEventListener('click',()=>{countEv('promo-close','Install banner closed');$('promo').hidden=true;$('addhome').hidden=false;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
+$('promox').addEventListener('click',()=>{countEv('promo-close','Install banner closed');$('promo').hidden=true;$('addhome').hidden=false;$('addhome').focus({preventScroll:true});try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});
 function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home Screen');if(installEvt){const ev=installEvt;installEvt=null;ev.prompt();

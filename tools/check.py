@@ -1010,8 +1010,9 @@ check(re.search(r"#tbnote\{position:fixed;[^}]*pointer-events:none", html) and "
 # t5: the big Opens/Closes times shrink together when either is wider than its column, refit on render, resize and font load.
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
       and "box.style.setProperty('--fit'," in html, "times: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
-check(re.search(r"put\('open',[^\n]*\n\s*put\('closel',[^\n]*\n\s*otherHunt\(o,iso,now\);\n\s*fitTimes\(\);", html) and '<small class="al" id="closeother"></small>' in html,
-      "render() must show the other hunt's close and call fitTimes() after setting #open/#close (QA t5, HP3)")
+check(re.search(r"put\('open',[^\n]*\n\s*put\('closel',[^\n]*\n\s*otherHunt\(o,iso,now\);\n\s*fitTimes\(\);", html) and '<small class="al" id="openalt">30 min before sunrise</small>' in html
+      and '<small class="al" id="closeother">20 min after sunset</small>' in html and "Waterfowl and spring turkey close at sunset.</p>" in html and ".first #alertsw:not(.on){display:none}" in html,
+      "render() must show the other hunt's close and call fitTimes() after setting #open/#close (QA t5, HP3); without script the page says the rule in words and has no Notify me (HP4)")
 check("addEventListener('resize',()=>{fitTimes();fitRows();strip()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
       "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
 # t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
@@ -1093,14 +1094,14 @@ def check_hp3_questions():
     check("<details open" not in tp and len(sets) >= 1 and all(s.endswith("$('adjust')") for s in sets), "no <details> starts open or is opened by script but #adjust")
     ab = re.search(r'<details class="about">.*?</details>', tp, re.S)
     check(bool(ab) and '<h2 id="abouth">How Wisconsin shooting hours work</h2>' in ab.group(0) and "<p>__SEO_INTRO__</p>" in ab.group(0) and all(c in ab.group(0) for c in NORTH)
-          and "Town search goes by the center of the town, so it's approximate" in ab.group(0),
+          and "Town search goes by the center of the town, so it’s approximate" in ab.group(0),
           "the rules text stays on the home page in one closed row, with the intro, every Northern county and the town-center caveat")
     lgl = re.search(r'<p class="lgl">(.*?)</p>', tp, re.S)
     note = re.sub(r"<svg.*?</svg>|<[^>]+>", "", lgl.group(1)).split(" Suggest a feature")[0] if lgl else ""
     check(note == "Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the DNR regulations."
           and 'href="https://dnr.wisconsin.gov/topic/hunt/regulations.html"' in lgl.group(1), f"the notice at the bottom (30 words at most): {note!r}")
     mw = re.search(r'<dialog class="sh" id="mathwin".*?</dialog>', tp, re.S)
-    check(bool(mw) and "Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__</p>" in mw.group(0)
+    check(bool(mw) and "Times come from the DNR’s __YEAR__ shooting-hours charts, with each zone’s minutes added; town search is approximate near zone lines.__EST_NOTE__</p>" in mw.group(0)
           and tp.count("__EST_NOTE__") == 1, "How it's worked out names the source of the times: the DNR's charts, the zone minutes, town search, the estimated years")
     check('<span class="webonly">No cookies; visits and taps counted only as totals</span><span class="apponly">No analytics in the app</span>' in tp,
           "the Privacy row says what is counted: website and app each their own line")
@@ -1171,6 +1172,18 @@ t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 
 {const p=mk('2026-12-22T23:27:00Z',{ls:E});t('after the close the panel is on tomorrow',p.$('date').value==='2026-12-23'&&seen(p,'dayname')==='Tomorrow'&&seen(p,'today')+seen(p,'ended')==='');p.$('prev').click();t('back on today, it says the hours are over',seen(p,'dayname')==='Today'&&seen(p,'today')==='Deer hours are over. See tomorrow'&&!seen(p,'standbtn'))}
 {const y=Math.max(...Object.keys(JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]))),p=mk(`${y}-12-31T23:27:00Z`,{ls:E});t('ended',seen(p,'dayname')==='Today'&&seen(p,'ended')==='Deer hours are over. We have no times after today yet.'&&!seen(p,'standbtn')&&!seen(p,'today'))}
 {const p=mk('2026-10-16T18:00:00Z',{ls:E});day(p,'2026-10-17');t('nine',/^Hungarian partridge and Pheasant: opening day starts at 9:00 AM, not at legal light\.$/.test(seen(p,'nine')));p.$('next').click();t('nine only on the opening day',seen(p,'nine')==='')}
+// A notice about a season for one zone or some counties names them, unless the row is surely the hunter's own (HP4 review: Green Bay read that cottontail
+// rabbit starts at 9:00 AM, and its Northern zone had been open since September). At a spot that is only an area and a zone no row is one's own.
+{const S=JSON.parse(/SEASONS=(\[.*?\]),?[;\n]/.exec(H)[1]),R='Cottontail rabbit (DNR’s Southern rabbit zone)',U='Hungarian partridge (not in Clark, Marathon or Taylor counties)',P='Hungarian partridge and Pheasant',at=(s,d)=>{const p=mk('2026-10-16T18:00:00Z',{ls:s});day(p,d);return p},say=(s,d='2026-10-17')=>seen(at(s,d),'nine').split(': opening day')[0];
+for(const [s,w] of [[E,P],[{wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},R+', '+P],[{wiZone:'E',wiRegion:'N'},R+', '+U+' and Pheasant'],[{wiZone:'C',wiRegion:'S',wiPlace:'Madison'},'Cottontail rabbit, '+P],[{wiZone:'C',wiRegion:'N',wiPlace:'Wausau'},'Pheasant']])t('nine names its zone: '+(s.wiPlace||'an area and a zone'),say(s)===w);
+const Z=S.filter(r=>r.opens_9am&&r.label);t('nine names its zone: every row that has one',Z.length>1&&Z.every(r=>say({wiZone:'E',wiRegion:'N',wiKind:r.kind},r.open).includes(r.season+' (')));
+// The other notices: a line warning names its line, early teal and an old copy are about the whole state (no teal row with a zone).
+const l=seen(at({wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},'2026-10-05'),'lnline');t('the line warning names its line',/\(\d\d° W\)|Northern\/Southern Area line/.test(l));t('teal has no zone',!S.some(r=>/teal/i.test(r.season)&&r.label))}
+// The focus is never dropped: after ✕ on the install row, and when the location is refused (its button is off meanwhile). Type a town is ready to type in,
+// but with half a spot picked it asks for the other half.
+{const p=mk(N,{ls:E});p.$('promox').click();t('focus after the install row’s ✕',p.doc.activeElement===p.$('addhome')&&!p.$('addhome').hidden)}
+{const p=mk(N);p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=null;no({code:1})}};p.$('loc').focus();p.$('loc').click();t('focus after a refused location',p.doc.activeElement===p.$('loc')&&!p.$('loc').disabled&&/blocked/.test(seen(p,'herenote')))}
+{const p=mk(N);p.$('asktown').click();t('Type a town is in the search box',p.doc.activeElement===p.$('q'));p.root.querySelector('#regions [data-r="S"]').click();p.$('asktown').click();t('half a spot asks for the other half',p.$('settings').open&&p.doc.activeElement!==p.$('q'))}
 // Two notices at most stand above the day; the rest go under the times, none is lost.
 {const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Hamburg',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
 {const p=mk('2027-04-21T18:00:00Z',{ls:K});t('tkline',/^Deer hours would run to \d+:\d\d PM; spring turkey ends 20 min earlier\.$/.test(seen(p,'tkline')))}
@@ -1198,7 +1211,7 @@ def check_hp3_page():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
     muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
-            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
+            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
             "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -2168,7 +2181,7 @@ def check_pages():
             check((b + .05) / (a + .05) >= 4.5, f"src/site/site.css, {mode}: --{fg} on --{bg} is under 4.5:1")
     # The panel of the plain pages is the hours page's (NP1a): the same sizes for the times at each width. Sizes and corners of the One style.
     tp_, fr = (ROOT / "src" / "template.html").read_text(encoding="utf-8"), sp.src("frame.css")
-    size = lambda s: re.findall(r"\.(?:times|tm) b\{(?:[^}]*;)?font(?:-size)?:(?:700 )?(?:calc\(var\(--fit,1\)\*)?(\d+)px", s)
+    size = lambda s: re.findall(r"\.tm(?: |>div>)b\{(?:[^}]*;)?font(?:-size)?:(?:700 )?(?:calc\(var\(--fit,1\)\*)?(\d+)px", s)
     check(size(fr) == ["72", "62", "112"] and size(tp_) == size(fr), f"src/site/frame.css: the times aren't the hours page's: {size(tp_)} {size(fr)}")
     for f in ("frame.css", "seasons.css", "deer.css", "chart.css", "zones.css", "questions.css"):
         c = re.sub(r"/\*.*?\*/|\.zmap[^{}]*\{[^}]*\}", "", sp.src(f), flags=re.S)   # the zone map's text is in the map's own units
