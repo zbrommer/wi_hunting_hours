@@ -27611,7 +27611,11 @@ await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
 // The fonts: only when the page asks (the website), each once; one that can't be had leaves the kept page alone.
 {const FN=['barlow-v13-400','barlow-v13-500','barlow-v13-600','barlow-condensed-v13-700'].map(f=>'/map/vendor/fonts/'+f+'.woff2');await fresh();for(const f of FN)NET.set(f,'font');await msg('keep-map');t('the fonts are not asked for by themselves',!kept().some(x=>/fonts/.test(x))&&ASK.length===0);
- await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
+ await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]));
+ // From the hours page (HP8): a font that fails costs no other font, and one that stalls neither the hours page nor the map its copy.
+ await fresh('');for(const f of FN)NET.set(f,'font');NET.set(FN[1],404);await msg('keep-fonts');t('a font that fails costs no other one',has(FN[0],FN[2],FN[3])&&!has(FN[1]));
+ await fresh('');NET.set('/','<div id="card">hours');NET.set(FN[0],'stall');H.message({data:'keep-fonts',waitUntil(){}});await tick();await get('/');await settle();await msg('keep-map');t('a font that stalls costs no page its copy',(await text('/')).includes('hours')&&await whole('1')&&!has(FN[0]));
+ for(const f of FN)NET.set(f,'font');await expire();await tick();t('and the next fonts come after it',!has(FN[0])&&has(FN[1],FN[2],FN[3]))}
 const HM='<div id="card">home';
 // The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
 await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/','seasons/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
@@ -27688,6 +27692,8 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "storage that fails: an answer all the same": ("caches.match(key).catch(() => {})", "caches.match(key).catch(() => new Promise(() => {}))"),
         "a missing icon does not cost the hours page its copy": ("Promise.all(CORE.map(p => (p === './' ? fetch(p).then(r => r.ok && putHome(r, n)) : c.add(p)).catch(() => {})))", "c.addAll(CORE)"),
         "a corrected page gets here within a day": ("if (at && Math", "if (old || Math"),
+        "a font that fails costs no other one": ("for (const p of FONTS) await have(c, p).catch(() => {});", "for (const p of FONTS) await have(c, p);"),
+        "a font that stalls costs no page its copy": ("lettering = lettering.then(", "keeping = keeping.then("),
         "and tried again when asked": ("(keeping = keeping.then(() => keepNow(r, mode, n)).catch(() => {}))", "(keeping = keeping.then(() => keepNow(r, mode, n))).catch(() => {})"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
@@ -27695,7 +27701,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 40, f"FT1b: {len(res)} of 40 worker runs")
+    check(len(res) == 42, f"FT1b: {len(res)} of 42 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
@@ -27708,6 +27714,23 @@ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWo
     tw = node_many(node, [side(pg.group(0), "https:", "", "true")])[0]
     check(tw[1] == '["register ../sw.js","old keep-map","new keep-map"]', f"MP1: an installed app on https asks for no fonts: {tw[1][:200]}")
     check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[4:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[4:]]}")
+    # HP8: the hours page asks for the fonts too, so it and the plain pages look the same with no signal: only once the page has loaded and its fonts are here (their files
+    # are in the browser's own copy by then), again when a new worker takes over, on https and never in an app.
+    hp = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('sw\.js'\)\.catch\(\(\)=>\{\}\)\}", (ROOT / "dist" / "index.html").read_text(encoding="utf-8"), re.S)
+    check(bool(hp) and hp.group(0).count("postMessage(") == 1, "HP8: the hours page registers the worker and asks it for one thing, the fonts")
+    if not hp:
+        return
+    ask = lambda s, proto="https:", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old',here,load;const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
+globalThis.document={fonts:{get ready(){return new Promise(k=>{here=k})}}};globalThis.addEventListener=(k,f)=>{if(k==='load')load=f};Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""'};
+""" + s + r"""
+(async()=>{const w=()=>new Promise(f=>setTimeout(f,5));await w();POST.push('load');load?.();await w();POST.push('fonts');here?.();await w();W='new';L.controllerchange?.();await w();console.log(JSON.stringify(POST))})();""")
+    due, none = '["register sw.js","load","fonts","old keep-fonts","new keep-fonts"]', '["load","fonts"]'
+    muts = [("[sw.ready,drawn]", "[sw.ready]"), (".then(()=>document.fonts?.ready)", ""), ("if(!wiApp){", "{")]
+    check(all(hp.group(0).count(a) == 1 for a, _ in muts), "HP8: a broken copy no longer applies (update it)")
+    fs = node_many(node, [ask(hp.group(0)), ask(hp.group(0), "capacitor:"), ask(hp.group(0), "https:", "true"), *(ask(hp.group(0).replace(a, b), "https:", str("wiApp" in a).lower()) for a, b in muts)])
+    app = '["register sw.js","load","fonts"]'
+    check([x[1] for x in fs[:3]] == [due, none, app], f"HP8: the hours page asks for the fonts after it has drawn, on the website only: {[x[1][:160] + x[2][:160] for x in fs[:3]]}")
+    check(all(x[0] == 0 and x[1].startswith("[") for x in fs[3:]) and fs[3][1] != due and fs[4][1] != due and fs[5][1] != app, f"HP8: a broken copy of the hours page's request wasn't reported: {[x[1][:160] for x in fs[3:]]}")
 
 timed(check_ft1b)
 
