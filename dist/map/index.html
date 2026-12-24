@@ -1747,8 +1747,8 @@ function hatchLine(n){return /\bhatcher(?:y|ies)\b/i.test(String(n||''))?['no','
   :/\brearing\s+stations?\b/i.test(String(n||''))?['ask','Fish rearing station: check with the DNR before you hunt here. Hunting is banned in state fish hatcheries.']:null}
 function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const e0=easeLine(q.ease),[k0,t0]=e0[0]!=='no'&&hatchLine(q.name)||e0,[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash&&!soft)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR’s map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner’s permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'&&!soft?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t):warnTxt(esc(t)),soft&&k==='ask'?warnTxt(esc(t)):'',DNR_TT[tt]&&clash!=='exempt'?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'&&!soft?'State park: hunting only in open areas and set seasons. Check the park’s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 const CFL_LINK='<a href="https://dnr.wisconsin.gov/topic/CountyForests" target="_blank" rel="noopener">County forests (DNR)</a>';
-const CFL_LEAD={priv:"The map's county forest layer shows county forest here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.",
-  mfl:"The map's county forest layer shows county forest here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the county forest's."};
+const CFL_LEAD={priv:"The map’s county forest layer shows county forest here, but the county tax map shows a parcel that isn’t public land. Treat it as private until you check.",
+  mfl:"The map’s county forest layer shows county forest here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the county forest’s."};
 const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check before hunting.',
   pub:'On the tax roll as public land, but not county forest. Check before hunting.',
   phpub:'Listed on the tax map as public land, but not as county forest. Check who manages it before hunting.',
@@ -1758,7 +1758,7 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
 const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a campground, county picnic area or other posted area.':'';
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
-    'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+    'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner’s permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
   if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 const plumIs=q=>/^green bay national wildlife refuge$/i.test(q.name||'')&&/^plum island$/i.test(q.unit||''),
@@ -1949,18 +1949,18 @@ function landHtml(lat,lng){
   if(mo){
     L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR's ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
-    'Treat it as closed: get the owner\'s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
-  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  else if(dis){const part=mh.every(f=>(f.properties||{}).access==='B');L.push(mshut=stopCard(`MFL land: the two official lists ${part?'may ':''}disagree`,[`The county tax roll says this land is closed to the public. The DNR’s ${esc(yr)} list shows ${part?'only part of this order':'it'} as open.`,
+    'Treat it as closed: get the owner’s permission, or ask the DNR first. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
+  else if(shut)L.push(mshut=card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner’s permission."]));
   const pk=pidKind(parcel&&parcel.pid);
-  if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad's permission."]):
-    pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]):
-    card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
+  if(L.length===nc&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))L.push(pk==='rail'?card('Railroad (private)',["Railroad property, not public hunting land. Stay off the tracks; ask the railroad’s permission."]):
+    pk==='pub'?card('Listed as public land (not a tax parcel)',['Not on a DNR public-land layer here: check who manages it before you hunt.']):pk==='nocode'?card('Parcel without a county tax number',["Not on any public-land layer of this map. Treat it as private: ask the owner’s permission before you hunt."]):
+    card(pk==='row'?'Road right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner’s permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
   if(trl)L.unshift(tribalCard(ta.n));
   let priv=false,gl=null;
   const ap=L.length===nc?apisIs(parcel?cls||'none':'',by('closed'),lat,lng):'';if(ap){if(ap==='open')L.push(apisCard(cz))}
   else if(L.length===nc&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):grantHere(by('grant'),under)?(gl=under,grantCard()):stopCard('Private land',["Ask the owner’s permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl,gap||cz||ta&&ta.k==='r'&&!ta.h?null:gl);
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
@@ -1977,7 +1977,7 @@ function landHtml(lat,lng){
   highlight(h);
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||shut?'private':'unknown';
-  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
+  if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner’s permission before you hunt."]));
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   if(mgap)LANDK=null;return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''));
 }
@@ -2038,7 +2038,10 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
   d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
-    if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
+    if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;
+    const c1=q&&m&&/^[CF]/.test(m[1])&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
+      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|The DNR lists this state trail as closed)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
+    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1)b.parentNode.className='vh';if(cf)n.className='vh'}
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}
 new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
@@ -2589,15 +2592,18 @@ const headFocus=()=>{const h=$('sph').querySelector('h2');if(h){h.tabIndex=-1;h.
 function spotHead(t,m){const s=$('sph'),on=s.querySelector('h2:focus');s.innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn();if(on)headFocus()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
-function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return (a.length||!l?a:[l]).flatMap(e=>{const g=document.createRange();g.selectNodeContents(e);return [...g.getClientRects()].filter(x=>x.width>2&&x.height>2)})}
+function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
+function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return a.length||!l?a.flatMap(txtLines):[...txtLines(l),...[...l.querySelectorAll('button')].map(b=>b.getBoundingClientRect())]}
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
+function ruleOne(){const e=$('lead')&&$('lead').querySelector('.lc .rl'),q=e?txtLines(e):[];return q.length?Math.min(...q.map(x=>x.bottom)):0}
 let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=H-tb-8,cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
     edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
   PEEKH=Math.min(h,top);if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
-  const y=edge(),q=row(y);if(!q)return;
+  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
+  if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
   const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
