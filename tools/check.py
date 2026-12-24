@@ -20852,7 +20852,7 @@ def check_na5():
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to wishootinghours.com to look up owner names." in mp_src
-          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=new Set();" in mp_src and "NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
+          and "gps=why==='your location'||why==='saved GPS spot'||why===TYPED," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "&&!own&&!asked.has(pid)&&asked.size<2,on=" in mp_src and "const own=mine||quiet,asked=tap.asked;" in mp_src and "{own:!!(mine||quiet),asked:new Set()," in mp_src and "if(!heal)NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src and len(re.findall(r"(?<!function )\bnapiTap\(", re.sub(r"//[^\n]*", "", mp_src))) == 1
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -25866,10 +25866,10 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
 const ASK=[];const napiGet=async(p,q,h)=>{ASK.push([p,h]);return {status:200,body:{n:null}}};
 const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',childNodes:[],querySelector:()=>null,classList:cl()});
 globalThis.document={documentElement:{classList:cl()}};
-const TYPED='typed numbers';let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
+const TYPED='typed numbers';let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,LTAP=null,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
-let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=(la,lo)=>{LANDK='private';OWNB={pid:pidAt(la,lo)};return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
@@ -26626,8 +26626,8 @@ def check_ft4():
     check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
           "FT4: Measure makes no request, count, log line or stored value of its own")
     rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
-    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", ""))) == 1,
-          "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide")
+    check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", "").replace("'No hunting or trapping within 100 yards of a designated campground.'", "", 1))) == 1,
+          "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide (Jackson's campground rule, once in cflRule, is another)")
     # QA Dec 22: at large text "GPS ±44 yd" was cut to "GPS ±4...": the number and the words beside it wrap, and nothing cuts them.
     css = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "map" / "page.css").read_text(encoding="utf-8"), flags=re.S)
     own = [(s, b) for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"\.mea(?![\w-])(?!\))|\.rul|#mea(?:sub|also|big)", s) and "::before" not in s]
@@ -27084,12 +27084,12 @@ const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
 /*CODE*/
 const C=(b,s,stop)=>`<div class="lc${stop?' stop':''}"><p><b>${b}</b></p><p class="sub">${s}</p></div>`,go=h=>{EL.lead=new N();EL.sph=new N();EL.land.innerHTML=h;landLead();return [EL.lead.className,EL.sph.querySelector('h2').textContent]};
 for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to public hunting.'),'open','Oak WMA'],['DNR land with a warning',C('DNR land: Oak WMA','No hunting here.',1),'stop','Oak WMA'],['a state park, open in parts',C('DNR land: Oak Park','Open. State park: hunting only in open areas and set seasons.'),'info','Oak Park'],
-  ['county forest, open',C('County forest','Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
+  ['county forest, open',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.'),'open','County forest'],['county forest with a warning',C('County forest','Closed.',1),'stop','County forest'],
   ['DNR land in a closed area',C('Closed or restricted area: Marsh','Refuge.',1)+C('DNR land: Oak WMA','Open to public hunting.'),'stop','Marsh'],['private land',C('Private land','Ask the owner&#39;s permission before you hunt here.',1),'stop','Private land'],
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
-  ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
+  ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
-  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
+  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
 {const h='<h3>Land here</h3>'+C('Its land data didn’t load here.','The map can’t tell what land this is.'),g=go(h);t('LINE1 a card that can’t tell, no parcel: the info picture, no title, the same words',g[0]==='info'&&g[1]==='was'&&EL.lead.innerHTML===h&&/<svg/.test(EL.lead.add))}
 {const ti=()=>EL.sph.querySelector('h2').textContent+'/'+EL.sph.querySelector('p').textContent,dr=h=>{EL.land.innerHTML=h;landLead();return ti()},L=h=>'<div class="land">'+h+'</div>',D=C('DNR land: Oak WMA','Open to public hunting.'),X='<div class="lc"><p><strong>Its land data didn’t load.</strong></p></div>';go(L(D));
@@ -28084,7 +28084,7 @@ def check_ly4(env=None):
           "  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv,listed=true){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
-          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES){$('stybtn').hidden=false;return}" in blk and "DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off on this site')" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES){$('stybtn').hidden=false;return}" in blk and "DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off for everyone')" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
           "LY4 / LY7: everything Topo does is gated on STYLES (on unless ?styles=0 turned it off for this browser; the old "
           "wiStyles opt-in key is dropped): the index read, the style's dem source and layer, the Save pack and the stored "
@@ -28677,12 +28677,12 @@ LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4
 const gM=STORE.get('layers/index.json').gone;DOFF+=60e3;LS.set('wiTopoGone',String(Date.now()-5e3));await run(()=>resp(404,''));
 t('LY4c: a later 404 never moves the mark',STORE.get('layers/index.json').gone===gM&&+LS.get('wiTopoGone')!==gM);
 DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
-t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
+t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 // LY4c: a device opened less often than every 14 days: the second 404 weeks after the first still purges.
 putP(D2.packs['053'].file,SHA);await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));const k4=nk();await run(()=>resp(404,''));
 navigator.onLine=false;await run(()=>{throw new TypeError('net')});navigator.onLine=true;DOFF+=20*864e5;await run(()=>resp(404,''));say('');demShow();
 t('LY4c: a 404 over 14 days after the first (offline opens between): removed, said',k4>0&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
-  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k4} ${k4===1?'county':'counties'} from this device.`);
+  &&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k4} ${k4===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
 t('LY4b: purge clears the 404 timer',!LS.has('wiTopoGone'));
 LS.set('wiTopoGone','7');t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='7');
@@ -28692,13 +28692,13 @@ putP(P53.file,H('b'));await run(()=>resp(200,IX()));const k3=nk();await run(()=>
 t('off list without dem: an ordinary index, nothing removed',!!DEM&&nk()===k3&&k3>0&&!LS.has('wiTopoGone'));
 await run(()=>resp(200,JSON.stringify({v:1,built:'2026-12-07T04:19:33Z',off:['dem','naip']})));say('');demShow();
 t('LY3d off index: removed at once, said, stored copy gone',DEM===null&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
-  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
+  &&MSTAT.textContent===`Topo was switched off for everyone: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
 // LY4b: revoked sets: an older set's saved pack in the revoked list goes on a fresh read (said), and is never drawn;
 // a dem entry whose own set is revoked is Map only.
 putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));MSTAT.textContent='';
 await run(()=>resp(200,IX({},{revoked:['dem-111111111111',OLD]})));say('');demShow();
 t('LY4b: revoked set: its saved pack removed and said, the current one kept',!STORE.has('layers/'+OLD81)&&STORE.has('layers/'+P53.file)&&!DEMP.has('081')&&DEMP.has('053')
-  &&MSTAT.textContent==='Topo was replaced on this site: removed its old saved files for 1 county from this device. Save them again from the menu.');
+  &&MSTAT.textContent==='Topo was replaced for everyone: removed its old saved files for 1 county from this device. Save them again from the menu.');
 putP(OLD81,'e'.repeat(64));IXR=()=>{throw new TypeError('net')};await demSetup(new Set(sv2));
 t('LY4b: revoked set in the stored copy: not drawn, not removed offline',!DEMP.has('081')&&STORE.has('layers/'+OLD81));
 const kR=nk();t('LY4b: the live set revoked: Map only, nothing removed',(await run(()=>resp(200,IX({},{revoked:[SET,OLD]}))))===null&&nk()===kR&&STORE.has('layers/'+OLD81));
@@ -29078,12 +29078,12 @@ await gone(()=>resp(200,NX({area:'pilot'})));t('only part of the state: said',ph
 await gone(()=>resp(200,NX({},{},false)));t('photos without Topo: Satellite and Hybrid offered, Topo not',photoOn()&&BTN.topo.hidden&&!BTN.hybrid.hidden&&/^Wisconsin only\. Photos from /.test(EL.stylecov.textContent)&&!EL.stybtn.hidden);
 RANGE=false;await gone(()=>resp(200,NX()),[]);t('no range reads and nothing saved: Map, said',!photoOn()&&MSTAT.textContent.startsWith('This connection can’t stream aerial photos'));RANGE=true;
 putP(N53.file,SHA);putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT()})));
-t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off on this site: removed its saved files for 1 county from this device.');
+t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off for everyone: removed its saved files for 1 county from this device.');
 putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT({credit:'x'})})));t('Topo off next to a photo entry that can’t be used: the photos are kept, not called off',!photoOn()&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&!MSTAT.textContent.includes('were switched off'));
 putP(P53.file,H('b'));await gone(()=>resp(200,IX({},{off:['naip']})));
-t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off on this site: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
-putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off on this site: removed their saved files for 1 county'));
-putP(OLDN,'e'.repeat(64));await gone(()=>resp(200,NX({},{revoked:[NS0]})));t('a replaced set: its saved pack removed and said',!STORE.has('layers/'+OLDN)&&MSTAT.textContent.startsWith('Aerial photos were replaced on this site'));
+t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off for everyone: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
+putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off for everyone: removed their saved files for 1 county'));
+putP(OLDN,'e'.repeat(64));await gone(()=>resp(200,NX({},{revoked:[NS0]})));t('a replaced set: its saved pack removed and said',!STORE.has('layers/'+OLDN)&&MSTAT.textContent.startsWith('Aerial photos were replaced for everyone'));
 putP(N53.file,SHA);await gone(()=>resp(200,NX({},{revoked:[NS]})));t('the live set revoked: not drawn',!photoOn()&&SAT===null);
 await gone(()=>resp(200,NX()));await gone(()=>resp(404,''));t('404: Map, said, nothing removed yet',!photoOn()&&STORE.has('layers/'+N53.file)&&MSTAT.textContent.startsWith('Aerial photos aren’t on the site right now'));
 DOFF+=11*6e4;await gone(()=>resp(404,''));t('404 again later: the photos go too',!STORE.has('layers/'+N53.file));
@@ -30231,7 +30231,7 @@ def _pl4_pre(src):
         r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*", r"const tileBox=[^\n]*",
         r"const meets=[^\n]*", r"const hasData=[^\n]*", r"const OVOK=[^\n]*", r"const ovMark=[^\n]*", r"const ovForget=[^\n]*",
         r"function ovBadTile[^\n]*", r"function ovErr[^\n]*", r"const SLOWC=[^\n]*", r"const slowC=[^\n]*", r"const savedFile=[^\n]*"))
-    la = re.search(r"function landAt\(lat,lng,mine,quiet\)\{.*?landIdle\(run,false,\(\)=>landOwn\(lat,lng\)\)\}\}", src, re.S).group(0)
+    la = re.search(r"function landAt\(lat,lng,mine,quiet,heal\)\{.*?landIdle\(run,false,\(\)=>landOwn\(lat,lng\)\)\}\}", src, re.S).group(0)
     la += "\nconst FOL=false;" + src[src.index("const LAND_FOL="):src.index("function landAt(", src.index("const LAND_FOL="))]
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
@@ -30774,6 +30774,12 @@ PL4D_MUTANTS = {
     "county words agree with DNR": ("agree.includes('county')&&/\\bCOUNTY\\b/", "true&&/\\bCOUNTY\\b/"),
     "cfl soft drops its line under a closed area": ("[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,", "[warnTxt(esc(cl||soft)),nm,"),
     "a blank class is explicit": ("(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "x.cls!=null?x.cls:"),
+    "JX1: every county's forest": ("/^\\s*jackson county forest\\s*$/i.test(q.name||'')", "/county forest/i.test(q.name||'')"),
+    "JX1: on federal land": ("['near','gap','load','water'].includes(clash)", "clash!=='row'"),
+    "JX1: not near private land": ("['near','gap','load','water']", "['gap','load','water']"),
+    "JX1: beside the closed line": ("nm,cz==='no'?'':rule,", "nm,rule,"),
+    "JX1: gone in a restricted area": ("nm,cz==='no'?'':rule,", "nm,cl?'':rule,"),
+    "JX1: not on the open card": ("(rule&&rule+' ')", "''"),
     "cfl exempt soft (PL4k)": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt'", "np.every(x=>phCls(x,agree)==='exempt'"),
 }
 
@@ -30816,6 +30822,14 @@ for(const v of [false,undefined,'throw']){SRC=v;const [l]=tap([CFH()]);SRC=true;
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('cfl')]);t('closed area + CFL: no-hunting line, not open',l.includes(CZ_LINE.no)&&!OPEN.test(l)&&l.includes('<b>County forest</b>'))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA(null)]);t('closed area + CFL hedge: no-hunting line kept',CPRIV(l)&&l.includes(CZ_LINE.no))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('fed')]);t('closed area + CFL soft: both lines',l.includes(CZ_LINE.no)&&l.includes(esc(CFL_SOFT.fed))&&!OPEN.test(l))}
+// JX1: Jackson's 100-yard rule: on its own forest's card only (another county's stays letter for letter), never where a closed area stops all hunting, or on land that isn't county forest.
+{const JF={name:'JACKSON COUNTY FOREST'},Y='No hunting or trapping within 100 yards of a designated campground.',ON=(...h)=>tap([CFH(JF),...h])[0].includes(Y),n=(s,x)=>s.split(x).length-1;
+  {const [l]=tap([CFH(JF),PA('cfl')]);t('Jackson forest: open, then the 100-yard rule, once',n(l,Y)===1&&strip(l).includes('Open to hunting under county forest rules. '+Y+' Parks, campgrounds and boat landings can be')&&!l.includes('lc stop'))}
+  for(const x of ['CLARK COUNTY FOREST','MONROE COUNTY FOREST','TEST COUNTY FOREST','NEW JACKSON COUNTY FORESTRY',null,'']){const [l]=tap([CFH({name:x}),PA('cfl')]);t('no 100-yard rule for '+x,!l.includes('100 yards')&&strip(l).includes('Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.'))}
+  t('Jackson forest, private land close: the rule too',ON(PA(null,undefined,[40,0])));t('Jackson forest, a gap or water parcel: the rule too',ON(PA(null,'035GAP'))&&ON(PA(null,'035WATER')));
+  t('Jackson forest over federal, other public, private or road land: no rule',!ON(PA('fed'))&&!ON(PA(null,'035NWR'))&&!ON(PA(null))&&!ON(PA(null,'035DEEDED ROW')));
+  t('Jackson forest in a closed area: only the closed line',!ON(hit('closed',{name:'Refuge',entry:'N'}),PA('cfl')));
+  for(const [q,k] of [[{entry:'Y',rest:'Archery hunting only.'},'restricted'],[{entry:'Y',rest:'Closed to public vehicles'},'other']]){const [l]=tap([hit('closed',{name:'Marsh',...q}),CFH(JF),PA('cfl')]);t('Jackson forest in an area that is '+k+', hunting goes on: the rule too',l.includes(CZ_LINE[k])&&n(l,Y)===1)}}
 // 6. Fails closed: a verdict with no county forest line is the private hedge; a name is escaped; DNR + CFL both judged.
 for(const k of ['county','priv','zz'])t('cflCard verdict '+k+': hedge, never open',!OPEN.test(cflCard(CF,'',k))&&cflCard(CF,'',k).includes(HEDGE));
 {const [l]=tap([CFH({name:'<b>x</b>'}),PA(null)]);t('CFL hedge escapes the name',l.includes('&lt;B&gt;X')&&!l.includes('<b>x</b>'))}
@@ -30990,6 +31004,7 @@ for(const z of [10,11.9,12,12.9,13,13.9]){Z=z;const n='z'+z+' ',m=10*mpp(),far=2
   no('DNR land all around',[ST,DN]);no('private land all around',[big(PRV())]);no('the private lot is 20 pixels off',[ST,DN,PRV([far,0])]);no('private land, another private lot near by',[big(PRV()),PA(null,'035000000003',[m,0])]);
   no('DNR land, a road near by',[ST,DN,PA(null,'035ROW',[m,0])]);no('open MFL land, more of it near by',[big(PA('mfl-open')),PA('mfl-open','035000000003',[m,0])]);
   y('DNR land, a private lot near by',[ST,DN,PRV([m,0])]);y('private land, a state lot near by',[big(PRV()),PA('state','035000000003',[0,-m])]);y('county forest, a closed area near by',[big(PA('cfl')),big(hit('cfl',{name:'TEST'})),CL([m,0])]);
+  {const F=(n,at)=>hit('cfl',{name:n+' COUNTY FOREST'},at),A=big(PA('cfl'));y('a county forest, one with its own rule near by',[A,big(F('CLARK')),F('JACKSON',[m,0])]);no('a county forest, another with the same rules near by',[A,big(F('CLARK')),F('WOOD',[m,0])]);no('Jackson forest all around',[A,big(F('JACKSON')),F('JACKSON',[m,0])])}
   y('in a closed area, a stricter one near by',[ST,DN,big(hit('closed',{name:'MILD',entry:'Y',rest:'No motor vehicles. Archery hunting only.'})),CL([m,0])]);y('DNR land, a part without hunting near by',[ST,DN,hit('dnr',{...HQ,ease:'1121'},[m,0])]);
   y('on a road, a private lot near by',[big(PA(null,'035ROW')),PRV([m,0])]);y('private land, a lot with no county number and a state class near by',[big(PRV()),PA('state','999123456',[m,0])]);
   y('DNR land, a state park near by',[ST,DN,hit('dnr',{...HQ,adm:'PR',code:8},[m,0])]);{const V=(g,at)=>hit('vpa',{prog:g,rec:'9'},at),FD=(w,at)=>hit('fed',{name:w,agency:'USFWS'},at);y('a VPA lease, a turkey lease near by',[big(PRV()),big(V('VPA')),V('THP',[m,0])]);
@@ -31004,7 +31019,7 @@ for(const z of [14,15,16.9])Z=z,t('z'+z+' DNR land, a private lot near by: not s
 console.log(JSON.stringify(r));"""
     muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
             "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['row','water'].includes(k)?'':`lot", "k==='water'?'':`lot"), "an island's lot doesn't": ("['row','water'].includes(k)?'':`lot", "k!=='nocode'&&['gap','row','water'].includes(phKind(q.pid))?'':`lot"),
-            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
+            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "a forest's own rule": ("l+cflRule(q)", "l"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
             "a reservation's line": ("tr(a,b)!==t0||", ""), "how far a point reaches": ("||pt&&!pts.some(f=>mflHere(f,a,b,lot))", ""),
             "the end of a layer": ("over.some(k=>!ks.includes(k))||", ""), "no lot there": ("map.getZoom()<LOTZ&&!g.some", "false&&!g.some"), "a point near by": ("||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length", ""),
             "a point opens every lot": ("pt=mo&&!here.has('lot mfl-open ')", "pt=false"), "what a closed area says": ("closedState(q)?'closed '+closedState(q)+' '+q.name:''", "'closed'"), "what the DNR's code says": ("`dnr ${q.ease} ", "`dnr "), "a deer unit counts": ("LINE_L=HIT.filter(l=>l!=='hit-dmu')", "LINE_L=HIT")}
@@ -31952,6 +31967,25 @@ fresh();await card([PV(A)]);await run(1e3);await ans(200,{n:[NAMEA]});FOLD=false
  for(const [n,hs,yes,no] of [['private land',[PV(A)],/Private land.*Vernon County.s land data didn.t load here/,/open to hunting/i],['closed MFL land',[PA('mfl-closed',A)],/MFL land closed to the public.*Vernon County.s land data didn.t load here/,/open to hunting/i],['private land with a DNR shape on it',[PV(A),D()],/Vernon County.s land data didn.t load here/,/open to hunting|Private land/i]]){
   fresh();mark();await card(hs);const h0=rest(),x=txt(h0.split('<h3>Owner')[0]);t('at the line of a county that isn’t in, '+n+': the land stands first',yes.test(x)&&!no.test(x)&&words()===WAIT1&&ASKED.join()===A);const w0=WR.length;await run(300);await ans(200,{n:[NAMEA]});await run(2e4);
   t('... then the name, one request, nothing else written',words()===NAMEA&&rest()===h0&&ASKED.length===1&&WR.slice(w0).every(w=>w==='line')&&HTM0===EL.innerHTML&&!NAPI.w.size)}
+ // A repaired tile (landHeal) draws that card again while its owner is being looked up, or after: it is still the tap's own card, and asks for nothing itself. at(ms): the tile comes in then.
+ const once0=map.once,at0=lastShow,heal=async(hs=[PV(A)],there=true)=>{let f=null;ovMark(GEN,'123',TILEZ+'/'+tileXY(LNG0,LAT0,TILEZ).join('/'),there);for(let z=PZ;z<TILEZ;z++)ovMark(GEN,'123',z+'/'+tileXY(LNG0,LAT0,z).join('/'),there);const [x,y]=tileXY(LNG0,LAT0,TILEZ);
+   HITS=hs;map.once=(e,g)=>{if(e==='idle')f=g};landHeal({x,y,z:TILEZ});map.once=once0;if(!f){r.push('no heal');return}f();await tick()},OWNS=()=>SAID.filter(x=>x[0]==='own').map(x=>x[1]).join('|'),own=async(...a)=>{fresh();mark();await card(...a)},MINE=NAPI_DOWN.mine;lastShow=[LAT0,LNG0,''];
+ await own([PV(A)]);await run(1e3);await heal();t('a repaired tile while the owner is looked up: the card is whole, the lookup goes on',!/Vernon/.test(EL.innerHTML)&&words()===WAIT1&&ASKED.join()===A);await ans(200,{n:[NAMEA]});await run(3e3);
+ t('... the name is written and said, once, from the one request',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===1&&!NAPI.w.size);
+ await own([PV(A)]);await run(1e3);await heal();await ans(200,{n:null});await run(3e3);t('... a private one is said the same way',words()==='Private'&&OWNS()==='Owner: Private.'&&ASKED.length===1);
+ await own([PV(A)]);await heal();await ans(429,{});t('... refused after it: still being looked up',words()===WAIT1);await run(800);t('... and asked once more',ASKED.join()===A+','+A);await ans(200,{n:[NAMEA]});await run(3e3);t('... then the name, said once',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===2);
+ await own([PV(A)]);await ans(429,{});await run(100);await heal();await run(800);t('... refused before it: asked once more all the same',ASKED.length===2);await ans(429,{});await run(3e3);t('... refused twice: that is what it says, and no third request',words()===BUSY&&OWNS()===BUSY+'.'&&ASKED.length===2);
+ await own([PV(A)]);await ans(500,{});await run(3e3);await heal();await run(3e3);t('a repaired tile after a failed lookup: the same words, said once, nothing asked again',words()===BUSY&&OWNS()===BUSY+'.'&&ASKED.length===1);
+ await own([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);await heal();await run(3e3);t('... after the name: not said again, nothing asked again',words()===NAMEA&&OWNS()==='Owner: '+NAMEA+'.'&&ASKED.length===1);
+ await own([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);NAPI.t.clear();SAID=[];await heal();await run(3e3);t('... an answer that ran out since: it says to tap, not that it failed, nothing asked again',words()===MINE&&!OWNS()&&ASKED.length===1);
+ fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)]);await heal();await run(3e3);t('... a name that was known: said, nothing asked',OWNS()==='Owner: '+NAMEA+'.'&&!ASKED.length);
+ await own([PV(A)]);await heal();landAt(LAT0,LNG0,false,true,true);await tick();await ans(429,{});await run(800);await ans(429,{});await run(3e3);t('two repairs in one lookup: still one retry, and what it came to',ASKED.length===2&&words()===BUSY&&OWNS()===BUSY+'.');
+ await own([PV(A)]);await heal([PV(B)]);await ans(429,{});await run(3e3);t('the repaired tile draws another parcel: not asked for, not said to have failed, the first one’s retry dropped',words()===MINE&&!OWNS()&&ASKED.join()===A);
+ await own([PV(A)]);await heal([PV(B)]);await ans(200,{n:[NAMEA]});await run(3e3);t('... and the first one’s name never gets in',!HASA()&&words()===MINE);
+ for(const [n,m,q] of [['the phone’s place',true,false],['a saved spot',false,true],['a sent spot',true,true]]){await own([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+': no owner asked for, none said',!ASKED.length&&words()===MINE&&!OWNS());
+  fresh();mark();NAPI.t.set(A,{n:[NAMEA],at:Date.now()});await card([PV(A)],m,q);await heal();await run(3e3);t('a repaired tile, '+n+', a known name: written, not said',!ASKED.length&&words()===NAMEA&&!OWNS())}
+ await own([PV(A)]);await card([PV(A)],false,true);await heal();await ans(429,{});await run(3e3);t('a saved spot opened on the parcel being looked up, then repaired: the old tap’s retry is dropped, no owner said',!ASKED.length&&words()===MINE&&!OWNS());
+ await own([PV(A)]);landTok++;await heal();await ans(429,{});await run(3e3);t('a card whose tap is over (landTok) is repaired as a quiet one',!OWNS()&&words()===MINE&&ASKED.length===1);lastShow=at0;
  MAN.counties.pop();delete MAN.files.o123;EDGE=E0}
 console.log(JSON.stringify(r))})().catch(e=>console.log(JSON.stringify([...r,'threw '+e.stack])));}"""
 LF1_MUTANTS = [
@@ -31979,6 +32013,16 @@ LF1_MUTANTS = [
     ("the land waits to be said", "SAY_WAIT=/^Reading the land data/", "SAY_WAIT=/Looking up the owner|^Reading the land data/", "the land is said before the owner is known"),
     ("the land waits for the owner", "try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}", "try{if(ask){asked.add(pid);await napiTap(pid,lat,lng,false,cls,()=>tok===landTok)}draw()}", "the land stands while the owner is looked up"),
     ("its own places looked up", "&&!own&&!asked.has(pid)", "&&!asked.has(pid)", "a saved spot: no owner asked for, none said"),
+    ("a repaired card is a saved spot from then on", "if(heal)NAPI.mine=tap.own||!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid));", "if(heal)NAPI.mine=true;", "... the name is written and said, once, from the one request"),
+    ("a repair ends the second try", "on=()=>tap.tok===landTok&&", "on=()=>tok===landTok&&", "... and asked once more"),
+    ("a repair asks again", "&&!own&&!asked.has(pid)", "&&!tap.own&&(heal||!asked.has(pid))", "... the name is written and said, once, from the one request"),
+    ("a repair forgets the tap", "const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:", "const tap=", "... refused after it: still being looked up"),
+    ("a repaired saved spot is a tap", "if(heal)NAPI.mine=tap.own||", "if(heal)NAPI.mine=", "a repaired tile, a saved spot, a known name: written, not said"),
+    ("another parcel is said to have failed", "!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid))", "false", "the repaired tile draws another parcel: not asked for, not said to have failed, the first one’s retry dropped"),
+    ("a known name isn't said after a repair", "||!napiKnown(pid)&&(!asked", "||(!asked", "... a name that was known: said, nothing asked"),
+    ("an answer that ran out is a failure", "||tap.got.has(pid)", "", "... an answer that ran out since: it says to tap, not that it failed, nothing asked again"),
+    ("a card that is over lends its tap", "LTAP&&LTAP.tok===landTok?LTAP", "LTAP?LTAP", "a card whose tap is over (landTok) is repaired as a quiet one"),
+    ("the redraw isn't marked as a repair", "false,true,true);if(kb)", "false,true);if(kb)", "... the name is written and said, once, from the one request"),
 ]
 
 
@@ -32000,11 +32044,12 @@ def _lf1_js(src):
 let MO=()=>{},WR=[],SAID=[],NOWOWN='',spotGen=0,lastShow=[44,-91],FOLD=true,MOQ=false;const wrote=w=>{WR.push(w);if(!MOQ){MOQ=true;Promise.resolve().then(()=>{MOQ=false;MO()})}};globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
 const txt=h=>h.replace(/<[^>]+>/g,''),node=()=>({_h:'',set innerHTML(v){this._h=v},get innerHTML(){return this._h},get textContent(){return txt(this._h)},set textContent(v){this._h=v}});globalThis.document={createElement:node,activeElement:null,hidden:false};
 const row=i=>({get className(){return (/^<\w+ class="([^"]*)"/.exec(EL.K[i])||[])[1]||''},remove(){EL.K.splice(i,1)},get nextElementSibling(){return i+1<EL.K.length?row(i+1):null},set outerHTML(v){EL.K.splice(i,1,...kids(v));wrote('line')}}),
-  EL={K:[],get innerHTML(){return this.K.join('')},set innerHTML(v){this.K=kids(v);wrote('all')},get textContent(){return txt(this.innerHTML)},contains:()=>false,querySelectorAll:()=>[],querySelector(){const i=this.K.findIndex((k,i)=>i&&/^<p[ >]/.test(k)&&/^<h3/.test(this.K[i-1]));return i<0?null:row(i)}};
+  EL={K:[],get innerHTML(){return this.K.join('')},set innerHTML(v){this.K=kids(v);wrote('all')},get textContent(){return txt(this.innerHTML)},contains:()=>false,querySelectorAll:()=>[],querySelector(s){if(s==='[data-reland]')return /data-reland/.test(this.innerHTML)?{}:null;const i=this.K.findIndex((k,i)=>i&&/^<p[ >]/.test(k)&&/^<h3/.test(this.K[i-1]));return i<0?null:row(i)}};
 const VH=node(),PNL=node();VH.innerHTML='Near Hayward.';PNL.firstChild=null;PNL.querySelector=()=>VH;PNL.querySelectorAll=()=>[];
 const LEADEL={get innerHTML(){const h=EL.innerHTML,i=h.indexOf('<h3>Land</h3>');return i<0?h:h.slice(i,(h.indexOf('<h3>Owner</h3>')+1||h.length+1)-1)}},SPK={land:{set textContent(v){if(v)SAID.push(['land',v,NOW])}},own:{set textContent(v){NOWOWN=v;if(v)SAID.push(['own',v,NOW])}}};
 const $=id=>id==='land'?NOLAND?null:EL:id==='lead'?NOLAND?null:LEADEL:id==='panel'?PNL:id==='landsay'?SPK.land:id==='ownsay'?SPK.own:null,samePlace=()=>false,CHECK_MSG='<p>Move the map.</p>'.replace(/<[^>]+>/g,''),GRANTORS=[[['TEST TRUST'],'https://trust.test/hunt','2999-01-01']];globalThis.chi=()=>({iso:'2026-12-23'});
 """ + js[b:]
+    js += "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0) + "\n"
     a = src.index("let SAYT=0")
     return js + src[a:src.index("\n", src.index("new MutationObserver(cardSay)"))] + "\n" + LF1_JS
 
@@ -33129,7 +33174,7 @@ OFF1C_MUTANTS = {
     "MP2: the open card is told only of a whole tile": ("if(o&&r&&q.k==='ov'", "if(o&&r&&!r.part&&q.k==='ov'"),
     "MP2: a tap waits for a stalled test": ("if(now){LOSTW=now;LOSTX()}return}", "return}"),
     "MP2: a tile that came back is asked for again": ("&&LOST.has(lostId(q))&&!LOSTF.has(lostId(q)))", ")"),
-    "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
+    "MP2: the healed card looks up its owner": ("landAt(lastShow[0],lastShow[1],false,true,true);if(kb)", "landAt(lastShow[0],lastShow[1]);if(kb)"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!got.length)throw gave;\n", ""),
     "MP2: a county whose lines failed isn't noticed": ("const part=!!gave&&k!=='base';", "const part=false;"),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
@@ -33319,7 +33364,7 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    rs();FAIL.add('oD');FAIL.add('oW');await one('ov');FAIL.clear();FAIL.add('oW');FR.length=HEAL.length=0;await L.lostTry('back');await sleep(10);T('MP2 one of two missing counties comes back: drawn, the open card hears of it, the rest is still asked for',FR.join()==='ov:0/0/0'&&ok('025')&&bad('139')&&HEAL.length===1&&!B().hidden);
    // The card: answered again when its own tile came back, without a look-up (quiet), and only when it had said that its land didn't load.
    {const run=(t,btn=true,g2=1,re=false)=>{const A=[],M={},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','landIdle','relandRe','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,(ln,la)=>[3,la>44?5:4],(...a)=>A.push(a.join()),()=>{},{},g2,(f,need)=>{if(need)M.f=f},(a,b,here)=>re==='point'?!here:re);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
-    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true');T('LINE1 only an open-lands point near by is still left out: answered again',run({x:3,y:4,z:14},true,1,'point')==='44,-90,false,true')}
+    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true,true');T('LINE1 only an open-lands point near by is still left out: answered again',run({x:3,y:4,z:14},true,1,'point')==='44,-90,false,true,true')}
    rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;

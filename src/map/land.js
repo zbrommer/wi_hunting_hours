@@ -232,11 +232,14 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
   row:'On a road right-of-way here, not a county forest parcel. Road shooting rules apply; check posted signs before you hunt.',
   water:DNR_SOFT.water,near:'County forest lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:DNR_SOFT.gap,load:DNR_SOFT.load};
-function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
+// A county's own distance rule (JX1), by the forest's name: Jackson County Code 13.09(1) and the county's hunting handout (Nov 2026). Not drawn: no official
+// map has the campsites. On the open card and where the tap may still be county forest; not where a closed area stops all hunting or on land that isn't county forest.
+const cflRule=(q,clash)=>/^\s*jackson county forest\s*$/i.test(q.name||'')&&(!clash||['near','gap','load','water'].includes(clash))?'No hunting or trapping within 100 yards of a designated campground.':'';
+function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',rule=cflRule(q,clash),soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
-  return card('County forest',['Open to hunting under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs. '+CFL_LINK,nm])}
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,cz==='no'?'':rule,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  return card('County forest',['Open to hunting under county forest rules. '+(rule&&rule+' ')+'Parks, campgrounds and boat landings can be closed to hunting: check signs. '+CFL_LINK,nm])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -454,7 +457,7 @@ function grantCard(){
 // where another kind of land, or none that the tile has, lies within LINE_PX of the tap. landKey: what makes a kind (what its card is written from); a road or water parcel is none, more of the same land isn't another.
 const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
 function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${q.adm} ${q.tt} ${hatchLine(q.name)?q.name:''}`;if(l==='hit-vpa')return 'vpa '+q.prog;if(l==='hit-fed')return `fed ${q.agency} ${q.name}`;
-  return l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
+  return l==='hit-cfl'?l+cflRule(q):l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
 function lineNear(p,hits,mo,lat,lng,lot,pts){const got=hits.filter(f=>LINE_L.includes(f.layer.id)),r=LINE_PX,box=[[p.x-r,p.y-r],[p.x+r,p.y+r]],here=new Set(got.map(landKey)),own=new Set(got.map(f=>(f.properties||{}).pid)),pt=mo&&!here.has('lot mfl-open '),
     lots=[...here].filter(k=>k.startsWith('lot ')),over=[...here].filter(k=>k&&(lots.length>1||!lots.includes(k))),tr=(a,b)=>{const t=tribalAt(a,b);return t?[t.n,t.k,!!t.h].join():''},t0=tr(lat,lng),mp=NEAR_M/nearPx(lat),near=map.queryRenderedFeatures(box,{layers:LINE_L});
   // An open MFL point: it opens its own lot only, so any other lot is another kind; and one near by that isn't the spot's.
@@ -634,7 +637,10 @@ function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
-function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
+// LTAP: the card as the hunter opened it, for the redraw of a repaired tile (heal, landHeal): own (the phone's place, a saved or sent spot) and the parcels asked for (asked) and answered (got: an answer that ran out since isn't a failure). It holds while landTok
+// is its own number, so a new card, a closed one and one that broke all end it. The redraw is the same tap: it asks for nothing itself, but a lookup that is out keeps its second try, and its end is said.
+let LTAP=null;
+function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
   // the spot is counted once (counted). Still loading with the source loaded means the tile is on the map without a
@@ -655,7 +661,7 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // still loading); a second one only when a later run draws another parcel, and a third never. Never for the phone's own place or a saved spot, and a redraw (late) asks nothing.
   // A refused lookup keeps its second try (on) while the block is read again, not once it shows another parcel or is gone.
   // That the parcel is being looked up is a state ownerOf reads (napiWait), set before the card is written.
-  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=new Set();
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=tap.asked;
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
@@ -667,13 +673,14 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
       else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
       else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async fr=>{if(tok!==landTok||!$('land'))return;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;if(!heal)NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}const f=fipsAt(lat,lng);if(!NAPI.on&&f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow; and not with the spot's own tiles in, landOwn), at
     // most LOAD_WAIT; landHtml then judges what's there.
     if(tok!==landTok||!$('land'))return;if(ovLoaded()||landOwn(lat,lng))return end();if(!own||!$('land').textContent)$('land').innerHTML=READING;
     let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);end()},chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)};
-  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
-    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask)napiWait(pid,false)}};
+  const end=async()=>{if(tok!==landTok||!$('land'))return;const pid=PID0=pidAt(lat,lng),cls=parcelAt(lat,lng).cls,ask=!napiHave(pid,lat,lng,cls)&&!own&&!asked.has(pid)&&asked.size<2,on=()=>tap.tok===landTok&&!!$('land')&&(!OWNB||OWNB.pid===pid);
+    if(heal)NAPI.mine=tap.own||!napiKnown(pid)&&(!asked.has(pid)||tap.got.has(pid));
+    if(ask)napiWait(pid,true);try{draw();if(ask&&OWNB&&on()){asked.add(pid);await napiTap(pid,lat,lng,false,cls,on)}}finally{if(ask){if(napiKnown(pid))tap.got.add(pid);napiWait(pid,false)}}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML=READING;landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
@@ -710,9 +717,9 @@ function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.te
   if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
   const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
 // MP2: a land tile that had failed under the open card is here now (lost.js): a card that offers Try again is answered again by itself, once the land tiles are drawn and unless its own county is still missing. Nobody
-// tapped, so it looks up no owner and counts nothing (landAt's quiet).
+// tapped, so it looks up no owner and counts nothing (landAt's quiet); the tap's own lookup goes on (heal).
 function landHeal(q){const on=()=>{const l=$('land');return !!lastShow&&!!l&&!!l.querySelector('[data-reland]')},g=spotGen;if(!map||!on()||!around(lastShow[0],lastShow[1]).some(([a,b])=>tileXY(b,a,q.z).join()===[q.x,q.y].join()))return;
-  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true);if(kb)landFocus()},true)}
+  landIdle(()=>{if(g!==spotGen||!on()||relandRe(lastShow[0],lastShow[1],true))return;const kb=$('land').contains(document.activeElement);landAt(lastShow[0],lastShow[1],false,true,true);if(kb)landFocus()},true)}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');

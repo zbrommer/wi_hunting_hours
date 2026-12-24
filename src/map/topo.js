@@ -162,7 +162,7 @@ const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.versi
 // only Topo is off, so the photos and the stored index copy (which lists them) stay.
 async function demPurge(why,keep){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();demForget();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;const T=[],P=[];
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){const t=PACKK.exec(k),p=NPACKK.exec(k);if(keep&&(p||k===LIXK))continue;if(t)T.push(t[1]);if(p)P.push(p[1]);await tx(DB,'readwrite',s=>s.delete(k))}
-  if(T.length+P.length)DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off on this site')}
+  if(T.length+P.length)DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off for everyone')}
 // T, P: the counties whose Topo files / aerial photos went.
 function goneMsg(T,P,how){const n=new Set([...T,...P]).size,two=P.length>0;
   return `${[T.length&&'Topo',P.length&&(T.length?'aerial photos':'Aerial photos')].filter(Boolean).join(' and ')} ${how==='off for this browser'?two?'are':'is':two?'were':'was'} ${how}: removed ${two?'their':'its'} saved files for ${n} ${n===1?'county':'counties'} from this device.`}
@@ -210,7 +210,7 @@ async function demSetup(sv,listed=true){
     let keys=DB?await tx(DB,'readonly',s=>s.getAllKeys()):[],dem=demOf(ix);if(dem&&rev.has(dem.set))dem=null;
     // Only with a fresh, usable index (a rejected one never removes anything; it has nothing to save again either).
     if(DB&&fresh&&dem&&rev.size){const gone=new Set();for(const k of keys)if(PACKK.test(k)&&rev.has(k.split('/')[1]))try{await tx(DB,'readwrite',s=>s.delete(k));gone.add(PACKK.exec(k)[1])}catch(e){console.warn('Topo: revoked pack not removed (never drawn):',e&&e.name)}
-      if(gone.size){const n=gone.size;keys=await tx(DB,'readonly',s=>s.getAllKeys());DEMMSG=`Topo was replaced on this site: removed its old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`}}
+      if(gone.size){const n=gone.size;keys=await tx(DB,'readonly',s=>s.getAllKeys());DEMMSG=`Topo was replaced for everyone: removed its old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`}}
     const open=new Map(),rd=(f,k)=>tx(DB,'readonly',s=>s.get(k)).catch(e=>{if(!slowDb(e))throw e;DEMLOST.add(f);return null});
     // Saved counties' packs: this set's, else the newest older set's (kept and drawn until "Update Topo" replaces it).
     if(dem&&DB)for(const f of sv){const p=dem.packs[f],cur=p&&'layers/'+p.file;let rec=cur&&keys.includes(cur)?await rd(f,cur):null;

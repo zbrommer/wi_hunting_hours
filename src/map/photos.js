@@ -54,9 +54,9 @@ async function satSetup(sv,ix,fresh,why,listed=true){SAT=null;SATFRESH=false;SAT
     let sat=offd?null:satOf(o);if(sat&&rev.has(sat.set))sat=null;
     let keys=DB?(await tx(DB,'readonly',s=>s.getAllKeys())).filter(k=>NPACKK.test(k)):[];const del=async ks=>{const P=[];for(const k of ks)try{await tx(DB,'readwrite',s=>s.delete(k));P.push(NPACKK.exec(k)[1])}
       catch(e){console.warn('Photos: a saved pack not removed (not drawn):',e&&e.name)}keys=keys.filter(k=>!ks.includes(k));return P},msg=t=>{DEMMSG=[DEMMSG,t].filter(Boolean).join(' ')};
-    if(fresh&&offd){const P=await del(keys);if(P.length)msg(goneMsg([],P,'switched off on this site'))}
+    if(fresh&&offd){const P=await del(keys);if(P.length)msg(goneMsg([],P,'switched off for everyone'))}
     if(!sat)return;
-    if(rev.size){const old=keys.filter(k=>rev.has(k.split('/')[1]));if(fresh){const n=new Set(await del(old)).size;if(n)msg(`Aerial photos were replaced on this site: removed their old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`)}
+    if(rev.size){const old=keys.filter(k=>rev.has(k.split('/')[1]));if(fresh){const n=new Set(await del(old)).size;if(n)msg(`Aerial photos were replaced for everyone: removed their old saved files for ${n} ${n===1?'county':'counties'} from this device. Save them again from the menu.`)}
       else keys=keys.filter(k=>!old.includes(k))}
     const open=new Map();
     for(const f of sv){const p=sat.packs[f],mine=[];for(const k of keys)if(NPACKK.exec(k)[1]===f){const r=await tx(DB,'readonly',s=>s.get(k)).catch(e=>{if(!slowDb(e))throw e;SATLOST.add(f);return null});if(satRec(k,r))mine.push([k,r])}
