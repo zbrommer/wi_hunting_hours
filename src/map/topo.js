@@ -59,6 +59,10 @@ async function ctrWarm(){if(ctrApp())return true;const ac=new AbortController(),
 // The Save line's addition when the contour script isn't cached (ctrWarm said false).
 const ctrSaid=ok=>ok?'':'; contour lines need a signal until the map is opened online once';
 const ctrUrl=()=>`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}${CGEN?'&r='+CGEN:''}`;
+// MW3: zoom 11's lines come from the heights one zoom out (the library's overzoom, asked for per tile: MapLibre's transformRequest). A contour tile needs the
+// tiles round it too, at z11 mostly ones no hillshade shows: half of what a first Topo screen read. From z12 the lines come from the full heights, as before.
+// Never give the library a coarser copy of a neighbour instead: it keeps each tile it was given, and would draw the whole tile from the copy later.
+const ctrReq=u=>/^dem-contour:\/\/11\//.test(u)?{url:u+'&overzoom=1'}:undefined;
 const ctrSrc=()=>{if(!topoOn())return {};if(CTR!==2){ctrLoad();return {}}
   return {contours:{type:'vector',tiles:[ctrUrl()],minzoom:11,maxzoom:14,...(BOUNDS?{bounds:BOUNDS}:{})}}};
 const ctrLayers=C=>CTR===2&&topoOn()?[
