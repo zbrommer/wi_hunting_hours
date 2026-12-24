@@ -4931,7 +4931,7 @@ def county_rings(name, path=None):
 
 def islet_rings(fips, path=None):
     """Pure (reads data/map-counties.json, "islets"; ISL1): one closed ring per box around the small islands the county
-    outline lacks (the Census file has no such islands), for the county cut only: never the outline, an area or the page.
+    outline lacks (the Census file has no such islands), for the county cut; the land map has the same boxes (ISLETS). Never an outline or an area.
     A box lies past every outline (check_isl1), so clip_sql's shapes don't overlap. Raises Fail on a malformed box."""
     out = []
     for i in json.loads((path or COUNTY_LIST).read_text(encoding="utf-8")).get("islets") or []:

@@ -5337,9 +5337,9 @@ if node:
     _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
-           + (_ist.group(0) if (_ist := re.search(r"\nconst landUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
+           + (_ist.group(0) if (_ist := re.search(r"\nconst isletAt=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
               else "const inState=()=>false;\n") + mp_src[mp_src.index("let EDGEQ=false;"):mp_src.index("// A date with no hours for either hunt type")])
-    _js = """let map=null,OV=true,ST='ok';const PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
+    _js = """let map=null,OV=true,ST='ok';const ISLETS=[],PZ=10,LOTZ=13,PLAIN=false,MAN={counties:[{name:'Iron'}]},hasData=()=>true,ovLoaded=()=>OV,landState=()=>ST,noDataHtml=(n,s)=>('nd '+n+' '+s).replace('  ',' '),
 landGap=()=>ST==='ok'?null:['Iron',ST,true];\n""" + _js + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
@@ -32958,18 +32958,30 @@ def check_isl1():
     check(q.count("((-86.965 45.251,-86.959 45.251,-86.959 45.256,-86.965 45.256,-86.965 45.251))") >= 2, "ISL1: the clip query doesn't hold Gravel Island's box")
     md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
     check(md.count("islet_rings(fips") == 2 and 'rings, others = county_rings(cfg["name"]) + islet_rings(fips), neighbor_rings(cfg["name"])' in md, "ISL1: build_county's cut takes the islet boxes, and nothing else does")
-    check("islets" not in mp and "islets" not in html, "ISL1: the islet boxes are for the map build, not for a page")
+    want = [[next(c["name"] for c in d["counties"] if c["fips"] == i["fips"]), *i["box"]] for i in d["islets"]]
+    said = re.search(r"const ISLETS=(\[.*?\]);", mp)
+    check(said and json.loads(said[1]) == want and "ISLETS" not in html, "ISL1: the land map has the same boxes as the cut, and the hours page none")
     if not node:
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "ISL1: Node is missing on the runner")
-    # The land map: past every outline a closed area under the tap opens the card; public land or nothing there reads "outside", as open water does.
-    st = re.search(r"\nconst landUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S)
-    good, js = st.group(0) if st else "", """let HITS=[],Z=14;const PZ=10,inLand=()=>false,countyAt=()=>'',map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,
-queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))};
+    # The land map past every outline. By an islet a closed area under the tap opens the card, and a tile that isn't in is said; public land alone, or
+    # nothing there (open water), reads "outside". Anywhere else a closed area opens nothing: its shape can reach past the state's line.
+    a, b = mp_src.index("const isletAt="), mp_src.index("// A date with no hours for either hunt type")
+    good, js = mp_src[a:b], "const ISLETS=" + json.dumps(want) + """;let HITS=[],Z=14,ST='ok',OV=true;const PZ=10,LOTZ=13,EDGE_KM=.3,PLAIN=false,MAN={},inLand=()=>false,countyAt=()=>'',borderKm=()=>2,
+map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,queryRenderedFeatures:(p,{layers})=>HITS.filter(x=>layers.includes(x))},ovLoaded=()=>OV,noDataHtml=(n,s)=>n+' '+s,landGap=(la,ln,n)=>n&&ST!=='ok'?[n,ST]:null;
 %s
-const out=[];for(const [h,z] of [[['hit-closed'],14],[['hit-parcel'],14],[[],14],[['hit-dnr','hit-fed','hit-dmu','hit-cfl','hit-grant'],14],[['hit-closed'],9]]){HITS=h;Z=z;out.push(+inState(45.25,-86.96))}console.log(out.join(''))"""
-    r = node_many(node, [js % good, js % good.replace(",'hit-closed'", ""), js % good.replace("'hit-closed'", "'hit-closed','hit-dnr'")])
-    said = [out or err[-200:] for _, out, err in r]
-    check(said[0] == "11000" and said[1] != "11000" and said[2] != "11000", f"ISL1: a spot past every outline: closed, parcel, nothing, public land, too far out: {said}, want 11000 first and only first")
+const out=[],G=[45.2536,-86.9618],W=[45.3,-86.99],say=(p,hs,z=14,st='ok',ov=true)=>{HITS=hs;Z=z;ST=st;OV=ov;const e=inState(...p)?'in':edgeSay(...p);out.push(e===null?'outside':/Zoom in closer/.test(e)?'zoom':e)};
+say(G,['hit-closed']);say(G,['hit-parcel']);say(G,[]);say(G,['hit-dnr','hit-fed','hit-dmu','hit-cfl','hit-grant']);say(G,['hit-closed'],9);say(G,[],14,'failed');say(G,[],14,'ok',false);
+say(W,['hit-closed']);say(W,['hit-parcel']);say(W,[]);say(W,[],9);say(W,[],14,'failed');console.log(out.join())"""
+    right = "in,in,outside,outside,zoom,Door failed, wait,outside,in,outside,outside,outside"
+    muts = {"a closed area doesn't count": ("?['hit-parcel','hit-closed']:", "?['hit-parcel']:"), "a closed area counts anywhere": (":['hit-parcel']}", ":['hit-parcel','hit-closed']}"),
+            "public land counts": ("['hit-parcel','hit-closed']:", "['hit-parcel','hit-closed','hit-dnr']:"), "a tile not in reads outside": ("!n&&borderKm", "borderKm"),
+            "a failed tile reads outside": ("landGap(lat,lng,n)", "landGap(lat,lng,'')")}
+    for k, (x, _) in muts.items():
+        check(good.count(x) == 1, f"ISL1 mutant '{k}' no longer applies (update it)")
+    r = node_many(node, [js % good] + [js % good.replace(x, y) for x, y in muts.values()])
+    check(r[0][1] == right, f"ISL1: spots past every outline read {r[0][1] or r[0][2][-300:]}, want {right}")
+    for k, (_, out, err) in zip(muts, r[1:]):
+        check(out and out != right, f"ISL1 mutant '{k}' was not caught: {out or err[-200:]}")
 
 
 timed(check_isl1)

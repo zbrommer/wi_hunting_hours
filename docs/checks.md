@@ -209,7 +209,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## Small islands and the county cut (ISL1)
 
-`check_isl1`: spots on 16 islands fall in their own county and no other; each box in `islets` (`data/map-counties.json`) has a source, lies off every outline, away from other counties and boxes, inside the state's line in the lakes (`ISL_SEA`) and inside what its county fetches; and a spot on each islet (`ISL_AT`) is kept by its own county's cut, by no neighbor's, and not without the box. Broken copies of both files must fail. It also runs the land map's `inState()` past every outline: a parcel or a closed area there counts, public land alone or nothing (open water) doesn't.
+`check_isl1`: spots on 16 islands fall in their own county and no other; each box in `islets` (`data/map-counties.json`) has a source, lies off every outline, away from other counties and boxes, inside the state's line in the lakes (`ISL_SEA`) and inside what its county fetches; and a spot on each islet (`ISL_AT`) is kept by its own county's cut, by no neighbor's, and not without the box. Broken copies of both files must fail. It also runs the land map's `inState()` and `edgeSay()` past every outline, with broken copies: by an islet a parcel or a closed area counts, a tile that isn't in is said, and public land alone or nothing (open water) reads "outside"; elsewhere only a parcel counts.
 
 ## No land answer without loaded land data (OFF1)
 

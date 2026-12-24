@@ -11,16 +11,17 @@ let VGPS=false,MET=0,MEAWAY=false;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
 // In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
 // (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
-// (~100 m borders, countyAt) or a parcel is under it. A closed area counts too (ISL1): an islet no outline has, with no parcel under the tap,
-// says it is closed, and not only that it is outside.
-const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel','hit-closed']}).length);
+// (~100 m borders, countyAt) or a parcel is under it. By an islet no outline has (ISL1: isletAt, the county of its box) a closed area counts too, so
+// a no-hunting islet with no parcel under the tap says it is closed. Only there: elsewhere a closed area's shape can reach past the state's line.
+const isletAt=(lat,lng)=>(ISLETS.find(([,w,s,e,n])=>lng>=w&&lng<=e&&lat>=s&&lat<=n)||[''])[0];
+const landUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:isletAt(lat,lng)?['hit-parcel','hit-closed']:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||landUnder(lat,lng)}
-// Just past the outlines (within EDGE_KM of a county's border) "outside" is said only when the land tiles could have shown a lot there: below LOTZ they may leave it out,
+// Just past the outlines (within EDGE_KM of a county's border, or by an islet) "outside" is said only when the land tiles could have shown a lot there: below LOTZ they may leave it out,
 // and later the spot's tile must have been read (OFF1's states). null = plainly outside; else what the card says instead. EDGEQ: the one check again by itself.
 let EDGEQ=false;
-function edgeSay(lat,lng){if(!map||borderKm(lat,lng,()=>true)>EDGE_KM)return null;
+function edgeSay(lat,lng){const n=isletAt(lat,lng);if(!map||!n&&borderKm(lat,lng,()=>true)>EDGE_KM)return null;
   if(map.getZoom()<LOTZ)return '<p>Zoom in closer to see whether this spot is in Wisconsin.</p><button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
-  if(!MAN||PLAIN)return null;const g=landGap(lat,lng,'');return g?noDataHtml(...g):ovLoaded()?null:noDataHtml('','wait')}
+  if(!MAN||PLAIN)return null;const g=landGap(lat,lng,n);return g?noDataHtml(...g):ovLoaded()?null:noDataHtml('','wait')}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
@@ -112,7 +113,7 @@ function showSpot(lat,lng,why,acc){
   const mk=markOpen(why,acc,same),gps=why==='your location'||why==='saved GPS spot'||why===TYPED,saved=why==='saved spot'||why==='saved GPS spot';
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
-  if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
+  if(!inState(lat,lng)){const at=edgeSay(lat,lng),t=at?isletAt(lat,lng)?'By a small island':'At the state line':'Outside Wisconsin',g=spotGen;box.innerHTML=(at||'<p>That spot is outside Wisconsin.</p>')+(mk?'<div id="mkbox"></div>':'');
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&map.getZoom()>=LOTZ&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
