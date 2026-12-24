@@ -4422,7 +4422,7 @@ def check_old_colors():
     old = re.compile(r"\.at\(-|\bstructuredClone\(|\.findLast|Object\.hasOwn\(|\(\?<[=!]")
     js = lambda p: "".join(re.findall(r"<script>(.*?)</script>", p, re.S))
     check(all(not old.search(js(p)) for n, p in P.items() if n != "map/index.html"), f"a page's script has a word iPhones before iOS 15.4 stop at: {[n for n, p in P.items() if old.search(js(p))]}")
-    check("dialog:not([open]){display:none}" in t, "the hours page: a closed window is hidden where <dialog> isn't known")
+    check("dialog:not([open]){display:none}" in t and not re.search(r"[{;]inset:", t), "the hours page: a closed window is hidden where <dialog> isn't known, and an open one is placed without inset (iOS 14.5, Safari 14.1)")
     # There a window opens and closes by its attribute alone; without the page's own "open" none would ever close.
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "old browsers: Node is missing on the runner")
