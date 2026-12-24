@@ -4995,8 +4995,10 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
 check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,mo)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
-check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl," in _lh,
-      "map page: land results below z12 add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
+check(".panel summary span{flex:none;white-space:nowrap;" in mp_src and ".panel .rmhow summary span{flex:0 1 auto;white-space:normal;" in mp_src,
+      "map page: \"More\" beside \"Not a survey\" stays one word on a 390 px phone, and \"How removal works\" can still wrap at 320 px and 200% text (LF1)")
+check("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "const LINE_Z=14,LINE_PX=15," in mp_src and "own=ownerHtml(pid,cls,trl," in _lh,
+      "map page: land results below z14 near another kind of land add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
@@ -26748,6 +26750,7 @@ for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to pub
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
   const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. County parks and campgrounds in it are often closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
+{const h='<h3>Land here</h3>'+C('Its land data didn’t load here.','The map can’t tell what land this is.'),g=go(h);t('LINE1 a card that can’t tell, no parcel: the info picture, no title, the same words',g[0]==='info'&&g[1]==='was'&&EL.lead.innerHTML===h&&/<svg/.test(EL.lead.add))}
 {const ti=()=>EL.sph.querySelector('h2').textContent+'/'+EL.sph.querySelector('p').textContent,dr=h=>{EL.land.innerHTML=h;landLead();return ti()},L=h=>'<div class="land">'+h+'</div>',D=C('DNR land: Oak WMA','Open to public hunting.'),X='<div class="lc"><p><strong>Its land data didn’t load.</strong></p></div>';go(L(D));
  t('LINE1 a redraw that can’t tell the land: the title names none',dr(L(X))==='was/was'&&EL.lead.className==='info'&&dr(L(D))==='Oak WMA/DNR land near Eleva, Zone D'&&dr(L(C('Private land','Ask permission.',1)))==='Private land/Near Eleva, Zone D'&&dr('<p>Still loading.</p>')==='was/was');
  dr(L(D));EL.sph.querySelector('h2').textContent='Spot saved';t('LINE1 a title changed since stays',dr(L(X)).startsWith('Spot saved'))}
@@ -26899,7 +26902,7 @@ def check_mp1():
     lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "federal land: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
           ("a card that asks for permission ticked", "&&!ask&&", "&&", "a DNR easement over closed MFL: the picture"), ("the same, inside a reservation", "&&!ask&&", "&&", "DNR land inside a reservation: the picture"),
           ("a state park ticked", "&&!/State park:/.test(d.textContent)", "", "a state park, open in parts: the picture"),
-          ("the title keeps naming land the card can't tell", "if(d.was&&!(b&&box)){", "if(false){", "LINE1 a redraw that can’t tell"), ("a title changed since is put back", "if(q.textContent===now){", "{", "LINE1 a title changed since stays"),
+          ("the title keeps naming land the card can't tell", "if(d.was&&!(b&&box)){", "if(false){", "LINE1 a redraw that can’t tell"), ("no picture on a card that can't tell", ":cs.length?'info':'';if(d.className)", ":'';if(d.className)", "LINE1 a card that can’t tell"), ("a title changed since is put back", "if(q.textContent===now){", "{", "LINE1 a title changed since stays"),
           ("words of its own", "d.innerHTML=h;", "d.innerHTML=h.replace('No public','Open')", "nothing on the layers: word for word")]
     # The tag's surroundings, the first tap, the names once per block, miles: the page's own code on made-up places.
     cutl = lambda a: mp_src[mp_src.index(a):mp_src.index("\n", mp_src.index(a))] + "\n"
@@ -26942,7 +26945,7 @@ def check_mp1():
             check(red == [], f"MP1: {k}: {so[:900]} {se[:300]}")
         else:
             check(any(x.startswith(w) for x in red) and not any(x.startswith(("threw", "anchor")) for x in red), f"MP1 mutant '{k}' must fail '{w}': {so[:300]} {se[:200]}")
-    check(len(res) == len(want) == 23, f"MP1: {len(res)} of 23 runs")
+    check(len(res) == len(want) == 24, f"MP1: {len(res)} of 24 runs")
 
 
 timed(check_mp1)
@@ -29893,9 +29896,9 @@ def _pl4_pre(src):
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
             "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={fresh:true,counties:[{fips:'035',name:'Eau Claire',api:1,base:'b35',overlays:'o35',bbox:[-92,44.3,-91,45.3]}],files:{o35:{}}};\n"
             # OFF1: the tap's county (CN), its land data state (PACKS / RANGE / the OVOK marks below) and the county-line distance (EDGE).
-            "const PACKS=new Map();let RANGE=true,GEN=0,CN='Eau Claire',EDGE=()=>Infinity;\n"
-            "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=()=>CN,coverKm=()=>0,borderKm=(la,ln,pick)=>EDGE(pick),"
-            "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>null,HL={};\n"
+            "const PACKS=new Map();let RANGE=true,GEN=0,CN='Eau Claire',EDGE=()=>Infinity,CNAT=()=>CN,EDGEAT=(la,ln,pick)=>EDGE(pick),TRB=null;\n"
+            "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=(la,ln)=>CNAT(la,ln),coverKm=()=>0,borderKm=(la,ln,pick)=>EDGEAT(la,ln,pick),"
+            "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=(la,ln)=>TRB||(ln>LNG0+tribalLine?{n:'Test',k:'r'}:null),HL={};let tribalLine=Infinity;\n"
             "const LAT0=44.7953,LNG0=-91.5234,KX=111320*Math.cos(LAT0*Math.PI/180),KY=110574;let HITS=[],Z=16.5,SRC=true,W=800,H=600,LS=new Set(),BIG=null,WATER=true;\n"
             "const mpp=()=>40075016.686*Math.cos(LAT0*Math.PI/180)/(512*2**Z),ll=(x,y)=>[LNG0+x/KX,LAT0-y/KY];\n"
             # A parcel: no at = a 60 m square around the tap; at [x, y] = a 40 m square, nearest corner at (x, y) m (east, south).
@@ -30631,6 +30634,48 @@ console.log(JSON.stringify(r));"""
 
 
 timed(check_la1)
+
+
+def check_near1():
+    """MB3: "Zoom in to check exact boundaries" below zoom 14, only where another kind of land lies within 15 pixels of the tap."""
+    if not node:
+        check(False, "MB3: Node is needed for the land card near a line")
+        return
+    js = lambda src: _pl4_pre(src) + r"""
+const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),SAY='Zoom in to check exact boundaries.',big=f=>({...f,half:1e5}),ST=big(PA('state')),DN=big(D()),CL=at=>hit('closed',{name:'REFUGE',entry:'N'},at),PRV=at=>PA(null,'035000000002',at);
+// Every real tap has a deer unit under it too: its line is no other kind of land.
+const go=(z,hs)=>{Z=z;HITS=[...hs,hit('dmu',{unit:'201',zone:'Zone A'})];LANDK=null;for(let q=PZ;q<=TILEZ;q++)ovMark(GEN,'035',q+'/'+tileXY(LNG0,LAT0,q).join('/'),true);return landHtml(LAT0,LNG0)};
+for(const z of [10,11.9,12,12.9,13,13.9]){Z=z;const n='z'+z+' ',m=10*mpp(),far=20*mpp(),y=(w,hs)=>{const h=go(z,hs);t(n+w+': says it',h.includes(SAY)&&h.includes('data-zoomin'))},no=(w,hs)=>t(n+w+': does not',!go(z,hs).includes(SAY));
+  no('DNR land all around',[ST,DN]);no('private land all around',[big(PRV())]);no('the private lot is 20 pixels off',[ST,DN,PRV([far,0])]);no('private land, another private lot near by',[big(PRV()),PA(null,'035000000003',[m,0])]);
+  no('DNR land, a road near by',[ST,DN,PA(null,'035ROW',[m,0])]);no('open MFL land, more of it near by',[big(PA('mfl-open')),PA('mfl-open','035000000003',[m,0])]);
+  y('DNR land, a private lot near by',[ST,DN,PRV([m,0])]);y('private land, a state lot near by',[big(PRV()),PA('state','035000000003',[0,-m])]);y('county forest, a closed area near by',[big(PA('cfl')),big(hit('cfl',{name:'TEST'})),CL([m,0])]);
+  y('in a closed area, a stricter one near by',[ST,DN,big(hit('closed',{name:'MILD',entry:'Y',rest:'No motor vehicles. Archery hunting only.'})),CL([m,0])]);y('DNR land, a part without hunting near by',[ST,DN,hit('dnr',{...HQ,ease:'1121'},[m,0])]);
+  y('on a road, a private lot near by',[big(PA(null,'035ROW')),PRV([m,0])]);y('private land, a lot with no county number and a state class near by',[big(PRV()),PA('state','999123456',[m,0])]);
+  y('DNR land, a state park near by',[ST,DN,hit('dnr',{...HQ,adm:'PR',code:8},[m,0])]);{const V=(g,at)=>hit('vpa',{prog:g,rec:'9'},at),FD=(w,at)=>hit('fed',{name:w,agency:'USFWS'},at);y('a VPA lease, a turkey lease near by',[big(PRV()),big(V('VPA')),V('THP',[m,0])]);
+    y('a refuge, another federal unit near by',[big(PA('fed')),big(FD('A')),FD('B',[m,0])]);no('a refuge, more of it near by',[big(PA('fed')),big(FD('A')),FD('A',[m,0])])}
+  y('state land, an island with no number near by',[big(PA('state')),PA(null,'035ISLAND',[m,0])]);y('a house lot on a bigger open MFL lot, near its edge',[{...PRV(),half:m},big(PA('mfl-open'))]);
+  TRB=null;{const f=tribalLine;tribalLine=m/KX;y('a reservation starts near by, the same kind of lot',[big(PA('exempt'))]);tribalLine=3*m/KX;no('a reservation starts farther off',[big(PA('exempt'))]);tribalLine=f}
+  if(z>12)no('open by a point in the middle of its lot',[{...PA(null),half:1e5},MF('O',5,0)]);if(z<12)y('open by a point that reaches no farther than a tap can be off',[big(PA(null)),MF('O',100,0)]);
+  y('the lease ends near by, on the same lot',[big(PRV()),{...hit('vpa',{prog:'VPA',rec:'9'}),half:m}]);no('the lease goes on all around',[big(PRV()),big(hit('vpa',{prog:'VPA',rec:'9'}))]);
+  if(z<11)y('private land, an open-lands point near by, too far to be its own',[big(PRV()),MF('O',m,0)]);y('open by a point, another private lot near by',[big(PA(null)),MF('O',5,0),PRV([m,0])]);
+  (z<13?y:no)('a place with no lot near by (small ones are left out below zoom 13)',[{...PA('county'),half:m}])}
+for(const z of [14,15,16.9])Z=z,t('z'+z+' DNR land, a private lot near by: not said',!go(z,[ST,DN,PRV([10*mpp(),0])]).includes(SAY));
+console.log(JSON.stringify(r));"""
+    muts = {"always below zoom 14": ("map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?", "map.getZoom()<LINE_Z?"), "only below zoom 12": ("LINE_Z=14", "LINE_Z=12"), "at zoom 14 too": ("LINE_Z=14", "LINE_Z=14.1"),
+            "one pixel": ("LINE_PX=15", "LINE_PX=1"), "too far": ("LINE_PX=15", "LINE_PX=30"), "the class of the lot": ("`lot ${q.cls||''} ", "`lot ${''} "), "a road counts": ("['row','water'].includes(k)?'':`lot", "k==='water'?'':`lot"), "an island's lot doesn't": ("['row','water'].includes(k)?'':`lot", "k!=='nocode'&&['gap','row','water'].includes(phKind(q.pid))?'':`lot"),
+            "who manages it": ("`dnr ${q.ease} ${q.adm} ", "`dnr ${q.ease} "), "the kind of access": ("return 'vpa '+q.prog", "return 'vpa'"), "the federal unit": ("`fed ${q.agency} ${q.name}`", "'fed'"), "a lot on top of another": ("lots.length>1||", ""),
+            "a reservation's line": ("tr(a,b)!==t0||", ""), "how far a point reaches": ("||pt&&!pts.some(f=>mflHere(f,a,b,lot))", ""),
+            "the end of a layer": ("over.some(k=>!ks.includes(k))||", ""), "no lot there": ("map.getZoom()<LOTZ&&!g.some", "false&&!g.some"), "a point near by": ("||!mo&&map.queryRenderedFeatures(box,{layers:['hit-mfl']}).length", ""),
+            "a point opens every lot": ("pt=mo&&!here.has('lot mfl-open ')", "pt=false"), "what a closed area says": ("closedState(q)?'closed '+closedState(q)+' '+q.name:''", "'closed'"), "what the DNR's code says": ("`dnr ${q.ease} ", "`dnr "), "a deer unit counts": ("LINE_L=HIT.filter(l=>l!=='hit-dmu')", "LINE_L=HIT")}
+    for k, (a, _) in muts.items():
+        check(mp_src.count(a) == 1, f"MB3 mutant '{k}' no longer applies (update it)")
+    runs = node_many(node, [js(mp_src)] + [js(mp_src.replace(a, b, 1)) for a, b in muts.values()])
+    check(runs[0][0] == 0 and runs[0][1].strip() == "[]", f"MB3: 'Zoom in to check exact boundaries' near another kind of land, below zoom 14: {runs[0][1][:700]} {runs[0][2][:300]}")
+    for k, (rc, so, se) in zip(muts, runs[1:]):
+        check(rc == 0 and so.startswith("[") and so.strip() != "[]", f"MB3 mutant '{k}' was not caught: {so[:200]} {se[:200]}")
+
+
+timed(check_near1)
 
 
 # PL4g (owner Dec 7, after PL4a): the DNR fill itself sat 30-45 m off the tax parcels at a few DNR facilities (Eau Claire
@@ -31561,6 +31606,12 @@ t('then the owner, once',SAID.length===2&&SAID[1].slice(0,2).join()==='own,Owner
 fresh();await card([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);t('an answer at once: still after the land',SAID.map(x=>x[0]).join()==='land,own');
 fresh();FOLD=false;await card([PV(A)]);await ans(200,{n:[NAMEA]});await run(3e3);t('Land details closed: no owner said',SAID.length===1&&NOWOWN==='');FOLD=true;ownPut();MO();await run(3e3);t('... nor when it is opened later',SAID.length===1&&words()===NAMEA);
 fresh();await card([PV(A)]);await run(1e3);await ans(200,{n:[NAMEA]});FOLD=false;await run(3e3);t('closed just before it is said: not said',SAID.length===1);
+// LINE1: a county at the line isn't in. The permission card (or, on DNR land, no land answer) and that county stand first, the parcel is asked for once, and only its owner line is written again.
+{const V={fips:'123',name:'Vernon',api:1,base:'b123',overlays:'o123',bbox:MAN.counties[0].bbox},E0=EDGE;MAN.counties.push(V);MAN.files.o123={};EDGE=p=>p('Vernon')?.2:Infinity;const mark=()=>{for(let z=PZ;z<=TILEZ;z++){const k=z+'/'+tileXY(LNG0,LAT0,z).join('/');ovMark(GEN,'035',k,true);ovMark(GEN,'123',k,false)}};
+ for(const [n,hs,yes,no] of [['private land',[PV(A)],/Private land.*Vernon County.s land data didn.t load here/,/open to hunting/i],['closed MFL land',[PA('mfl-closed',A)],/MFL land closed to the public.*Vernon County.s land data didn.t load here/,/open to hunting/i],['private land with a DNR shape on it',[PV(A),D()],/Vernon County.s land data didn.t load here/,/open to hunting|Private land/i]]){
+  fresh();mark();await card(hs);const h0=rest(),x=txt(h0.split('<h3>Owner')[0]);t('at the line of a county that isn’t in, '+n+': the land stands first',yes.test(x)&&!no.test(x)&&words()===WAIT1&&ASKED.join()===A);const w0=WR.length;await run(300);await ans(200,{n:[NAMEA]});await run(2e4);
+  t('... then the name, one request, nothing else written',words()===NAMEA&&rest()===h0&&ASKED.length===1&&WR.slice(w0).every(w=>w==='line')&&HTM0===EL.innerHTML&&!NAPI.w.size)}
+ MAN.counties.pop();delete MAN.files.o123;EDGE=E0}
 console.log(JSON.stringify(r))})().catch(e=>console.log(JSON.stringify([...r,'threw '+e.stack])));}"""
 LF1_MUTANTS = [
     ("the answer of whichever tap", "const ownBox=b=>`<p>${esc(ownerOf(b.pid))}</p>`", "const ownBox=b=>`<p>${esc(ownerOf([...NAPI.t.keys()].pop()||b.pid))}</p>`", "... and never its name"),
@@ -31827,7 +31878,7 @@ timed(check_pl4g_mutants2)
 # status line's offNote run in Node on the PL4 harness's fake map. Each mutant (OFF1_MUTANTS) must fail a case through
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
-    "gate off": (",gap=landGap(lat,lng,cn)||", ",gap="),
+    "gate off": ("  let gap=landGap(lat,lng,cn)||", "  let gap="),
     "a county with no land data reads as a real answer": ("==='none'){highlight({});return outsideHtml(cn)}", "==='none'&&false){}"),
     "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(false){const ok=ovLoaded();"),
     "zoom 12 answers from a tile without its small lots (MW1)": ("if(map.getZoom()<LOTZ){const ok=ovLoaded();", "if(map.getZoom()<12){const ok=ovLoaded();"),
@@ -31906,7 +31957,7 @@ OFF1_MUTANTS = {
     "a finer tile from before a zoom out counts as its own": ("own=f=>f._z===landZ()&&landHere(", "own=f=>landHere("),
     "a lookup while the map moves": ("if(map.isMoving()||landWait(lat,lng))return false;", "if(landWait(lat,lng))return false;"),
     "a bare spot waits for every land tile": ("{try{if(bareIn(lat,lng))return true;const own=", "{try{const own="),
-    "a bare spot's tile is said to be loading": ("const tin=ovLoaded()||!parcel&&bareIn(lat,lng),", "const tin=ovLoaded(),"),
+    "a bare spot's tile is said to be loading": ("const tin=ovLoaded()||!parcel&&bareIn(lat,lng);", "const tin=ovLoaded();"),
     "a bare spot's parcel line is said to be loading": ("else own=tin?", "else own=ovLoaded()?"),
     "a bare spot is judged past the county-line rule": ("&&!landGap(lat,lng,cn)&&!landEdge(", "&&!landEdge("),
     "a bare spot is judged by a neighbour tile's lot": ("some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf(", "some(f=>f._z===landZ()&&fipsOf("),
@@ -31977,7 +32028,7 @@ OFF1_MUTANTS = {
     "focus inside the redrawn block is dropped": ("'unsaved');if(inl){l.tabIndex=-1;", "'unsaved');if(false){l.tabIndex=-1;"),
     "the re-probe's redraw always takes the focus": ("'unsaved');if(inl){l.tabIndex=-1;", "'unsaved');if(a!==l){l.tabIndex=-1;"),
     "the redraw counts the spot again": ("if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv(", "if(true){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv("),
-    "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};", "a.get(fips).add(key)};"),
+    "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key);", "a.get(fips).add(key);"),
     "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
     "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).size);"),
     "another county's read counts": ("return has(OVOK,c.fips)?'ok'", "return [...OVOK.keys()].some(f=>has(OVOK,f))?'ok'"),
@@ -31993,16 +32044,36 @@ OFF1_MUTANTS = {
     "county line: only without a parcel": ("  if(gap){for(const k in h)", "  if(false){for(const k in h)"),
     "county line: only with a parcel": ("    if(gap)return closedOnly(by('closed')", "    if(false)return closedOnly(by('closed')"),
     "county line: a closed area is left out, no parcel": ("closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap)", "noDataHtml(...gap)"),
-    "county line: a closed area is left out, on a parcel": ("landOut(shutL+noDataHtml(...gap,true))", "landOut(noDataHtml(...gap,true))"),
-    "county line: the land cards stay": ("landOut(shutL+noDataHtml(...gap,true))", "landOut(L.join('')+noDataHtml(...gap,true))"),
-    "county line: an area that closes only trapping says hunting isn't closed": ("after.length=0;return landOut(", "return landOut("),
+    "county line: a closed area is left out, on a parcel": ("landOut(shutL+pc+", "landOut(pc+"),
+    "county line: the land cards stay": ("landOut(shutL+pc+", "landOut(L.join('')+"),
+    "county line: an area that closes only trapping says hunting isn't closed": ("after.length=0;\n", "\n"),
     "county line: a saved county without a mark can't be re-read offline": ("PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)", "PACKS.has((MAN.counties.find(x=>x.name===countyAt(lat,lng))||{}).overlays)"),
     "the re-probe's redraw takes a closed area away": ("||/Closed or restricted area/.test(l.textContent))return false;", ")return false;"),
+    "county line: private land isn't said": (":priv&&!grantHere(by('grant'),under)?res?", ":false?res?"),
+    "county line: private land said though the spot's own county isn't in": ("||!gap[2]?''", "?''"),
+    "county line: private land said past the outlines": ("pc=!C||", "pc=!!C&&"),
+    "county line: any land card counts as private": (":priv&&!grantHere(by('grant'),under)?res?", ":L.length>nc?res?"),
+    "county line: grant land reads as private land there": (":priv&&!grantHere(by('grant'),under)?res?", ":priv?res?"),
+    "county line: closed MFL land isn't said": (":mshut?mshut+", ":false?mshut+"),
+    "county line: tribal land isn't said": ("'':trl?tribalCard(ta.n):", "'':"),
+    "county line: the two lists disagree isn't said": ("L.push(mshut=stopCard(", "L.push(stopCard("),
+    "county line: a point left out takes the other land cards away": ("return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''))", "return landOut(mgap?noDataHtml(...mgap,true):L.join(''))"),
+    "county line: a card with a point left out counts a land kind": ("if(mgap)LANDK=null;", ""),
+    "a part that came back counts before the map draws it": ("if(!ovLoaded())return 'wait';OVOLD.delete(o)", "OVOLD.delete(o)"),
+    "a part that came back waits for every later tile too": ("return 'wait';OVOLD.delete(o)}", "return 'wait'}"),
+    "a retile forgets which part was missing": ("OVBAD.clear();OVG=g}const a=", "OVBAD.clear();OVOLD.clear();OVG=g}const a="),
+    "a closed MFL parcel under another one isn't said": ("else if(shut)L.push(mshut=", "else if(cls==='mfl-closed')L.push(mshut="),
+    "county line: an open-lands point in a tile that county is missing from counts": ("&&!landGap(c[1],c[0],countyAt(c[1],c[0]),true)}", "}"),
+    "county line: that point is left out without a word": ("null:mflGap(lat,lng,cn);if(mgap", "null:null;if(mgap"),
+    "county line: Try again doesn't see that point": ("(here?null:mflGap(lat,lng,cn))", "null"),
+    "county line: the next tile's copy of a parcel stands for its county": ("&&(f._x==null||landHere(f,lat,lng))", ""),
+    "past the outlines, a refuge: the missing county isn't named": ("(g?noDataHtml(...g,'warn'):", "(false?'':"),
+    "county line: private land, and that the map can't tell": ("noDataHtml(...gap,pc?'priv':true)", "noDataHtml(...gap,true)"),
     "county line: the DNR land stays outlined": ("for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];", ""),
     "county line: a county whose parcel is there is waited for": ("if(!hasData(c)||under.includes(c.fips))continue;", "if(!hasData(c))continue;"),
-    "county line: the next tile's failed read isn't seen": ("if(st==='ok'&&!under.length)st=", "if(false)st="),
-    "county line: the next tile's failed read hides a parcel's card": ("if(st==='ok'&&!under.length)st=", "if(st==='ok')st="),
-    "county line: water past the outlines reads no land data": ("if(!z&&!cn){const g=landGap(lat,lng,cn);", "if(!z&&!cn){const g=null;"),
+    "county line: the next tile's failed read isn't seen": ("if(st==='ok'&&!under.length&&!here)st=", "if(false)st="),
+    "county line: the next tile's failed read hides a parcel's card": ("if(st==='ok'&&!under.length&&!here)st=", "if(st==='ok'&&!here)st="),
+    "county line: water past the outlines reads no land data": ("const g=cn?null:landGap(lat,lng,cn),", "const g=null,"),
     "county line: past the outlines only 300 m": ("(cn?EDGE_KM:PAST_KM)", "EDGE_KM"),
     "county line: Try again leaves a county without a mark": ("return onLine()&&(st==='failed'||un)}", "return onLine()&&(st==='failed'||un&&!g[2])}"),
     "an open-lands point speaks before the spot's own tile is on the map": ("(!parcel&&!tin&&got.every(", "(false&&got.every("),
@@ -32024,7 +32095,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 380
+OFF1_MIN_CASES = 400
 
 
 def _off1_js(src):
@@ -32062,7 +32133,7 @@ const BB=[LNG0-.5,LAT0-.5,LNG0+.5,LAT0+.5],FAR=[LNG0+5,LAT0-.5,LNG0+6,LAT0+.5],P
 const PEPIN={fips:'091',name:'Pepin',base:'b91',overlays:'o91',bbox:BB},VERNON={fips:'123',name:'Vernon',base:'b123',overlays:'o123',bbox:BB};
 MAN={fresh:true,files:{b91:{},o91:{},b123:{},o123:{}},counties:[PEPIN,VERNON,{fips:'025',name:'Dane',status:'none'}]};
 REM.o91=file('r91',P91);REM.o123=file('r123',V123);
-const reset=()=>{OVOK.clear();OVBAD.clear();PACKS.clear();ASKED.length=0;HITS=[];SRC=true;Z=13.4;RANGE=true;MAN.fresh=true;CN='Vernon';EDGE=()=>Infinity;
+const reset=()=>{OVOK.clear();OVBAD.clear();OVOLD.clear();PACKS.clear();ASKED.length=0;HITS=[];SRC=true;Z=13.4;RANGE=true;MAN.fresh=true;CN='Vernon';EDGE=()=>Infinity;
   P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true;GEN=0;OVG=-1;OVW.clear();WARN.length=0;ONCE.length=0;MERGE=a=>a[0];EL.innerHTML='';TIMERS=[];LS.clear();COUNTS.length=0;LAND_KINDS.length=0;NAPI.on=false;SET.length=0;NEEDUP.clear();OVF.clear();DRAWN=0;NOHEAL=false;STORE.clear();FETCHED.length=0;DB=null;PEPIN.bbox=BB;VB=[LNG0-.02,LAT0-.02,LNG0+.02,LAT0+.02];RANGEBACK=false;BADSAID.clear();SLOWC.clear();SLOWALL=false;OLDF.clear();FOC=0;document.activeElement=BODY;delete EL.tabIndex;lastShow=null;SHOWS=0;EL.textContent='';LANDK=null;LANDW=false};
 const read=async(z=13,k='ov')=>{const [x,y]=tileXY(LNG0,LAT0,z);AC={signal:{aborted:false}};try{await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=${GEN}`},AC);return true}catch(e){return false}};
 const txt=()=>landHtml(LAT0,LNG0).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
@@ -32160,11 +32231,42 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    // The spot is in the missing county by its border, on the neighbor's parcel: that county's own refuge would be missing.
    {const h0=await go('in',[RF,OWNP('mfl-open')],'Vernon',0);T('in a county on the neighbor’s parcel, all in: the refuge',h0.includes('TEST REFUGE'));
     for(const [st,w] of [['failed',WORD.failed],['loading','The land data for this spot is still loading.']]){const h=await go(st,[OWNP('mfl-open')],'Vernon',0);T('in a county that is '+st+', on the neighbor’s parcel: no land answer, the owner',h.includes(w)&&!OPN.test(h)&&!h.includes(AT)&&h.includes('Owner'))}}
+   // Private land by the loaded county's roll, the spot in that county: said, with nothing that calls the land unknown. Not when the spot's own county is the missing one, nor on
+   // water past the outlines, nor for state, MFL or grant land (cases above and here).
+   {const PO=OWNP(null),PR=/Private land Ask the owner's permission before you hunt here\./;
+    for(const st of ['failed','loading']){const h=await go(st,[PO]);T('line, private land, '+st+': said, and that county’s land isn’t in',PR.test(h)&&h.indexOf('Private land')<h.indexOf(AT)&&h.includes(AT+WORD[st])&&!/can.t tell/.test(h)&&h.includes('Try again')&&h.includes('Owner')&&!OPN.test(h)&&LANDK===null);
+     const cl=await go(st,[RF,PO]);T('line, private land in a closed area, '+st+': the closed area, then private, then that',cl.indexOf('TEST REFUGE')>=0&&cl.indexOf('TEST REFUGE')<cl.indexOf('Private land')&&cl.indexOf('Private land')<cl.indexOf(AT));
+     const own=await go(st,[PO],'Vernon',0);T('in a county that is '+st+', on the neighbor’s private parcel: not private land',!own.includes('Private land')&&/can.t tell/.test(own));
+     T('past the outlines, '+st+', a private parcel there: not private land',!(await go(st,[PO],'',.1)).includes('Private land'));
+     const g=await go(st,[OWNP('exempt'),hit('grant',{})]);T('line, grant land, '+st+': no land answer',!/Private land|grant money/.test(g)&&g.includes(AT))}
+    for(const [w,u] of [['offline',false],['unsaved',true]]){reset();RANGE=false;MAN.fresh=u;savePepin();Z=16;await read(15);CN='Pepin';EDGE=p=>p('Vernon')?.2:Infinity;HITS=[PO];const h=txt();T('line, private land, that county '+w+': said, and why the rest isn’t in',PR.test(h)&&/isn.t (?:saved|downloaded) on this device/.test(h)&&!/can.t tell|so it can/.test(h))}}
+   // Closed MFL land and tribal land by the same rule; a closed MFL parcel counts wherever it lies in the pile.
+   {const MC=OWNP('mfl-closed'),TR=hit('parcel',P('fed','091000000001'));for(const st of ['failed','loading']){let h=await go(st,[MC]);T('line, closed MFL land, '+st+': said, and that county',h.includes('MFL land closed to the public')&&h.indexOf('MFL land')<h.indexOf(AT+WORD[st])&&!/can.t tell/.test(h)&&h.includes('Try again'));
+     h=await go(st,[MC],'Vernon',0);T('in a county that is '+st+', on the neighbor’s closed MFL land: no land answer',!h.includes('MFL land')&&/can.t tell/.test(h));
+     h=await go(st,[MC,hit('mfl',MF)]);T('line, the two lists disagree, '+st+': said, and that county',h.includes('official lists disagree')&&h.includes(AT+WORD[st])&&!OPN.test(h.replace(/shows it as open|DNR open MFL lands/g,''))&&!/can.t tell/.test(h));
+     TRB={n:'Test',k:'t'};h=await go(st,[TR]);T('line, tribal land, '+st+': said, and that county',h.includes('Tribal land: Test')&&h.includes(AT+WORD[st])&&!/can.t tell/.test(h));h=await go(st,[TR],'Vernon',0);T('in a county that is '+st+', on tribal land of the neighbor’s: no land answer',!h.includes('Tribal land:')&&/can.t tell/.test(h));TRB=null}
+    const h=await go('in',[OWNP('county'),hit('parcel',P('mfl-closed','091000000009'))]);T('all in, a closed MFL parcel under a county one: said',h.includes('MFL land closed to the public')&&!/open to|Likely open/i.test(h))}
+   // That county's part came back: marked as read, but the map still shows the tile without it until its source is loaded; also when it is read at a newer generation. Once drawn, a tile elsewhere on its way changes nothing.
+   for(const nw of [false,true]){await go('failed',[OWNP('mfl-open')]);const g0=GEN,[x,y]=tileXY(LNG0,LAT0,landZ()),k=landZ()+'/'+x+'/'+y;if(nw)GEN++;SRC=false;for(const f of ['091','123'])ovMark(GEN,f,k,true);let h=landHtml(LAT0,LNG0);
+     T('that county’s part is back, not drawn yet'+(nw?', after a retile':'')+': still loading, nothing open',h.includes('Vernon County’s land data is still loading')&&!/Likely open/.test(h));
+     SRC=true;h=landHtml(LAT0,LNG0);T('... drawn: answered',h.includes('Likely open MFL')&&!h.includes('still loading'));SRC=false;T('... and a tile elsewhere on its way: still answered',landHtml(LAT0,LNG0).includes('Likely open MFL'));SRC=true;GEN=g0}
+   // An open-lands point 40 m off, in the next tile, that the county at the line is missing from: it can lie in that county's private lot. On a private lot, a road and no parcel.
+   {const [x,y]=tileXY(LNG0,LAT0,15),E=tileBox(15,x,y)[2],lng=E-15/KX,p0=map.project,tx=()=>landHtml(LAT0,lng).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').split(' Not a survey')[0],mk=ok=>ovMark(GEN,'123',`15/${x+1}/${y}`,ok);
+    const PT={layer:{id:'hit-mfl'},properties:MF,at:[40,0],geometry:{type:'Point',coordinates:[lng+40/KX,LAT0]},_z:15,_x:x+1,_y:y};await go('in',[]);ovMark(GEN,'091',`15/${x+1}/${y}`,true);map.project=([a,b])=>p0([a-lng+LNG0,b]);
+    for(const [n,hs,w] of [['a private lot',[OWNP(null)],/Private land Ask/],['a road',[hit('parcel',P(null,'091ROW'))],/right-of-way \(not a tax parcel\)/],['no parcel',[],/can.t tell what land this is or who owns it/]]){HITS=[...hs,PT];
+      mk(true);T('next tile, a point there, '+n+', all in: likely open',tx().includes('Likely open MFL')&&!relandRe(LAT0,lng));
+      mk(false);const h=tx();T('next tile, a point there, '+n+', that tile failed for the county at the line: not open, says so, Try again',!OPN.test(h)&&w.test(h)&&h.includes(AT+WORD.failed)&&h.includes('Try again')&&relandRe(LAT0,lng))}
+    // The other land cards stay on a parcel: DNR land is still DNR land without that point. No kind counted. Try again looks for the point; healing (the card's own tile back) doesn't wait for it.
+    HITS=[hit('parcel',P('state','091000000001')),hit('dnr',{name:'TEST AREA',ease:'1111',adm:'WM',tt:1,code:5}),PT];mk(false);{const h=tx();T('next tile, a point there, on a DNR parcel: the DNR card stays, then that county',/DNR land/.test(h)&&h.indexOf('DNR land')<h.indexOf(AT+WORD.failed)&&h.includes('Try again')&&!/can.t tell/.test(h)&&LANDK===null&&relandRe(LAT0,lng)&&!relandRe(LAT0,lng,true))}
+    // The spot's own county missing in its own tile, the next tile's copy of its private lot reaching over the spot: a refuge could be missing.
+    HITS=[{...OWNP(null),_z:15,_x:x+1,_y:y}];mk(true);ovMark(GEN,'091',`15/${x}/${y}`,false);{const h=tx();T('own county missing, the next tile’s copy of its private lot: not said',!h.includes('Private land')&&/didn.t load here/.test(h))}ovMark(GEN,'091',`15/${x}/${y}`,true);
+    // A parcel of that county from the next tile, its edge copy reaching over the spot: that county still isn't in at the spot.
+    HITS=[{...PV,_z:15,_x:x+1,_y:y},{...OWNP('mfl-open'),_z:15,_x:x,_y:y}];ovMark(GEN,'123',`15/${x}/${y}`,false);mk(true);T('the next tile’s copy of that county’s parcel: not its data here',tx().includes(AT+WORD.failed)&&!OPN.test(tx()));map.project=p0}
    // That county's own parcel under the tap is its data: answered at once, also at its line and in its next tile.
    for(const st of ['failed','loading'])T('line, that county’s own parcel is there, '+st+': its card',/Private land/.test(await go(st,[{...PV,_z:15}])));
    {const hl=[];const sf=map.setFilter,gl=map.getLayer;await go('failed',[OWNP('state'),hit('dnr',Q)]);const h0=highlight;highlight=h=>hl.push(Object.keys(h).join());txt();highlight=h0;T('line: only the parcel stays outlined',hl.length===1&&hl[0]==='parcel')}
    // Water past every outline (Green Bay): a refuge in the missing file; its files reach .004 degrees out, so 450 m there.
-   for(const st of ['failed','loading']){let h=await go(st,[],'',.4);T('past the outlines, '+st+': says so',NOD(h,AT+WORD[st]));h=await go(st,[RF],'',.4);T('past the outlines, '+st+', a known refuge: said',h.includes('TEST REFUGE'));h=await go(st,[],'',.5);T('past the outlines, '+st+', 500 m out: no land data here, as before',h.includes('No land data here'))}
+   for(const st of ['failed','loading']){let h=await go(st,[],'',.4);T('past the outlines, '+st+': says so',NOD(h,AT+WORD[st]));h=await go(st,[RF],'',.4);T('past the outlines, '+st+', a known refuge: said, then the county that isn’t in, and Try again',/TEST REFUGE.*No hunting here/.test(h)&&h.indexOf('TEST REFUGE')<h.indexOf(AT+WORD[st])&&h.includes('Try again')&&!h.includes('No land data here')&&h.includes('DNR public access lands maps')&&LANDW===(st==='loading'));h=await go(st,[],'',.5);T('past the outlines, '+st+', 500 m out: no land data here, as before',h.includes('No land data here'))}
    T('past the outlines, all in: no land data here',(await go('in',[],'',.1)).includes('No land data here'));
    {const SF=hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'});T('line, on a parcel, an area that closes only trapping, all in: said',/isn.t closed by this area/.test(await go('in',[SF,OWNP('state')])));const h=await go('failed',[SF,OWNP('state')]);T('... that county failed: not that hunting isn’t closed',h.includes(AT)&&!/isn.t closed/.test(h))}
    // No signal, that county saved but its part of the tile without a mark: Try again reads the copy on the phone.
@@ -32335,7 +32437,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    {const a=said().includes('The parcel map for this spot is still loading.');SRC=true;HITS=[at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T('its own tile, then the neighbour’s: the parcel line is settled',a&&said().includes('No parcel here in the Vernon'))}
    // The spot 30 m from its tile's edge (E), the point just past it, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
    {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>({...at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),geometry:{type:'Point',coordinates:[E+1e-6,LAT0]}}),edge=()=>{ln=E-30/KX;map.project=c=>pj([c[0]-ln+LNG0,c[1]])};let ln=LNG0;
-    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,ln,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
+    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();{const [x,y]=tileXY(LNG0,LAT0,13);for(const c of ['091','123'])ovMark(GEN,c,`13/${x+1}/${y}`,true)}HITS=[PRV()];landAt(LAT0,ln,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
     edge();{const a=await late();SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();T('an MFL point in the late neighbour tile: listed when it is in, one lookup',a&&said().includes('Likely open MFL')&&LOOK===1)}
     {const a=await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length,w=(ONCE[n-1]||[])[0]==='render',b=!said().includes('Likely open');HITS=[PRV(),MF(13,1)];FIRE();await tick();T('the same with no frame drawn: listed after the next one',a&&w&&b&&said().includes('Likely open MFL')&&LOOK===1)}
     {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
@@ -32536,6 +32638,78 @@ def check_off1():
 timed(check_off1)
 
 
+LINE1_RAND = r"""
+// LINE1, random spots: a made-up corner of three counties (or two and open water), parcels that reach over the lines, tiles whose edges fall anywhere. The card with every county in
+// against the card with one or two missing (failed, still loading; whole, or one tile of it): never more open, a known closed area always said, Try again whenever the card differs.
+let SEED=20261223;const rnd=()=>{SEED=(SEED*1664525+1013904223)>>>0;return SEED/4294967296},R=(a,b)=>a+rnd()*(b-a),one=a=>a[Math.floor(rnd()*a.length)];
+const CS=[['091','Pepin'],['123','Vernon'],['035','Eau Claire']],WBB=[LNG0-1,LAT0-1,LNG0+1,LAT0+1];
+MAN={fresh:true,files:{},counties:CS.map(([f,n])=>({fips:f,name:n,api:1,base:'b'+f,overlays:'o'+f,bbox:WBB}))};for(const c of MAN.counties)MAN.files[c.base]=MAN.files[c.overlays]={};
+let XC=0,YC=0,SEA=false,CX=0,CY=0,SHOWN=[];const mx=ln=>(ln-LNG0)*KX,my=la=>(LAT0-la)*KY;
+// County 0 is west of XC, 1 north-east, 2 south-east (or water past every outline). dist: to a county's area, in km.
+const inC=(x,y)=>x<XC?0:y<YC?1:SEA?-1:2,dist=(i,x,y)=>i===0?Math.abs(x-XC):i===2&&SEA?Infinity:(y<YC)===(i===1)?(x>=XC?(Math.abs(y-YC)<x-XC?Math.abs(y-YC):x-XC):XC-x):Math.hypot(Math.max(0,XC-x),y-YC);
+CNAT=(la,ln)=>{const i=inC(mx(ln),my(la));return i<0?'':CS[i][1]};EDGEAT=(la,ln,pick)=>Math.min(...CS.map(([,n],i)=>pick(n)?dist(i,mx(ln),my(la))/1000:Infinity));
+map.project=c=>{const [ln,la]=Array.isArray(c)?c:[c.lng,c.lat];return {x:400+(mx(ln)-CX)/mpp(),y:300+(my(la)-CY)/mpp()}};
+const back=g=>[CX+(g.x-400)*mpp(),CY+(g.y-300)*mpp()],hitR=(r,a)=>r[0]<=a[2]&&r[2]>=a[0]&&r[1]<=a[3]&&r[3]>=a[1];
+map.queryRenderedFeatures=(g,o)=>{const a=Array.isArray(g)?[...back({x:g[0][0],y:g[0][1]}),...back({x:g[1][0],y:g[1][1]})]:[...back(g),...back(g)];return SHOWN.filter(f=>o.layers.includes(f.layer.id)&&hitR(f.r,a))};
+map.querySourceFeatures=(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?SHOWN.filter(f=>f.layer.id==='hit-parcel').map(f=>({properties:f.properties,geometry:{type:'Polygon',coordinates:[[[f.r[0],f.r[1]],[f.r[2],f.r[1]],[f.r[2],f.r[3]],[f.r[0],f.r[3]],[f.r[0],f.r[1]]].map(p=>ll(...p))]}})):[];
+const cut=(r,i)=>{const o=[...r],P=440;if(i===0){if(SEA&&r[1]>=YC)o[2]=Math.min(o[2],XC+P);else o[2]=Math.min(o[2],XC)}else{o[0]=Math.max(o[0],XC);if(i===1)o[3]=Math.min(o[3],SEA?YC+P:YC);else o[1]=Math.max(o[1],YC)}return o[0]<o[2]&&o[1]<o[3]?o:null};
+const world=(x,y)=>{const F=[],box=(s0,s1,d)=>{const w=R(s0,s1),h=R(s0,s1),a=x+R(-d,d),b=y+R(-d,d);return [a-w/2,b-h/2,a+w/2,b+h/2]},add=(i,l,p,r)=>F.push({i,n:F.length,layer:{id:'hit-'+l},properties:p,r});
+  // Tax parcels belong to the county of their middle, give or take 60 m (100 m past the last outline), and aren't cut at the line.
+  for(let k=0,n=Math.floor(R(1,9));k<n;k++){const r=box(15,220,90);let i=inC((r[0]+r[2])/2+R(-60,60),(r[1]+r[3])/2+R(-60,60));if(i<0){i=1;if((r[1]+r[3])/2-YC>100)continue}const f=CS[i][0];add(i,'parcel',{pid:f+one([String(1e9+k),String(1e9+k),String(1e9+k),String(1e9+k),'ROW','WATER','UNKNOWN','TRIBAL']),cls:one([null,null,null,'state','county','cfl','fed','exempt','mfl-open','mfl-open','mfl-closed'])},r)}
+  const lay=(p,l,q,s0=60,s1=400)=>{if(rnd()>p)return;const r=box(s0,s1,120);for(let i=0;i<(SEA?2:3);i++){const c=cut(r,i);if(c)add(i,l,q,c)}};
+  lay(.4,'dnr',{name:'Test Area',ease:one(['1111','1111','0000']),adm:'WM',tt:one([1,1,2]),code:5});lay(.25,'cfl',{name:'TEST'});lay(.1,'bcpl',{n:1});lay(.1,'fed',{name:'TEST'});lay(.1,'vpa',{prog:'VPA',rec:'9'});lay(.15,'grant',{});
+  lay(.25,'closed',{name:'REFUGE',entry:'N'});lay(.1,'closed',{name:'TRAPS',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'});for(let i=0;i<3;i++)add(i,'dmu',{unit:'U'},[x-3e3,y-3e3,x+3e3,y+3e3]);
+  for(let k=0,n=Math.floor(R(0,4));k<n;k++){const a=x+R(-70,70),b=y+R(-70,70),i=inC(a,b);if(i>=0)add(i,'mfl',{tax:'MFL',access:'O',exp:'2040',acres:40},[a,b,a,b])}return F};
+// What is on the map: every county's part of the tiles around, but for the parts that are missing (gone: county, tile or null for all of them).
+const draw=(F,x,y,gone)=>{const z=landZ(),t0=tileXY(...ll(x-450,y-450),z),t1=tileXY(...ll(x+450,y+450),z);SHOWN=[];OVOK.clear();OVBAD.clear();OVOLD.clear();ovMark(GEN,'x','0/0/0',true);SRC=!gone.some(q=>q[2]==='back');
+  for(let X=t0[0];X<=t1[0];X++)for(let Y=t0[1];Y<=t1[1];Y++){const b=tileBox(z,X,Y),r=[mx(b[0]),my(b[3]),mx(b[2]),my(b[1])];for(let i=0;i<3;i++){const g=gone.find(q=>q[0]===i&&(!q[1]||q[1]===X+'/'+Y));if(g){if(g[2]!=='wait')ovMark(GEN,CS[i][0],z+'/'+X+'/'+Y,false);if(g[2]==='back')ovMark(GEN,CS[i][0],z+'/'+X+'/'+Y,true);continue}ovMark(GEN,CS[i][0],z+'/'+X+'/'+Y,true);
+    for(const f of F)if(f.i===i&&hitR(f.r,[r[0]-6,r[1]-6,r[2]+6,r[3]+6])){const q=f.layer.id==='hit-mfl'?f.r:[Math.max(f.r[0],r[0]-6),Math.max(f.r[1],r[1]-6),Math.min(f.r[2],r[2]+6),Math.min(f.r[3],r[3]+6)];SHOWN.push({...f,r:q,_z:z,_x:X,_y:Y,geometry:{type:'Point',coordinates:ll(f.r[0],f.r[1])}})}}}SHOWN.sort((a,b)=>a.n-b.n)};
+// How open a card reads: 0 a closed area, 1 ask, treat as private or closed, 2 says nothing either way, 3 public land without the word open, 4 open. -1: no land answer.
+const rank=h=>{const s=h.replace(/<details>.*/s,'').split('<h3>Owner</h3>')[0].replace(/<[^>]*>/g,' ');if(/No hunting here/.test(s))return 0;const o=/open to hunting|lists this parcel open|Likely open MFL/i.test(s),w=/Private land|No public land here|treat as private|Treat it as|closed to the public|tribe.s permission|grant money|get the owner|Railroad|be checked against the tax map yet/i.test(s);
+  if(o&&!w)return 4;if(/State trust|Federal land|VPA|tax roll\)|DNR land:|County forest|Listed as public/.test(s)&&!w)return 3;if(w)return 1;return /still loading|didn.t load/.test(s)?-1:2};
+let N=0,DIFF=0,KEPT=0,GAPS=0;const BAD={};const bad=(k,x)=>{(BAD[k]=BAD[k]||[]).push(x)};RANGE=true;SRC=true;W=800;H=600;map.getCanvas=map.getContainer=()=>({clientWidth:W,clientHeight:H});
+for(let n=0;n<SPOTS;n++){Z=one([13.5,14.5,15.5,16.5]);SEA=rnd()<.25;let x=R(-500,500);const y=R(-500,500),d=one([60,60,200,480]);XC=x+R(-d,d);YC=y+R(-d,d);let E=null;
+  // One in three: the spot 5 to 35 m from the next tile, the line 10 to 40 m past its edge, and a private lot of the county there that reaches over the line, onto an open-lands point: that county is what is missing in that tile.
+  if(n%3===0){const z=landZ(),t=tileXY(...ll(x,y),z),e=mx(tileBox(z,t[0],t[1])[2]);x=e-R(5,35);XC=e+R(10,40);E=[e,(t[0]+1)+'/'+t[1]]}
+  CX=x+R(-40,40);CY=y+R(-40,40);const [ln,la]=ll(x,y),F=world(x,y);
+  if(E){const px=E[0]+R(6,9),i=inC(XC+1,y);if(i<1)E=null;else{E[2]=i;if(rnd()<.6)F.push({i:0,n:F.length,layer:{id:'hit-parcel'},properties:{pid:CS[0][0]+one(['88','ROW']),cls:null},r:[x-40,y-20,E[0]+2,y+20]});F.push({i,n:F.length,layer:{id:'hit-parcel'},properties:{pid:CS[i][0]+'77',cls:null},r:[E[0]+5,y-30,E[0]+80,y+30]});F.push({i:0,n:F.length,layer:{id:'hit-mfl'},properties:{tax:'MFL',access:'O',exp:'2040',acres:40},r:[px,y,px,y]})}}
+  const say=g=>{draw(F,x,y,g);LANDW=LANDC=false;const h=landHtml(la,ln);return h};const full=say([]),rf=rank(full);if(/still loading|didn.t load/.test(full))bad('all in, not answered',n);
+  for(let k=0;k<3;k++){const z=landZ(),t=tileXY(...ll(x+R(-45,45),y+R(-45,45)),z).join('/'),how=one(['failed','failed','wait','back']),i=Math.floor(rnd()*3),g=[[i,rnd()<.5?null:t,how]];if(E&&k<2)g.splice(0,1,[E[2],E[1],how]);if(rnd()<.3)g.push([(i+1)%3,null,how]);const h=say(g),r=rank(h);N++;if(r===4)KEPT++;
+    if(/still loading|didn.t load/.test(h))GAPS++;if(r>=0&&r>rf)bad('reads more open: '+rf+' to '+r,[n,k]);if(SHOWN.some(f=>f.layer.id==='hit-closed'&&f.properties.name==='REFUGE'&&hitR(f.r,[x,y,x,y])&&landHere(f,la,ln))&&r!==0)bad('a known closed area not said',[n,k]);
+    if(h!==full)DIFF++;const near=g.some(q=>(!q[1]||q[1]===tileXY(ln,la,z).join('/'))&&dist(q[0],x,y)<=300),again=h.includes('data-reland');
+    if(again?how==='failed'&&!relandRe(la,ln):h!==full&&r<0||near)bad('no way to try again',[n,k])}}
+console.log(JSON.stringify({N,DIFF,KEPT,GAPS,bad:Object.fromEntries(Object.entries(BAD).map(([k,v])=>[k,[v.length,...v.slice(0,3)]]))}));
+"""
+
+
+def check_line1():
+    """LINE1: random made-up spots at a corner of three counties, the real landHtml with every county in against one or two missing. Fixed seed. The broken versions show that it sees the faults."""
+    if not node:
+        check(False, "LINE1: Node is needed for the random county-line spots")
+        return
+    muts = [("a point in a tile a county is missing from counts", "&&!landGap(c[1],c[0],countyAt(c[1],c[0]),true)}", "}", "reads more open"),
+            ("Private land said in the missing county", "||!gap[2]?''", "?''", "reads more open: 0 to 1"),
+            ("a part that came back counts before the map draws it", "if(!ovLoaded())return 'wait';OVOLD.delete(o)", "OVOLD.delete(o)", "reads more open"),
+            ("no rule at all", "  let gap=landGap(lat,lng,cn)||", "  let gap=", "reads more open: 1 to 4")]
+    js = lambda src, n: _pl4_pre(src) + f"\nconst SPOTS={n};\n" + LINE1_RAND
+    for k, a, _, _ in muts:
+        check(mp_src.count(a) == 1, f"LINE1 mutant '{k}' no longer applies (update it)")
+    runs = node_many(node, [js(mp_src, 3000)] + [js(mp_src.replace(a, b, 1), 600) for _, a, b, _ in muts])
+    out = []
+    for rc, so, se in runs:
+        try:
+            out.append(json.loads(so.strip().splitlines()[-1]))
+        except Exception:
+            out.append({"bad": {"no result: " + (so + se)[:200]: 1}, "N": 0, "GAPS": 0, "KEPT": 0})
+    o = out[0]
+    check(o["bad"] == {} and o["N"] == 9000 and o["GAPS"] > 5000 and o["KEPT"] > 300, f"LINE1: a spot near a county whose land isn't in reads more open, loses a closed area or has no way to try again: {str(o)[:600]}")
+    for (k, _, _, w), m in zip(muts, out[1:]):
+        check(any(x.startswith(w) for x in m["bad"]), f"LINE1 mutant '{k}' was not caught: {str(m)[:300]}")
+
+
+timed(check_line1)
+
+
 # OFF1c (QA Dec 10, step 4a): "Try again" could never recover a county whose FIRST read failed: the vendored pmtiles
 # library keeps a rejected header read for the life of its PMTiles object, and remote(f) kept that object. These cases
 # run the real wiTile / remote / reopen / probeRange / reprobe / badSay against the real vendored pmtiles.js and real
@@ -32609,6 +32783,7 @@ OFF1C_MUTANTS = {
     "MP2: a silent line is never given up": ("if(left<=0)no(new Error('quiet'));else{due=", "{due="),
     "MP2: a changed file is read as the same one": ("||tag&&e&&e!==tag||", "||"),
     "LINE1: the next tile's repair doesn't reach the card": ("!around(lastShow[0],lastShow[1]).some(", "![[lastShow[0],lastShow[1]]].some("),
+    "LINE1: a point still left out keeps the card from healing": ("relandRe(lastShow[0],lastShow[1],true)", "relandRe(lastShow[0],lastShow[1])"),
     "MP2: the open card isn't told": ("if(o&&r&&q.k==='ov'&&lostBetter(o,r))landHeal(q)", ""),
     "MP2: the open card is told only of a whole tile": ("if(o&&r&&q.k==='ov'", "if(o&&r&&!r.part&&q.k==='ov'"),
     "MP2: a tap waits for a stalled test": ("if(now){LOSTW=now;LOSTX()}return}", "return}"),
@@ -32802,8 +32977,8 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
    REMOTE.clear();for(const k in REQ)delete REQ[k];FAIL.clear();await L.lostTry('back');await sleep(10);T('... both answer: drawn from the tested answer ('+all2()+' / '+fresh+')',FR.join()==='ov:0/0/0'&&ok('025')&&ok('139')&&B().hidden&&all2()===fresh);
    rs();FAIL.add('oD');FAIL.add('oW');await one('ov');FAIL.clear();FAIL.add('oW');FR.length=HEAL.length=0;await L.lostTry('back');await sleep(10);T('MP2 one of two missing counties comes back: drawn, the open card hears of it, the rest is still asked for',FR.join()==='ov:0/0/0'&&ok('025')&&bad('139')&&HEAL.length===1&&!B().hidden);
    // The card: answered again when its own tile came back, without a look-up (quiet), and only when it had said that its land didn't load.
-   {const run=(t,btn=true,g2=1,re=false)=>{const A=[],M={},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','landIdle','relandRe','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,(ln,la)=>[3,la>44?5:4],(...a)=>A.push(a.join()),()=>{},{},g2,(f,need)=>{if(need)M.f=f},()=>re);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
-    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true')}
+   {const run=(t,btn=true,g2=1,re=false)=>{const A=[],M={},E={querySelector:()=>btn?{}:null,contains:()=>false};const h=new Function('map','lastShow','$','tileXY','landAt','landFocus','document','G','landIdle','relandRe','let spotGen=1;const setG=()=>{spotGen=G};'+HEALSRC+';return [landHeal,setG]')(M,[44,-90],()=>E,(ln,la)=>[3,la>44?5:4],(...a)=>A.push(a.join()),()=>{},{},g2,(f,need)=>{if(need)M.f=f},(a,b,here)=>re==='point'?!here:re);h[0](t);h[1]();if(M.f)M.f();return A.join('|')};
+    T('MP2 a healed tile under the open card: answered again, no look-up',run({x:3,y:4,z:14})==='44,-90,false,true');T('... not for another tile, a card with its answer, another spot or a county still missing',run({x:3,y:4,z:14},true,1,true)===''&&run({x:3,y:6,z:14})===''&&run({x:3,y:4,z:14},false)===''&&run({x:3,y:4,z:14},true,2)==='');T('LINE1 the next tile, a few meters away, is healed: answered again',run({x:3,y:5,z:14})==='44,-90,false,true');T('LINE1 only an open-lands point near by is still left out: answered again',run({x:3,y:4,z:14},true,1,'point')==='44,-90,false,true')}
    rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
    rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
