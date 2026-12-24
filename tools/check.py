@@ -797,24 +797,26 @@ for mode, c in COLORS3.items():
         if fg in c and bg in c:
             check(ratio(c[fg], c[bg]) >= need, f"{mode}: --{fg} on --{bg} is {ratio(c[fg], c[bg]):.2f}:1, under {need}")
 check(".go,.btn{" in html and "background:var(--go);color:var(--oi)" in html.split(".go,.btn{")[1][:300] and "min-height:48px" in html.split(".go,.btn{")[1][:200],
-      "the main button (Notify me) is a 48px button, --oi on --go")
-# Orange (--org, --go) is only legal light, the main button, the picked day's dot and the sun in the logo: never a link, an outline or a warning.
+      "the main button (Use my location) is a 48px button, --oi on --go")
+# Orange (--org, --go) is only legal light and Use my location on a first visit (HP4), and the sun in the logo: never Notify me, a link, an outline or a warning.
 _css = html.split("</style>")[0]
 _org = {sel.strip().split("\n")[-1] for sel, dec in re.findall(r"([^{}]+)\{([^{}]*var\(--(?:org|go)\)[^{}]*)\}", _css)}
-check(_org == {".go,.btn", ".br i", ".br #goose", ".legend i", "tr.sel button::before"}, f"orange is used by a rule it isn't meant for: {sorted(_org)}")
+check(_org == {".go,.btn", ".lt i", ".lt.gs i"}, f"orange is used by a rule it isn't meant for: {sorted(_org)}")
+check(re.findall(r'<button[^>]*class="go[^>]*>', html) == ['<button type="button" class="go" id="loc">', '<button type="button" class="go w" id="getapp">'] and ".sh .go{background:var(--ink);color:var(--card)}" in _css
+      and ".first .ask{display:grid;" in _css and ".ask{display:none}" in _css, "the one orange button is Use my location on a first visit: the other .go is in a window, where it isn't orange (HP4)")
 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
-check("tb.firstElementChild.hidden=first;" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
-      and "e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot to see your hours.`}`" in html
-      and [x for x in re.findall(r'<p class="(exlbl|exs)" hidden></p>', html)] == ["exlbl", "exs", "exs"],
-      "a first visit shows no countdown for the example spot, and every section with example times says 'Example', the first one with its hunt")
+check("const live=!first&&to1===shown" in html and "const lit=!first&&isToday" in html and "$('alertsw').hidden=first&&!alertOn;" in html and "gone&&!first&&" in html
+      and "e.textContent=e.className==='exs'?`Times for ${exName()}. Set your spot to see yours.`:`Example: ${exName()}, ${CLOSES[hunt].toLowerCase()}`}" in html
+      and re.findall(r'<p class="(exlbl|exs)"(?: hidden)?></p>', html) == ["exlbl", "exs"] and ".hero:not(.first) .exlbl{display:none}" in html,
+      "a first visit shows no countdown for the example spot, and every section with example times says whose they are: 'Example', the town and the hunt on the first, the town on the next days")
 # w1: a town / location / coordinates pick closes the window and scrolls to the times (HP3: every pick, the window covers them,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("if(!near)showAnswer();" in html and "if(edge||areaEdge){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class=\"ftimes\"></span>');fTimes()}\n  return edge||areaEdge" in html
       and re.search(r"function showAnswer\(\)\{setOpen\(false\);.{0,120}?\$\('spotbox'\)\.scrollIntoView\(\{block:'start'", html, re.S),
       "a pick must close the Your spot window and bring the times into view, unless it warns about a line: then the window stays, with the times in it (w1)")
-# w2, HP3: "How it's worked out" opens the sum (chart or sunrise/sunset formula, the zone's minutes, the hours); never claims to be official.
+# w2, HP3: "How these times are worked out" opens the sum (chart or sunrise/sunset formula, the zone's minutes, the hours); never claims to be official.
 mt = re.search(r"put\('math',.*?put\('mathnote'[^\n]*", html, re.S)
 check('id="mathbtn"' in html and '<tbody id="math">' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
       "How it's worked out must show the chart math (#math), not worded as official (w2)")
@@ -860,7 +862,7 @@ check('class="btn w" id="mapzin" hidden>Zoom in here<' in html and "$('mapzin').
       and "far=mz<8" in _mj and "mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true)" in _mj,
       "'Zoom in here' must show on line warnings below 8x and jump to 8x on the cross-hair")
 check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()" in _mj.split("function mapResult(){")[1][:600]
-      and "miTxt(zkm)" in _mj and "miTxt(akm)" in _mj and "kmTxt" not in html and "You're within ${miTxt(km)}" in html
+      and "miTxt(zkm)" in _mj and "miTxt(akm)" in _mj and "kmTxt" not in html and "You’re within ${miTxt(km)}" in html
       and not any(u in html for u in (" km`", "' km'", "+' m'")) and "zd*78.8<tapKm" in html,
       "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance in miles (card m30)")
 check(".minimap{" in html and "touch-action:pan-y" in html.split(".minimap{")[1][:400] and ".minimap.zoomed{touch-action:none" in html
@@ -989,19 +991,18 @@ check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Ho
 
 # Countdown (HP3): one label and one number, in the panel and in the phone's strip. The number is never cut: it stays one line, its box is never
 # narrower than it, and the button drops to its own line when both don't fit (320 px, 200% text). QA measures it; these hold the rules that do it.
-for rule in (".nx{display:flex;flex-wrap:wrap;", ".nx>div{flex:1 1 0;min-width:min-content;", ".mini>span{flex:1 1 0;min-width:min-content;"):
+for rule in (".cd{display:flex;flex-wrap:wrap;", ".cd .cn{flex:1 0 auto;", ".mini>span{flex:1 1 0;min-width:min-content;"):
     check(rule in html, f"countdown: the rule that keeps it whole is gone: {rule}")
-for sel in (r"\.nx b", r"\.mini b", r"\.times b"):
+for sel in (r"\.cd b", r"\.mini b", r"\.tm>div>b"):
     check(re.search(sel + r"\{[^}]*white-space:nowrap", html), f"{sel} must be white-space:nowrap (QA B19, t5)")
-_tk = re.search(r"\nfunction tick\(\)\{.*?\n\}\n", html, re.S).group(0)
-check("tbSet($('tblbl'),lbl);tbSet($('mlbl'),lbl);tbSet($('tbmain'),hero,true);tbSet($('mmain'),hero,true);tbSet($('tbcap'),cap);" in _tk,
+_tk = re.search(r"\nfunction tick\(now=chi\(\)\)\{.*?\n\}\n", html, re.S).group(0)
+check("tbSet($('tblbl'),lbl);tbSet($('mlbl'),lbl);tbSet($('tbmain'),hero,true);tbSet($('mmain'),hero,true);" in _tk,
       "the panel and the strip show the same label and number")
-for lbl in ("Geese legal, teal in", "Last light, ends in", "Legal now, ends in", "Shooting hours ended"):
-    check(_tk.count(f"'{lbl}'") == 1, f"countdown label {lbl!r} missing (u13: the label carries the legal cue in words)")
-# The countdown is about now even when the panel shows another day, so a label for the wait says which day it counts to.
-check("until=(iso,tl)=>`${tl?'Geese legal':'Legal light'}${shown===iso?'':iso===now.iso?' today':' tomorrow'} in`;" in _tk
-      and "lbl=until(now.iso,tealT)" in _tk and "lbl=until(nIso,tt)" in _tk and "if(tealT)cap=`Teal at ${plain(o+30)}`" in _tk and "if(tt)cap=`Teal at ${plain(n[0]+30)}`" in _tk,
-      "before legal light the label names the day counted to when another day is shown, and says geese (with teal's own time) on a teal day")
+for lbl in ("'Geese legal, teal in'", "`${CLOSES[hunt]} closes in`", "'Shooting hours ended'"):
+    check(_tk.count(f"lbl={lbl}") == 1, f"countdown label {lbl} missing (u13: the label carries the legal cue in words)")
+# HP4: the countdown stands only beside the day it counts to (check_hp4 walks the clock over it), and says geese on a teal day.
+check("until=tl=>tl?'Geese open in':'Opens in';" in _tk and "lbl=until(tealT)" in _tk and "to1=nIso;lbl=until(tt)" in _tk and "$('standbtn').hidden=!live;" in _tk,
+      "before legal light the label says what opens, and the countdown is shown only beside the day it counts to")
 # t2, t4: notes ("Alert on…") are over the page, let taps through, and show in the open window when there is one.
 check(re.search(r"#tbnote\{position:fixed;[^}]*pointer-events:none", html) and "w=document.querySelector('dialog[open]')||document.body;if(n.parentNode!==w)w.append(n);" in html
       and "d.addEventListener('close',()=>{if(d.contains($('tbnote')))document.body.append($('tbnote'))})" in html,
@@ -1009,8 +1010,9 @@ check(re.search(r"#tbnote\{position:fixed;[^}]*pointer-events:none", html) and "
 # t5: the big Opens/Closes times shrink together when either is wider than its column, refit on render, resize and font load.
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
       and "box.style.setProperty('--fit'," in html, "times: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
-check(re.search(r"put\('open',[^\n]*\n\s*\$\('closealt'\)[^\n]*\n\s*otherHunt\(o,iso\);\n\s*fitTimes\(\);", html) and '<p class="alt" id="closeother">Waterfowl: at sunset</p>' in html,
-      "render() must show the other hunt's close and call fitTimes() after setting #open/#close (QA t5, HP3)")
+check(re.search(r"put\('open',[^\n]*\n\s*put\('closel',[^\n]*\n\s*otherHunt\(o,iso,now\);\n\s*fitTimes\(\);", html) and '<small class="al" id="openalt">30 min before sunrise</small>' in html
+      and '<small class="al" id="closeother">20 min after sunset</small>' in html and "Waterfowl and spring turkey close at sunset.</p>" in html and ".first #alertsw:not(.on){display:none}" in html,
+      "render() must show the other hunt's close and call fitTimes() after setting #open/#close (QA t5, HP3); without script the page says the rule in words and has no Notify me (HP4)")
 check("addEventListener('resize',()=>{fitTimes();fitRows();strip()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
       "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
 # t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
@@ -1021,11 +1023,13 @@ check("html{scroll-padding-top:72px}" in html and "html.app{scroll-padding-top:c
 check("const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;" in html,
       "countdown format (tbLeft) changed: units always shown, zero-padded")
 # Teal: on an early teal day, between chart open and open + 30 the countdown targets teal start; alerts stay on the chart times.
-check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl='Geese legal, teal in';hero=tbLeft((o+30)*60-s);" in _tk
+check("else if(tealT&&s<(o+30)*60&&o+30<c){lbl='Geese legal, teal in';hero=tbLeft((o+30)*60-s);" in _tk
       and "const pts=[o-lead,o,c-lead,c]" in _tk, "teal countdown (geese legal → teal start) or chart-time alerts missing")
-# Screen readers: the visible pieces are aria-hidden; one hidden sentence (#tbsr) written only when it changes; role=timer kept.
-check(re.search(r'id="topbar" hidden><div role="timer" aria-label="[^"]+"><span aria-hidden="true">.*?</span><span class="vh" id="tbsr"></span></div>', html) and "tbSet($('tbsr'),sr);" in _tk
-      and re.search(r'id="mini"><span aria-hidden="true">', html), "countdown screen-reader text: aria-hidden visible pieces + one #tbsr sentence, and none in the strip")
+# Screen readers (HP4): the visible pieces are aria-hidden; one hidden sentence is the button's name, starts with the words on screen (2.5.3) and is in
+# no live region or timer, so a new minute is never read out by itself.
+check(re.search(r'<div id="topbar"><button type="button" class="cd" id="standbtn" aria-haspopup="dialog" hidden><span class="cl" id="tblbl" aria-hidden="true"></span><span class="cn" aria-hidden="true"><b id="tbmain"></b><svg[^>]*>.*?</svg></span><span class="vh"><span id="tbsr"></span> Open the stand countdown</span></button>', html)
+      and html.index('id="tkhint"') < html.index('id="topbar"') and "tbSet($('tbsr'),sr);" in _tk and _tk.count("sr=`${lbl} ${spoken(") == 4
+      and re.search(r'id="mini"><span aria-hidden="true">', html) and 'role="timer"' not in html, "countdown screen-reader text: aria-hidden visible pieces + one sentence as the button's name, in no live region, and none in the strip")
 # HP3: every window opens with the focus on its title, no outline there, and the page has no orange outline anywhere (owner, Dec 22).
 _win = re.findall(r'<dialog class="sh" id="(\w+)" aria-labelledby="(\w+)"><div class="st"><h2 id="(\w+)" tabindex="-1" autofocus>', html)
 check([w[0] for w in _win] == ["settings", "alertwin", "mathwin", "help"] and all(a == b for _, a, b in _win) and html.count("<dialog") == 5
@@ -1090,14 +1094,14 @@ def check_hp3_questions():
     check("<details open" not in tp and len(sets) >= 1 and all(s.endswith("$('adjust')") for s in sets), "no <details> starts open or is opened by script but #adjust")
     ab = re.search(r'<details class="about">.*?</details>', tp, re.S)
     check(bool(ab) and '<h2 id="abouth">How Wisconsin shooting hours work</h2>' in ab.group(0) and "<p>__SEO_INTRO__</p>" in ab.group(0) and all(c in ab.group(0) for c in NORTH)
-          and "Town search goes by the center of the town, so it's approximate" in ab.group(0),
+          and "Town search goes by the center of the town, so it’s approximate" in ab.group(0),
           "the rules text stays on the home page in one closed row, with the intro, every Northern county and the town-center caveat")
     lgl = re.search(r'<p class="lgl">(.*?)</p>', tp, re.S)
     note = re.sub(r"<svg.*?</svg>|<[^>]+>", "", lgl.group(1)).split(" Suggest a feature")[0] if lgl else ""
     check(note == "Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the DNR regulations."
           and 'href="https://dnr.wisconsin.gov/topic/hunt/regulations.html"' in lgl.group(1), f"the notice at the bottom (30 words at most): {note!r}")
     mw = re.search(r'<dialog class="sh" id="mathwin".*?</dialog>', tp, re.S)
-    check(bool(mw) and "Times come from the DNR's __YEAR__ shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines.__EST_NOTE__</p>" in mw.group(0)
+    check(bool(mw) and "Times come from the DNR’s __YEAR__ shooting-hours charts, with each zone’s minutes added; town search is approximate near zone lines.__EST_NOTE__</p>" in mw.group(0)
           and tp.count("__EST_NOTE__") == 1, "How it's worked out names the source of the times: the DNR's charts, the zone minutes, town search, the estimated years")
     check('<span class="webonly">No cookies; visits and taps counted only as totals</span><span class="apponly">No analytics in the app</span>' in tp,
           "the Privacy row says what is counted: website and app each their own line")
@@ -1131,7 +1135,7 @@ const N='2026-12-22T18:27:00Z',X='#settings [data-x]';
 // The page before its script (it hasn't all arrived, or stopped halfway): no time in the panel, and a line that says so; gone once the times are there.
 {const p=page(H,{now:Date.parse(N)}),c=p.$('card'),s=p.$('slow');t('before the script: no time, and a line for a slow network',!/\d:\d\d/.test(c.textContent)&&!!s&&/^The hours are slow to load\./.test(s.textContent)&&c.parentNode===s.parentNode);p.code.forEach(x=>p.run(x));t('the line goes with the times',/\d:\d\d/.test(c.textContent)&&!!s&&!s.parentNode)}
 // A screen reader hears each time whole, with its name, when only the number changed.
-{const p=mk(N,{});for(const i of ['open','close']){const w=p.$(i).parentNode;t('a new time is read with its name',w.getAttribute('aria-atomic')==='true'&&w.closest('[aria-live]')?.id==='card'&&!w.querySelector('button')&&/^(Opens|Closes)/.test(w.textContent))}}
+{const p=mk(N,{});for(const i of ['open','close']){const w=p.$(i).parentNode;t('a new time is read with its name',w.getAttribute('aria-atomic')==='true'&&w.closest('[aria-live]')?.id==='card'&&!w.querySelector('button')&&/^(Opens|Deer closes)/.test(w.textContent))}}
 {const p=mk(N,{geo:{getCurrentPosition(f,e){setImmediate(()=>e({code:1}))}}}),sent=[];p.w.navigator.clipboard={writeText:async u=>sent.push(u)};
 p.$('asktown').click();t('share on a first visit',example(p));
 p.$('here').click();await wait();t('share after a refused location',example(p));
@@ -1162,10 +1166,26 @@ t('share of a picked town',!p.$('share').hidden&&sent.length===1&&/zone=C/.test(
 // Lines that say a time isn't the plain one: each shown on its day, and not on a plain day.
 const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},B={...E,wiKind:'bird'},K={...B,wiMode:'turkey'};
 {const p=mk(N,{ls:E});day(p,`${Y+1}-10-05`);t('est',seen(p,'est')===`Estimated. The DNR hasn’t published its ${Y+1} chart yet.`);
-day(p,'2026-10-05');t('no note on a plain day',!['est','est14','teal','ended','tkline'].some(i=>seen(p,i)))}
+day(p,'2026-10-05');t('no note on a plain day',!['est','est14','teal','ended','tkline','nine','lnline','oldnote'].some(i=>seen(p,i)))}
 t('est14',seen(mk(`${Y}-12-28T18:00:00Z`,{ls:E}),'est14')===`Estimated from Jan 1. The DNR hasn’t published its ${Y+1} chart yet.`);
-{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',/^Early teal \(Sept 1–9\): shooting starts at sunrise, \d+:\d\d AM, 30 min after geese/.test(seen(p,'teal')))}
-{const p=mk('2026-12-22T23:27:00Z',{ls:E});t('ended',p.$('date').value==='2026-12-23'&&/^Today ended at \d+:\d\d PM$/.test(seen(p,'ended')))}
+{const p=mk('2026-09-05T18:00:00Z',{ls:B});t('teal',seen(p,'teal')==='Early teal, Sept 1–9: teal starts at sunrise.'&&seen(p,'openl')==='Teal opens'&&/^Geese and other waterfowl \d+:\d\d AM$/.test(seen(p,'openalt')))}
+{const p=mk('2026-12-22T23:27:00Z',{ls:E});t('after the close the panel is on tomorrow',p.$('date').value==='2026-12-23'&&seen(p,'dayname')==='Tomorrow'&&seen(p,'today')+seen(p,'ended')==='');p.$('prev').click();t('back on today, it says the hours are over',seen(p,'dayname')==='Today'&&seen(p,'today')==='Deer hours are over. See tomorrow'&&!seen(p,'standbtn'))}
+{const y=Math.max(...Object.keys(JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]))),p=mk(`${y}-12-31T23:27:00Z`,{ls:E});t('ended',seen(p,'dayname')==='Today'&&seen(p,'ended')==='Deer hours are over. We have no times after today yet.'&&!seen(p,'standbtn')&&!seen(p,'today'))}
+{const p=mk('2026-10-16T18:00:00Z',{ls:E});day(p,'2026-10-17');t('nine',/^Hungarian partridge and Pheasant: opening day starts at 9:00 AM, not at legal light\.$/.test(seen(p,'nine')));p.$('next').click();t('nine only on the opening day',seen(p,'nine')==='')}
+// A notice about a season for one zone or some counties names them, unless the row is surely the hunter's own (HP4 review: Green Bay read that cottontail
+// rabbit starts at 9:00 AM, and its Northern zone had been open since September). At a spot that is only an area and a zone no row is one's own.
+{const S=JSON.parse(/SEASONS=(\[.*?\]),?[;\n]/.exec(H)[1]),R='Cottontail rabbit (DNR’s Southern rabbit zone)',U='Hungarian partridge (not in Clark, Marathon or Taylor counties)',P='Hungarian partridge and Pheasant',at=(s,d)=>{const p=mk('2026-10-16T18:00:00Z',{ls:s});day(p,d);return p},say=(s,d='2026-10-17')=>seen(at(s,d),'nine').split(': opening day')[0];
+for(const [s,w] of [[E,P],[{wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},R+', '+P],[{wiZone:'E',wiRegion:'N'},R+', '+U+' and Pheasant'],[{wiZone:'C',wiRegion:'S',wiPlace:'Madison'},'Cottontail rabbit, '+P],[{wiZone:'C',wiRegion:'N',wiPlace:'Wausau'},'Pheasant']])t('nine names its zone: '+(s.wiPlace||'an area and a zone'),say(s)===w);
+const Z=S.filter(r=>r.opens_9am&&r.label);t('nine names its zone: every row that has one',Z.length>1&&Z.every(r=>say({wiZone:'E',wiRegion:'N',wiKind:r.kind},r.open).includes(r.season+' (')));
+// The other notices: a line warning names its line, early teal and an old copy are about the whole state (no teal row with a zone).
+const l=seen(at({wiZone:'B',wiRegion:'S',wiPlace:'Green Bay'},'2026-10-05'),'lnline');t('the line warning names its line',/\(\d\d° W\)|Northern\/Southern Area line/.test(l));t('teal has no zone',!S.some(r=>/teal/i.test(r.season)&&r.label))}
+// The focus is never dropped: after ✕ on the install row, and when the location is refused (its button is off meanwhile). Type a town is ready to type in,
+// but with half a spot picked it asks for the other half.
+{const p=mk(N,{ls:E});p.$('promox').click();t('focus after the install row’s ✕',p.doc.activeElement===p.$('addhome')&&!p.$('addhome').hidden)}
+{const p=mk(N);p.w.navigator.geolocation={getCurrentPosition:(ok,no)=>{p.doc.activeElement=null;no({code:1})}};p.$('loc').focus();p.$('loc').click();t('focus after a refused location',p.doc.activeElement===p.$('loc')&&!p.$('loc').disabled&&/blocked/.test(seen(p,'herenote')))}
+{const p=mk(N);p.$('asktown').click();t('Type a town is in the search box',p.doc.activeElement===p.$('q'));p.root.querySelector('#regions [data-r="S"]').click();p.$('asktown').click();t('half a spot asks for the other half',p.$('settings').open&&p.doc.activeElement!==p.$('q'))}
+// Two notices at most stand above the day; the rest go under the times, none is lost.
+{const p=mk('2028-09-05T18:00:00Z',{ls:{...B,wiPlace:'Hamburg',wiZone:'D'}}),up=['lnline','teal','est'].map(i=>[seen(p,i)!=='',p.$(i).parentNode.id]);t('two notices above the day',JSON.stringify(up)==='[[true,"over"],[true,"over"],[true,"under"]]',JSON.stringify(up));p.$('kinds').querySelector('[data-k="big"]').click();t('a notice comes back above the day',p.$('est').parentNode.id==='over')}
 {const p=mk('2027-04-21T18:00:00Z',{ls:K});t('tkline',/^Deer hours would run to \d+:\d\d PM; spring turkey ends 20 min earlier\.$/.test(seen(p,'tkline')))}
 return bad};
 // Rows with a second box beside the name that .r>span would stretch.
@@ -1174,14 +1194,14 @@ const wide=H=>page(H,{now:0}).root.querySelectorAll('.r').filter(e=>e.children.f
 
 
 def check_hp3_page():
-    """HP3 (review and QA of PR 223): "Share this spot" never sends the first visit's example, and the five lines that say a time isn't
-    the plain one (estimated, estimated from Jan 1, early teal, today ended, deer hours after a spring turkey close) are shown on their
+    """HP3 (review and QA of PR 223): "Share this spot" never sends the first visit's example, and the lines that say a time isn't
+    the plain one (estimated, estimated from Jan 1, early teal, no times after today, a 9:00 AM opening day, deer hours after a spring turkey close) are shown on their
     days; each is hidden once in a broken copy, which must be reported. Also: no switch or icon in a row is stretched."""
     new = int(max(y for y in years if y not in EST))
     css = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
     # What hides a line in the style: a rule with its id or class that turns it off.
     off = [s for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"display:none|visibility:hidden|opacity:0(?!\.)|font-size:0", b)]
-    ids = ("est", "est14", "teal", "ended", "tkline")
+    ids = ("est", "est14", "teal", "ended", "tkline", "nine", "lnline", "mvline", "oldnote")
     tags = [re.search(rf'<\w+\b[^>]*\bid="{i}"[^>]*>', html).group(0) for i in ids]
     cls = {c for g in tags for c in (re.findall(r'class="([^"]*)"', g) + [""])[0].split()}
     hides = [s.strip() for s in off for x in [f"#{i}" for i in ids] + [f".{c}" for c in cls] if re.search(re.escape(x) + r"(?![\w-])", s)]
@@ -1190,8 +1210,9 @@ def check_hp3_page():
     check(".r>.tog,.r>svg{flex:none}" in css and ".r>span{flex:1 1 0;" in css, "HP3: a row's switch and icons keep their width (.r>span would stretch a switch)")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP3: Node is missing on the runner")
-    muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=$('standbtn').hidden=first;", "$('standbtn').hidden=first;"), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
-            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(done&&(isToday||isTom));", "$('ended').hidden=!(done&&isToday);"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
+    muts = {"a place from typed coordinates is announced": ("qCount(1,'place');", ""), "the towns found are announced once the typing pauses": ("clearTimeout(qCount.t);qCount.t=setTimeout(()=>put(", "(f=>f())(()=>put("), "area alone": ("if(first&&h&&half.add(h).size<2)return;", ""), "share on a first visit": ("$('share').hidden=first;", ""), "est": ("$('est').hidden=!est;", "$('est').hidden=true;"), "est14": ("$('est14').hidden=!jan;", "$('est14').hidden=true;"),
+            "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
+            "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;"), "tkline": ("$('tkline').hidden=!deer;", "$('tkline').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
     r = subprocess.run([node, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
     if r.returncode:
@@ -1203,6 +1224,111 @@ def check_hp3_page():
 
 
 timed(check_hp3_page)
+
+# HP4: the clock walk. The whole hours page in Node on tools/page_dom.js, against a second reading of the charts' numbers. In: the page and its broken
+# copies, the days to walk, the days to draw for every zone. Out: what each got wrong, and how many moments were looked at.
+HP4_JS = r"""const {page,Ev}=require(process.argv[1]),{pages,days,deep}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+// Written again here, apart from the page: Chicago's clock, the instant a Chicago day and minute come, the charts' own numbers.
+const F=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const chi=t=>{const p=Object.fromEntries(F.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,sec:p.hour*3600+p.minute*60+ +p.second}};
+const when=(iso,m)=>[5,6].map(h=>Date.parse(iso+'T00:00:00Z')+m*6e4+h*36e5).find(t=>{const c=chi(t);return c.iso===iso&&c.sec===m*60});
+const plus=(iso,n)=>new Date(Date.parse(iso+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),clk=m=>`${(Math.floor(m/60)+11)%12+1}:${String(m%60).padStart(2,'0')} ${m<720?'AM':'PM'}`;
+const two=n=>String(n).padStart(2,'0'),left=s=>s>=3600?`${Math.floor(s/3600)}h ${two(Math.floor(s%3600/60))}m`:s>=60?`${Math.floor(s/60)}m ${two(s%60)}s`:`${s}s`;
+const word=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+const NAME={big:'Deer',bird:'Waterfowl',turkey:'Spring turkey'},teal=iso=>/^20\d\d-09-0[1-9]$/.test(iso);
+const E={wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'},HUNT={big:{...E,wiKind:'big'},bird:{...E,wiKind:'bird'},turkey:{...E,wiKind:'bird',wiMode:'turkey'}};
+const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n+':')||b===n))bad.push(n+(x&&': '+x))};
+const D=JSON.parse(/const D=(\{.*?\}),EST=/.exec(H)[1]),EST=JSON.parse(/EST=new Set\((\[.*?\])\)/.exec(H)[1]).map(String);
+const hrs=(iso,k,a='N',z='E')=>{const [y,m,d]=iso.split('-').map(Number),r=D[y]?.[k==='big'?'big':'bird'][a][m-1]?.[d-1],x=4*'ABCDEF'.indexOf(z);return r&&[r[0]+x,r[1]+x]};
+const mk=(now,ls,o)=>{const p=page(H,{now,ls,...o});p.w.setTimeout=()=>0;p.code.forEach(c=>p.run(c));p.at=(n,by='run1')=>{p.clock.t=n;if(by==='run1')p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());else p.doc.L[by].forEach(f=>f({}))};return p};
+const tx=(p,i)=>{for(let n=p.$(i);n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return p.$(i).textContent.trim()};
+// Everything on the first screen, from the clock and the charts alone. pick: the day the hunter chose, '' for none.
+const see=(p,k,id,pick='',a='N',z='E')=>{
+  const w=chi(p.clock.t),h=hrs(w.iso,k,a,z),d2=plus(w.iso,1),n2=hrs(d2,k,a,z),over=w.sec>=h[1]*60,home=over&&n2?d2:w.iso,day=pick||home,[o,c]=hrs(day,k,a,z),tl=k==='bird'&&teal(day),today=day===w.iso;
+  id+=` ${k} ${w.iso} ${Math.floor(w.sec/3600)}:${two(Math.floor(w.sec/60)%60)}:${two(w.sec%60)}${pick&&' on '+pick}`;
+  t('the day',p.$('date').value===day&&tx(p,'dayname')===(today?'Today':day===d2?'Tomorrow':word(day))&&tx(p,'daydate').startsWith(today||day===d2?word(day):day.slice(0,4)),`${id}: ${tx(p,'dayname')} ${tx(p,'daydate')} not ${day}`);
+  t('its times',tx(p,'open')===clk(o+(tl?30:0)).replace(' ','')&&tx(p,'close')===clk(c).replace(' ',''),`${id}: ${tx(p,'open')} ${tx(p,'close')}`);
+  t('the names of the times',tx(p,'openl')===(tl?'Teal opens':'Opens')&&tx(p,'closel')===NAME[k]+' closes'&&tx(p,'closeh')===NAME[k]+' closes',id);
+  const ok=k==='big'?'bird':'big',oc=hrs(day,ok,a,z)[1];
+  t('the other hunt’s close',tx(p,'closeother')===(k==='turkey'?'':`${NAME[ok]} ${today&&w.sec>=oc*60?'closed ':''}${clk(oc)}`),`${id}: ${tx(p,'closeother')}`);
+  t('the other opening',tx(p,'openalt')===(teal(day)&&k!=='turkey'?tl?`Geese and other waterfowl ${clk(o)}`:`Teal ${clk(o+30)}`:''),`${id}: ${tx(p,'openalt')}`);
+  t('the notes',!!tx(p,'est')===EST.includes(day.slice(0,4))&&!!tx(p,'teal')===tl,id);
+  // The countdown: only beside the day it counts to, to a time that is on screen.
+  const T=teal(w.iso)&&k==='bird',B=!over&&T&&w.sec>=h[0]*60&&w.sec<(h[0]+30)*60,[tm,lb]=over?[n2&&[d2,n2[0]],k==='bird'&&teal(d2)?'Geese open in':'Opens in']:w.sec<h[0]*60?[[w.iso,h[0]],T?'Geese open in':'Opens in']:B?[[w.iso,h[0]+30],'Geese legal, teal in']:[[w.iso,h[1]],NAME[k]+' closes in'];
+  const on=!!tm&&tm[0]===day,num=on?left(Math.round((when(...tm)-p.clock.t)/1000)):'';
+  t('the countdown',(tx(p,'standbtn')!=='')===on&&(!on||tx(p,'tblbl')===lb&&tx(p,'tbmain')===num&&tx(p,'tbsr').startsWith(lb+' ')&&tx(p,'tbsr').includes(`at ${clk(tm[1])}`)&&(tx(p,'open')+tx(p,'close')+tx(p,'openalt').replace(' AM','AM')).includes(clk(tm[1]).replace(' ',''))),`${id}: ${tx(p,'tblbl')} ${tx(p,'tbmain')} (${tx(p,'tbsr')}) not ${on?lb+' '+num:'none'}`);
+  t('the way back',tx(p,'today')===(on||day===home?'':today&&over?`${NAME[k]} hours are over. See tomorrow`:home===w.iso?'Back to today':'Back to tomorrow')&&!!tx(p,'ended')===(!tm&&today),`${id}: ${tx(p,'today')} ${tx(p,'ended')}`);
+  // The band: only today in legal light, as wide as what is left.
+  const lit=today&&!over&&w.sec>=h[0]*60,wd=lit?+((h[1]*60-w.sec)/(h[1]-h[0])/.6).toFixed(1):0;
+  t('the band',p.$('bar').hidden===!lit&&(!lit||Math.abs(parseFloat(p.$('win').style.width)-wd)<.11&&p.$('bar').classList.contains('gs')===B&&/^Legal light left today: /.test(p.$('bar').getAttribute('aria-label'))),`${id}: ${p.$('bar').hidden} ${p.$('win').style.width} not ${wd}`);
+  const r=p.$('rows').rows,sel=r.filter(x=>x.cl().includes('sel')).map(x=>x.getAttribute('data-d'));
+  t('the next days',r.length?r[0].getAttribute('data-d')===plus(pick&&(pick<w.iso||pick>plus(home,14))?pick:home,1)&&sel.every(x=>x===day):!hrs(plus(day,1),k),`${id}: ${r[0]?.getAttribute('data-d')} ${sel}`)};
+let views=0;
+for(const k of ['big','bird','turkey'])for(const d of days){const h=hrs(d,k),oc=hrs(d,k==='big'?'bird':'big')[1],p=mk(when(d,0),HUNT[k]);see(p,k,'opened');
+  const S=[[0,1],[h[0],-1],[h[0],0],[h[0]+30,-1],[h[0]+30,0],[720,0],[h[1],-61],[h[1],-60],[h[1],-1],[h[1],0],[h[1],1],[oc,-1],[oc,0],[1439,59]].map(([m,s])=>when(d,m)+s*1000).sort((a,b)=>a-b);
+  for(const n of S){p.at(n);see(p,k,'left open');views++}
+  if(hrs(plus(d,1),k)){p.at(when(plus(d,1),0));see(p,k,'over midnight');views++}
+  // Opened at each of these moments, and after a sleep over all of them.
+  for(const n of [S[3],S[8],S.at(-1)])see(mk(n,HUNT[k]),k,'opened');
+  const q=mk(S[2],HUNT[k]);q.at(when(d,1439),'visibilitychange');see(q,k,'after a sleep');q.at(S.at(-1)+1000*(3600*9+1),'wpageshow');if(hrs(chi(q.clock.t).iso,k))see(q,k,'after a night')}
+// A day the hunter picks stays for that day and no longer; picking the day the page shows by itself is no pick.
+for(const k of ['big','bird','turkey']){const d='2026-10-20',h=hrs(d,k),noon=when(d,720),late=when(d,h[1]),p=mk(noon,HUNT[k]),day=x=>{p.$('date').value=x;p.$('date').dispatchEvent(new Ev('change'))};
+  p.$('next').click();see(p,k,'next',plus(d,1));p.$('next').click();see(p,k,'next twice',plus(d,2));p.$('today').click();see(p,k,'back to today');t('the focus after the way back',p.doc.activeElement.id==='standbtn');
+  p.$('prev').click();see(p,k,'yesterday',plus(d,-1));p.root.querySelector('.hd a[href="./"]').click();see(p,k,'the site name');
+  p.$('next').click();p.at(late);see(p,k,'tomorrow picked, then the close');p.at(when(plus(d,1),0));see(p,k,'tomorrow picked, then midnight');
+  p.at(when(plus(d,1),h[1]+5));p.$('prev').click();see(p,k,'today after its close',plus(d,1));p.$('today').click();see(p,k,'see tomorrow');
+  day(plus(d,30));see(p,k,'a day picked',plus(d,30));p.at(when(plus(d,1),1439));see(p,k,'still picked',plus(d,30));p.at(when(plus(d,5),600));see(p,k,'days later');
+  p.$('rows').rows[2].querySelector('button').click();see(p,k,'a row',plus(d,8));const first=p.$('rows').rows[0].getAttribute('data-d');t('the rows stay when one is picked',first===plus(d,6),first);
+  const at=plus(d,8);day('');see(p,k,'the date taken out',at);
+  // A year typed digit by digit, and a day outside the data: nothing changes and what is typed stays, until the field is left.
+  p.$('date').focus();for(const v of ['0002-11-20','0020-11-20','0202-11-20','1999-01-01','']){day(v);p.at(p.clock.t+1000);p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());t('a date being typed stays',p.$('date').value===v&&tx(p,'dayname')===word(at),`${k} ${v} ${p.$('date').value}`)}
+  p.doc.activeElement=null;p.$('date').dispatchEvent(new Ev('blur'));see(p,k,'the field left',at);
+  // A day far off starts its own list; a row picked in it stays, with the focus.
+  day(plus(d,60));const row=p.$('rows').rows[3],to=row.getAttribute('data-d'),top=p.$('rows').rows[0].getAttribute('data-d');row.querySelector('button').click();
+  t('a row of a far list',top===plus(d,61)&&p.$('rows').rows[0].getAttribute('data-d')===top&&tx(p,'dayname')===word(to)&&p.$('rows').querySelector(`[data-d="${to}"] button`)===p.doc.activeElement,`${k} ${top} ${to}`);
+  p.$('today').click();see(p,k,'back from a far list')}
+// Another hunt between the two closes: each has its own day.
+{const d='2026-12-23',p=mk(when(d,hrs(d,'bird')[1]+5),HUNT.big);see(p,'big','between the closes');for(const k of ['bird','turkey','big']){p.$('kinds').querySelector(`[data-k="${k}"]`).click();see(p,k,'hunt changed')}}
+// Every zone and area, for each hunt, on days over the whole data: the charts' own times.
+{const p=mk(when('2026-12-23',720),HUNT.big);for(const a of 'NS')for(const z of 'ABCDEF')for(const k of ['big','bird','turkey']){p.root.querySelector(`#regions [data-r="${a}"]`).click();p.root.querySelector(`#zones [data-z="${z}"]`).click();p.$('kinds').querySelector(`[data-k="${k}"]`).click();
+  for(const d of deep){p.$('date').value=d;p.$('date').dispatchEvent(new Ev('change'));see(p,k,a+z,d==='2026-12-23'?'':d,a,z);views++}p.$('today').click()}}
+// Before the script: no day and no time, so never a wrong one.
+{const p=page(H,{now:0});t('before the script',!p.$('dayname').textContent&&!p.$('daydate').textContent&&!/\d:\d\d/.test(p.$('spotbox').textContent)&&p.$('bar').hidden&&p.$('standbtn').hidden)}
+// A first visit: the example's times, with no countdown, band or way back.
+{const p=mk(when('2026-12-23',720),{});t('a first visit',!tx(p,'standbtn')&&p.$('bar').hidden&&!tx(p,'today')&&tx(p,'dayname')==='Today'&&!!tx(p,'open'))}
+return [bad,views]};
+console.log(JSON.stringify(pages.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
+HP4_DAYS = ("2026-10-31", "2026-11-01", "2027-03-13", "2027-03-14", "2026-08-31", "2026-09-01", "2026-09-05", "2026-09-09", "2026-12-23", "2027-04-21", "2026-12-31", "2027-12-31", "2028-06-01", "2028-09-05", "2029-12-30", "2029-12-31")
+HP4_DEEP = ("2026-01-01", "2026-03-08", "2026-06-21", "2026-11-21", "2026-12-23", "2027-02-28", "2027-09-04", "2028-02-29", "2028-11-05", "2029-07-04")
+
+
+def check_hp4():
+    """HP4: the hours page's one day. At every moment the headline, the date, both times, the other hunt's lines, the countdown and the light band belong to
+    the same day: walked over both opens, both closes, the last minutes and midnight, for each hunt, on both clock changes, teal days, a spring turkey day,
+    a year's end, estimated days and the last day of the data; left open, opened then, and after a sleep. A day the hunter picks holds for that day only.
+    And for every zone, area and hunt the times drawn are the charts' own."""
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP4: Node is missing on the runner")
+    muts = {"the day": ("t&&now.sec>=t[1]*60&&get(m)?m:", "false?m:"), "the day ": ("if(picked1!==now.iso||pick===home)pick='';", ""), "its times": ("phase(now)===render.at?tick(now):render(now)", "tick(now)"),
+            "the other hunt’s close": ("now.sec>=m*60?'closed ':''", "''"), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
+            "the band": ("const lit=!first&&isToday&&s>=o*60&&!done", "const lit=!first&&s>=o*60&&!done"), "the band ": ("gs=!!tealT&&s<(o+30)*60&&o+30<c", "gs=false"), "the way back": ("done&&isToday?`${CLOSES[hunt]} hours are over. See tomorrow`:", ""),
+            "the next days": ("const from0=addDays(home,1)", "const from0=home"), "a row of a far list": ("if(!ownFrom||iso<ownFrom||iso>addDays(ownFrom,13))", ""), "a date being typed stays": ("&&(left||document.activeElement!==$('date'))", ""), "a first visit": ("const live=!first&&to1===shown", "const live=to1===shown")}
+    check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP4: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
+    few = ("2026-11-01", "2026-10-31", "2026-09-05", "2026-12-23")
+    runs = [([html], HP4_DAYS[k::4], HP4_DEEP[k::4]) for k in range(4)] + [([html.replace(o, n)], few, HP4_DEEP[4:5]) for o, n in muts.values()]
+    res = par_map(lambda x: subprocess.run([node, "-e", HP4_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": x[0], "days": x[1], "deep": x[2]}), capture_output=True, text=True, encoding="utf-8", timeout=300), runs)
+    if any(r.returncode for r in res):
+        return check(False, f"HP4: the page failed in Node: {[r.stderr.strip()[-400:] for r in res if r.returncode][0]}")
+    res = [json.loads(r.stdout)[0] for r in res]
+    check(not sum((x[0] for x in res[:4]), []), f"HP4: {sum((x[0] for x in res[:4]), [])}")
+    n = sum(x[1] for x in res[:4])
+    check(n > 900, f"HP4: only {n} moments were looked at")
+    check(all(any(b.startswith(k.strip()) for b in x[0]) for k, x in zip(muts, res[4:])), f"HP4: a broken copy wasn't reported: {[(k, x[0][:2]) for k, x in zip(muts, res[4:])]}")
+    print(f"hours page clock walk: {n} moments")
+
+
+timed(check_hp4)
+
 
 # IN11: the stand countdown (#stand), the whole page in Node on tools/page_dom.js. In: the page and its broken copies. Out: what each got wrong.
 IN11_JS = r"""const {page,Ev}=require(process.argv[1]),pages=JSON.parse(require('fs').readFileSync(0,'utf8'));
@@ -1244,7 +1370,7 @@ for(const k of ['big','bird','turkey'])for(const day of ['2026-12-22','2026-10-3
     else{const d2=plus(w.iso,1),n2=hrs(d2,kind),T2=/^202[68]-09-0/.test(d2),s2=T2&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',more=k!=='big'&&m<dc?[deer]:[];
       e=n2?['Over for today',left((when(d2,n2[0])-n)/1000),`${s2} ${clk(n2[0])} tomorrow${es(d2)}`,more.concat(T2&&k!=='turkey'?tl(d2,n2[0]+30):[]).join('. ')]:['Over for today',clk(C),`Legal light ended ${clk(C)}. We have no times after today yet.`,more.join('. ')]}
     t('the state '+(h?m<O?'before opening':m<C?'in legal light':'after the close':'without data'),JSON.stringify(got)===JSON.stringify(e),`${id}: ${JSON.stringify(got)} not ${JSON.stringify(e)}`);
-    t('the clock',tx(p,'stnow')===`Now ${clk(m)}`,id);t('the spot',tx(p,'stspot')===tx(p,'spotsum')&&/Eau Claire Zone E, (deer|waterfowl|spring turkey)/.test(tx(p,'stspot')),tx(p,'stspot'))}}
+    t('the clock',tx(p,'stnow')===`Now ${clk(m)}`,id);t('the spot',tx(p,'stspot')===`Eau Claire Zone E, ${{big:'deer',bird:'waterfowl',turkey:'spring turkey'}[k]}`&&tx(p,'spotsum')==='Eau Claire',tx(p,'stspot'))}}
 // Screen readers: once at opening, then only when the state changes; what is left can be read, and isn't announced.
 {const c=hrs('2026-12-22','big')[1],p=mk(when('2026-12-22',c-40),HUNT.big);p.$('standbtn').click();const heard=[];for(let s=0;s<65*60;s+=20){p.clock.t=when('2026-12-22',c-40)+s*1000;p.run1();const x=p.$('stsr').textContent;if(x!==heard.at(-1))heard.push(x)}
 t('heard only at real changes',heard.length===4&&heard[0].startsWith('Legal now. Legal light ends')&&/^Last half hour\./.test(heard[1])&&/Waterfowl ended/.test(heard[2])&&/^Over for today\./.test(heard[3])&&p.$('stsr').getAttribute('role')==='status',JSON.stringify(heard));
@@ -1301,8 +1427,8 @@ def check_in11():
     d = re.search(r'<dialog class="sd" id="stand".*?</dialog>', html, re.S).group(0)
     check('<button type="button" class="sx" data-x aria-label="Leave the stand countdown">' in d and d.count("<button") == 1 and 'aria-describedby="stsr"' in d and "var(--org)" not in d and "var(--go)" not in d,
           "IN11: the whole screen is one button that leaves, with no orange")
-    row = re.search(r'<button type="button" class="r" id="standbtn"[^>]*>.*?</button>', html, re.S)
-    check(bool(row) and " hidden" in row.group(0).split(">")[0] and 'class="go"' not in row.group(0), "IN11: a plain row opens it, hidden until there is a spot")
+    row = re.search(r'<button type="button" class="cd" id="standbtn"[^>]*>.*?</button>', html, re.S)
+    check(bool(row) and " hidden" in row.group(0).split(">")[0] and "<svg" in row.group(0), "IN11: the countdown itself opens it (HP4), with its corner icon, hidden until there is a spot")
     rules = dict(re.findall(r"(?m)^((?:\.night )?\.sd(?:::backdrop)?)\{([^}]*)\}", html))
     var = {k: dict(re.findall(r"--(s\w+):([^;}]+)", rules.get(k, ""))) for k in (".sd", ".night .sd")}
     night = COLORS3["night"]
@@ -1312,7 +1438,7 @@ def check_in11():
     check(not re.search(r"\.s[dx][^{}]*\{[^}]*(?:animation|transition)", html) and "env(safe-area-inset-top)" in html.split(".sx{")[1].split("}")[0] and "-webkit-tap-highlight-color:transparent" in html.split(".sx{")[1].split("}")[0], "IN11: no motion or flash, clear of the notch")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
-    muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
+    muts = {"not offered for the example": ("const live=!first&&to1===shown", "const live=to1===shown"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
             "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
             "left before a note was due": ("here||note(msg)", "note(msg)"), "left before a new spot was told": ("note.out?.();", ""), "no rating over it": ("setTimeout(()=>$('stand').open||CAP", "setTimeout(()=>CAP"),
             "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
@@ -1332,13 +1458,49 @@ def check_in11():
 timed(check_in11)
 
 
+# HP4: the hours page has one row for the seasons (how many are open, what is next); the rows themselves, with their zones, last days and limits, are on
+# /seasons/, from the same src/seasons.js. IN5, TC1, TC2, OU1 and OPEN1 still read, as rows, what that file gives for a spot, a day and a hunt:
+# season_lists() puts the list the hours page had until HP4 back into the copy they test. It is only here; no page has it.
+SEASON_LISTS_HTML = """<section id="opener" hidden><h2 id="onh"></h2><ul class="rows" id="onlist"></ul><h3 id="oph" hidden>Opens next</h3><ul class="rows" id="oplist"></ul><p class="zn" id="znote" hidden></p></section>
+"""
+SEASON_LISTS_JS = r"""// In both lists a row names its units or zone under the season, before the date at its end (OU1d).
+// The openers under it: 3, or 2 beside 3 or more open seasons, and beside any only those within 30 days (else
+// the next one, with any that open the same day). All that open today are listed. One that is open today says "opens again".
+function openers(now){
+  // A date in another year says the year once it is more than two months away ("to Jan 3" in December needs none).
+  const on=openNow(now),top=on.filter(r=>r.top),yr=iso=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.iso.slice(0,4)&&iso>addDays(now.iso,60)?', '+iso.slice(0,4):''),
+    near=nextUp(now,on),room=top.length>2?2:3,
+    list=near.filter((r,i)=>i<room||r.open===now.iso),
+    row=(name,notes,at)=>`<li class="r"><span>${esc(name)}${notes.filter(Boolean).map(x=>`<small>${x}</small>`).join('')}</span><i>${at}</i></li>`;
+  const zn=zoneNote([...top.flatMap(r=>[r.where?r:{},r.longer||{}]),...list]);$('znote').hidden=!zn;put('znote',zn);
+  $('opener').hidden=false;put('onh',on.length?'In season':list.length?'Opens next':'Seasons');$('oph').hidden=!on.length||!list.length;
+  put('onlist',top.map(r=>{const x=r.longer,till=r.close===now.iso?'ends today':`to ${yr(r.close)}`;
+    return row(r.season,[r.where&&esc(r.where),x&&`${esc(x.where.replace(/ only$/,''))}: to ${yr(x.close)}`,r.buck],till)}).join(''),1);
+  put('oplist',list.map(r=>{
+    const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&(o.was||r.was||o.label.includes(r.label)));  // was: it stands for the statewide row (IN5)
+    const past=d===0&&t!=null&&now.min>=t,when=d===0?(past?'Opened today':t==null?'':`Opens in ${hm(t-now.min)}`):'';
+    return row(r.season,[esc(r.label),again&&'Opens again',when,r.opens_9am&&'Opening day starts at 9:00 AM, not at legal light',
+      r.status==='expected'&&'Expected: not yet published, check the DNR regulations'],d===0?'today':d===1?'tomorrow':yr(r.open))}).join(''),1);
+}
+"""
+
+
+def season_lists(page):
+    """The hours page (built, or build.home_src()) with those lists drawn at each render."""
+    for a, b in (('<div class="rw top0">', SEASON_LISTS_HTML + '<div class="rw top0">'), ("  allOpen(now);oldNote();", "  openers(now);allOpen(now);oldNote();"),
+                 ("// The one row for the seasons (HP4)", SEASON_LISTS_JS + "// The one row for the seasons (HP4)")):
+        check(page.count(a) == 1, f"season_lists(): the hours page has no single {a!r}; update it")
+        page = page.replace(a, b)
+    return page
+
+
 # IN5: the seasons for the hunter's own spot. The page runs in Node (tools/page_dom.js).
 IN5_JS = r"""const {page}=require(process.argv[1]),{pages,spots,cases,plain}=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const at=d=>Date.parse(d+':00-06:00'),NAME={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'};
 const list=(p,i)=>[...p.$(i).innerHTML.matchAll(/<li class="r"><span>(.*?)<\/span><i>(.*?)<\/i><\/li>/g)].map(m=>[...m[1].split('<small>').map(x=>x.replace(/<[^>]+>/g,'')),m[2]]);
 const note=p=>p.$('znote').hidden?'':p.$('znote').textContent,HAND='Only an area and a zone are set, so dates for every zone are listed. Pick a town or spot to see only yours.';
 // The day in the worker's copy (data-kept), and what the page says by the season dates.
-const oldSay=(H,now,kept)=>{const p=mk(kept?H.replace('<div id="card"','<div id="card" data-kept="'+at(kept)+'"'):H,at(now),{wiZone:'C',wiRegion:'S',wiPlace:'Madison',wiKind:'big'});return p.$('opener').hidden||p.$('oldnote').hidden?'':p.$('oldnote').textContent};
+const oldSay=(H,now,kept)=>{const p=mk(kept?H.replace('<div id="card"','<div id="card" data-kept="'+at(kept)+'"'):H,at(now),{wiZone:'C',wiRegion:'S',wiPlace:'Madison',wiKind:'big'});return p.$('oldnote').hidden?'':p.$('oldnote').textContent};
 const mk=(H,now,ls,o)=>{const p=page(H,{now,ls,...o});p.code.forEach(c=>p.run(c));return p};
 const type=(p,la,lo)=>{p.$('q').value=`${la}, ${lo}`;p.$('q').dispatchEvent({type:'input'});p.$('sugg').querySelector('button').click()};
 // Rows that all open today, so each one that applies is on the list, with a label of its own when its side isn't sure.
@@ -1466,9 +1628,10 @@ def check_in5():
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN5: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
-    plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", html)
-    check(plain != html and '"zone": "' not in plain, "IN5: the copy without zones still has them")
-    pages = [html, *(html.replace(o, n) for o, n in muts.values())]
+    home = season_lists(html)
+    plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", home)
+    check(plain != home and '"zone": "' not in plain, "IN5: the copy without zones still has them")
+    pages = [home, *(home.replace(o, n) for o, n in muts.values())]
     def run(h):
         return subprocess.run([node, "-e", IN5_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": [h], "spots": spots, "cases": IN5_CASES, "plain": plain}), capture_output=True, text=True, encoding="utf-8", timeout=300)
     res = par_map(run, pages)
@@ -1494,7 +1657,7 @@ const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=(p,f=p.$('found'
  // [season, its row, its date]: near a line the row's small text says both sides, and its date may stand there.
  items=p=>(rows(p).join('').match(/<li class="r">.*?<\/li>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'|').split('|').filter(Boolean)).map(x=>[x[0],x.join(' '),x.at(-1)]);
 // By the times: the window's own sentence, without "below", for a town whose hours moved (a line runs between it and its ZIP area), and for no other.
-const line=(p,w,id)=>{const l=p.$('lnline');t('a saved town: the warning by the times',w?!l.hidden&&l.textContent.startsWith(w)&&/, (pick that zone|check its area)\.$/.test(l.textContent):l.hidden,id+' '+(l.hidden?'':l.textContent))};
+const line=(p,w,id)=>{const l=p.$('lnline');t('a saved town: the warning by the times',w?!l.hidden&&l.textContent.startsWith(w)&&[...l.textContent.matchAll(/, tap (.+?) to (pick that zone|check its area)\./g)].some(m=>m[1]===p.$('spotsum').textContent):l.hidden,id+' '+(l.hidden?'':l.textContent))};
 // The page loaded anew with one of them saved, as it is now and as it was before its hours moved, on the website and in the app, and from a link to it; "Near" it is an exact spot, which has no line.
 for(const [who,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}],['link',{}]])for(const [n,...pairs] of saved)for(const az of pairs){const near=who!=='link'&&n===saved[0][0];for(const as of near?[n,'Near '+n]:[n]){
  const p=page(now,{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:who==='link'?{}:{wiZone:az[1],wiRegion:az[0],wiPlace:as},...o,...(who==='link'?{search:'?area='+az[0]+'&zone='+az[1]+'&place='+encodeURIComponent(n)}:{})});p.w.history.replaceState=(a,b,u)=>{p.w.location.search=new URL(u,'https://x.y/').search};p.code.forEach(c=>p.run(c));line(p,as===n&&by[n],who+' '+as+' '+az);
@@ -1563,6 +1726,7 @@ def check_tc1():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "TC1: Node is missing on the runner")
     rows = lambda h, r: re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(r, separators=(',', ':'))};", h, count=1)
+    home = season_lists(html)
     spots = [[round(la / 100, 4), round(lo / 100 + .003, 4)] for la in range(4255, 4700, 15) for lo in range(8705, 9280, 15)]
     at = [next(j for j, p in enumerate(on) if p[:4] == t) for t in there]
     muts = {"a saved town: the warning by the times": ("$('lnline').hidden=!l;", "$('lnline').hidden=true;"), "a saved town: the warning by the times ": ("{line:zoneFor(p[3])!==zoneFor(o[3])&&", "{line:Math.abs(p[3]-Math.round(p[3]))<.06&&"), "a saved town: its warnings in Your spot": ("moveOn();townFound();", "moveOn();"), "a picked town: its warnings": ("over||by(lon)||by(t[3])", "over||by(lon)"), "a picked town: its warnings ": ("over||by(lon)||by(t[3])", "over||by(t[3])"), "a picked town: its warnings  ": ("lineKm(t[2],t[3])<5||", ""),
@@ -1572,9 +1736,9 @@ def check_tc1():
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours moved, and some more.
     some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] in MOVED or p[0] in ("Milwaukee", "Crivitz", "Beloit", "Clintonville", "Mondovi")]   # the last five: warned for one of their two points only
     kept = [[n, *p] for n, p in MOVED.items()]
-    runs = [(html, range(k, len(zip_rows), 4), spots[k::4], kept[k::4]) for k in range(4)] + [(html.replace(*m), some, spots[::19], [x for x in kept if x[0] in ("Green Bay", "Hamburg")]) for m in muts.values()]
+    runs = [(home, range(k, len(zip_rows), 4), spots[k::4], kept[k::4]) for k in range(4)] + [(home.replace(*m), some, spots[::19], [x for x in kept if x[0] in ("Green Bay", "Hamburg")]) for m in muts.values()]
     res = par_map(lambda x: subprocess.run([node, "-e", TC1_JS, str(ROOT / "tools" / "page_dom.js")], capture_output=True, text=True, encoding="utf-8", timeout=300,
-                  input=json.dumps({"zip": rows(html, zip_rows), "real": rows(html, sorted([*t, *p[4:]] for t, p in zip(there, zip_rows))), "now": x[0], "pick": [*x[1]], "spots": x[2], "kinds": 1, "moves": MOVED, "warn": warn, "by": by, "saved": x[3], "at": at, "towns": [t[2:] for t in there]})), runs)
+                  input=json.dumps({"zip": rows(home, zip_rows), "real": rows(home, sorted([*t, *p[4:]] for t, p in zip(there, zip_rows))), "now": x[0], "pick": [*x[1]], "spots": x[2], "kinds": 1, "moves": MOVED, "warn": warn, "by": by, "saved": x[3], "at": at, "towns": [t[2:] for t in there]})), runs)
     if any(r.returncode for r in res):
         return check(False, f"TC1: the page failed in Node: {[r.stderr.strip()[:400] for r in res if r.returncode][0]}")
     res = [json.loads(r.stdout) for r in res]
@@ -1644,12 +1808,13 @@ def check_tc2():
         check(t.count(f"{{const M={given},to=(p,az)=>") == 1 and "__" + "TOWN_MOVES__" not in t and t.index("const M=[[") < t.index("<style>"), f"TC2: dist/{f}: src/site/moved.js must be in its head, before anything reads the saved spot")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "TC2: Node is missing on the runner")
-    good = {"home": html, "bare": html.replace(moves, "")} | {k: (ROOT / "dist" / k / "index.html").read_text(encoding="utf-8") for k in ("chart", "deer", "seasons", "zones")}
+    home = season_lists(html)
+    good = {"home": home, "bare": home.replace(moves, "")} | {k: (ROOT / "dist" / k / "index.html").read_text(encoding="utf-8") for k in ("chart", "deer", "seasons", "zones")}
     muts = {"not moved: the seasons it had": (":all.map(otherAt).filter(fits).map(p=>[...own(p),1])", ":[]"), "only from the pair": ("m[0]===p&&m[1]===az", "m[0]===p"), "an exact spot": ("to(L.getItem('wiPlace'),", "to((L.getItem('wiPlace')||'').replace(/^Near /,''),"),
             "a saved town has its new hours": ("L.setItem('wiZone',t[1]);", ""), "a link made before": ("q.set('zone',u[1]);", ""), "a link where storage is blocked": ("try{const q=new URLSearchParams(location.search)", "try{localStorage.getItem('wiZone');const q=new URLSearchParams(location.search)"), "a phone that can’t write": ("seen=saved||!!localStorage.getItem('wiSeen');", "seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');"), "and says so once": ("var wiMoved=[n,", "var wiMoved=0&&[n,"), "a phone from before": ("(L.getItem('wiRegion')==='S'?'S':'N')", "L.getItem('wiRegion')")}
     check(all(good["home"].count(o) == 1 for o, _ in muts.values()), f"TC2: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if good['home'].count(o) != 1]}")
     others = [[p[0], ("N" if p[1] in NORTH else "S") + "ABCDEF"[max(0, min(5, int(p[3]) - 87))]] for p in places]
-    zips = re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(build.build_places(None), separators=(',', ':'))};", html, count=1).replace(moves, "")
+    zips = re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(build.build_places(None), separators=(',', ':'))};", home, count=1).replace(moves, "")
     lines = dict.fromkeys(MOVED, 1)
     # The page as it is in four parts; the broken copies with two towns each.
     runs = [((), table[k::4] + [x for x in table if x[0] == "Green Bay" and x not in table[k::4]], others[k::16]) for k in range(4)] + [(m, [x for x in table if x[0] in ("Green Bay", "Barronett")], []) for m in muts.values()]
@@ -1839,10 +2004,10 @@ HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser
                "'Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)':'your phone’s settings for this app';")
 # The page's own locate() with a stubbed phone: code 0 = no geolocation at all, 1 = denied, 2 / 3 = no fix.
 HW_LOC_JS = r"""
-const run=(NATIVE,CAP,isIOS,code,first)=>{let said='';const els={},$=i=>els[i]??={disabled:false,setAttribute(){},textContent:''},esc=x=>x,place='Wausau',region='S',zone='D',countEv=()=>{};
-  const hereNote=h=>{if(h)said=h},moveOn=()=>{},navigator=code?{geolocation:{getCurrentPosition:(ok,bad)=>bad({code})}}:{};let fix=null;
+const run=(NATIVE,CAP,isIOS,code,first)=>{let said='';const document={activeElement:null,body:{}},els={},$=i=>els[i]??={disabled:false,setAttribute(){},textContent:'',focus(){if(!this.disabled)document.activeElement=this}},esc=x=>x,place='Wausau',region='S',zone='D',countEv=()=>{};
+  const hereNote=h=>{if(h)said=h},moveOn=()=>{},navigator=code?{geolocation:{getCurrentPosition:(ok,bad)=>{document.activeElement=document.body;bad({code})}}}:{};let fix=null;   // a button that is off loses the focus
 __PAGE__
-  locate(first?'loc':'here');clearTimeout(locate.slow);return said};
+  $(first?'loc':'here').focus();locate(first?'loc':'here');clearTimeout(locate.slow);return document.activeElement===$(first?'loc':'here')?said:'lost the focus: '+said};
 const W='<b>Wausau</b>',IOS='Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)',r=[];
 for(const [name,NATIVE,plat,isIOS,thing,app,set] of [
   ['website',false,null,false,'site','browser','your browser’s settings'],
@@ -1895,8 +2060,8 @@ def check_home_wave():
     import os
     node = shutil.which("node")
     check(bool(node) or os.environ.get("GITHUB_ACTIONS") != "true", "LOC1: Node is missing on the runner, so the location texts were not run")
-    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
-    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden: {hid}")
+    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"@media print\{(?:[^{}]*\{[^{}]*\})*\}", "", css)) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
+    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden on a screen (paper may leave them out): {hid}")
     check(tp.count('id="landrow"') == 1 and '<a class="r" id="landrow" href="map/"><span><b id="landt">Open land map</b><small id="landw"></small></span>' in tp,
           "F1: one land map link in the Your spot window, its title and its 'at <town>' line")
     got = hw_loc_problems(tp, node)
@@ -2016,7 +2181,7 @@ def check_pages():
             check((b + .05) / (a + .05) >= 4.5, f"src/site/site.css, {mode}: --{fg} on --{bg} is under 4.5:1")
     # The panel of the plain pages is the hours page's (NP1a): the same sizes for the times at each width. Sizes and corners of the One style.
     tp_, fr = (ROOT / "src" / "template.html").read_text(encoding="utf-8"), sp.src("frame.css")
-    size = lambda s: re.findall(r"\.(?:times|tm) b\{(?:[^}]*;)?font(?:-size)?:(?:700 )?(?:calc\(var\(--fit,1\)\*)?(\d+)px", s)
+    size = lambda s: re.findall(r"\.tm(?: |>div>)b\{(?:[^}]*;)?font(?:-size)?:(?:700 )?(?:calc\(var\(--fit,1\)\*)?(\d+)px", s)
     check(size(fr) == ["72", "62", "112"] and size(tp_) == size(fr), f"src/site/frame.css: the times aren't the hours page's: {size(tp_)} {size(fr)}")
     for f in ("frame.css", "seasons.css", "deer.css", "chart.css", "zones.css", "questions.css"):
         c = re.sub(r"/\*.*?\*/|\.zmap[^{}]*\{[^}]*\}", "", sp.src(f), flags=re.S)   # the zone map's text is in the map's own units
@@ -2691,15 +2856,23 @@ const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...
 const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0,none=0;
 for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])}
  const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=parseInt(s.$('head').textContent)||0,a=h.$('allopen');seen.add(n>3);
- t('the number',a.textContent===(n>3?`All ${n} open today`:'Season dates'),id+' '+a.textContent+' / '+n);t('the spot of this visit is left alone',same,id);
+ t('the number',h.$('openc').textContent===(n?''+n:'')&&(n?h.$('opent').textContent===(n>1?'Seasons open now':'Season open now'):/^(Opens next|Seasons)$/.test(h.$('opent').textContent)),id+' '+a.textContent+' / '+n);t('the spot of this visit is left alone',same,id);
  if(here)continue;   // a spot of this visit that isn't kept: the link counts for the kept one, the lists are for this one
  const names=new Set(s.$('list').querySelectorAll('.s').map(l=>base(l.querySelector('b').textContent))),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
- t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);t('its place',h.$(on.length?'onlist':'oplist').nextElementSibling===a&&!a.hidden&&!h.$('opener').hidden,id);none+=!on.length&&!h.$('oplist').innerHTML&&n>3}
+ t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);
+ // Its small text: nothing while this hunt has a season open; else what comes next, or that nothing does.
+ const say=h.$('openn').textContent,nx=h.$('oplist').querySelector('li');
+ // "No ... season is open" is about the hunt picked: another hunt's season, or its zone, never stands in for it.
+ if(kept&&hunt==='turkey'&&!on.length)t('the words under it: spring turkey only',/^No spring turkey season open(?: in our list\. Next: |, and no later dates in our list\.)/.test(say)&&!/duck|goose/.test(say),id+' '+say);
+ // A season the DNR hasn't published yet that should be open today is named first, and /seasons/ has it under its own heading.
+ const late=(/^(.+): expected to be open, not yet published by the DNR\.$/.exec(say)||[])[1];
+ if(kept)t('the words under it',on.length?!say:late?s.$('list').innerHTML.split('<h2>Expected today, not yet published</h2>')[1]?.split('</section>')[0].includes(late):nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
+ none+=!!kept&&!on.length&&!nx&&n>3}
 t('days when this hunt has nothing left and many others are open',none>0);
 t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
 // The app: files are named, our lettering stays on the website, nothing is counted or asked for.
 for(const [w,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}]]){const app=w==='app',a=open(home,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}}),b=open(html,{...o,ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});
- t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^All \d+ open today$/.test(a.$('allopen').textContent)&&b.$('head').textContent===a.$('allopen').textContent.match(/\d+/)[0]+' seasons open today'&&!/Every zone/.test(b.$('day').textContent),b.$('head').textContent);
+ t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^\d+$/.test(a.$('openc').textContent)&&b.$('head').textContent===a.$('openc').textContent+' seasons open today'&&!/Every zone/.test(b.$('day').textContent),b.$('head').textContent);
  const L=b.root.querySelectorAll('a').map(x=>x.getAttribute('href')).filter(x=>!/^(https:|mailto:)/.test(x));t(w+': links back to the hours page',L.filter(x=>x==='../').length>=3,L);if(app)t('app: a link the app would answer with the hours page',L.every(x=>x==='../'||/\.html$/.test(x)),L);
  t(w+': our lettering',b.doc.head.querySelectorAll('style').some(x=>x.textContent.includes('@font-face'))!==app);t(w+': counts',!b.counts.length,b.counts);t(w+': stored',[...b.store.keys()].join()==='wiZone,wiRegion,wiPlace',[...b.store.keys()])}
 process.stdout.write(JSON.stringify(bad),()=>process.exit(0))"""
@@ -2901,8 +3074,9 @@ def check_open1():
     def link(home):
         r = subprocess.run([node, "-e", OPEN1_LINK_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": home, "html": t, "runs": runs}), capture_output=True, text=True, encoding="utf-8", timeout=300)
         return json.loads(r.stdout) if not r.returncode else [f"crashed: {r.stderr.strip()[-400:]}"]
-    said, *broken = par_map(link, [html, *(html.replace(o, n) if html.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
-                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("n>3?`All", "n>0?`All"), ("$('opener').hidden=false;put('onh'", "$('opener').hidden=!list.length&&!on.length&&!zn;put('onh'")))])
+    home_ = season_lists(html)
+    said, *broken = par_map(link, [home_, *(home_.replace(o, n) if home_.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
+                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("if(!first&&!openNow(now).length)", "if(!first)"), ("(x.mode||x.kind)===hunt", "x.kind===kind"), ("r.status==='expected'?'expected ':''", "''")))])
     check(not said, f"the hours page's link to /seasons/: {said}")
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
@@ -4557,7 +4731,7 @@ def check_strip():
     import site_pages, strip_comments as sc
     from html.parser import HTMLParser
     parts = lambda t, data=False: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip() and ("json" in g) == data]
-    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 3)}   # with comments, without, at most this much of it, scripts
+    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 4)}   # with comments, without, at most this much of it, scripts
     full, bare = ([p for x in sent.values() for p in parts(x[k])] for k in (0, 1))
     for name, (a, b, most, n) in sent.items():
         check(b == site_pages.plain_colors(sc.page(a)) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
@@ -19572,15 +19746,16 @@ def ou1_problems(node, tp, table):
 
 def check_ou1():
     # Each mutant is judged on the pinned rows (their minute is in the message), so trimming the season table can't fail one.
-    tp = build.home_src()
+    tp = season_lists(build.home_src())
     node = shutil.which("node")
     if not node:
         check(os.environ.get("GITHUB_ACTIONS") != "true", "OU1: Node is missing on the runner, so the open-season rows were not run")
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
-    check(re.search(r'<ul class="rows" id="oplist">.*?</ul>\s*<p class="zn" id="znote" hidden></p>\s*<p class="zn" id="oldnote" hidden></p>\s*<a class="r" href="https://dnr\.wisconsin\.gov/topic/hunt/dates\.html"[^>]*><span class="in">Not every season is listed\. <u>See the DNR’s dates</u></span>', tp, re.S),
-          "OU1: the season lists never read as complete: the line under them says so and links to the DNR's dates")
+    check(all(x in (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8") for x in ("Not every season is listed", "https://dnr.wisconsin.gov/topic/hunt/dates.html"))
+          and "none+' in our list. '" in tp and "and no later dates in our list." in tp and "dates in our list.`" in tp,
+          "OU1: the seasons never read as complete: /seasons/ says so and links to the DNR's dates, and the hours page's row speaks of our list")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
@@ -19752,9 +19927,9 @@ const tl=h=>{const x=boot({wiZone:'D',wiKind:h==='big'?'big':'bird',...(h==='tur
 t('teal is waterfowl only',tl('bird')==='yes'&&tl('turkey')===null&&tl('big')===null);
 // The other hunt's close, without a tap.
 const other=(h,iso)=>{const x=boot({wiZone:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{})});x.other(331,iso);return [EL.openalt,EL.closeother].map(e=>e.hidden?'':e.v.replace(/<[^>]+>/g,'')).join('|')};
-t('deer shows the waterfowl close',other('big','2026-11-21')==='|Waterfowl: 7:44 PM');
-t('deer shows the teal start',other('big','2026-09-05')==='Teal: 6:01 AM|Waterfowl: 7:44 PM');
-t('waterfowl shows the deer close',other('bird','2026-11-21')==='|Deer: 8:04 PM'&&other('bird','2026-09-05')==='Geese &amp; other waterfowl: 5:31 AM|Deer: 8:04 PM');
+t('deer shows the waterfowl close',other('big','2026-11-21')==='|Waterfowl 7:44 PM');
+t('deer shows the teal start',other('big','2026-09-05')==='Teal 6:01 AM|Waterfowl 7:44 PM');
+t('waterfowl shows the deer close',other('bird','2026-11-21')==='|Deer 8:04 PM'&&other('bird','2026-09-05')==='Geese and other waterfowl 5:31 AM|Deer 8:04 PM');
 t('spring turkey has its own notes',other('turkey','2027-04-21')==='|');
 // The note under the times: deer closes 1204, sunset 1184 (8:04 PM / 7:44 PM).
 const note=(h,iso,o={})=>{const x=boot({wiZone:o.first?undefined:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{}),...(o.off?{wiTkNote:o.off}:{})});
@@ -19790,7 +19965,7 @@ def s1b_node(tp, sh):
             + "\nconst load=()=>{\n" + cut(tp, "const KINDS={", "\nconst PLACES=") + "\n" + cut(sh, "const teal=", "\n") + "\n"
             + cut(tp, "let zone='E',place=''", "\n// Countdown (HTML)") + "\n" + cut(tp, "const esc=s=>", "\n")
             + "\nconst get=()=>[331,kind==='big'?1204:1184],countEv=p=>COUNTS.push(p),renderZones=()=>{},render=()=>{};\n"
-            + cut(tp, "const closeAs=", '// "Opens next", under') + cut(tp, "function setHunt(k){", "\n$('kinds')")
+            + cut(tp, "const closeAs=", "const esc=s=>") + cut(tp, "function setHunt(k){", "\n$('kinds')")
             + "\nreturn {hunt,kind,set:setHunt,teal,other:otherHunt,note:turkeyNote}};\n" + S1B_CASES)
 
 
@@ -19798,13 +19973,13 @@ def check_s1b():
     tp = build.home_src()
     sh = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     ks = re.search(r"const KINDS=\{(.*?)\};\n", tp, re.S)
-    got = dict(re.findall(r"(\w+):\{short:'[^']+',rule:'[^']+',close:'[^']+',data:'(\w+)'\}", ks.group(1))) if ks else {}
+    got = dict(re.findall(r"(\w+):\{short:'[^']+',rule:'[^']+',data:'(\w+)'\}", ks.group(1))) if ks else {}
     check(got == {"big": "big", "bird": "bird", "turkey": "bird"}, f"S1b: KINDS must be big, bird and turkey, turkey on the bird chart: {got}")
     grp = re.search(r'<div class="sg" id="kinds".*?</div>\s*<p class="nt" id="kindhint"></p>', tp, re.S)
     check(bool(grp) and re.findall(r'data-k="(\w+)"', grp.group(0)) == list(got), "S1b: #kinds has one button per KINDS entry, in order, and a line under them")
     check("$('kindhint').textContent=(hunt==='big'?'Deer, bear, small game and fall turkey: ':'Hours run ')+KINDS[hunt].rule+'.'+(hunt==='bird'?' Early teal: sunrise to sunset.':hunt==='turkey'?' Fall turkey uses deer hours.':'');" in tp
-          and "{short:'Spring turkey',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'}" in tp and "{short:'Waterfowl',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'}" in tp
-          and "{short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset',close:'20 min after sunset',data:'big'}" in tp,
+          and "{short:'Spring turkey',rule:'30 min before sunrise to sunset',data:'bird'}" in tp and "{short:'Waterfowl',rule:'30 min before sunrise to sunset',data:'bird'}" in tp
+          and "{short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset',data:'big'}" in tp,
           "S1b: the line under the hunt buttons gives the picked type's hours (waterfowl and spring turkey to sunset), names fall turkey under deer and sends it there from spring turkey")
     # What leaves the page is the chart kind, never the picked type.
     check(re.findall(r"localStorage\.setItem\('wiKind',([^)]*)\)", tp) == ["kind"] and re.findall(r"localStorage\.setItem\('wiMode',([^)]*)\)", tp) == ["'turkey'"]
@@ -19814,7 +19989,7 @@ def check_s1b():
           "S1b: the share link's type is the chart (a page cached from before S1b ignores an unknown type and would keep deer hours, 20 min too late); hunt names the type")
     check("if(k==='big'||k==='bird')kind=k" in mp_src and "wiMode" not in mp_src, "S1b: the land map still accepts only big / bird from wiKind")
     # Copy: dates come from SEASONS only, and spring turkey never reads as waterfowl.
-    fn = tp[tp.index("function turkeyNote("):tp.index('// "Opens next", under')]
+    fn = tp[tp.index("function turkeyNote("):tp.index("const esc=s=>")]
     check(not re.search(r"\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)\b|\b\d\d-\d\d\b|\b20\d\d\b", fn) and "sunset" in fn and "aterfowl" not in fn,
           "S1b: the turkey notes hold no date of their own, say sunset and never waterfowl")
     check("KINDS[kind]" not in tp, "S1b: words come from KINDS[hunt], not KINDS[kind] (spring turkey would read Waterfowl)")
@@ -19832,7 +20007,7 @@ def check_s1b():
             ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
             ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
             ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
-            ("deer shows the waterfowl close", "plain(closeAs('bird',iso))}", "plain(closeAs('big',iso))}", 0),
+            ("deer shows the waterfowl close", "m=closeAs(ob?'bird':'big',iso);", "m=closeAs('big',iso);", 0),
             ("deer shows the teal start", "duck=hunt==='big'&&tealAs(iso)", "duck=false", 0),
             ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
             ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
@@ -25334,7 +25509,7 @@ def check_hp1_page():
     tp = build.home_src()
     css, body = tp.split("</style>", 1)[0], tp.split("</head>", 1)[1]
     check(body.count("<h1") == 1 and re.search(r'<h1 class="vh"[^>]*>__SEO_H1__</h1>|<h1[^>]*>__SEO_H1__', body), "HP1: one h1, the search title (a first visit, and a crawler, sees it)")
-    check("for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);" in tp, "HP1: on a first visit the times, the seasons and the next days are dimmed as examples")
+    check("for(const i of ['card','rows'])$(i).classList.toggle('example',first);" in tp, "HP1: on a first visit the times and the next days are dimmed as examples")
     check(all(lum(COLORS3["night"][k]) < 0.01 for k in ("bg", "card", "sel", "north", "hero", "rail", "tint")), "HP1: every night surface stays near black")
     check(tp.count('<meta name="theme-color"') == 2 and "themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i])" in tp,
           "HP1: night mode turns both address-bar colors black, and day brings them back")
@@ -25375,7 +25550,7 @@ console.log(JSON.stringify(r)+' 14 cases');"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,n=0;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},s=new Set(),cl={add:c=>s.add(c),remove:c=>s.delete(c)};
 const fit=e=>e.style.v['--fit']??1,box={classList:cl,style:st(),get clientWidth(){return W-32}},big=x=>({textContent:x,parentNode:{parentNode:box,get clientWidth(){return s.has('stack')?W-32:(W-48)/2}},getBoundingClientRect:()=>({width:143*X*fit(box)})}),O=big('10:15AM'),C=big('4:46PM');
 const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1,w1=/w1/.test(c),tm=X*f*(/w2/.test(c)?40:62);return Math.max(W-32,X*f*(w1?62:100)+2*(w1?tm:Math.max(84,tm)))}};
-const $=i=>({open:O,close:C,rows:{parentNode:T,_v:'x'},t14:{get offsetWidth(){return W-32}}})[i];
+const $=i=>({open:O,close:C,rows:{parentNode:T,_v:'x'},days:{get offsetWidth(){return W-32}}})[i];
 for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2]){const w=W+' at '+X*100+'%';fitTimes(true);fitRows(true);n++;
   t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('beside only near full size '+w,s.has('stack')||fit(box)>=.7);t('table in its column '+w,T.offsetWidth<=W-32);
   if(X===1&&W>=360)t('normal text: all of it '+w,!s.size&&T.className===''&&fit(box)===1)}
@@ -25737,7 +25912,7 @@ def check_ft1():
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check("<b>Spots you save on the land map.</b> Spots you mark or save (what kind it is, its name, where it is, when you saved it and how accurate GPS was, and any distance ring) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
           "FT1: privacy.html says what a saved spot holds and that it stays on the device")
-    check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
+    check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').textContent=spotName()||place||" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
           "FT1: the hours page shows the name as text, only for the place it came with, and drops it when another is chosen")
     check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 4 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
@@ -27575,8 +27750,8 @@ def check_in3():
           "IN3: the panel ticks just after each minute and when the page shows again, re-arming even when a tick throws; the chip, "
           "line and row statuses are aria-hidden; show() and clearSpot() drop the old spot's live state")
     _tp = build.home_src()
-    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=until(now.iso,tealT);hero=tbLeft(l);" in _tp
-          and "sr=`Legal light at ${plain(o)}, in ${spoken(l)}.`" in _tp and _tp.count("realLeft(") == 2,
+    check("if(n){const l=realLeft(86400-s+n[0]*60);" in _tp and "if(s<o*60){const l=realLeft(o*60-s);lbl=until(tealT);hero=tbLeft(l);" in _tp
+          and _tp.count("${spoken(l)}, at ${plain(") == 2 and _tp.count("realLeft(") == 2,
           "IN3: the home top bar counts down to legal light with realLeft (shared.js) both today and overnight, like the land map, "
           "so the two pages agree on a DST day")
     dm = re.search(r"const D=(\{.*?\}),EST=new Set\((\[.*?\])\);", mp)
