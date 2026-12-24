@@ -6,6 +6,8 @@
 .dt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 4px;font:700 32px/1.1 var(--cond)}
 .yo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;margin-top:16px;padding:12px 0;border-top:1px solid var(--line);line-height:1.25}
 .yo span{font-weight:600}.yo small{display:block;font-size:15px;font-weight:400;color:var(--mute)}.yo b{font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums}
+/* With a saved spot its row has its room from the first paint, so the table under it doesn't move when the times come (ISL5) */
+.js.kept .yo[hidden]{display:flex!important;visibility:hidden}
 #gun .sc{margin:16px 0 8px}
 .gr :is(td,th){font-size:15px;font-weight:600;color:var(--ink)}#gun tbody tr>:nth-child(4),#gun .gr>:nth-child(3),#gun .gr+tr>:nth-child(4){border-left:1px solid var(--line)}
 .t .me>:not(.own){font-weight:400}
