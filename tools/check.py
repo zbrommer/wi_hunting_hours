@@ -2004,10 +2004,10 @@ HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser
                "'Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)':'your phone’s settings for this app';")
 # The page's own locate() with a stubbed phone: code 0 = no geolocation at all, 1 = denied, 2 / 3 = no fix.
 HW_LOC_JS = r"""
-const run=(NATIVE,CAP,isIOS,code,first)=>{let said='';const els={},$=i=>els[i]??={disabled:false,setAttribute(){},textContent:''},esc=x=>x,place='Wausau',region='S',zone='D',countEv=()=>{};
-  const hereNote=h=>{if(h)said=h},moveOn=()=>{},navigator=code?{geolocation:{getCurrentPosition:(ok,bad)=>bad({code})}}:{};let fix=null;
+const run=(NATIVE,CAP,isIOS,code,first)=>{let said='';const document={activeElement:null,body:{}},els={},$=i=>els[i]??={disabled:false,setAttribute(){},textContent:'',focus(){if(!this.disabled)document.activeElement=this}},esc=x=>x,place='Wausau',region='S',zone='D',countEv=()=>{};
+  const hereNote=h=>{if(h)said=h},moveOn=()=>{},navigator=code?{geolocation:{getCurrentPosition:(ok,bad)=>{document.activeElement=document.body;bad({code})}}}:{};let fix=null;   // a button that is off loses the focus
 __PAGE__
-  locate(first?'loc':'here');clearTimeout(locate.slow);return said};
+  $(first?'loc':'here').focus();locate(first?'loc':'here');clearTimeout(locate.slow);return document.activeElement===$(first?'loc':'here')?said:'lost the focus: '+said};
 const W='<b>Wausau</b>',IOS='Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)',r=[];
 for(const [name,NATIVE,plat,isIOS,thing,app,set] of [
   ['website',false,null,false,'site','browser','your browser’s settings'],
