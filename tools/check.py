@@ -1138,6 +1138,39 @@ def check_hp3_questions():
 
 timed(check_hp3_questions)
 
+# tools/page_dom.js reads a page, a script, a selector and a date format once per process: what one case does must never show in the next, and a broken copy is read as itself.
+PAGE_DOM_JS = r"""const {page}=require(require('path').resolve(process.argv[1])),bad=[],t=(n,ok)=>{if(!ok)bad.push(n)},N='2026-12-01T12:00:00Z';
+const H='<html><head></head><body><p id="a" class="x y" data-k="1">one <b>two</b></p><ul><li class="x">1</li><li>2</li></ul><script>let n=0;window.up=()=>++n;document.getElementById("a").textContent=new Date().toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric"});</script></body></html>';
+const go=(h,now)=>{const p=page(h,{now:Date.parse(now)});p.code.forEach(c=>p.run(c));return p},p=go(H,N),a=p.$('a'),was=a.textContent;
+p.w.up();p.w.up();a.classList.add('z');a.dataset.k='9';a.style.color='red';a.remove();p.root.querySelector('li').className='gone';p.store.set('k','v');
+const q=go(H,'2026-12-05T12:00:00Z'),b=q.$('a');t('its own clock',was==='Dec 1'&&b.textContent==='Dec 5');t('its own elements',b!==a&&b.className==='x y'&&b.dataset.k==='1'&&!b.style.color&&b.parentNode===q.doc.body);
+t('its own scripts and storage',q.w.up()===1&&p.w.up()===3&&!q.store.has('k'));t('one selector on two pages',q.root.querySelectorAll('.x').length===2&&p.root.querySelectorAll('.x').length===0);
+const c=go(H.replace('++n','--n').replace('>1<','>7<'),N);t('a broken copy is its own page',c.w.up()===-1&&c.root.querySelector('li').textContent==='7'&&go(H,N).w.up()===1);
+const f=(z,o)=>{p.w.R=0;p.run(`W.R=new Intl.DateTimeFormat('en-US',{timeZone:'${z}',${o}}).format(new Date(Date.UTC(2026,11,1,3)))`);return p.w.R};t('a date format by its own words',f('UTC',"day:'numeric'")==='1'&&f('America/Chicago',"day:'numeric'")==='30'&&f('UTC',"month:'short'")==='Dec'&&f('UTC',"day:'numeric'")==='1');
+let threw=false;try{p.w.Date=Date}catch(e){threw=true}p.w.history={k:1};p.run('W.R=history.k');t('Date can’t be replaced too late, history can',threw&&p.w.R===1);
+console.log(JSON.stringify(bad))"""
+
+
+def check_page_dom():
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "page_dom: Node is missing on the runner")
+    src = (ROOT / "tools" / "page_dom.js").read_text(encoding="utf-8")
+    muts = {"its own elements": ("Object.assign(e.attrs,n.attrs);", "e.attrs=n.attrs;"),
+            "a broken copy is its own page": ("const read=once(6,html=>", "const same=new Map(),read=h=>same.get(h.length)||(same.set(h.length,read1(h)),same.get(h.length)),read1=once(6,html=>"),
+            "a date format by its own words": ("kept(JSON.stringify([l,o]))", "kept(JSON.stringify([l,{timeZone:'UTC',day:'numeric'}]))"), "Date can’t be replaced too late, history can": ("throw new Error(`page_dom: set", "return;(`page_dom: set")}
+    check(all(src.count(o) == 1 for o, _ in muts.values()), f"page_dom: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if src.count(o) != 1]}")
+    with tempfile.TemporaryDirectory() as td:
+        files = [Path(td) / f"{i}.js" for i in range(1 + len(muts))]
+        for f, t in zip(files, [src, *(src.replace(o, n) for o, n in muts.values())]):
+            f.write_text(t, encoding="utf-8")
+        res = par_map(lambda f: subprocess.run([node, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
+    check(res[0].stdout.strip() == "[]", f"page_dom: one case's page shows in another's: {res[0].stdout[:300]} {res[0].stderr[-300:]}")
+    check(all(k in (json.loads(r.stdout) if r.stdout.startswith("[") else []) for k, r in zip(muts, res[1:])), f"page_dom: a broken copy wasn't told: {[(k, r.stdout[:200], r.stderr[-200:]) for k, r in zip(muts, res[1:])]}")
+
+
+timed(check_page_dom)
+
+
 # HP3: the whole built page in Node on tools/page_dom.js. In: the newest chart's year, the page and its broken
 # copies, every plain page. Out: what each copy got wrong, then the rows with a box that would stretch.
 # What people type for a town, on both pages -> the first town listed, "" = say what to type, None = no match.
