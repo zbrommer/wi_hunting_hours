@@ -30694,6 +30694,8 @@ t('a federal unit is named only when it says more than the title ('+[U(CN,'CNNF'
 const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
 const PLU=u=>hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:u}),APM=hit('closed',{name:'Apostle Islands Marten Protection Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'}),PMT=/permit/;
 for(const [n,hs] of [['Detroit Island, the same refuge',[PLU('Detroit Island'),PA('fed')]],['a Plum Island of another refuge',[hit('fed',{name:'TEST REFUGE',agency:'USFWS',unit:'Plum Island'}),PA('fed')]],['other federal land',[PA('fed')]],['federal land in another marten area',[MA,PA('fed')]],['private land in the islands’ marten area',[APM,PA(null)]],['the islands’ water',[APM]]]){HITS=hs;t('no permit line: '+n,!PMT.test(landHtml(LAT0,LNG0).split('<details>')[0]))}
+for(const [n,la,ln,shut] of [['Eagle Island',46.94383,-91.03631,1],['Gull Island',46.9064,-90.4444,1],['Sand Island',46.98,-90.95,0],['Michigan Island',46.88,-90.49,0]]){HITS=[APM,PA('fed')];const c=apisCard(apisShut(la,ln));t('closed all year or not: '+n,apisShut(la,ln)===!!shut&&/No hunting here\. The park closes this island/.test(c)===!!shut&&c.includes('lc stop')===!!shut&&PMT.test(c)!==!!shut)}
+t('a bird island without the marten area is the park’s too',apisIs('fed',[],46.9064,-90.4444)&&!apisIs('fed',[],46.98,-90.95)&&!apisIs('',[],46.9064,-90.4444));
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
 console.log(JSON.stringify([r,[
@@ -30709,7 +30711,7 @@ console.log(JSON.stringify([r,[
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
  // ISL2: Plum Island by the refuge's unit, no other unit of it; the Apostle Islands by federal land in their own marten area, nothing else there, and no other federal land.
  O('Plum Island',[PLU('Plum Island'),PA('fed')],'info','Green Bay National Wildlife Refuge','Federal rules for this unit apply. Deer hunting here is by permit only.','U.S. Fish and Wildlife Service','Unit: Plum Island'),
- O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day, or ever on Eagle and Gull Islands.','National Park Service','Trapping limits: marten protection area'),
+ O('the Apostle Islands',[APM,PA('fed')],'info','Apostle Islands National Lakeshore','You need the park’s free permit to hunt deer, bear or turkey, or to trap. No hunting May 15 through Labor Day.','National Park Service','Trapping limits: marten protection area'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
@@ -33355,12 +33357,12 @@ def check_isl2():
     good = mp_src[a:b] + "function show(lat,lng,why,acc){spotGen++;const mk=null,ll='';T='the land card';W='';" + mp_src[i:mp_src.index("return}", i) + 7] + "}\n" + one(r"^function findHits\(raw\)\{.*?\n  if\(m\)\{.*?\]\}$") + "return []}\n"
     geo = mp_src[mp_src.index("const ARCS="):mp_src.index("// Area line (AREALINE")]
     js = one(r"const WIMAP=.*?;$", mp) + one(r"const COUNTIES=\{.*?\};", mp) + one(r"const ISLETS=\[.*?\];", mp) + one(r"^const inLand=[^\n]*", mp) + geo + r"""
-const PZ=10,LOTZ=13,PLAIN=false,MAN={},linkIn=(a,b)=>inState(a,b),PLACES=[['X']],nearest=()=>0;let Z=14,HIT=false,NEW=true,T='',W='',Q=[],LANDW=false,spotGen=0;
-const box={set innerHTML(v){W=v}},spotHead=t=>{T=t},highlight=()=>{},markPanel=()=>{},esc=x=>x,ovLoaded=()=>true,landGap=()=>null,noDataHtml=()=>{LANDW=true;return 'still loading'},landIdle=f=>Q.push(f);
+const r=[],PZ=10,LOTZ=13,PLAIN=false,MAN={},linkIn=(a,b)=>inState(a,b),PLACES=[['X']],nearest=()=>0;let Z=14,HIT=false,NEW=true,T='',W='',Q=[],LANDW=false,spotGen=0;
+const box={set innerHTML(v){W=v}},spotHead=t=>{T=t},highlight=()=>{},markPanel=()=>{},esc=x=>x,ovLoaded=()=>true,landGap=()=>null,noDataHtml=()=>{LANDW=true;return 'still loading'},landIdle=(f,need)=>{if(need!==true)r.push('the second look must wait for the land tiles, however slow');Q.push(f)};
 // The map right after a jump (NEW false): the view before is all in, so the land source says "loaded", and nothing of the new view is drawn before the next frame.
 const map={getZoom:()=>Z,getLayer:()=>1,project:p=>p,loaded:()=>NEW,queryRenderedFeatures:(p,{layers})=>NEW&&HIT&&layers.includes('hit-closed')?[1]:[]};
 %s
-const r=[],t=(n,ok)=>{if(!ok)r.push(n+' ['+T+' | '+W.slice(0,60)+']')},see=(la,ln,z=14)=>{Z=z;NEW=true;HIT=false;Q=[];show(la,ln,'')},OUT='Outside Wisconsin',SHORE='On or by the water';
+const t=(n,ok)=>{if(!ok)r.push(n+' ['+T+' | '+W.slice(0,60)+']')},see=(la,ln,z=14)=>{Z=z;NEW=true;HIT=false;Q=[];show(la,ln,'')},OUT='Outside Wisconsin',SHORE='On or by the water';
 // Wisconsin's own water and shore, never "outside", never open.
 for(const [n,la,ln] of [['water by Gravel Island',45.2515,-86.9645],['Gravel Island, south tip',45.25142,-86.96214],['off Horseshoe Island',45.219,-87.215],['off Plum Island',45.3165,-86.955],['off Rock Island',45.412,-86.79],['Seagull Bar',45.0765,-87.584],['Sister Islands',45.2235,-87.146],['Gull Island',46.907,-90.4435],
   ['Lake Superior',47.1,-90.6],['Lake Michigan',43.5,-87.4],['off Milwaukee',43.04,-87.86],['off Superior',46.74,-91.8],['off Kenosha',42.55,-87.7]]){see(la,ln);t(n+': on or by the water',T===SHORE&&/off the edge of our land map/.test(W)&&/private or closed to hunting/.test(W)&&!/open|Wisconsin|legal/i.test(W)&&!Q.length);
@@ -33369,7 +33371,7 @@ for(const [n,la,ln] of [['water by Gravel Island',45.2515,-86.9645],['Gravel Isl
 for(const [n,la,ln] of [['Menominee MI',45.108,-87.61],['Ironwood MI',46.4547,-90.171],['St. Martin Island MI',45.505,-86.76],['Michigan’s Lake Michigan',43.5,-86.9],['Michigan’s Lake Superior',46.9,-90.0],['Isle Royale',48,-88.8],['Winona MN',44.05,-91.64],['Duluth MN',46.78,-92.1],['Minnesota’s Lake Superior',47.0,-91.4],['Dubuque IA',42.5,-90.66],['Zion IL',42.45,-87.83],['Illinois’s Lake Michigan',42.47,-87.5]])
   for(const z of [11,14]){see(la,ln,z);t(n+' at zoom '+z+': outside',T===OUT&&W.includes('That spot is outside Wisconsin.')&&!Q.length);t(n+': by its numbers',findHits(la+', '+ln)[0].s==='outside Wisconsin')}
 // A border river, 60 m past the county's line: the page can't tell the state, and says so.
-see(46.4402,-90.1745);t('a border river',T==='At the state line'&&/Check which state/.test(W));see(46.4402,-90.1745,11);t('... zoomed out',/Zoom in closer to see whether this spot is in Wisconsin/.test(W));see(45.2515,-86.9645,11);t('by Gravel Island, zoomed out',/Zoom in closer to see what land this is/.test(W));
+see(46.4402,-90.1745);t('a border river',T==='At the state line'&&/Check which state/.test(W)&&findHits('46.4402, -90.1745')[0].s==='at the state line');see(46.4402,-90.1745,11);t('... zoomed out',/Zoom in closer to see whether this spot is in Wisconsin/.test(W));see(45.2515,-86.9645,11);t('by Gravel Island, zoomed out',/Zoom in closer to see what land this is/.test(W));
 // A saved spot opened with a jump: no answer before the map has drawn it, then the island's own card, or the words for the water.
 for(const [n,hit,want] of [['on Gravel Island',true,'the land card'],['by Gravel Island',false,SHORE]]){Z=14;NEW=false;HIT=hit;Q=[];show(45.2536,-86.9618,'saved spot','x');t('a saved spot '+n+', right after the jump: still loading',W==='still loading'&&T!==OUT&&Q.length===1);NEW=true;Q.splice(0).forEach(f=>f());t('... a frame later: '+want,T===want&&!Q.length)}
 // Slow photos keep the whole map from "loaded": the second look asks the land source alone, so it ends.
@@ -33377,7 +33379,7 @@ for(const [n,hit,want] of [['on Gravel Island',true,'the land card'],['by Gravel
 console.log(JSON.stringify(r));"""
     muts = {"the lakes read outside": ("LAKES.some(P=>inRing(lng,lat,P))", "false"), "judged before the map has drawn": ("(EDGEQ||map.loaded())&&ovLoaded()", "ovLoaded()"), "the second look waits for the photos": ("(EDGEQ||map.loaded())", "map.loaded()"),
             "a border river reads outside": (":map&&atEdge(lat,lng)?", ":false?"), "the shape reaches Michigan": ("[-87.02,42.494],[-87.108,43.125],[-87.147,43.38],[-87.125,43.67]", "[-86.5,42.494],[-86.5,43.67]"), "the shape leaves out Lake Superior": ("[-90,47.215],[-89.957,47.291],[-90.655,47.31],", ""),
-            "the search says outside": (":inLake(a,-b)?'off the edge of our land map'", ""), "the water's words at every zoom": ("${lk?'what land this is':'whether", "${false?'':'whether")}
+            "the second look comes too early": ("finally{EDGEQ=false}}},true)", "finally{EDGEQ=false}}})"), "the search says outside at a river": (":atEdge(a,-b)?'at the state line'", ""), "the search says outside": (":inLake(a,-b)?'off the edge of our land map'", ""), "the water's words at every zoom": ("${lk?'what land this is':'whether", "${false?'':'whether")}
     for k, (x, _) in muts.items():
         check(good.count(x) == 1, f"ISL2 mutant '{k}' no longer applies (update it)")
     r = node_many(node, [js % good] + [js % good.replace(x, y) for x, y in muts.values()])

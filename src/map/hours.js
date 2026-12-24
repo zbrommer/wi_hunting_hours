@@ -123,7 +123,7 @@ function showSpot(lat,lng,why,acc){
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
-    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}});return}
+    spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
   kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
