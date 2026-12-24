@@ -862,7 +862,7 @@ check('class="btn w" id="mapzin" hidden>Zoom in here<' in html and "$('mapzin').
       and "far=mz<8" in _mj and "mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true)" in _mj,
       "'Zoom in here' must show on line warnings below 8x and jump to 8x on the cross-hair")
 check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()" in _mj.split("function mapResult(){")[1][:600]
-      and "miTxt(zkm)" in _mj and "miTxt(akm)" in _mj and "kmTxt" not in html and "You're within ${miTxt(km)}" in html
+      and "miTxt(zkm)" in _mj and "miTxt(akm)" in _mj and "kmTxt" not in html and "You’re within ${miTxt(km)}" in html
       and not any(u in html for u in (" km`", "' km'", "+' m'")) and "zd*78.8<tapKm" in html,
       "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance in miles (card m30)")
 check(".minimap{" in html and "touch-action:pan-y" in html.split(".minimap{")[1][:400] and ".minimap.zoomed{touch-action:none" in html
@@ -2041,8 +2041,8 @@ def check_home_wave():
     import os
     node = shutil.which("node")
     check(bool(node) or os.environ.get("GITHUB_ACTIONS") != "true", "LOC1: Node is missing on the runner, so the location texts were not run")
-    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
-    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden: {hid}")
+    hid = [s for s, d in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"@media print\{(?:[^{}]*\{[^{}]*\})*\}", "", css)) if re.search(r"promo|landrow|landt|landw", s) and re.search(r"display:none|visibility:hidden|opacity:0|left:-", d)]
+    check(not hid and re.search(r"\.ib\{flex:none;width:44px;height:44px;", css), f"HB1 / F1: the install row (44 px close button) and the land map row are never hidden on a screen (paper may leave them out): {hid}")
     check(tp.count('id="landrow"') == 1 and '<a class="r" id="landrow" href="map/"><span><b id="landt">Open land map</b><small id="landw"></small></span>' in tp,
           "F1: one land map link in the Your spot window, its title and its 'at <town>' line")
     got = hw_loc_problems(tp, node)
