@@ -170,12 +170,15 @@ def frame(p: Page, live: list, image_alt: str) -> str:
 
 
 def questions(ctx: dict) -> Page:
-    """/questions/: the FAQ entries of src/seo.json that say "questions" or "both", in closed rows under three headings."""
+    """/questions/: the two rules in the panel, then the FAQ entries of src/seo.json that say "questions" or "both", in closed rows under three headings, the first one open."""
     c = ctx["copy"]
     q, faq = c["questions"], faq_on(c, "questions")
-    panel = f'<h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])} Today’s times for your zone are on the <a href="../">hours page</a>.</p>'
-    main = ("\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS))
-    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", panel, main, [faq_ld(faq)], days=False, foot="Questions")
+    panel = (f'<h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])}</p><p class="lead">Today’s times for your zone are on the <a href="../">hours page</a>.</p>'
+             + '<dl class="rt ru">' + "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in q["rules"]) + "</dl>")
+    part = [f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS]
+    part[0] = part[0].replace('<details class="q">', '<details class="q" open>', 1)
+    main = f'<div class="full qs">\n<div>\n{part[0]}\n</div>\n<div>\n' + "\n".join(part[1:]) + "\n</div>\n</div>"
+    return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", panel, main, [faq_ld(faq)], days=False, foot="Questions", css=src("questions.css"))
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -195,6 +198,11 @@ def clock(m: int) -> str:
     return f"{(m // 60 + 11) % 12 + 1}:{m % 60:02} {'AM' if m < 720 else 'PM'}"
 
 
+def bare_clock(m: int) -> str:
+    """A time in a column whose heading says AM or PM."""
+    return clock(m)[:-3]
+
+
 def packed(months: list) -> str:
     """A year of [open, close] as text for a page's script: two base-36 digits each."""
     b36 = lambda n: "0123456789abcdefghijklmnopqrstuvwxyz"[n // 36] + "0123456789abcdefghijklmnopqrstuvwxyz"[n % 36]
@@ -202,7 +210,7 @@ def packed(months: list) -> str:
 
 
 def zone_table() -> str:
-    return ('<table class="zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
+    return ('<table class="t zt"><thead><tr><th scope="col">Zone</th><th scope="col">Where</th><th scope="col">Add to every time</th></tr></thead><tbody>'
             + "".join(f'<tr><th scope="row">{z}</th><td>{w}</td><td>{n} min</td></tr>' for z, n, w in zones()) + "</tbody></table>")
 
 
@@ -211,7 +219,7 @@ NORTHERN = "Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto and Door 
 
 def chart(ctx: dict) -> Page:
     """/chart/: every time of the newest DNR chart in the built HTML (Zone A, both areas, a table a month); src/site/chart.js adds the
-    zone's minutes and switches area and year. The years are the CHART_YEARS newest charts', never an estimated one."""
+    zone's minutes, switches area and year and shows one month (three on a computer). The years are the CHART_YEARS newest charts', never an estimated one."""
     c, D, years = ctx["copy"]["chart"], ctx["data"], [str(y) for y in sorted(ctx["charts"])[-CHART_YEARS:]]
     y, zs = years[-1], zones()
     pack = {}
@@ -220,48 +228,52 @@ def chart(ctx: dict) -> Page:
             big, bird = ([d for mo in D[yr][k][a] for d in mo] for k in ("big", "bird"))
             if [[o, x - 20] for o, x in big] != [list(d) for d in bird]:
                 sys.exit(f"/chart/: {yr} {a}: waterfowl doesn't open with deer and close 20 minutes earlier every day; chart.js counts on it")
+            if any(o + zs[-1][1] >= 720 or x - 20 < 720 for o, x in big):
+                sys.exit(f"/chart/: {yr} {a}: an opening after noon or a closing before it; the headings say AM and PM for every time")
             pack.setdefault(yr, {})[a] = packed(D[yr]["big"][a])
     span = lambda cls, x: f'<span class="{cls}">{x}</span>'
     Y, Z = span("yr", y), span("z", "A")
 
     def month(a, name, m):
         big, bird = D[y]["big"][a][m], D[y]["bird"][a][m]
-        rows = "\n".join(f"<tr><th scope=row>{dt.date(int(y), m + 1, d + 1):%a} {d + 1}<td>{clock(o)}<td>{clock(x)}<td>{clock(bird[d][1])}" for d, (o, x) in enumerate(big))
+        we = lambda d: dt.date(int(y), m + 1, d + 1)
+        rows = "\n".join(f"<tr{' class=we' * (we(d).weekday() > 4)}><th scope=row><small>{we(d):%a}</small> {d + 1}<td>{bare_clock(o)}<td>{bare_clock(x)}<td>{bare_clock(bird[d][1])}" for d, (o, x) in enumerate(big))
         before = D[y]["big"][a][m - 1][-1:] + big if m else big   # the clocks can change on a month's first day (Nov 1, 2026)
         jump = [d + (not m) for d in range(1, len(before)) if abs(before[d][0] - before[d - 1][0]) > 30]
         teal = '<p class="nt">In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here.</p>' if m == 8 else ""   # above its rows
         note = (f"Clocks {'go ahead' if m < 6 else 'go back'} an hour on Sunday, {MONTHS[m]} {span('dst', jump[0])}. The times here already have it." if jump else "")
         short = MONTHS[m][:4 if m == 8 else 3]
-        return (f'<div class="mo"><table><caption><h3 id="{a.lower()}{m + 1}" tabindex="-1">{MONTHS[m]} {Y}</h3>{name} area, Zone {Z}{teal}</caption>'
-                f'<thead><tr><th scope="col">{short}<span class="vh"> date</span></th><th scope="col">Opens</th><th scope="col">Deer closes</th><th scope="col">Water&shy;fowl closes</th></tr></thead>\n'
+        return (f'<div class="mo"><table class="t ch"><caption><h3 id="{a.lower()}{m + 1}" tabindex="-1">{MONTHS[m]} {Y}</h3>{name} area, Zone {Z}{teal}</caption>'
+                f'<thead><tr><th scope="col">{short}<span class="vh"> date</span></th><th scope="col"><b>Opens</b> AM<small>30 min before sunrise</small></th><th scope="col"><b>Deer closes</b> PM<small>20 min after sunset</small></th><th scope="col"><b>Water&shy;fowl closes</b> PM<small>at sunset</small></th></tr></thead>\n'
                 f'<tbody>{rows}\n</tbody></table>' + (f'<p class="nt">{note}</p>' if note else "") + "</div>")
 
     def area(a, name):
         paper = (f'<p class="po"><b>Wisconsin shooting hours {Y}, {name} area, Zone {Z}</b><br>{span("ad", "The same as")} the Wisconsin DNR’s {Y} charts, which are for Zone A. '
-                 "Deer closes: also bear, small game and fall turkey. Waterfowl closes: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. "
+                 "Opens 30 minutes before sunrise. Deer closes 20 minutes after sunset: also bear, small game and fall turkey. Waterfowl closes at sunset: also spring turkey. In the early teal season (usually September 1–9) teal opens at sunrise, 30 minutes after the time here. "
                  "Not a DNR page. wishootinghours.com/chart/</p>")
         half = lambda ms: f'<div class="half">{paper}\n' + "\n".join(month(a, name, m) for m in ms) + "\n</div>"
         jump = "".join(f'<a href="#{a.lower()}{m + 1}">{n[:4 if m == 8 else 3]}</a>' for m, n in enumerate(MONTHS))
-        return (f'<section class="ar" id="area{a}"><h2>{name} area, {Y}</h2>\n<nav class="ms" aria-label="Months, {name} area">{jump}</nav>\n{half(range(6))}\n{half(range(6, 12))}\n</section>')
+        return (f'<section class="ar full" id="area{a}"><h2>{name} area, {Y}</h2>\n<nav class="ms" aria-label="Months, {name} area">{jump}</nav>\n<div class="m3">{half(range(6))}\n{half(range(6, 12))}</div>\n</section>')
 
     button = lambda k, v, text, on: f'<button type="button" data-{k}="{v}" aria-pressed="{str(on).lower()}">{text}</button>'
-    group = lambda label, bs: f'<div class="g" role="group" aria-label="{label}">{"".join(bs)}</div>'
+    group = lambda label, bs: f'<div class="sg" role="group" aria-label="{label}">{"".join(bs)}</div>'
     ext = lambda n, text: f'<a href="https://dnr.wisconsin.gov/node/{n}" target="_blank" rel="noopener">{text}</a>'
-    panel = (f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every {Y} shooting time from the DNR’s Northern and Southern charts, which are for Zone A. Each zone to the west adds 4 minutes to every time.</p>'
-        f'<noscript><p>The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</p></noscript>')
+    panel = "\n".join([
+        f'<h1>Wisconsin shooting hours chart, {Y}</h1><p class="lead">Every time from the DNR’s Northern and Southern charts. <span class="live" id="now" role="status">The charts are for Zone A, so nothing is added. Pick your area and zone.</span>'
+        f'<span class="still">The times below are for Zone A. For another zone, add its minutes to every time: {", ".join(f"{z} {n}" for z, n, _ in zs[1:])}.</span></p>',
+        '<div class="rt live">' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
+        + group("Zone", [button("zone", z, f'{z}<small><span class="vh"> </span>+{n}<span class="vh"> minutes</span></small>', z == "A") for z, n, _ in zs])
+        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)]) + '<p class="nt" id="yt" hidden></p>' if len(years) > 1 else "") + "</div>"])
     main = "\n".join([
-        '<div id="pick" hidden>' + group("Area", [button("area", a, f"{n} area", a == "N") for a, n in AREAS])
-        + group("Zone", [button("zone", z, f"{z} <small>+{n} min</small>", z == "A") for z, n, _ in zs])
-        + (group("Year", [button("year", v, v, v == y) for v in reversed(years)] + ['<p class="nt" id="yt" hidden></p>']) if len(years) > 1 else "")
-        + '<p id="now" role="status"></p><button type="button" id="pr">Print</button></div>',
-        f'<details class="zn"><summary><h2>Which area and zone am I in?</h2>{src("arrow-down.svg").strip()}</summary>'
-        f"<p>Your county decides the area. Northern is {NORTHERN}. Southern is the rest.</p>" + zone_table()
-        + '<p><a href="../zones/">Find your zone by town</a> on the zone map page.</p></details>',
-        '<section class="top"><h2>How to read it</h2><ul class="key"><li><b>Opens:</b> 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season.</li>'
-        "<li><b>Deer closes:</b> 20 minutes after sunset. Also bear, small game and fall turkey.</li><li><b>Waterfowl closes:</b> at sunset. Ducks, geese and spring turkey.</li></ul></section>",
         *(area(a, n) for a, n in AREAS),
+        '<div class="hw"><p class="vh" id="say" role="status"></p><p class="nt"><b>Opens</b> is 30 minutes before sunrise for deer, ducks and the rest, except teal, which opens at sunrise in the early teal season. '
+        "<b>Deer closes</b> is 20 minutes after sunset, also for bear, small game and fall turkey. <b>Waterfowl closes</b> is at sunset, for ducks, geese and spring turkey.</p>"
+        '<div class="tl live"><button type="button" class="qt" id="td">Go to today</button><button type="button" class="qt" id="pr">Print</button></div></div>',
+        f'<details class="zn"><summary><h2>Which area and zone am I in?</h2>{src("arrow-down.svg").strip()}</summary>'
+        f"<p>Your county decides the area. Northern is {NORTHERN}. Southern is the rest. Each zone to the west adds 4 minutes to every time.</p>" + zone_table()
+        + '<p><a href="../zones/">Find your zone by town</a> on the zone map page.</p></details>',
         f'<p class="src">Source: the Wisconsin DNR’s {" and ".join(years)} charts for {ext(119961, "deer, bear, small game and fall turkey")} and for {ext(119966, "waterfowl and spring turkey")}. This isn’t a DNR page.</p>'])
-    js = src("chart.js").replace("__CHART_DATA__", json.dumps(pack, separators=(",", ":"))).replace("__CHART_ADD__", json.dumps({z: n for z, n, _ in zs}, separators=(",", ":")))
+    js = src("chart.js").replace("__CHART_DATA__", json.dumps(pack, separators=(",", ":"))).replace("__MONTHS__", json.dumps(MONTHS, separators=(",", ":"))).replace("__CHART_ADD__", json.dumps({z: n for z, n, _ in zs}, separators=(",", ":")))
     return Page("chart/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, css=src("chart.css"), script=js.strip(), tab="Chart", foot=f"{y} chart")
 
 
@@ -299,15 +311,17 @@ def zone_map(places: list) -> str:
         for i in range(2, len(a), 2):
             pts.append([pts[-1][0] + a[i], pts[-1][1] + a[i + 1]])
         inner += line([[x / 1e3, y / 1e3] for x, y in pts]) if n > 1 else ""
-    ends = [-92.95, -92, -91, -90, -89, -88, -86.75]
-    letters = "".join(f'<text class="z" x="{(MX(a) + MX(b)) / 2:.0f}" y="-40">{z}</text><text class="m" x="{(MX(a) + MX(b)) / 2:.0f}" y="-6">+{n}</text>'
+    ends = [-92.95, -92, -91, -90, -89, -88, -86.75]   # the middle of A and F is the land's, not the drawing's
+    # A zone's letter and minutes, in a group with its column, which zones.js shows for the zone of the town picked or the saved spot.
+    letters = "".join(f'<g id="z{z}"><path class="hi" d="M{max(-12, MX(a)):.0f} -88H{min(748, MX(b)):.0f}V842H{max(-12, MX(a)):.0f}z"/>'
+                      f'<text class="z" x="{(MX(a) + MX(b)) / 2:.0f}" y="-40">{z}</text><text class="m" x="{(MX(a) + MX(b)) / 2:.0f}" y="-6">+{n}</text></g>'
                       for (z, n, _), a, b in zip(reversed(zones()), ends, ends[1:]))
     lines = "".join(f'<path class="zl" d="M{MX(x):.0f} -84V842"/><text class="m" x="{MX(x):.0f}" y="872">{-x}° W</text>' for x in ends[1:-1])
     at = {p[0]: (MX(-p[3]), MY(p[2])) for p in places if p[0] in MAP_TOWNS and p[4] < 3}
     towns = "".join(f'<circle cx="{at[t][0]:.0f}" cy="{at[t][1]:.0f}" r="7"/><text class="in{" e" if dx < 0 else ""}" x="{at[t][0] + dx:.0f}" y="{at[t][1] + dy:.0f}">{t}</text>' for t, (dx, dy) in MAP_TOWNS.items())
     return ('<svg class="zmap" viewBox="-14 -90 764 970" role="img" aria-labelledby="mapt" aria-describedby="mapd"><title id="mapt">Map of Wisconsin’s shooting hours areas and zones</title>'
             f'<defs><clipPath id="wi"><path d="{land}"/></clipPath></defs><path class="land" d="{land}"/><g clip-path="url(#wi)"><path class="north" d="{north}"/><path class="cl" d="{inner}"/>'
-            f'<path class="al" d="{line(area)}"/></g><path class="ol" d="{land}"/>{lines}{letters}<text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text>{towns}</svg>')
+            f'<path class="al" d="{line(area)}"/></g><path class="ol" d="{land}"/>{letters}{lines}<text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text>{towns}</svg>')
 
 
 def zone_of(lon: float) -> str:   # zoneFor() in src/shared.js
@@ -359,20 +373,37 @@ def towns(places: list) -> list:
     return out
 
 
+def near_lines(places: list) -> dict:
+    """The towns near a zone or area line, or really across one, for the saved spot on /zones/: {name + area + zone as saved: [the zone line's
+    degree or 0, 1 = near the area line]}, the two warnings of towns(). Of two towns with one name, area and zone the first counts, as on the hours page."""
+    out = {}
+    for name, _, area, zone, zone_line, area_line, *_ in towns(places):
+        out.setdefault(name + area + zone, [zone_line, area_line])
+    return {k: v for k, v in (across(places) | out).items() if any(v)}
+
+
 def zones_page(ctx: dict) -> Page:
-    """/zones/: the map, the table, and a town search whose list is a file of its own, asked for only when the search is used."""
+    """/zones/: the search in the panel, with the answer for the town picked or the saved spot; the map; the table. The town list is a file of its own, asked for only when the search is used."""
     c = ctx["copy"]["zones"]
-    add, chart_id = json.dumps({z: n for z, n, _ in zones()}, separators=(",", ":")), '<a id="tochart" '
-    panel = '<h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p>'
+    js = src("zones.js").replace("__ADD__", json.dumps({z: n for z, n, _ in zones()}, separators=(",", ":"))).replace("__EDGE__", json.dumps(near_lines(ctx["places"]), ensure_ascii=False, separators=(",", ":")))
+    find = ('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21"/></svg>')
+    panel = "\n".join([
+        '<h1>Wisconsin shooting hours zone map</h1><p class="lead">Your county decides the Northern or Southern chart. How far west you are decides the minutes to add.</p>',
+        '<div class="live" id="ans" tabindex="-1"><p class="dy"><span id="who"></span><small id="own">Your saved spot</small></p>'
+        '<div class="times"><div><span>Zone</span><b id="zn"></b></div><div><span>Area</span><b class="m" id="ar"></b><span>Add to every time</span><b class="m" id="mi"></b></div></div>'
+        '<p class="hn" id="wz" hidden></p><p class="hn" id="wa" hidden></p></div>',
+        f'<div class="rt live" id="find"><label for="q">Find your zone by town</label><div class="fd">{find}<input id="q" type="search" placeholder="Your town, like Wausau" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"></div>'
+        '<div id="list"></div><p class="vh" id="say" role="status"></p></div>'])
     main = "\n".join([
-        '<section id="find" hidden><label for="q">Find your zone by town</label><input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">'
-        '<div id="list"></div><p class="vh" id="say" role="status"></p><div id="ans" tabindex="-1"></div></section>',
-        f'<figure>{zone_map(ctx["places"])}<figcaption class="nt" id="mapd">The shaded part is the Northern area: {NORTHERN}. The rest is the Southern area. The thick line between them follows county lines. '
-        "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>",
-        f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
-        f'<section><h2>Your times</h2>{row("../chart/", "See the chart for your zone").replace("<a ", chart_id, 1)}</section>',
-        f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
-    return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, css=src("zones.css"), tab="Zones", foot="Zone map", script=src("zones.js").replace("__ADD__", add).strip(),
+        '<div class="col">',
+        f'<figure>{zone_map(ctx["places"])}<figcaption><ul class="key"><li><i class="kn"></i>Northern area</li><li><i></i>Southern area</li><li><i class="ka"></i>Area line</li><li><i class="kd"></i>Zone lines</li><li id="kz" hidden><i class="kz"></i><span></span></li></ul>'
+        f'<details><summary><span>Which counties are Northern?</span>{src("arrow-down.svg").strip()}</summary><p id="mapd">The shaded part is the Northern area: {NORTHERN}. The rest is the Southern area. The thick line between them follows county lines. '
+        "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</p></details></figcaption></figure>",
+        "</div>", '<div class="aside">',
+        f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p>'
+        '<a class="qt" id="tochart" href="../chart/"><span>See the chart for your zone</span></a></section>',
+        f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>', "</div>"])
+    return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", panel, main, two=True, css=src("zones.css"), tab="Zones", foot="Zone map", script=js.strip(),
                 files={"towns.json": json.dumps(towns(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
 
 

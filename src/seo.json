@@ -35,7 +35,8 @@
     "title": "Wisconsin Shooting Hours Questions: Zones, Rules, Charts",
     "description": "Short answers on Wisconsin shooting hours: zones, the 20-minute rule after sunset, early teal, late seasons, the DNR charts and the land map.",
     "h1": "Questions about Wisconsin shooting hours",
-    "lead": "Deer, bear and small game hours end 20 minutes after sunset. Duck, goose and spring turkey hours end at sunset."
+    "lead": "Shooting hours start 30 minutes before sunrise, except teal in the early teal season, which opens at sunrise. They end at one of two times.",
+    "rules": [["To 20 minutes after sunset", "Deer, bear, small game and fall turkey"], ["To sunset", "Ducks, geese and spring turkey"]]
   },
   "home_drops_both": false,
   "faq_links": {
