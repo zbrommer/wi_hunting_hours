@@ -852,8 +852,8 @@ const mapTW=(t,b,fam)=>{const C=mapTW.c||(mapTW.c=new Map()),key=(+b||0)+t;let w
 // In Wisconsin for a tap (QA MB-H1): the ~1 km outline cuts off spots near the border rivers (Hurley), so a spot in a
 // county (~100 m borders) counts too. Lon is degrees west (the land map's inState takes east-negative lng and parcels).
 const inStateW=(lat,lon)=>inLand(lat,lon)||!!countyAt(lat,lon);
-// What a tap past the outlines says: the state's own lake water is never "outside" (ISL4).
-const offW=(lat,lon)=>inLand(lat,lon,LAKES)?'That’s on or by the water. Tap a spot on land for its hours.':'That’s outside Wisconsin. Tap a spot in the state.';
+// What a tap past the outlines says: the state's own lake water is never "outside" (ISL4). typed: typed coordinates or the phone's own place, not a tap.
+const offW=(lat,lon,typed)=>inLand(lat,lon,LAKES)?`That’s on or by the water. ${typed?'Type a town':'Tap a spot on land'} for its hours.`:'That’s outside Wisconsin. Tap a spot in the state.';
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
 // Spots for a forced town label (w × 16 px) at dot X,Y (QA Q1b): right, left, above and below the dot, each pushed out
 // past the marks (cross-hair box first, then the spot dot's) plus 2 px, sides facing away from the cross-hair first.
@@ -1097,8 +1097,8 @@ function suggest(){
   const raw=$('q').value.trim();
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    // Past those limits is also some of the state's own lake water: the small map's words (ISL5).
-    if(!inWI(lat,lon)){const lake=inLand(lat,lon,LAKES);$('sugg').innerHTML=$('found').innerHTML='';qSay(lake?offW(lat,lon):'Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');if(!lake)$('adjust').open=true;return}
+    // Past those limits is also some of the state's own lake water: said without the small map's "Tap a spot", as there is no map to tap (ISL6).
+    if(!inWI(lat,lon)){const lake=inLand(lat,lon,LAKES);$('sugg').innerHTML=$('found').innerHTML='';qSay(lake?offW(lat,lon,1):'Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');if(!lake)$('adjust').open=true;return}
     qSay('');
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;qCount(1,'place');return}
@@ -1133,7 +1133,7 @@ function locate(src){
   hereNote('');
   if(!navigator.geolocation){fail(still(`Location isn’t available in this ${LOCAPP}`));return}
   const got=g=>{const {lat,lon,acc}=g;
-    if(!inWI(lat,lon)){fail(inLand(lat,lon,LAKES)?offW(lat,lon)+(was0?'':` Your hours still show <b>${was()}</b>.`):still('You don’t appear to be in Wisconsin'));return}
+    if(!inWI(lat,lon)){fail(inLand(lat,lon,LAKES)?offW(lat,lon,1)+(was0?'':` Your hours still show <b>${was()}</b>.`):still('You don’t appear to be in Wisconsin'));return}
     const i=nearest(lat,lon),iso=chi().iso,t0=get(iso),r0=region,z0=zone;$('q').value='';
     const near=choose(`Your location, near ${PLACES[i][0]}`,townAt(PLACES[i])[1],lat,lon,true,acc);
     if(near){winClose('stand');setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
