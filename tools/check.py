@@ -212,6 +212,7 @@ TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY ty
 # of them run at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
 WORKER_SECS = 480   # one check's limit once it starts (check_in3_1's own Chrome limit is 420 s); the kernel kills it
 RUN_SECS = 720      # everything done by then, inside the jobs' 15-minute limit, so a hang is named and not just cut off
+CPU = []            # (check name, processor seconds), forked checks only
 GO_FIRST = {"check_in3_1"}   # one long run of its own (Chrome, over a minute), so it takes the next free place: started last, everything would wait for it
 KIDS = []           # {name, pid, base, left} per forked check, in source order
 THIS_FILE = Path(__file__).read_text(encoding="utf-8")   # now, not at the end: a local edit during a run changes nothing
@@ -247,6 +248,12 @@ def timed(fn):
         RAN.append(name)
     finally:
         TIMES.append((name, time.perf_counter() - t0))
+
+
+def cpu_secs():
+    """Processor seconds of this process and of the children it has waited for: what a check costs, however busy the machine is."""
+    import os
+    return sum(os.times()[:4])
 
 
 def fork_check(fn):
@@ -287,7 +294,7 @@ def fork_check(fn):
             fails.append(f"{fn.__name__} stopped on {type(e).__name__}: {str(e)[:300]} (traceback above)")
         sys.stdout.flush()
         sys.stderr.flush()
-        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "fails": [str(f) for f in fails],
+        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "cpu": cpu_secs(), "fails": [str(f) for f in fails],
                "leaked": _ANNOT.leaked}
         Path(f"{base}.tmp").write_text(json.dumps(res), encoding="utf-8")
         os.replace(f"{base}.tmp", f"{base}.json")
@@ -388,6 +395,7 @@ def join_checks():
             continue
         RAN.append(k["name"])
         TIMES.append((k["name"], k["res"]["secs"]))
+        CPU.append((k["name"], k["res"].get("cpu", 0)))
         fails.extend(k["res"]["fails"])
         _ANNOT.leaked.extend(k["res"]["leaked"])
 
@@ -33953,6 +33961,7 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
 _serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
+_own = cpu_secs()   # without the forked checks', which are waited for next
 join_checks()
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
@@ -33960,6 +33969,8 @@ check(not _ANNOT.leaked,
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_serial:.1f}; total {_tot:.1f}; {len(RAN)} timed checks, {WORKERS} at a time")
+if CPU:
+    print(f"processor time (s): {sum(v for _, v in CPU) + _own:.0f} in all, the untimed code {_own:.0f}; " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(CPU, key=lambda x: -x[1])[:40]))
 for _p in ledger_problems(THIS_FILE, ONLY, RAN):
     check(False, _p)
 _code, _lines = run_end(ONLY, TIMED_NAMES, fails)
