@@ -4423,15 +4423,19 @@ ONEIDA_PARK = {
 # county's map and "20 acres" in its brochure, and the ordinance names only the buildings' and corral areas, so its text says part of it is closed (no
 # margin). At Mooney Dam the shore east of the dam is a straight line a few meters out in the water (DG2: a notch there read open).
 # The boat landings (DG2) have no edge on any county map, only a place: the DNR's boat access list, on the ramp in the air photo. So the drive, the turning
-# loop and the ramp seen there get "Part of this area is closed", no margin, not the woods around them. The Lyman Lake landing on that list is inside
+# loop, the ramp and its dock seen there get "Part of this area is closed", 3 to 6 m around them, not the woods around them. The Lyman Lake landing on that list is inside
 # Anna-Gene County Park; the one at County Highway L is on no official list we found: not listed (no open land there).
 # Wrenshall Grade (DG2): section IV.C bans rifles and shotgun slugs, nothing else, on four trails' right-of-way. This one is a strip of the county's own
 # tax parcels (28 to 32 m wide, 60 m west of -92.270) from the state line to the junction with Corridor 2, named and drawn so on the county's winter
 # trail map: the strip's own lines, no margin. The DNR's layer already closes most of the other three; their gaps have no official width.
 DOUGLAS_LANDING = "Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)"
 # Eagle and Gull Islands (DG2): the park's hunting page, "Hunting and trapping are not allowed on Gull and Eagle Islands". The edge is the shore in the
-# USGS air photo, 10 m outward: the DNR's own shape for them (the marten area) lies up to 100 m off. Gull is a sand bar that moves. The page (src/map/land.js,
-# APIS_NO) says this in its own card, and says it for the DNR's shape and the federal parcel there too.
+# air photos, about 10 m outward (8 at the least), and all of the federal tax parcel: on the photos the DNR's own shape for them (the marten area) leaves
+# land out, up to 70 m of Eagle and 105 m of Gull. Gull is a sand bar that moves. The page (src/map/land.js, APIS_NO) says this in its own card, and says
+# it for the DNR's shape and the federal parcel there too.
+# These two and the landings are the only lines drawn on a photo. Ask the photo server for a box in Web Mercator (bboxSR and imageSR 3857) and read `extent`
+# with f=json: when the picture's sides don't fit the box it draws a bigger box without saying so, and a line traced as if it hadn't is too short
+# (check_la4 holds the shapes against outside sizes, HAND_SIZE).
 APIS_SHUT = {
     "rest": "No hunting or trapping (Apostle Islands National Lakeshore)", "page": "https://www.nps.gov/apis/planyourvisit/hunting.htm",
     "source": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer", "map_date": "2026-01-05", "checked": "2026-12-23",
@@ -5014,16 +5018,21 @@ HAND_CLOSED = {"053": [{
     **DOUGLAS_PARK, "name": "North Flowage boat landing", "rest": DOUGLAS_LANDING, "map_date": "2026-12-23",
     "source": "https://dnrmaps.wi.gov/arcgis2/rest/services/PR_Recreation/PR_Boat_Access_Shore_Fishing_WTM_Ext/MapServer/2",
     "ring": [
-            (-91.88501, 46.26459), (-91.88426, 46.26458), (-91.88426, 46.26386), (-91.88457, 46.26384),
-            (-91.88486, 46.26393), (-91.88493, 46.26427), (-91.88501, 46.26459),
+            (-91.88500, 46.26482), (-91.88485, 46.26482), (-91.88455, 46.26478), (-91.88437, 46.26474),
+            (-91.88433, 46.26467), (-91.88435, 46.26452), (-91.88435, 46.26417), (-91.88433, 46.26397),
+            (-91.88432, 46.26382), (-91.88446, 46.26382), (-91.88448, 46.26392), (-91.88475, 46.26392),
+            (-91.88483, 46.26398), (-91.88488, 46.26417), (-91.88490, 46.26441), (-91.88496, 46.26461),
+            (-91.88500, 46.26476), (-91.88500, 46.26482),
     ],
 }, {
     **DOUGLAS_PARK, "name": "Minnesuing boat landing", "rest": DOUGLAS_LANDING, "map_date": "2026-12-23",
     "source": "https://dnrmaps.wi.gov/arcgis2/rest/services/PR_Recreation/PR_Boat_Access_Shore_Fishing_WTM_Ext/MapServer/2",
     "ring": [
-            (-91.74767, 46.47909), (-91.74699, 46.47909), (-91.74660, 46.47868), (-91.74629, 46.47850),
-            (-91.74629, 46.47839), (-91.74681, 46.47839), (-91.74712, 46.47871), (-91.74767, 46.47873),
-            (-91.74767, 46.47909),
+            (-91.74763, 46.47935), (-91.74704, 46.47935), (-91.74702, 46.47905), (-91.74691, 46.47891),
+            (-91.74670, 46.47870), (-91.74656, 46.47856), (-91.74627, 46.47845), (-91.74622, 46.47838),
+            (-91.74633, 46.47836), (-91.74671, 46.47843), (-91.74680, 46.47862), (-91.74704, 46.47884),
+            (-91.74717, 46.47893), (-91.74768, 46.47893), (-91.74769, 46.47899), (-91.74763, 46.47902),
+            (-91.74763, 46.47935),
     ],
 }, {
     **DOUGLAS_PARK, "name": "Wrenshall Grade Recreational Trail", "source": "https://www.douglascountywi.gov/DocumentCenter/View/15272",
@@ -5055,23 +5064,30 @@ HAND_CLOSED = {"053": [{
 }], "003": [{
     **APIS_SHUT, "name": "Gull Island",
     "ring": [
-            (-90.44331, 46.90701), (-90.44293, 46.90697), (-90.44269, 46.90686), (-90.44264, 46.90678),
-            (-90.44264, 46.90673), (-90.44268, 46.90665), (-90.44275, 46.90660), (-90.44294, 46.90654),
-            (-90.44334, 46.90649), (-90.44351, 46.90647), (-90.44374, 46.90650), (-90.44404, 46.90649),
-            (-90.44437, 46.90639), (-90.44488, 46.90624), (-90.44498, 46.90624), (-90.44509, 46.90631),
-            (-90.44508, 46.90636), (-90.44503, 46.90641), (-90.44485, 46.90647), (-90.44477, 46.90654),
-            (-90.44453, 46.90663), (-90.44434, 46.90667), (-90.44412, 46.90678), (-90.44331, 46.90701),
+            (-90.44579, 46.90573), (-90.44595, 46.90564), (-90.44599, 46.90554), (-90.44589, 46.90546),
+            (-90.44575, 46.90547), (-90.44549, 46.90561), (-90.44494, 46.90595), (-90.44431, 46.90622),
+            (-90.44398, 46.90633), (-90.44364, 46.90629), (-90.44317, 46.90633), (-90.44284, 46.90642),
+            (-90.44256, 46.90643), (-90.44222, 46.90667), (-90.44223, 46.90672), (-90.44226, 46.90686),
+            (-90.44249, 46.90702), (-90.44294, 46.90715), (-90.44317, 46.90717), (-90.44339, 46.90707),
+            (-90.44357, 46.90695), (-90.44451, 46.90654), (-90.44579, 46.90573),
     ],
 }], "007": [{
     **APIS_SHUT, "name": "Eagle Island",
     "ring": [
-            (-91.03522, 46.94530), (-91.03499, 46.94512), (-91.03455, 46.94485), (-91.03464, 46.94456),
-            (-91.03486, 46.94414), (-91.03439, 46.94407), (-91.03415, 46.94380), (-91.03439, 46.94339),
-            (-91.03477, 46.94290), (-91.03480, 46.94271), (-91.03522, 46.94244), (-91.03577, 46.94233),
-            (-91.03649, 46.94176), (-91.03732, 46.94178), (-91.03756, 46.94206), (-91.03751, 46.94259),
-            (-91.03798, 46.94274), (-91.03803, 46.94308), (-91.03770, 46.94335), (-91.03748, 46.94395),
-            (-91.03726, 46.94444), (-91.03682, 46.94482), (-91.03649, 46.94503), (-91.03588, 46.94524),
-            (-91.03555, 46.94516), (-91.03522, 46.94530),
+            (-91.03522, 46.94608), (-91.03502, 46.94602), (-91.03481, 46.94556), (-91.03457, 46.94541),
+            (-91.03458, 46.94509), (-91.03477, 46.94490), (-91.03481, 46.94467), (-91.03468, 46.94453),
+            (-91.03462, 46.94436), (-91.03426, 46.94412), (-91.03418, 46.94396), (-91.03418, 46.94376),
+            (-91.03438, 46.94354), (-91.03439, 46.94338), (-91.03456, 46.94299), (-91.03482, 46.94267),
+            (-91.03480, 46.94245), (-91.03488, 46.94227), (-91.03527, 46.94197), (-91.03544, 46.94194),
+            (-91.03582, 46.94173), (-91.03625, 46.94134), (-91.03630, 46.94117), (-91.03646, 46.94104),
+            (-91.03663, 46.94100), (-91.03713, 46.94100), (-91.03732, 46.94104), (-91.03740, 46.94112),
+            (-91.03730, 46.94129), (-91.03731, 46.94147), (-91.03744, 46.94166), (-91.03733, 46.94192),
+            (-91.03735, 46.94214), (-91.03748, 46.94226), (-91.03779, 46.94237), (-91.03789, 46.94255),
+            (-91.03782, 46.94270), (-91.03790, 46.94278), (-91.03785, 46.94298), (-91.03769, 46.94310),
+            (-91.03765, 46.94329), (-91.03737, 46.94362), (-91.03744, 46.94390), (-91.03716, 46.94441),
+            (-91.03714, 46.94458), (-91.03723, 46.94467), (-91.03723, 46.94475), (-91.03712, 46.94494),
+            (-91.03675, 46.94528), (-91.03658, 46.94557), (-91.03639, 46.94572), (-91.03613, 46.94577),
+            (-91.03586, 46.94599), (-91.03553, 46.94595), (-91.03522, 46.94608),
     ],
 }]}
 

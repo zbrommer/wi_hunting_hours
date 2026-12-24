@@ -84,7 +84,7 @@
     {"fips": "009", "name": "Renard Island", "source": "DNR closed areas: Lower Green Bay", "box": [-87.989, 44.537, -87.98, 44.541]},
     {"fips": "009", "name": "Long Tail Point, north end", "source": "DNR closed areas: Lower Green Bay; DNR managed lands: Green Bay West Shores Wildlife Area", "box": [-88.01, 44.618, -88.006, 44.625]},
     {"fips": "075", "name": "Seagull Bar", "source": "DNR managed lands: Seagull Bar State Natural Area", "box": [-87.591, 45.072, -87.578, 45.081]},
-    {"fips": "003", "name": "Gull Island (Apostle Islands)", "source": "DNR closed areas: Apostle Islands Marten Protection Area", "box": [-90.446, 46.906, -90.441, 46.908]}
+    {"fips": "003", "name": "Gull Island (Apostle Islands)", "source": "DNR closed areas: Apostle Islands Marten Protection Area", "box": [-90.448, 46.904, -90.44, 46.909]}
   ],
   "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031",
             "037", "067", "069", "075", "083", "119", "107", "129", "013", "095", "005", "019", "017", "073", "115", "109", "093", "033", "035", "029", "141", "057", "001",

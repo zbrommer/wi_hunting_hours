@@ -32309,6 +32309,51 @@ def check_lf1():
 timed(check_lf1)
 
 
+# How tall and wide (m) an outside record draws the places in HAND_CLOSED, by county: the federal tax parcel for the two islands, the counties' own GIS shapes,
+# PDF maps and descriptions for the parks. A line may lean out from it; one that is shorter was drawn on a picture whose box was read wrong (DG2).
+HAND_SIZE = {
+    "003": {"Gull Island": (171, 277)}, "007": {"Eagle Island": (547, 267)},
+    "035": {"Coon Fork County Park": (1618, 1217), "L.L. Phillips County Park": (678, 436), "Lake Eau Claire County Park": (671, 548),
+            "Harstad County Park": (517, 408), "Lowes Creek County Park": (1233, 2095), "Lake Eau Claire County Beach": (112, 96),
+            "Beaver Creek Reserve": (1770, 1892), "Big Falls County Park": (931, 897)},
+    "057": {"Castle Rock County Park": (1246, 1105), "Kennedy County Park": (1210, 814), "Wilderness County Park": (1609, 1653)},
+    "075": {"Veterans Memorial County Park": (845, 842), "Goodman County Park": (834, 1230), "McClintock County Park": (1587, 828),
+            "Morgan County Park": (806, 804), "Menominee River County Park": (411, 686), "Twelve Foot Falls County Park": (824, 802),
+            "Twin Bridge County Park": (955, 995), "Thunder Mountain County Park": (826, 824), "Dave's Falls County Park": (396, 553),
+            "Dolan Lake County Park": (222, 441), "Long Slide Falls County Park": (424, 402), "Camp Bird Youth Center": (1254, 1360)},
+    "085": {"Almon County Park": (797, 824), "Perch Lake County Park": (330, 272), "Enterprise County Forest Campground": (367, 422)},
+    "141": {"Dexter County Park": (2645, 1461)},
+    "017": {"Kemper's Woods": (803, 608)},
+    "019": {"Rock Dam County Park": (370, 581), "Sherwood County Park": (475, 612), "Snyder County Park": (798, 301), "Winx Flowage": (1632, 816)},
+    "099": {"Big Falls County Park": (842, 691), "Smith Lake County Park": (590, 460)},
+}
+# No outside size: Wazee Lake's line is the record itself, the other Jackson parks are placed pictures, Lake Noquebay's two lots are one record; Douglas has DG1.
+HAND_NOSIZE = {"053": 6, "075": 2, "031": 12}
+
+
+def hand_squash(r, k=.684):
+    """The line as it comes out when the photo server drew a box 1.46 times as tall as asked."""
+    c = (min(y for _, y in r) + max(y for _, y in r)) / 2
+    return [(x, c + (y - c) * k) for x, y in r]
+
+
+def hand_size_red(shut):
+    """The hand-listed places that aren't the size an outside record gives them (more than 4% short, or more than 30 m over), or have none."""
+    red = []
+    for f, areas in shut.items():
+        size, none = HAND_SIZE.get(f, {}), 0
+        for h in areas:
+            xs, ys = [x for x, _ in h["ring"]], [y for _, y in h["ring"]]
+            got = ((max(ys) - min(ys)) * 111150, (max(xs) - min(xs)) * 111320 * math.cos(math.radians(ys[0])))
+            if h["name"] not in size:
+                none += 1
+            elif not all(.96 * s <= g <= s + 30 for g, s in zip(got, size[h["name"]])):
+                red.append(h["name"])
+        if none != HAND_NOSIZE.get(f, 0) or set(size) - {h["name"] for h in areas}:
+            red.append(f"{f}: a place without an outside size")
+    return red
+
+
 DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     # south of Fowlers Circle and north of the dam the county draws forest
     "Mooney Dam County Park": (3.34, ((46.2594, -91.5716), (46.2585, -91.5682), (46.25852, -91.56878), (46.25849, -91.56866)), ((46.2570, -91.5690), (46.2589, -91.5697))),
@@ -32320,9 +32365,9 @@ DG1 = {   # name: (ha, points inside, points outside), each (lat, lon)
     "Anna-Gene County Park": (16.61, ((46.4597, -91.9829), (46.4621, -91.9807), (46.4613, -91.9813)), ((46.4626, -91.9842),)),
     "Park Creek Pond recreation area": (0.86, ((46.3513, -91.8214),), ((46.3505, -91.8214),)),
     "Bird Sanctuary clubhouse and horse area": (14.41, ((46.2963, -91.8336), (46.2960, -91.8310)), ((46.2945, -91.8347), (46.2958, -91.8278))),
-    # DG2: the drive, loop and ramp only, not the woods or the county land around them
-    "North Flowage boat landing": (.41, ((46.26398, -91.88444), (46.2645, -91.8845)), ((46.2640, -91.8852), (46.2643, -91.8839), (46.2650, -91.8846))),
-    "Minnesuing boat landing": (.42, ((46.47846, -91.74652), (46.4789, -91.7473)), ((46.4795, -91.7470), (46.4779, -91.7470), (46.4786, -91.7482))),
+    # DG2: the drive, loop and ramp only, not the woods or the county land around them; the last two points are the top of the loop
+    "North Flowage boat landing": (.43, ((46.26398, -91.88444), (46.2645, -91.8845), (46.26478, -91.88494), (46.26469, -91.88441)), ((46.2640, -91.8852), (46.2643, -91.8839), (46.2650, -91.8846))),
+    "Minnesuing boat landing": (.34, ((46.47846, -91.74652), (46.4790, -91.7473), (46.47930, -91.74727), (46.47897, -91.74765)), ((46.4795, -91.7470), (46.4779, -91.7470), (46.4786, -91.7482))),
     # DG2: on the trail; 40 m to each side of it, and past the junction with Corridor 2
     "Wrenshall Grade Recreational Trail": (40.0, ((46.5994, -92.2892), (46.6010, -92.2752), (46.6103, -92.2595), (46.6256, -92.2147), (46.6383, -92.1782), (46.6434, -92.1622)),
                                            ((46.6107, -92.2600), (46.6099, -92.2590), (46.6260, -92.2149), (46.6252, -92.2145), (46.6457, -92.1550)))}
@@ -32358,13 +32403,15 @@ DG1_MUTANTS = [   # what must go red, the broken list
     ("Wrenshall Grade Recreational Trail: words", "the trail closed to all hunting", _dg1_set("Wrenshall", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
     ("Wrenshall Grade Recreational Trail", "the trail 40 m off", _dg1_set("Wrenshall", ring=lambda h: [(x, y + .00036) for x, y in h["ring"]])),
     ("Minnesuing boat landing", "the whole county lot by the landing", _dg1_set("Minnesuing boat", ring=[(-91.7488, 46.4802), (-91.7466, 46.4802), (-91.7466, 46.4779), (-91.7488, 46.4779), (-91.7488, 46.4802)])),
+    ("North Flowage boat landing", "drawn on a photo with a taller box", _dg1_set("North Flowage", ring=lambda h: hand_squash(h["ring"]))),
+    ("Minnesuing boat landing", "drawn on a photo with a taller box", _dg1_set("Minnesuing boat", ring=lambda h: hand_squash(h["ring"]))),
     ("North Flowage boat landing: words", "the landing said closed whole", _dg1_set("North Flowage", rest="No hunting or trapping (Douglas County Ordinance 7.2)")),
 ]
 
 
 # DG2: the two bird islands of the Apostle Islands: county, size (ha), points on the island (every end of it), points in the water.
-DG2_ISLES = {"Eagle Island": ("007", 7.30, ((46.9435, -91.0361), (46.9452, -91.0353), (46.9438, -91.0343), (46.9418, -91.0369), (46.9430, -91.0378)), ((46.9462, -91.0361), (46.9435, -91.0325), (46.9405, -91.0370))),
-             "Gull Island": ("003", .71, ((46.9068, -90.4430), (46.9066, -90.4440), (46.90634, -90.4448)), ((46.9075, -90.4425), (46.9059, -90.4435), (46.9060, -90.4460)))}
+DG2_ISLES = {"Eagle Island": ("007", 9.95, ((46.9435, -91.0361), (46.94575, -91.03546), (46.94125, -91.03679), (46.9452, -91.0353), (46.9438, -91.0343), (46.9418, -91.0369), (46.9430, -91.0378)), ((46.9462, -91.0361), (46.9435, -91.0325), (46.9405, -91.0370))),
+             "Gull Island": ("003", 1.50, ((46.9068, -90.4430), (46.9066, -90.4440), (46.90642, -90.44317), (46.90591, -90.44518), (46.90565, -90.44572)), ((46.9075, -90.4425), (46.9059, -90.4435), (46.9060, -90.4460)))}
 
 
 def dg2_red(m, shut):
@@ -32390,7 +32437,8 @@ def check_dg2():
     one = lambda f, **v: {**shut, f: [dict(h, **{k: x(h) if callable(x) else x for k, x in v.items()}) for h in shut[f]]}
     for w, k, h in (("the list", "Gull Island left out", {**shut, "003": []}), ("the list", "Eagle Island in Ashland County", {**shut, "007": [], "003": shut["003"] + shut["007"]}),
                     ("Eagle Island", "the DNR's place for it, 60 m west", one("007", ring=lambda h: [(x - .0008, y) for x, y in h["ring"]])),
-                    ("Gull Island", "the sand spit left out", one("003", ring=lambda h: [(max(x, -90.4441), y) for x, y in h["ring"]])), ("Gull Island: words", "only partly closed", one("003", rest="Part of this area is closed"))):
+                    ("Gull Island", "the sand spit left out", one("003", ring=lambda h: [(max(x, -90.4441), y) for x, y in h["ring"]])), ("Eagle Island", "drawn on a photo with a taller box", one("007", ring=lambda h: hand_squash(h["ring"]))), ("Gull Island", "drawn on a photo with a taller box", one("003", ring=lambda h: hand_squash(h["ring"]))),
+                    ("Gull Island: words", "only partly closed", one("003", rest="Part of this area is closed"))):
         check(w in dg2_red(m, h), f"DG2 mutant '{k}' must fail '{w}': {dg2_red(m, h)}")
     box = json.loads(re.search(r"BIRDI=(\[\[.*?\]\])", mp_src).group(1))
     check(len(box) == 2 and all(any(w < x < e and s < y < n for w, s, e, n in box) for f in ("003", "007") for h in m.HAND_CLOSED[f] for x, y in h["ring"]), "DG2: the page's boxes hold the islands' shapes")
@@ -32446,6 +32494,11 @@ def check_la4():
                   and all(re.fullmatch(r"20\d\d-\d\d-\d\d", h[k]) for k in ("map_date", "checked")),
                   f"LA4: {h['name']}: needs a source, link and dates, a closed shape that doesn't cross itself inside its county, "
                   "and its text in the page test")
+    check(not hand_size_red(m.HAND_CLOSED), f"LA4: not the size an outside record gives it (HAND_SIZE): {hand_size_red(m.HAND_CLOSED)}")
+    for f, n in (("007", "Eagle Island"), ("003", "Gull Island"), ("035", "Harstad County Park"), ("141", "Dexter County Park")):
+        q = {**m.HAND_CLOSED, f: [dict(h, ring=hand_squash(h["ring"])) if h["name"] == n else h for h in m.HAND_CLOSED[f]]}
+        check(hand_size_red(q) == [n], f"LA4 mutant '{n} drawn on a photo with a taller box' must fail: {hand_size_red(q)}")
+    check(hand_size_red({**m.HAND_CLOSED, "007": m.HAND_CLOSED["007"] + [dict(m.HAND_CLOSED["007"][0], name="New place")]}), "LA4 mutant 'a new place without an outside size' must fail")
     w = m.HAND_CLOSED["053"][0]["ring"]
     # Inside: both lakes, the north-west corner by Brockway Rd. Outside: across Brockway Rd, the two DNR grant squares, the
     # trails east of the lake.
