@@ -10,7 +10,7 @@ class El extends Node_{
   const e=this;this.classList={has:c=>e.cl().includes(c),contains:c=>e.cl().includes(c),add:(...c)=>{for(const x of c)if(!e.cl().includes(x))e.className=[...e.cl(),x].join(' ')},remove:(...c)=>{e.className=e.cl().filter(x=>!c.includes(x)).join(' ')},toggle:(c,f)=>{const h=e.cl().includes(c),w=f===undefined?!h:!!f;w?e.classList.add(c):e.classList.remove(c);return w}};
   this.dataset=new Proxy({},{get:(_,k)=>e.attrs['data-'+String(k).replace(/[A-Z]/g,m=>'-'+m.toLowerCase())],set:(_,k,v)=>{e.attrs['data-'+k]=String(v);return true}})}
  cl(){return (this.attrs.class||'').split(/\s+/).filter(Boolean)}
- get className(){return this.attrs.class||''}set className(v){this.attrs.class=v}get id(){return this.attrs.id||''}
+ get className(){return this.attrs.class||''}set className(v){this.attrs.class=v}get id(){return this.attrs.id||''}set id(v){this.attrs.id=String(v)}
  get children(){return this.childNodes.filter(n=>n instanceof El)}get firstChild(){return this.childNodes[0]||null}get lastChild(){return this.childNodes.at(-1)||null}
  get firstElementChild(){return this.children[0]||null}get lastElementChild(){return this.children.at(-1)||null}get rows(){return this.children.filter(c=>c.tagName==='TR')}
  getAttribute(k){return k in this.attrs?this.attrs[k]:null}setAttribute(k,v){this.attrs[k]=String(v)}removeAttribute(k){delete this.attrs[k]}hasAttribute(k){return k in this.attrs}toggleAttribute(k,f){f?this.attrs[k]='':delete this.attrs[k]}
@@ -65,6 +65,6 @@ function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',sear
  if(notif!==null)w.Notification=Notification_;w.window=w;w.self=w;w.wiGcQ=null;w.goatcounter={count:o=>counts.push(o.path)};
  const code=root.querySelectorAll('script').filter(s=>!/json/.test(s.attrs.type||'')).map(s=>s.textContent);
  // page scripts: `window.X` and globals share one object
- const run=(c,extra="")=>new Function("W",`with(W){${c.replace(/^var wiApp=/m,"W.wiApp=")}\n${extra}}`)(w);
+ const run=(c,extra="")=>new Function("W",`with(W){${c.replace(/^var wiApp=/m,"W.wiApp=").replace(/^(\s*)var wiMoved=/m,"$1W.wiMoved=")}\n${extra}}`)(w);
  return {w,doc,root,map,$:i=>map.get(i),clock,counts,store,timers,run,code,html:root}}
 module.exports={page,El,Ev};

@@ -1654,10 +1654,10 @@ let more=0,other=0,named=0;for(const [k,kind] of ['big','bird'].entries()){const
   // Its hours: as they were, or those of the area and zone HOURS_MOVE has for it, today and on opening days; its seasons and words those of the town itself.
   if(mv){t('a moved town: the area and zone it had',was()===mv[0],id);const h=A.see();A.keep('',mv[1][1],mv[1][0]);t('a moved town: its new hours',A.see()===B.see()&&h!==B.see(),id+B.see());A.choose(q[0],q[1],q[2],q[3],false)}
   else t('a picked town: hours, area and zone as before',A.see()===B.see(),id+A.see()+B.see());
-  const f=[b,c].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>',''));t('a picked town: its words',f[0]===f[1],id);
+  const f=[b,c].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>','').replace(/<span class="warn">.*?<\/span>/g,''));t('a picked town: its words',f[0]===f[1],id);
   // The seasons of the ones that moved are the town's own; every other town keeps its list.
   t(mv?'a moved town: its own seasons':'a picked town: seasons as before',said(b,'')===said(mv?c:a,''),id);
-  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>f[0].includes(w))&&(!warn[i].length||b.$('adjust').open),id+f[0]);other+=!!mv&&rows(a)+''!==rows(b)+'';
+  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>b.$('found').innerHTML.includes(w))&&(!warn[i].length||b.$('adjust').open),id+b.$('found').innerHTML);other+=!!mv&&rows(a)+''!==rows(b)+'';
   // On the map a town is where it really is.
   const [la,lo]=towns[i],[r,z]=JSON.parse(B.see());t('a town in the water',B.on(la,lo),id);t('a town on the map',B.zoneFor(lo)===z&&B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String([la,lo])&&String(B.pt())===String(B.at()),id+B.at()+' '+B.pt());
   // Saved and opened again: Your spot has the warnings it had when it was picked, and the ones that moved have theirs by the times too.
@@ -1719,7 +1719,7 @@ def check_tc1():
             "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(k&&p[7]*k)-lon", "0-lon-(p[7]||0)/1e3"), "a moved town: its new hours": ("near=foundAt(name,county,lat,lon,exact,acc,tapKm);", "near=foundAt(name,county,lat,lon,exact,acc,tapKm);if(name==='Green Bay')zone='A';")}
     check(all(html.count(m[0]) == 1 for m in muts.values()), f"TC1: a broken copy no longer applies: {[k for k, m in muts.items() if html.count(m[0]) != 1]}")
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours moved, and some more.
-    some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] in MOVED]
+    some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] in MOVED or p[0] in ("Milwaukee", "Crivitz", "Beloit", "Clintonville", "Mondovi")]   # the last five: warned for one of their two points only
     kept = [[n, *p] for n, p in MOVED.items()]
     runs = [(home, range(k, len(zip_rows), 4), spots[k::4], kept[k::4]) for k in range(4)] + [(home.replace(*m), some, spots[::19], [x for x in kept if x[0] in ("Green Bay", "Hamburg")]) for m in muts.values()]
     res = par_map(lambda x: subprocess.run([node, "-e", TC1_JS, str(ROOT / "tools" / "page_dom.js")], capture_output=True, text=True, encoding="utf-8", timeout=300,
@@ -2367,7 +2367,7 @@ const el=()=>({innerHTML:'',textContent:'',value:'',hidden:true,on:{},at:{href:'
   const now=()=>r.now?+new RD(r.now):RD.now();class D2 extends RD{constructor(...a){a.length?super(...a):super(now())}static now(){return now()}}
   const TM=new Map();let tn=0;const later=(f,ms)=>{TM.set(++tn,[f,ms]);return tn},drop=i=>TM.delete(i),pass=ms=>{for(const [i,[f,m]] of [...TM])if(m<=ms){TM.delete(i);f()}};
   const fetch=async(u,o)=>{asks.push(u);if(r.stall&&!up)return{ok:true,json:()=>new Promise((k,no)=>o.signal.addEventListener('abort',()=>no(new Error('AbortError'))))};if(!up)throw new Error('down');return{ok:true,json:async()=>r.towns}};
-  new Function('document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)(doc,st,D2,fetch,()=>0,()=>{},later,drop);
+  new Function('window','document','localStorage','Date','fetch','setInterval','addEventListener','setTimeout','clearTimeout',js)({},doc,st,D2,fetch,()=>0,()=>{},later,drop);
   const tick=()=>new Promise(f=>setImmediate(f)),shown=[];const before=asks.length;
   for(const s of r.steps||[]){if(s.up)up=true;if(s.focus)E.q.on.focus();if(s.type!==undefined){E.q.value=s.type;E.q.on.input()}await tick();await tick();
     if(s.key){if(s.type!==undefined)G.at=E.q;(G.at===E.q?E.q:E.list).on.keydown({key:s.key,preventDefault(){}})}
@@ -2562,7 +2562,8 @@ def check_zones_deer():
             if x.get("edge") != " ".join(want_):
                 out.append((n, at_, x.get("edge")))
         return out
-    check(len(moved) == 41 and all(abs("ABCDEF".index(a[1]) - "ABCDEF".index(b[1])) < 2 for a, b in moved.values()) and not (got_ := edge_problems(dt_)), f"/deer/: a town across a line: {got_[:3]}")
+    got_ = edge_problems(dt_)
+    check(len(moved) == 44 and all(abs("ABCDEF".index(a[1]) - "ABCDEF".index(b[1])) < 2 for a, b in moved.values()) and not got_, f"/deer/: a town across a line: {got_[:3]}")
     for a_, b_ in (("$('edge').hidden=!l&&!x", "$('edge').hidden=true"), ("EDGE[place+a+z]||[0,0]", "EDGE[place+a+z]||[88,0]"), ("EDGE[place+a+z]", "EDGE[place.replace('Near ','')+a+z]"), ("?'later':'earlier'", "?'earlier':'later'")):
         check(dt_.count(a_) == 1 and bool(edge_problems(dt_.replace(a_, b_))), f"/deer/: a broken copy of the line warning wasn't told: {b_}")
     d0 = f"{day}"
