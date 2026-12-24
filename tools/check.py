@@ -1621,7 +1621,7 @@ return bad};
 
 
 def check_tc2():
-    """TC2: every page's head script (src/site/moved.js) gives a phone that saved one of the 22 towns by name, or opens a link made before, its new area and zone; the hours
+    """TC2: the head script of every page that reads the saved zone (src/site/moved.js) gives a phone that saved one of the 22 towns by name, or opens a link made before, its new area and zone; the hours
     page says so, its season list, /seasons/, /deer/ and /chart/ are the town's, and the app's countdown and alerts follow. Exact spots, hand-picked zones and all other towns stay."""
     ctx, live = _on_ctx(html_bare)
     places, moves = ctx["places"], build.site_pages.town_moves(ctx["places"])
@@ -2395,9 +2395,9 @@ def check_zones_deer():
     bad = [(d, a, q) for (d, a, q, k), x in zip(sets, res or []) if re.findall(row, x["rows"]) != [(w, label(e), *hours(e, a, k)) for w, e in (("Today", d), ("Tomor&shy;row", d + timedelta(1))) if str(e.year) in years]
            or x["spot"] != f"Test town: {'Northern' if a == 'N' else 'Southern'} area, Zone {q}" or x["set"] != "Change your spot on the hours page" or x["today"] or x["wrote"] or x["past"] != (str(d) <= gun["close"]) or bool(x["est"]) != (str(d.year) in EST or str((d + timedelta(1)).year) in EST)]
     check(bool(res) and not bad, f"/deer/: today's or tomorrow's times, the spot's name or a note is wrong on {len(bad)} of {len(sets)}: {[(str(d), a, q) for d, a, q in bad[:3]]}")
-    # A saved town of HOURS_MOVE says so while its line is close (not CLEAR), and always when this phone still has its old hours (its script alone runs here,
+    # A saved town of HOURS_MOVE says its line, and so does one on a phone that still has the old hours (its script alone runs here,
     # without src/site/moved.js); no other town does, nor one of them saved with another zone or "Near" it.
-    moved = {(n, x): (x, y) for n, (a, b) in MOVED.items() for x, y in ((a, b), (b, a)) if x == a or n not in CLEAR}
+    moved = {(n, x): (x, y) for n, (a, b) in MOVED.items() for x, y in ((a, b), (b, a))}
     far = max(abs(a - b) for y in years for M, N in zip(D[y]["big"]["N"], D[y]["big"]["S"]) for p, q in zip(M, N) for a, b in zip(p, q))
     def edge_problems(page):
         ask = [(p[0], ("N" if p[1] in NORTH else "S") + sp.zone_of(p[3])) for p in places]

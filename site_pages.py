@@ -324,7 +324,7 @@ def across(places: list) -> dict:
 
 
 def town_moves(places: list) -> str:
-    """src/site/moved.js for every page's head script: the towns whose hours moved with build.py's HOURS_AT_CENTRES (their rows end in 1 and lead back
+    """src/site/moved.js for the head script of the pages that read the saved zone: the towns whose hours moved with build.py's HOURS_AT_CENTRES (their rows end in 1 and lead back
     to the ZIP area). "" while it is off. Stops on a name that wouldn't tell which town a phone has saved."""
     out, sides = [], [(p[0], *two_sides(p)) for p in places if p[9:] == [1]]
     for name, now, was in sides:
