@@ -10069,10 +10069,15 @@ def check_mbc1b_matrix():
     ck = "map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.%s }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}\n"
     mv = ("      - if: steps.dnrcopy.outputs.cache-hit != 'true'\n"
           '        run: if [ -d "$RUNNER_TEMP/map-cache/dnr" ]; then mv "$RUNNER_TEMP/map-cache/dnr" "$RUNNER_TEMP/map-cache/dnr-old"; fi\n')
-    check("restore-keys" not in y or y.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in jj["county"]
-          and "- id: dnrcopy\n" in jj["county"]
-          and 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"' in jj["county"],
+    pv = 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"'
+    old_copy = lambda t: (t.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in t
+                          and "- id: dnrcopy\n" in t and pv in t)
+    check(y.count("restore-keys") == 1 and old_copy(jj["county"]),
           "map-data.yml: the only fallback cache is last month's DNR copy of the same county, moved out of the cached folder at once")
+    for k, a, b in (("the old copy stays in the cached folder", mv, ""), ("no fallback", f"          restore-keys: {ck % 'prev'}", ""),
+                    ("another county's copy", (ck % "prev").split("${{ matrix")[0] + "${{ matrix.fips }}", (ck % "prev").split("${{ matrix")[0]),
+                    ("Mar 31 - 1 month is March", "+%Y-%m-15) -1", "+%Y-%m-%d) -1")):
+        check(a in jj["county"] and not old_copy(jj["county"].replace(a, b)), f"map-data.yml: mutant '{k}' must fail the last month's copy check")
 
 
 def check_mbc1b_s3_fragments():

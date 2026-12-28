@@ -192,7 +192,7 @@ permissions:
 env:
   # Pinned planet build. Protomaps serves a build for about a week (then only the last one of each version), so after that
   # only the county caches below hold it: how to pick a date and when to bump is in docs/map-data.md (Basemap build pin).
-  PROTOMAPS_BUILD: "20261221"
+  PROTOMAPS_BUILD: "20261228"
   PMTILES_VERSION: "1.31.2"
   PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 
@@ -291,7 +291,9 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           echo "tippecanoe $(tippecanoe --version 2>&1 | head -1), $(ogr2ogr --version)"
       - id: month
-        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+          echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"
       # Cache keys follow only this county's own box (+ the DNR layer version), not the whole county list, so adding a
       # county batch to data/map-counties.json doesn't empty every other county's cache. Stdlib only, nothing secret.
       - id: ckey
@@ -306,10 +308,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/map-cache/base
           key: map-base-v3-${{ env.PROTOMAPS_BUILD }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # No copy for this month yet: last month's is restored and moved aside at once, because GitHub saves whatever is in
+      # dnr/ when the job ends under this month's key for good. map_data.py uses dnr-old/ only if a fresh read fails.
+      - id: dnrcopy
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/dnr
           key: map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.m }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}
+          restore-keys: map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.prev }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}
+      - if: steps.dnrcopy.outputs.cache-hit != 'true'
+        run: if [ -d "$RUNNER_TEMP/map-cache/dnr" ]; then mv "$RUNNER_TEMP/map-cache/dnr" "$RUNNER_TEMP/map-cache/dnr-old"; fi
 
       - if: env.ROLE != '' && steps.host.outputs.ready == 'true'
         # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
