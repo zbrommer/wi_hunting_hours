@@ -28819,7 +28819,7 @@ console.log(JSON.stringify(r));"""
     check(len(sv) == 2 * len(saved) == 28 and not sbad, f"IN3-1, MP1: after Save spot the land's first line and every button: {len(sbad)} failing of {len(sv)}: {sbad[:20]}")
     sd = [x for x in rows if x["run"] == "sideways"]
     print("IN3-1 a saved spot on a phone on its side (Chrome): px left over the buttons: " + ", ".join(f"{x['vp']} {x['lab']} {x.get('room')} (land {x.get('lead')})" for x in sd))
-    check(len(sd) == 8 and all(x["ok"] for x in sd if not (x["vp"] == "667x375" and "status line, 3" in x["lab"])), f"LM8: a saved spot sideways: the status line and \"Not open here\" stand over the buttons: {[(x['vp'], x['lab'], x['why'][:3]) for x in sd if not x['ok']]}")
+    check(len(sd) == 8 and all(x["ok"] for x in sd if not (x["vp"] == "667x375" and ", 3 lines" in x["lab"])), f"LM8: a saved spot sideways: the status line and \"Not open here\" stand over the buttons: {[(x['vp'], x['lab'], x['why'][:3]) for x in sd if not x['ok']]}")
     mr = [x for x in rows if x["run"] == "sideways, the numbers stay"]
     check(any("buttons at" in " ".join(x["why"]) for x in mr if "not open" in x["lab"]), f"LM8 layout mutant 'the numbers stay' must hide \"Not open here\": {[(x['lab'], x['why'][:3]) for x in mr]}")
     mr = [x for x in rows if x["run"] == "saved box stays in the bar"]
@@ -31931,7 +31931,7 @@ console.log(JSON.stringify([r,[
   ['land trust place',{rest:'No hunting, the owner says'}],['land trust place, by boat',{rest:'No hunting on this land, the owner says; hunting only from a boat or the water'}],['land trust place, deer',{rest:'No hunting or trapping, the owner says; deer control by its permission'}]].map(([n,q])=>O('ISL6 '+n,[hit('closed',{name:'Marsh',...q}),PA('state')],'stop','Marsh')),
  O('ISL6 county park',[hit('closed',{name:'Marsh',rest:'No hunting or trapping (Douglas County Ordinance 7.2)'}),PA('state')],'stop','Marsh'),O('ISL6 hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery'),O('ISL6 rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station'),
  O('ISL6 one name three times',[hit('closed',{name:HQ.name,entry:'N',rest:'No entry'}),hit('closed',{name:HQ.name,entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}),D(),PA('state')],'stop',HQ.name),
- O('DNR land closed by its own code',[D({ease:'1222',adm:'FM'}),PA('state')],'stop','Test HQ','No hunting here'),
+ O('DNR land closed by its own code',[D({...HQ,ease:'1222',adm:'FM'}),PA('state')],'stop','Test HQ','No hunting here'),
  O('ISL6 a refuge under its closed part',[hit('closed',{name:'Test Refuge, closed part',entry:'N',rest:'No entry'}),FE,PA('fed')],'stop','Test Refuge, closed part'),
  O('ISL6 two closed areas',[CL('N'),hit('closed',{name:'Second Marsh',entry:'N',rest:'No entry'}),PA('state')],'stop','Marsh','Closed or restricted area: Second Marsh'),
  ['ISL6 Gull Island',(h=>h.slice(h.indexOf('<div class="land">'))+'</div>')(AT(...GU,APM,PA('fed'))),'stop','Apostle Islands National Lakeshore',[]]]]));"""
