@@ -367,6 +367,10 @@ __SHARED__
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
+// Whether spring turkey is open that day: "yes" by the table; in a year it has no spring dates for, "maybe" around when the season always is (the third
+// Wednesday of April and six weeks, youth hunt before), because the deer hours a turkey hunter would see instead run 20 min too long.
+const spring=iso=>{const y=iso.slice(0,4),md=iso.slice(5),S=SEASONS.filter(r=>r.mode==='turkey'&&r.open.slice(0,4)===y);
+  return S.length?S.some(r=>r.open<=iso&&iso<=r.close)?'yes':'':md>='04-10'&&md<='06-10'?'maybe':''};
 // wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
 try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l;localStorage.setItem('wiSeen','1')}catch(e){}   // the write last: where it fails, everything is read
 want=hunt;
@@ -374,11 +378,12 @@ const saveKind=()=>{localStorage.setItem('wiKind',KINDS[want].data);want==='turk
 // Shared link (?area=N&zone=C&type=bird&hunt=turkey&place=Wausau): use and remember those settings, then tidy the address bar.
 // type is the chart, so a page cached from before S1b reads a spring turkey link as waterfowl (same close), never as deer; hunt
 // says which of the two. Without it (the land map's "Use this spot", older links) a saved spring turkey stays, except on early
-// teal days, when a waterfowl hunter has to see the later teal start.
+// teal days, when a waterfowl hunter has to see the later teal start. Outside the spring season, when a picked spring turkey shows deer hours, such a
+// link shows waterfowl's for this visit (deer's close would be 20 min too late) and the pick stays saved (keep, HP9).
 try{const u=new URLSearchParams(location.search),a=u.get('area'),z=u.get('zone'),k=u.get('type');
-  if(a||z||k){const A=a==='N'||a==='S',Z=ZONES.some(x=>x.z===z);saved=saved||A&&Z;  // on a first visit half a spot is none
-    if(saved){if(A)region=a;if(Z)zone=z}if(k==='big'||k==='bird'||k==='turkey'){const was=hunt,h=u.get('hunt');hunt=k==='bird'&&h==='turkey'?h:k;kind=KINDS[hunt].data;if(k==='bird'&&!h&&was==='turkey'&&!teal(chi().iso))hunt=was;want=hunt}if(saved)place=(u.get('place')||'').slice(0,60);
-    try{if(saved){localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region)}saveKind();place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
+  if(a||z||k){let keep=false;const A=a==='N'||a==='S',Z=ZONES.some(x=>x.z===z);saved=saved||A&&Z;  // on a first visit half a spot is none
+    if(saved){if(A)region=a;if(Z)zone=z}if(k==='big'||k==='bird'||k==='turkey'){const was=hunt,h=u.get('hunt');hunt=k==='bird'&&h==='turkey'?h:k;kind=KINDS[hunt].data;if(k==='bird'&&!h&&was==='turkey'&&!teal(chi().iso)){if(spring(chi().iso))hunt=was;else keep=true}want=hunt}if(saved)place=(u.get('place')||'').slice(0,60);
+    try{if(saved){localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region)}if(!keep)saveKind();place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
     history.replaceState(null,'',location.pathname+location.hash)}}catch(e){}
 // First visit (no spot saved yet): the panel asks "Where are you hunting?" and the default spot is only a dimmed, labelled example.
 let first=!saved;
@@ -529,15 +534,15 @@ async function toggleAlert(){
 let natKey='',natQ=Promise.resolve();
 function natSync(){
   if(!NATIVE)return;
-  // Each day by the hunt it shows; a day with nothing open for it gets none (HP9).
-  const today=chi().iso,L=lead,days=[];if(alertOn)for(let i=0;i<(L?16:30);i++){const d=addDays(today,i),r=on(d,()=>[get(d),KINDS[hunt].short,shut(d)]);if(!r[0])break;days.push([d,...r])}
-  const key=[alertOn,today,want,region,zone,lead,days.map(r=>r[3]?0:1).join('')].join();if(key===natKey)return;natKey=key;
+  // Each day by the hunt it shows. A day with nothing open for it gets none and takes none of the 30, so the opening after a break is on the phone too (HP9).
+  const today=chi().iso,L=lead,days=[];if(alertOn)for(let i=0;i<400&&days.length<(L?16:30);i++){const d=addDays(today,i),[t,name,no]=on(d,()=>[get(d),huntSay(d),shut(d)]);if(!t)break;if(!no)days.push([d,t,name])}
+  const key=[alertOn,today,want,region,zone,lead,days.map(r=>r[0]+r[2])].join();if(key===natKey)return;natKey=key;
   const area=`${region==='N'?'Northern':'Southern'} Zone ${zone} · `;
   natQ=natQ.then(async()=>{
     const p=await natCall('getPending');
     if(p.notifications.length)await natCall('cancel',{notifications:p.notifications.map(n=>({id:n.id}))});
     const list=[],now=Date.now();
-    for(let i=0;i<days.length;i++){const [d,t,name,no]=days[i],where=area+name;if(no)continue;
+    for(let i=0;i<days.length;i++){const [d,t,name]=days[i],where=area+name;
       const [y,mo,dd]=d.split('-').map(Number),off=chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
       const at=m=>new Date(Date.UTC(y,mo-1,dd)+m*6e4-off*36e5);
       list.push({id:i*4+1,title:'Legal shooting light',body:`${where}. Closes ${plain(t[1])}.`,schedule:{at:at(t[0])},sound:'silence.wav'},
@@ -558,12 +563,13 @@ let liveKey='',liveOn=true;try{liveOn=localStorage.getItem('wiLive')!=='0'}catch
 function liveSync(force){
   if(!NATIVE||first||!liveOn)return;// no Lock Screen banner for the first-visit example spot, or when switched off
   const now=chi(),t=on(now.iso,()=>get(now.iso)),iso=t&&now.sec>=t[1]*60?addDays(now.iso,1):now.iso;on(iso,()=>liveDay(force,now,iso,t))}
-// tt = today's hours, for its close. Nothing open that day for the hunt picked: no countdown, and one that runs ends (HP9; the panel says why).
+// tt = today's hours, for its close. Nothing open that day for the hunt picked: no countdown, and one that runs ends (HP9; the panel says why). By falconry only: none
+// either, since the banner has no room to say so.
 function liveDay(force,now,iso,tt){
   const nowMs=Date.now(),t=get(iso);
   const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
   const at=m=>Date.UTC(y,mo-1,dd)+m*6e4-off*36e5;
-  if(!t||shut(iso)||at(t[0])-nowMs>12*36e5){liveNote('');if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
+  const hawk=falcon(iso);if(!t||shut(iso)||hawk||at(t[0])-nowMs>12*36e5){liveNote(hawk?'No Lock Screen countdown: only falconry is open for ducks now.':'');if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
   const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,isTeal=!!teal(iso),tomorrow=iso!==now.iso,
     // Same privacy rule as Share: typed coordinates never leave the page ("Near X" from GPS is fine).
     p=/\d/.test(place)?'':place,
@@ -629,7 +635,7 @@ function ticks(now){
   const t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=$('bar').hidden=true;strip();stand(now,'','','No times for today','Check the DNR’s shooting hours.',[]);return}
   tb.hidden=false;
-  const [o,c]=t,s=now.sec,where=`${AN()} Zone ${zone} · ${KINDS[hunt].short}`;
+  const [o,c]=t,s=now.sec,where=`${AN()} Zone ${zone} · ${huntSay(now.iso)}`;
   // One label and one number (HP4), the same in the panel and in the phone's strip. to1 = the day it counts to. They stand only beside that day:
   // beside another one the panel has the way back, so a headline, its times and a countdown always belong together.
   let lbl,hero,sr,head,to,to1=now.iso,alt=[];const shown=dayOn,tealT=teal(now.iso),until=tl=>tl?'Geese open in':'Opens in';
@@ -655,6 +661,7 @@ function ticks(now){
     else{to1='';lbl='Shooting hours ended';hero=plain(c);to=`Legal light ended ${plain(c)}. We have no times after today yet.`;sr=`Shooting hours ended at ${plain(c)}.`}}
   // Waterfowl with nothing open on the day it would count to: nothing to count to, and the stand countdown, when it is up, says so.
   const none=shut(now.iso),off=!!to1&&shut(to1);if(none)head='Not open today';
+  if(!off&&to1&&falcon(to1))alt.unshift(ducks(to1).only);
   if(off){hero=sr='';alt=[];to=(to1===now.iso?'':'Not open here tomorrow. ')+ducks(to1).why}
   // First visit: no countdown and no band for the example spot, as if it were the visitor's.
   const live=!first&&to1===shown&&!off,done=s>=c*60,isToday=shown===now.iso,home=homeDay(now);
@@ -696,7 +703,7 @@ function beat(){const now=chi();phase(now)===render.at?tick(now):render(now)}
 function render(now=chi()){
   natSync();liveSync();fTimes();if('wakeLock' in navigator)wake();
   const home=homeDay(now);if(picked1!==now.iso||pick===home)pick='';
-  const iso=dayOn=pick||home;syncDate();see(huntOn(iso));
+  const iso=dayOn=pick||home;syncDate();see(huntOn(iso));if(first)showFirst();
   for(const b of document.querySelectorAll('#kinds button')){b.setAttribute('aria-pressed',b.dataset.k===hunt);if(b.dataset.k==='turkey')b.hidden=!spring(iso)}
   render.at=phase(now);tick(now);
   const t=get(iso);if(!t)return;
@@ -739,11 +746,11 @@ function render(now=chi()){
   let rows='',prev=get(addDays(from,-1));
   for(let i=0;i<14;i++){const d=addDays(from,i),[r,h,tl,no]=on(d,()=>[get(d),hunt,teal(d),shut(d)]);if(!r)break;
     // Each day by the hunt it shows: a picked spring turkey's list can hold both, and a day of the other one says so. By falconry only: said too.
-    const w=h!==hunt?CLOSES[h].toLowerCase():h==='bird'&&ducks(d).tag;
+    const w=h!==hunt?CLOSES[h].toLowerCase():falcon(d)&&ducks(d).tag;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td>${no?'<td class="no" colspan="2">Not open</td></tr>':`<td><span>${plain(r[0])}</span>${tl?`<small class="teal">teal <span>${plain(r[0]+30)}</span></small>`:''}</td><td><span>${plain(r[1])}</span>${w?`<small class="teal">${w}</small>`:''}</td></tr>`}`;prev=r}
   put('rows',rows,1);fitRows();
-  allOpen(now);oldNote();calDraw(now);notices();
+  as(want,()=>{allOpen(now);calDraw(now)});oldNote();notices();   // the seasons row and the calendar are for the hunt picked: spring turkey's openers, before its season
 }
 // At 320 x 568 two notices leave the times on the first screen and three don't: the ones past the second go under them.
 function notices(){const up=['lnline','est','oldnote'].map($).filter(e=>!e.hidden);
@@ -754,11 +761,7 @@ const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{k
 const tealAs=iso=>{const was=hunt;hunt='bird';try{return teal(iso)}finally{hunt=was}};
 // HP9: the hunt on screen for a day, and f as it is on that day (the countdown and the alerts are about today, whatever day is shown).
 const huntOn=iso=>want==='turkey'&&!spring(iso)?'big':want,see=h=>{hunt=h;kind=KINDS[h].data},
-  on=(iso,f)=>{const was=hunt;see(huntOn(iso));try{return f()}finally{see(was)}};
-// Whether spring turkey is open that day: "yes" by the table; in a year it has no spring dates for, "maybe" around when the season always is (the third
-// Wednesday of April and six weeks, youth hunt before), because the deer hours a turkey hunter would see instead run 20 min too long.
-const spring=iso=>{const y=iso.slice(0,4),md=iso.slice(5),S=SEASONS.filter(r=>r.mode==='turkey'&&r.open.slice(0,4)===y);
-  return S.length?S.some(r=>r.open<=iso&&iso<=r.close)?'yes':'':md>='04-10'&&md<='06-10'?'maybe':''};
+  as=(h,f)=>{const was=hunt;see(h);try{return f()}finally{see(was)}},on=(iso,f)=>as(huntOn(iso),f);
 // Waterfowl at the spot on a day (HP9): shut = surely nothing open, with why and what is next; only = the one season open; doubt = what the hunter has
 // to check. "Not open" hides hours, so it needs all of it: the spot's zones known and no line near, a day in the stretch for which the table was checked
 // against the DNR's whole list (WF, data/waterfowl-list.json, with the seasons the table leaves out), DNR times, no old kept copy. Else the times stay.
@@ -772,9 +775,11 @@ function ducks(iso){
     return ducks.m[iso]={shut:sure&&!L.length&&!also,only:!sure?'':names.length===1?names[0]+' only':!names.length&&also?also.say:'',tag:sure&&!names.length&&also?also.tag:'',
       // own: the notice of an estimated, a teal or an old-copy day says it already, and the first visit's example is nobody's spot.
       doubt:own||open||sure?'':!s?'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.':!zoned?'A duck or goose zone line runs close by. Check that your season is open on your side.':late?'The DNR hasn’t published these season dates yet. Check that yours is open.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.',
-      why:'No duck or goose season open at your spot'+(n?`. Next: ${n.season}, ${n.status==='published'?'':'expected '}${sname(n.open).replace(/^\w+, /,'')}${n.open.slice(0,4)===iso.slice(0,4)?'':', '+n.open.slice(0,4)}.`:', and no later dates in our list.')}}
+      why:'No duck or goose season open at your spot'+(n?`. Next: ${n.season}, ${n.status==='published'?'':'expected '}${sname(n.open).replace(/^\w+, /,'')}${n.open.slice(0,4)===iso.slice(0,4)?'':', '+n.open.slice(0,4)}.`:`, and no later dates in our list${WF.also.some(r=>r.open>iso)?', except for falconry':''}.`)}}
   finally{[hid,spent]=was}}
-const shut=iso=>hunt==='bird'&&ducks(iso).shut;
+const shut=iso=>hunt==='bird'&&ducks(iso).shut,falcon=iso=>hunt==='bird'&&!!ducks(iso).tag,
+  // The hunt's name where its buttons aren't: the alerts. By falconry only: it says so, or a gun hunter would take it for an opening.
+  huntSay=iso=>falcon(iso)?ducks(iso).only:KINDS[hunt].short;
 // "Not open here" in place of the times. With alerts on it says that they wait, here and in the Notify me window: they never stop without a word.
 function shutSay(){const no=shut(dayOn),t=chi().iso;$('card').classList.toggle('off',no);$('shut').hidden=!no;
   if(no)put('shutwhy',ducks(dayOn).why+(alertOn?' Your alerts wait until it opens.':''));
@@ -786,9 +791,8 @@ function turkeyNote(iso){
   if(first||want==='bird');
   else if(is==='yes'){let off='';try{off=localStorage.getItem('wiTkNote')}catch(e){}
     if(off!==y)h=`<b>Spring turkey ends at sunset,</b> ${closeAs('big',iso)-closeAs('bird',iso)} min before deer hours.`}
-  else if(want==='turkey'){const n=SEASONS.find(r=>r.mode==='turkey'&&r.open>iso);
-    h=is?`<b>We don’t have the ${y} spring turkey dates yet.</b> Check that your season is open.`
-      :`<b>Spring turkey isn’t open on this date,</b> so these are deer hours. Fall turkey uses them too.${n?` ${esc(n.season)} opens ${sname(n.open)}, ${n.open.slice(0,4)}.`:''}`}
+  else if(want==='turkey')h=is?`<b>We don’t have the ${y} spring turkey dates yet.</b> Check that your season is open.`
+      :`<b>Spring turkey isn’t open on this date,</b> so these are deer hours. Fall turkey uses them too.`
   $('tkhint').hidden=!h;$('tkx').hidden=is!=='yes';if(h)put('tktxt',h,1)}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const mine=r=>!r.only&&(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
@@ -804,7 +808,7 @@ function allOpen(now){
   let h='';const none=`No ${HUNTW[hunt]} season open`;
   if(!first&&!openNow(now).length){const any=teal(now.iso)||openNow(now,x=>every(x)&&(x.mode||x.kind)===hunt).length,late=hereRows(now.iso).find(r=>r.status!=='published'&&r.open<now.iso&&r.close>=now.iso),r=nextUp(now,[])[0];  // nextUp last: its zones without dates are in hid
     h=late?`${late.season}: expected to be open, not yet published by the DNR.`:r?`${any?'':none+' in our list. '}Next: ${say(r)}.`:any?hid.join(' ')||`There are no later ${HUNTW[hunt]} dates in our list.`:`${none}${hid.length?' at your spot':''}, and no later dates in our list.`}
-  if(shut(dayOn))h='';   // the panel says it
+  if(shut(now.iso)&&shut(dayOn))h='';   // the panel says it
   put('opent',n?`Season${n>1?'s':''} open now`:all?'Opens next':'Seasons');put('openc',n||'');put('openn',h||(!n&&all?say(all)+'.':''))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old it is.
 function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
@@ -839,9 +843,9 @@ function calFile(L){
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WI Shooting Hours//Season openers//EN','CALSCALE:GREGORIAN',...L.flatMap(ev),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
 // What it says is seen beside the row that was tapped (#calsee moves there) and announced from #calsay, which never moves.
 let calUrl='';const calSee=$('calsee'),calSay=s=>{$('calsay').textContent=calSee.textContent=s};
-$('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const id=a.dataset.cal,L=calRows(chi()).filter(r=>id==='*'||r.id===id);calSay('');a.after(calSee);
+$('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const id=a.dataset.cal,L=as(want,()=>calRows(chi())).filter(r=>id==='*'||r.id===id);calSay('');a.after(calSee);
   if(!L.length){e.preventDefault();render();return}
-  try{const u=URL.createObjectURL(new Blob([calFile(L)],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
+  try{const u=URL.createObjectURL(new Blob([as(want,()=>calFile(L))],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
   catch(x){e.preventDefault();calSay('The calendar file couldn’t be made. Try again.');return}
   calSay('Calendar file made. If it didn’t open, look for wi-season-openers.ics in your downloads. Google Calendar takes it on a computer: Settings, then Import & export.')});
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
@@ -1001,7 +1005,7 @@ function mapSay(){
     cw=cy&&akm>=0.3&&NORTH.has(cy)!==(rg==='N')?`${esc(cy)} County is a ${NORTH.has(cy)?'Northern':'Southern'} Area county, but this spot is on the ${rg==='N'?'Northern':'Southern'} side of the area line here.`:'',
     w=[cw,edge?`About ${miTxt(zkm)} from the zone line (${Math.round(lon)}° W).`:'',areaEdge?`About ${miTxt(akm)} from the Northern/Southern Area line (a county line).`:''].filter(Boolean);
   const rest=`, near ${esc(p[0])}, ${esc(cn)} County → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
-    (t?`<span class="warn">Today (${KINDS[hunt].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
+    (t?`<span class="warn">Today (${KINDS[hunt].short.toLowerCase()}${hunt==='bird'&&chi().iso>=WF.from&&chi().iso<=WF.to?', if open there':''}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
     (w.length?`<span class="warn">${w.join(' ')} ${far?'Zoom in to place it closer, or use your location.':`Make sure you’re on this side of ${w.length>1?'them':'it'}.`}</span>`:'');
   if(mapResult.p!==probe||mapResult.r!==rest){mapResult.p=probe;mapResult.r=rest;put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>`+rest,1)}
   $('mapzin').hidden=!(w.length&&far);$('mapuse').hidden=false;
@@ -1117,8 +1121,8 @@ function foundAt(name,county,lat,lon,exact,acc,tapKm){
   return edge||areaEdge
 }
 // The "Today: opens … · closes …" line follows the hunt type (render calls it; QA B25), changed text only.
-function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const d=chi().iso,t=on(d,()=>get(d)),
-  h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>.`:'';if(s.innerHTML!==h)s.innerHTML=h}
+function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const d=chi().iso,[t,no]=on(d,()=>[get(d),shut(d)]),
+  h=no?'Today: not open.':t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 // What the search says when it lists no town. It is announced, so it is written only when it changes.
