@@ -738,7 +738,7 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
       v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|Closed to hunting and trapping all year)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
     if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1||q&&dn)b.parentNode.className='vh';if(cf)n.className='vh';
     // The cards after it on the same place (a second closed area, the DNR's own card) say what they are; the name is the title's (screen readers still get it).
-    if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&y[2]===m[2])x.innerHTML=`${y[1]}<span class="vh">: ${esc(y[2])}</span>`}}
+    if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&y[2]===m[2])x.innerHTML=x.innerHTML.replace(/: .+$/,'<span class="vh">$&</span>')}}
   // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}

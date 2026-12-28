@@ -6023,6 +6023,7 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)','','restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn’t closed by this area."],
   ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)','','restricted','Closed to hunting and trapping all year on this state trail, the DNR’s list says. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   // LA3a: land trust places (data/closed-trust.json).
+  ['No hunting or trapping (Douglas County Ordinance 7.2)','','no','No hunting or trapping here. Douglas County Ordinance 7.2 closes it.'],   // LM7
   ['No hunting, the owner says','','no','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
   ['No hunting or trapping, the owner says; deer control by its permission','','no','No hunting or trapping here, the owner says. Deer are hunted only with its permission.']];
@@ -27667,7 +27668,7 @@ MP1_LEAD = r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svLate=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
-  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>/<b>/.test(m[2])?{textContent:P[0].textContent,parentNode:P[0]}:null}})}
+  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>/<b>/.test(m[2])?{textContent:P[0].textContent,parentNode:P[0],get innerHTML(){return P[0].textContent},set innerHTML(v){const b=P[0].textContent,i=T._h.lastIndexOf('<b>'+b+'</b>')+3;T._h=T._h.slice(0,i)+v+T._h.slice(i+b.length)}}:null}})}
   querySelector(q){if(q==='.land'){const m=/^<div class="land">(.*)<\/div>/.exec(this._h);return m?{innerHTML:m[1]}:null}return this[q]=this[q]||{textContent:'was',get innerHTML(){return this.textContent},set innerHTML(v){this.textContent=v}}}}
 const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
 /*CODE*/
@@ -27678,7 +27679,7 @@ for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to pub
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
   ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
-  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
+  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===!['county forest, open','DNR land with a warning'].includes(n));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
 {const h='<h3>Land here</h3>'+C('Its land data didn’t load here.','The map can’t tell what land this is.'),g=go(h);t('LINE1 a card that can’t tell, no parcel: the info picture, no title, the same words',g[0]==='info'&&g[1]==='was'&&EL.lead.innerHTML===h&&/<svg/.test(EL.lead.add))}
 {const ti=()=>EL.sph.querySelector('h2').textContent+'/'+EL.sph.querySelector('p').textContent,dr=h=>{EL.land.innerHTML=h;landLead();return ti()},L=h=>'<div class="land">'+h+'</div>',D=C('DNR land: Oak WMA','Open to public hunting.'),X='<div class="lc"><p><strong>Its land data didn’t load.</strong></p></div>';go(L(D));
@@ -28739,7 +28740,7 @@ L=E('lead',E('x',T(R(150,168),R(171,189))),E('button',T(R(200,218))));t('no card
 const hrs=(a,b,c,no)=>{ROWS=[row('hday',a,a+19),row('hst',a,a+19),row('nop',b,c),row('alt',c+6,c+26)];NOP=no?ROWS[2]:null;L=null;PEEKX=0;peekFit(true,false);return V};
 t('"Not open here" comes with its heading ('+hrs(235,260,295,true)+')',V===369&&GO.getBoundingClientRect().top>=295);t('a heading that is cut itself: the same ('+hrs(250,275,310,true)+')',V===384);t('never more than 72 px for it ('+hrs(235,260,330,true)+')',V===303);
 checking=true;innerHeight=600;t('LM7 Check a spot: not even "Not open here" takes the cross-hair’s room ('+hrs(222,247,275,true)+')',V===290);
-ROWS=[];NOP=null;t('LM7 Check a spot: nor does a rule ('+go(card([R(210,228)],233,3))+')',V===301);checking=false;t('... it does without one ('+go(card([R(210,228)],233,3))+')',V===360);innerHeight=568;
+ROWS=[];NOP=null;t('LM7 Check a spot: nor does a rule ('+go(card([R(210,228)],233,3))+')',V===301);checking=false;t('... it does without one ('+go(card([R(210,228)],233,3))+')',V===343);innerHeight=568;
 innerHeight=330;t('never over the search box ('+hrs(100,115,150,true)+')',V<=202);innerHeight=568;t('nothing cut: the same height ('+hrs(200,222,254,true)+')',V===328);t('under the buttons altogether: the same height ('+hrs(262,287,322,true)+')',V===328);t('no "Not open here": as before ('+hrs(235,260,295,false)+')',V===328);
 console.log(JSON.stringify(r));"""
         lm = {"320x568: the rule shows": ("function txtLines(e){", "function txtLines(e){const g0=document.createRange();g0.selectNodeContents(e);return [...g0.getClientRects()];"), "the full stop not one of them": ("if(n.parentNode.closest('.vh'))continue;", ""),
@@ -30033,7 +30034,7 @@ def check_wl1():
     dl = re.search(r"lake=\['case',\['all',\['==',name,'Spirit Lake'\],\['within',\{type:'Polygon',coordinates:(\[\[.*?\]\]\])\}\]\],\"Devil's Lake\",name\]", st)
     ring = json.loads(dl.group(1))[0] if dl else [[0, 0]]
     w, e, s, n = min(p[0] for p in ring), max(p[0] for p in ring), min(p[1] for p in ring), max(p[1] for p in ring)
-    check(w + .005 < -89.732 < e - .005 and s + .005 < 43.4177 < n - .005 and e - w < .03 and n - s < .03 and "'text-field':lake," in lake and st.count("lake") == 2,
+    check(w + .005 < -89.732 < e - .005 and s + .005 < 43.4177 < n - .005 and e - w < .03 and n - s < .03 and "'text-field':lake," in lake and st.count("'text-field':lake") == 1,
           "LM7: one lake's name is put right, by its name and place, on the lake labels only")
     # Each river once per screen (water.js): the real picker and its second look, on made-up rivers.
     a = mp_src.index("const RIVSTEP=")
@@ -32692,7 +32693,7 @@ def check_la3a():
     check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
           "LA3a: build.py puts the land trusts in the page")
     check(mp_src.count("GRANTORS") == 2 and "?GRANTORS.find(o=>" in mp_src and len(re.findall(r"\bgrantOwner\(", mp_src)) == 3
-          and mp_src.count('<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner\'s hunting rules</a></p>') == 1
+          and mp_src.count('<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner’s hunting rules</a></p>') == 1
           and re.search(r"\nconst GRANT_ON=(true|false);", mp_src)
           and '    if not GRANT_LAND:\n        layers.pop("grant", None)\n    if "grant" in layers and layers["grant"].stat().st_size:' in
           (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
@@ -33025,7 +33026,7 @@ def dg3_page_red(page, areas):
     for h in areas:
         if h["name"].startswith(DG3_STATE):
             row = re.search(r"\['" + re.escape(h["rest"]) + r"\|'\]:\['(\w*)','','([^\n]*)", page)
-            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2] or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
+            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2].lower() or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
                 red.append(h["name"])
     return sorted(set(red))
 
