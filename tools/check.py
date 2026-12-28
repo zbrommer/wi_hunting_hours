@@ -1386,7 +1386,7 @@ def check_hp4():
           and html.count('<div class="lt" id="bar" role="img" hidden><i id="win"></i></div>\n</section>') == 1, "HP7: the light band's room in the panel of a phone with a spot")
     muts = {"the day": ("t&&now.sec>=t[1]*60&&get(m)?m:", "false?m:"), "the day ": ("if(picked1!==now.iso||pick===home)pick='';", ""), "its times": ("phase(now)===render.at?tick(now):render(now)", "tick(now)"),
             "the hunt’s buttons": ("b.hidden=!spring(iso)", "b.hidden=false"), "one hunt at a time": ("$('openalt').hidden=!tl;", "$('openalt').hidden=false;"), "a picked spring turkey is kept": ("const iso=dayOn=pick||home;syncDate();see(huntOn(iso));", "const iso=dayOn=pick||home;syncDate();see(huntOn(iso));want=hunt;saveKind();"),
-            "the next days’ own hunt": ("=on(d,()=>[get(d),hunt,teal(d),shut(d)])", "=[get(d),hunt,teal(d),shut(d)]"), "its times ": ("see(huntOn(iso));\n  for(const b", "see(want);\n  for(const b"), "the band  ": ("&&!done&&!none,gs=", "&&!done,gs="), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
+            "the next days’ own hunt": ("=on(d,()=>[get(d),hunt,teal(d),shut(d)])", "=[get(d),hunt,teal(d),shut(d)]"), "its times ": ("see(huntOn(iso));if(first)", "see(want);if(first)"), "the band  ": ("&&!done&&!none,gs=", "&&!done,gs="), "the countdown": ("const live=!first&&to1===shown", "const live=!first&&!!to1"), "the countdown ": ("const l=realLeft(86400-s+n[0]*60)", "const l=86400-s+n[0]*60"),
             "the band": ("const lit=!first&&isToday&&s>=o*60&&!done", "const lit=!first&&s>=o*60&&!done"), "the band ": ("gs=!!tealT&&s<(o+30)*60&&o+30<c", "gs=false"), "the way back": ("done&&isToday&&!none?`${CLOSES[hunt]} hours are over. See tomorrow`:", ""),
             "the next days": ("const from0=addDays(home,1)", "const from0=home"), "a row of a far list": ("if(!ownFrom||iso<ownFrom||iso>addDays(ownFrom,13))", ""), "a date being typed stays": ("&&(left||document.activeElement!==$('date'))", ""), "a first visit": ("const live=!first&&to1===shown", "const live=to1===shown")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP4: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
@@ -1503,7 +1503,7 @@ def check_hp9():
             "app: alerts on open days only": ("if(!no)days.push(", "days.push("), "app: a running Lock Screen countdown ends": ("if(!t||shut(iso)||", "if(!t||false||"), "app: each day by its own hunt": ("[t,name,no]=on(d,()=>[get(d),huntSay(d),shut(d)])", "[t,name,no]=[get(d),huntSay(d),shut(d)]"),
             "a waterfowl link with spring turkey saved": ("if(spring(chi().iso))hunt=was;else keep=true", "hunt=was"), "the calendar is the picked hunt’s": ("as(want,()=>{allOpen(now);calDraw(now)});", "allOpen(now);calDraw(now);"), "app: the opening after a long break": ("i<400&&days.length<(L?16:30)", "i<(L?16:30)"),
             "falconry is said away from the panel": ("huntSay=iso=>falcon(iso)?", "huntSay=iso=>false?"), "the example names the hunt shown": ("if(first)showFirst();", ""), "Your spot says it too": ("h=no?'Today: not open.':", "h="),
-            "never picked: deer": ("let kind='big',hunt='big',want='big';", "let kind='bird',hunt='bird',want='bird';"), "spring turkey out of season is a view": ("see(huntOn(iso));\n  for(const b", "see(huntOn(iso));want=hunt;saveKind();\n  for(const b"), "a hunt link wins": ("hunt=was;want=hunt}", "hunt=was;want=was}"),
+            "never picked: deer": ("let kind='big',hunt='big',want='big';", "let kind='bird',hunt='bird',want='bird';"), "spring turkey out of season is a view": ("see(huntOn(iso));if(first)", "see(huntOn(iso));want=hunt;saveKind();if(first)"), "a hunt link wins": ("else keep=true}want=hunt}", "else keep=true}want=was}"),
             "the seasons row says it once": ("  if(shut(now.iso)&&shut(dayOn))h='';", "")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP9: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     res = par_map(lambda x: subprocess.run([node, "-e", HP9_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([x]), capture_output=True, text=True, encoding="utf-8", timeout=180), [html, *(html.replace(o, n) for o, n in muts.values())])
@@ -1547,14 +1547,14 @@ const tx=(p,i)=>{const e=p.$(i);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidde
 const N=Date.parse('2026-12-22T18:27:00Z');
 // Every state, each hunt (K = the one picked, k = the one it counts for that day): a plain day, both clock changes, the first and last teal day, a page left open over midnight, the last days of the data.
 const last=`${Math.max(...Object.keys(D))}-12-31`;
-for(const K of ['big','bird','turkey'])for(const day of ['2026-12-22','2027-01-07','2026-10-31','2026-11-01','2027-03-13','2027-03-14','2026-09-01','2026-09-09','2026-09-10','2027-04-21','2028-09-05',last]){
+for(const K of ['big','bird','turkey'])for(const day of ['2026-12-22','2027-01-07','2027-01-20','2026-10-31','2026-11-01','2027-03-13','2027-03-14','2026-09-01','2026-09-09','2026-09-10','2027-04-21','2028-09-05',last]){
   const [o,c]=hrs(day,K==='big'?'big':'bird'),p=mk(when(day,0)+1000,HUNT[K]);p.$('standbtn').click();
   const at=[0,60,o-61,o-1,o,o+1,o+29,o+30,c-31,c-30,c-1,c,c+1,c+19,c+20,1439].map(m=>when(day,m)).filter(Boolean).flatMap(x=>[x,x+59000]);
   for(const n of [...at,when(day,1439)+61000]){p.clock.t=n;p.run1();const w=chi(n),k=view(K,w.iso),kind=k==='big'?'big':'bird',id=`${K} ${w.iso} ${clk(w.min)}`,h=hrs(w.iso,kind),T=/^202[68]-09-0/.test(w.iso),tl=(d,m)=>`${d.startsWith('2028')?'Teal, if open, starts':'Teal starts'} ${clk(m)}`,got=['sthead','stnum','stto','stalt'].map(i=>tx(p,i));
     t('the number is the page’s own',!p.$('stnum').hidden&&(!h||p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&p.$('mmain').innerHTML===p.$('stnum').innerHTML),id);
     const [O,C]=h||[],m=w.min,start=T&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',es=y=>+y.slice(0,4)>2027?' (estimated)':'',dc=h&&hrs(w.iso,'big')[1],bc=h&&hrs(w.iso,'bird')[1];let e;
     const deer=k==='turkey'?`Deer and fall turkey end ${clk(dc)}`:`Deer ends ${clk(dc)}`;
-    const shut='No duck or goose season open at your spot, and no later dates in our list, except for falconry.',d3=plus(w.iso,1);
+    const shut='No duck or goose season open at your spot, and no later dates in our list'+(w.iso<'2027-01-08'?', except for falconry.':'.'),d3=plus(w.iso,1);
     if(!h)e=['No times for today','','Check the DNR’s shooting hours.',''];
     else if(none(k,m<C?w.iso:d3))e=[none(k,w.iso)?'Not open today':'Over for today','',(m<C?'':'Not open here tomorrow. ')+shut,''];
     else if(m<O)e=['Not legal yet',left((when(w.iso,O)-n)/1000),`${start} ${clk(O)}${es(w.iso)}`,T&&k!=='turkey'?tl(w.iso,O+30):''];
@@ -1562,6 +1562,7 @@ for(const K of ['big','bird','turkey'])for(const day of ['2026-12-22','2027-01-0
     else if(m<C)e=[m>=C-30?'Last half hour':'Legal now',left((when(w.iso,C)-n)/1000),`Legal light ends ${clk(C)}${es(w.iso)}`,k==='big'?(T&&m<O+30?tl(w.iso,O+30)+'. ':'')+(none('bird',w.iso)?'':`Waterfowl ${m<bc?'ends':'ended'} ${clk(bc)}`):deer];
     else{const d2=plus(w.iso,1),n2=hrs(d2,kind),T2=/^202[68]-09-0/.test(d2),s2=T2&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',more=k!=='big'&&m<dc?[deer]:[];
       e=n2?[none(k,w.iso)?'Not open today':'Over for today',left((when(d2,n2[0])-n)/1000),`${s2} ${clk(n2[0])} tomorrow${es(d2)}`,more.concat(T2&&k!=='turkey'?tl(d2,n2[0]+30):[]).join('. ')]:['Over for today',clk(C),`Legal light ended ${clk(C)}. We have no times after today yet.`,more.join('. ')]}
+    if(h&&K==='bird'&&hawk(m<C?w.iso:d3))e[3]=['Ducks by falconry only',e[3]].filter(Boolean).join('. ');
     t('the state '+(h?m<O?'before opening':m<C?'in legal light':'after the close':'without data'),JSON.stringify(got)===JSON.stringify(e),`${id}: ${JSON.stringify(got)} not ${JSON.stringify(e)}`);
     t('the clock',tx(p,'stnow')===`Now ${clk(m)}`,id);t('the spot',tx(p,'stspot')===`Eau Claire Zone E, ${{big:'deer',bird:'waterfowl',turkey:'spring turkey'}[k]}`&&tx(p,'spotsum')==='Eau Claire',tx(p,'stspot'))}}
 // Screen readers: once at opening, then only when the state changes; what is left can be read, and isn't announced.
@@ -1680,7 +1681,7 @@ function openers(now){
 
 def season_lists(page):
     """The hours page (built, or build.home_src()) with those lists drawn at each render."""
-    for a, b in (('<div class="rw top0">', SEASON_LISTS_HTML + '<div class="rw top0">'), ("  allOpen(now);oldNote();", "  openers(now);allOpen(now);oldNote();"),
+    for a, b in (('<div class="rw top0">', SEASON_LISTS_HTML + '<div class="rw top0">'), ("  as(want,()=>{allOpen(now);", "  as(want,()=>{openers(now);allOpen(now);"),
                  ("// The one row for the seasons (HP4)", SEASON_LISTS_JS + "// The one row for the seasons (HP4)")):
         check(page.count(a) == 1, f"season_lists(): the hours page has no single {a!r}; update it")
         page = page.replace(a, b)
@@ -20082,7 +20083,7 @@ console.log(JSON.stringify(r)+' 6 cases');
 
 
 def i7_page_problems(node, tp):
-    fn = re.search(r"let liveKey='',liveOn=true;.*?\nfunction liveSync\(force\)\{.*?\n\}\n.*?\nfunction liveDay\(.*?\n\}\n", tp, re.S)
+    fn = re.search(r"let liveKey='',liveOn=true;.*?\nfunction liveSync\(force\)\{.*?\n\}\n", tp, re.S)
     btn = re.search(r"\$\('nightbtn'\)\.addEventListener\('click',[^\n]*", tp)
     if not fn or not btn:
         return ["liveSync or the night button's click line not found"]
@@ -20258,7 +20259,7 @@ def check_s1b():
             ("link turkey", "if(k==='big'||k==='bird'||k==='turkey')", "if(k==='big'||k==='bird')", 0),
             ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
             ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
-            ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
+            ("link bird on a teal day shows teal", "&&!teal(chi().iso)){if(spring", "){if(spring", 0),
             ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
             ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
             ("teal is waterfowl only", "(typeof hunt==='undefined'?kind:hunt)!=='bird'", "kind!=='bird'", 1),
