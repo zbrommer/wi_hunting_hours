@@ -25413,7 +25413,7 @@ def check_la2():
         count.update(vpa=60, closed=120)
         a, f, lg = county()
         check(a == ago(0) and f["vpa"] == [{"prog": "VPA", "rec": "V2"}] and names(f) == ["New refuge", "Test NWR, closed part"]
-              and lg.count("::warning::") == 2 and lg.count("no usable copy to keep") == 2,
+              and lg.count("::warning::") == 2 and lg.count("no fuller copy to keep") == 2,
               f"LA2: a count under the usual one is used, with a warning, by a county that has no copy: {a} {lg}")
         count.update(vpa=200, closed=200)
         shutil.rmtree(tmp / "dnr")
@@ -25504,13 +25504,13 @@ def check_la2():
                   f"last month's DNR copy: {case}: {got}, wanted {want}; the saved folder exists: {(tmp / 'dnr').exists()}")
 
         # A new month in which a FRESH layer answers with a low count, or a copy's meta.json is cut. "old": last month's copy, all of
-        # it, and nothing saved; "fresh": read now and saved.
-        def month(low, off, rev, age, cut):
+        # it, and nothing saved; "fresh": read now and saved; "fws": only the FWS areas from last month's copy, and not saved.
+        def month(low, off, rev, age, cut, was=()):
             shutil.rmtree(tmp)
             tmp.mkdir()
             down.clear()
-            count.update({**{k: 200 for k in src}, "grant": 700})
-            m.LAYER_REV, src["cfl"], src["closed"]["PROP_NAME_LABEL"] = {}, {"FR_PROP_NAME": "Old name"}, "Old refuge"
+            count.update({**{k: 200 for k in src}, "grant": 700, **dict(was)})
+            m.LAYER_REV, src["cfl"], src["closed"]["PROP_NAME_LABEL"], src["fws"]["Organization_Name"] = {}, {"FR_PROP_NAME": "Old name"}, "Old refuge", "Old NWR"
             county()
             meta.write_text(json.dumps(dict(json.loads(meta.read_text()), fetched=ago(age or 9))), encoding="utf-8")
             if cut:
@@ -25519,24 +25519,32 @@ def check_la2():
                 (tmp / "dnr").replace(tmp / "dnr-old")
             elif not cut:
                 shutil.rmtree(tmp / "dnr")
-            m.LAYER_REV, src["cfl"], src["closed"]["PROP_NAME_LABEL"] = rev, {"FR_PROP_NAME": "New name"}, "New refuge"
-            count.update(low)
+            m.LAYER_REV, src["cfl"], src["closed"]["PROP_NAME_LABEL"], src["fws"]["Organization_Name"] = rev, {"FR_PROP_NAME": "New name"}, "New refuge", "New NWR"
+            count.update({**{k: 200 for k in src}, **low})
             down.update(off)
             try:
                 a, f, lg = county()
             except Exception as e:   # noqa: BLE001
                 return f"fail {type(e).__name__}"
-            new, kept, saved_ = f.get("cfl") == [{"name": "New name"}], lg.count("no usable copy to keep"), (tmp / "dnr").exists()
-            if a == ago(0) and new and "New refuge" in names(f) and saved_ and kept == len(low) and "last month's copy" not in lg:
+            new, warned = f.get("cfl") == [{"name": "New name"}], lg.count("no fuller copy to keep")
+            kept = sorted(p.stem for p in (tmp / "dnr" / "053").glob("*.geojson")) if (tmp / "dnr").exists() else []
+            text = "".join(p.read_text(encoding="utf-8") for p in (tmp / "dnr").rglob("*.geojson"))
+            every_ = sorted({x[0] for x in m.LAYERS})
+            if "Old " in text:
+                return "last month's copy was saved for the new month"
+            if a == ago(0) and new and names(f) == ["New NWR, closed part", "New refuge"] and kept == every_ and warned == len(low) and "last month's copy" not in lg:
                 return "fresh"
+            if a == ago(age or 9) and new and names(f) == ["New refuge", "Old NWR, closed part"] and kept == [k for k in every_ if k != "fws"] and not warned:
+                return "fws"
             # A closed area that answers whole is still read now, as on every build; one with a low count is last month's.
-            want = "Old refuge" if "closed" in low or "closed" in off else "New refuge"
-            return "old" if (a == ago(age or 9) and not new and names(f) == sorted([want, "Test NWR, closed part"]) and not saved_ and not kept
-                             and "using last month's copy" in lg) else f"{a} {new} {names(f)} saved {saved_} {lg}"
+            want = ["New NWR, closed part", "Old refuge" if "closed" in low else "New refuge"]
+            return "old" if (a == ago(age or 9) and not new and names(f) == want and not kept and not warned
+                             and "using last month's copy" in lg) else f"{a} {new} {names(f)} saved {kept} {lg}"
         every = tuple(url.values())
-        cases = {   # low counts, what is down, LAYER_REV, age of last month's copy, its meta.json cut: what must come out
+        cases = {   # low counts, what is down, LAYER_REV, age of last month's copy, its meta.json cut, last month's low counts: what must come out
             "few closed areas": (({"closed": 120}, (), {}, 40, False), "old"), "few leases": (({"vpa": 60}, (), {}, 40, False), "old"),
-            "few FWS units": (({"fws": 3}, (), {}, 40, False), "old"), "no FWS answer": (({}, ("fws",), {}, 40, False), "old"),
+            "few FWS units": (({"fws": 3}, (), {}, 40, False), "fws"), "no FWS answer": (({}, ("fws",), {}, 40, False), "fws"),
+            "few last month too": (({"closed": 120}, (), {}, 40, False, {"closed": 130}), "fresh"), "few FWS units last month too": (({"fws": 3}, (), {}, 40, False, {"fws": 4}), "fresh"),
             "few, no old copy": (({"closed": 120}, (), {}, None, False), "fresh"), "few, the old copy too old": (({"closed": 120}, (), {}, m.DNR_OLD_DAYS + 1, False), "fresh"),
             "few, a layer changed since": (({"closed": 120}, (), {"cfl": 1}, 40, False), "fresh"), "whole again": (({}, (), {}, 40, False), "fresh"),
             "old copy cut, few": (({"closed": 120}, (), {}, 40, True), "fresh"), "old copy cut, DNR down": (({}, every, {}, 40, True), "fail OSError"),
@@ -25547,19 +25555,24 @@ def check_la2():
         code = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
         code = code[code.index("def dnr_copy("):code.index("# ---------- CWD sampling")]
         real = {k: getattr(m, k) for k in ("dnr_copy", "dnr_base", "dnr_read")}
-        for c, a, b in (("few closed areas", 'old.get(name), None, 120)', 'None, None, 120)'), ("few FWS units", " and name not in old:", ":"),
-                        ("few, a layer changed since", "        files = {}\n    try:", "        pass\n    try:"),
-                        ("few leases", "        return asof, files, set()\n\n\ndef dnr_read", '        shutil.copytree(cache / "dnr-old", cache / "dnr")\n        return asof, files, set()\n\n\ndef dnr_read'),
+        cp = '(cache / "dnr-old").exists() and shutil.copytree(cache / "dnr-old", cache / "dnr", dirs_exist_ok=True)'
+        for c, a, b in (("few closed areas", "old.get(name), None, 120)", "None, None, 120)"), ("few FWS units", '["bbox"], old.get(name)) if', '["bbox"], None) if'),
+                        ("no FWS answer", "for n in OPTIONAL if n in full and", "for n in () if"),
+                        ("few last month too", "if n not in low}", "}"), ("few last month too", '**({"low": low} if low else {})', ""),
+                        ("few, a layer changed since", "        files = {}\n    full", "        pass\n    full"),
+                        ("few leases", "        return asof, files, set(), {}", f"        {cp}\n        return asof, files, set(), {{}}"),
+                        ("few FWS units", "        return *got,", f"        {cp}\n        return *got,"),
                         ("old copy cut, DNR down", "except (OSError, ValueError, KeyError,", "except (OSError, KeyError,"),
                         ("this month's copy cut", "except (OSError, ValueError, KeyError,", "except (OSError, KeyError,")):
-            check(code.count(a) == 1, f"LA2 new month: the broken copy for '{c}' no longer applies (update it)")
+            check(code.count(a) == 1, f"LA2 new month: the broken copy for '{c}' no longer applies (update it): {a}")
             try:
                 exec(compile(code.replace(a, b), "map_data.py (broken copy)", "exec"), m.__dict__)
                 got = month(*cases[c][0])
             finally:
                 for k, v in real.items():
                     setattr(m, k, v)
-            check(got != cases[c][1], f"LA2 new month: a broken copy must fail '{c}': {got}")
+            check(got != cases[c][1], f"LA2 new month: a broken copy must fail '{c}' ({b}): {got}")
+        src["fws"]["Organization_Name"] = "Test NWR"
         shutil.rmtree(tmp)
         tmp.mkdir()
         count.update({**{k: 200 for k in src}, "grant": 700})
