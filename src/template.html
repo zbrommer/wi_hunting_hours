@@ -373,10 +373,7 @@ __SHARED__
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
-// Whether spring turkey is open that day: "yes" by the table; in a year it has no spring dates for, "maybe" around when the season always is (the third
-// Wednesday of April and six weeks, youth hunt before), because the deer hours a turkey hunter would see instead run 20 min too long.
-const spring=iso=>{const y=iso.slice(0,4),md=iso.slice(5),S=SEASONS.filter(r=>r.mode==='turkey'&&r.open.slice(0,4)===y);
-  return S.length?S.some(r=>r.open<=iso&&iso<=r.close)?'yes':'':md>='04-10'&&md<='06-10'?'maybe':''};
+__DUCKS_JS__
 // wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
 try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l;localStorage.setItem('wiSeen','1')}catch(e){}   // the write last: where it fails, everything is read
 want=hunt;
@@ -768,26 +765,6 @@ const tealAs=iso=>{const was=hunt;hunt='bird';try{return teal(iso)}finally{hunt=
 // HP9: the hunt on screen for a day, and f as it is on that day (the countdown and the alerts are about today, whatever day is shown).
 const huntOn=iso=>want==='turkey'&&!spring(iso)?'big':want,see=h=>{hunt=h;kind=KINDS[h].data},
   as=(h,f)=>{const was=hunt;see(h);try{return f()}finally{see(was)}},on=(iso,f)=>as(huntOn(iso),f);
-// Waterfowl at the spot on a day (HP9): shut = surely nothing open, with why and what is next; only = the one season open; doubt = what the hunter has
-// to check; tag = its word in the next days. "Not open" hides hours, so it needs all of it: no season in any zone the spot may be in, a day in the stretch for which the table was checked
-// against the DNR's whole list (WF, data/waterfowl-list.json, with the seasons the table leaves out), DNR times, no old kept copy. Else the times stay.
-const WF=__WATERFOWL__,fowl=r=>r.kind==='bird'&&r.mode!=='turkey';
-function ducks(iso){
-  const old=!!keptSay(+$('card').dataset.kept||0),key=[region,zone,place,first,spotPt,spotExact,spotKm,old].join('|'),was=[hid,spent];
-  if(ducks.k!==key){ducks.k=key;ducks.m={}}if(ducks.m[iso])return ducks.m[iso];
-  try{const all=hereRows(iso,fowl),L=all.filter(r=>r.status==='published'&&r.open<=iso&&iso<=r.close),any=!!L.length,s=spotFor(),Z=s?[...zonesAt('goose',s)]:['N','S','M'],zoned=Z.length===1,
-      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),late=all.some(r=>r.status!=='published'&&r.open<=iso&&iso<=r.close),also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
-      // Nothing open in any zone the spot may be in is as sure as nothing open in its own.
-      sure=!own&&list&&!late&&(zoned||!any),geese=x=>x.replace('Canada goose','Goose'),   // a goose row is for all wild geese (NR 10.01(1)), as on /seasons/
-      names=[...new Set(L.map(r=>r.zone==='duck:O'?'Open Water ducks':geese(r.season).replace(/ \((.+)\)$/,' $1')))],open=zoned?any||also:Z.every(z=>L.some(r=>r.zone==='goose:'+z)),hawk=sure&&!any&&also,
-      // What opens next, the falconers' days too. Where the zone isn't sure, its name says for which one.
-      n=all.find(r=>r.open>iso),f=WF.also.find(r=>r.open>iso),nx=f&&(!n||f.open<n.open)?f:n,side=nx&&nx!==f&&nx.zone&&!nx.yours?` (${{...ZWORD,O:'Open Water'}[nx.zone.split(':')[1]]} zone)`:'';
-    // own: the notice of an estimated, a teal or an old-copy day says it already, and the first visit's example is nobody's spot.
-    const doubt=own||open||sure?'':any?s?'A duck or goose zone line runs close by. Check that your season is open on your side.':/^Around /.test(place)?'Zoom in on the map or pick a town, so we can tell your duck and goose zones.':'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.'
-      :late?'The DNR hasn’t published these season dates yet. Check that yours is open.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.';
-    return ducks.m[iso]={shut:sure&&!any&&!also,only:!sure?'':names.length===1?names[0]+' only':hawk?also.say:'',hawk,doubt,tag:doubt?'check<span class="vh"> that your season is open</span>':hawk?also.tag:'',
-      why:'No duck or goose season open at your spot'+(nx?`. Next: ${nx.name||geese(nx.season)}${side}, ${nx!==f&&nx.status!=='published'?'expected ':''}${sname(nx.open).replace(/^\w+, /,'')}${nx.open<addDays(iso,180)?'':', '+nx.open.slice(0,4)}.`:', and no later dates in our list.')}}
-  finally{[hid,spent]=was}}
 const shut=iso=>hunt==='bird'&&ducks(iso).shut,falcon=iso=>hunt==='bird'&&!!ducks(iso).hawk,
   // The hunt's name where its buttons aren't: the alerts. By falconry only: it says so, or a gun hunter would take it for an opening.
   huntSay=iso=>falcon(iso)?ducks(iso).only:KINDS[hunt].short;
@@ -823,7 +800,8 @@ function allOpen(now){
   if(shut(now.iso)&&shut(dayOn))h='';   // the panel says it
   put('opent',n?`Season${n>1?'s':''} open now`:all?'Opens next':'Seasons');put('openc',n||'');put('openn',h||(!n&&all?say(all)+'.':''))}
 // The worker's copy of this page (sw.js putHome writes the day into it): how old it is.
-function oldNote(){const t=keptSay(+$('card').dataset.kept||0);$('oldnote').hidden=!t;put('oldnote',t)}
+const keptOld=()=>keptSay(+$('card').dataset.kept||0);
+function oldNote(){const t=keptOld();$('oldnote').hidden=!t;put('oldnote',t)}
 // IN7: "Add to calendar", an iCalendar file (RFC 5545) made on the phone: every published opener still to come for this hunt at the hunter's
 // spot, not only the few listed above. Expected dates stay out: an entry in a calendar outlives this page, and nothing would tell the
 // hunter that the DNR's date came out different. Not in the iPhone app: its web view opens no file made on a page (Capacitor has no

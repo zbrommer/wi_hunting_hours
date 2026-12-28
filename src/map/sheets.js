@@ -38,7 +38,7 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size). On a phone on its side
 // the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
 // The land's first line is never one of them: the card doesn't end over that one (golow).
-function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
+function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .nop,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
 // The lines of a text, as they stand on the screen. Each piece of text is asked by itself: a range over a whole paragraph also gives the box of a block in it (.rl), and six lines would count as one.
 function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
 // The lines of the land's answer (where it is no card yet, its buttons too).
@@ -196,7 +196,7 @@ function cardWords(e){if(!e)return '';const d=document.createElement('div');d.in
 function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG){$('landsay').textContent='';$('ownsay').textContent=OWSX=''}
   if(!g){SAYG=null;SAYX='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
   SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
-    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
+    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .chk,.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
     SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
 // LF1: the owner has a line of its own (#ownsay), so it never cuts the land off: once the land was said and the lookup has ended, once a card, and only while Land details,
 // where the owner stands, is open (closed: nothing, also not when it is opened later: then it is read there). Never for the phone's own place or a saved spot, nor for a parcel the card has left meanwhile (a repaired tile can put another one under the spot). OWSX: the words of this card.

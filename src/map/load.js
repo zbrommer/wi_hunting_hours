@@ -13,6 +13,8 @@ let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bir
 // The hunt type saved now: the hours page may have changed it in another tab since this page opened. Every link to the hours page
 // uses it; kind itself changes only in show(), which draws the rows again (liveTick writes them by place in that order).
 const kindNow=()=>{try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')return k}catch(e){}return kind};
+// Spring turkey picked there: it has the waterfowl hours in its season, and deer hours on any other day (HP9). Read together with kind.
+const turkNow=()=>{try{return localStorage.getItem('wiKind')==='bird'&&localStorage.getItem('wiMode')==='turkey'}catch(e){return false}};let turk=turkNow();
 __SHARED__
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
