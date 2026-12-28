@@ -60,7 +60,7 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),B=dayRows(tIso,rg,zn,at),th=B.t.filter(Boolean);
     if(th.length){const o=Math.min(...th.map(x=>x[0]));
       return {...B,tom:true,st:ks.map(()=>''),chip:B.no?'':'Closed now',cls:'closed',line:'',was:A.no,
-        ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${nm[i]} hours)`:'').filter(Boolean).join(' and ')+'.',
+        ended:`Today’s hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${nm[i]} hours)`:'').filter(Boolean).join(' and ')+'.',
         sr:B.no?`Waterfowl: not open here tomorrow, ${sname(tIso)}.`:onlySay(B)+`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
   const st=td.map((x,i)=>!x?'':s<x[0]*60?`opens in ${left(x[0])}`:geese[i]?`geese legal · teal in ${left(x[0]+30)}`:s<x[1]*60?(s>=(x[1]-30)*60?`legal · ${left(x[1])} left`:'legal'):`closed at ${plain(x[1])}`),
     v={...A,tom:false,st,chip:'',cls:'',line:'',ended:'',sr:A.no?'Waterfowl: not open here today.':''};
@@ -75,7 +75,7 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   v.sr=onlySay(v)+v.sr;return v}
 // IN3b: the hours can't be worked out (spotView threw): no time and no word about legal light, the DNR's charts instead. A stale "Legal now" is never left on the card.
-const HOURS_BAD="Couldn't work out the shooting hours right now. Check the DNR's charts.";
+const HOURS_BAD="Couldn’t work out the shooting hours right now. Check the DNR’s charts.";
 const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
 function spotHours(rg,zn,at){try{return spotView(rg,zn,at)}catch(e){console.error('IN3 hours',e);return badView()}}
 // MP1, one style: the hunt picked on the hours page has the big times ("Deer & small game, tomorrow, Dec 23") over a band of the day's light, 4 AM to 10 PM; the other hunt's close is
@@ -157,7 +157,7 @@ function showSpot(lat,lng,why,acc){
     `<div class="hours"><hgroup class="hst${v.tom?' tom':''}" id="hst"><h3 id="hday">${dayHead(v)}</h3><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p></hgroup>`+
     `<ul class="hrs" id="hrows">${rowsHtml(v)}</ul>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">${zoneLine(lon,zkm)}</p>`:'')+
-    (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
+    (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you’re in.</p>`:'')+
     `</div>${windBox}${mk?'<div id="mkbox"></div>':''}${cwdHit?cw:''}<button type="button" class="row" id="landbtn" aria-expanded="${FOLD}" aria-controls="landmore"><span>Land details<small id="landsub"></small></span>${mkSvg(ICN.down)}</button>`+
     `<div id="landmore"${FOLD?'':' hidden'}><div id="land"></div><div class="facts" id="hmore">${moreRows(v)}</div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p><p class="wide" id="hend"${v.ended?'':' hidden'}>${v.ended}</p></div>${cwdHit?'':cw}</div>`+
     `<p class="nsv"><span>Not a survey. Signs on the ground override this map.</span> <button type="button" class="qbtn" id="credgo">Map credits</button></p>`+

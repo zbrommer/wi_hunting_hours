@@ -123,7 +123,9 @@ const NOTHUNT="Hunting isn’t closed by this area.",NOTOTHER="Other hunting isn
   // DG2: the county's rule names rifles and slugs only (section IV.C).
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)|']:['restricted','','No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. '+NOTOTHER,1],
   // DG3: three of the trails it names are state trails the DNR's list closes to all hunting. 'restricted', not 'no': the edge is ours.
-  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)|']:['restricted','','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)|']:['restricted','','Closed to hunting and trapping all year on this state trail, the DNR’s list says. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  // LM7: the county parks of one ordinance: said once, not as the answer, the restriction and its hours.
+  ['No hunting or trapping (Douglas County Ordinance 7.2)|']:['no','','No hunting or trapping here. Douglas County Ordinance 7.2 closes it.'],
   [APIS_NO+'|']:['no','',APIS_SAY],
   // Land trust places their owners close (data/closed-trust.json): the owner's rule in our words, no link.
   ['No hunting, the owner says|']:['no','','No hunting here, the owner says.'],
@@ -281,8 +283,8 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
   cc=(MAN&&MAN.counties||[]).find(c=>c.name===COUNTY)||{},own=OWNF.has(cc.fips);
   return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Lines are approximate and can be off by many feet. `+
   `Parcels: statewide parcel map ${esc(a.parcels_release||'V12')} (from county tax rolls), file dated ${dt(a.parcels)}; DNR land as of ${dt(a.dnr)}. `+
-  `MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
-  (apiOn(cc)?'Owner names come from county tax rolls and can be wrong or out of date. ':'')+`Private land needs the owner's permission.`+
+  `MFL “likely open” comes from the DNR’s ${esc(yr||'current')} open-lands list and can change. `+
+  (apiOn(cc)?'Owner names come from county tax rolls and can be wrong or out of date. ':'')+`Private land needs the owner’s permission.`+
   (own?' Property lines join touching tax parcels listed under the same owner name, and touching public land of one kind (state, county, federal or county forest); the thin lines are the tax parcels.':'')+`</p></details>`};
 // The tap highlight (mb21, owner Dec 2: a tap drew the tapped 40-acre tax parcel, so a farm read as separate boxes): with
 // ownership lines, the ownership shape under the tap (one shape number o; every tile piece of it has the same o) is the
@@ -472,9 +474,9 @@ const GRANT_ON=true;
 // under = every parcel under the tap: all must be tax-exempt tax parcels, and for the link all of one owner. In a closed area there is no link.
 const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
 // LF1: the link is under the owner's name, which comes after the card; the card says the same for every parcel, whatever the name is.
-function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner's hunting rules</a></p>`:''}
+function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner’s hunting rules</a></p>`:''}
 function grantCard(){
-  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
+  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn’t make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner’s own page, says you can hunt this place. The owner’s rules may be under Land details."])}
 // "Zoom in to check exact boundaries." (QA MB3): below LINE_Z a finger covers far more than the pixel that is read (7 m at zoom 13, 53 m at zoom 10), so it stands under the land
 // where another kind of land, or none that the tile has, lies within LINE_PX of the tap. landKey: what makes a kind (what its card is written from); a road or water parcel is none, more of the same land isn't another.
 const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
@@ -562,7 +564,7 @@ function landHtml(lat,lng){
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(lim(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
-      "See the DNR page; don't contact the landowner.",
+      "See the DNR page; don’t contact the landowner.",
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
@@ -730,10 +732,13 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
     if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;
     // A closed area's card, or a closed Apostle island's, whose name is the title now: the name isn't shown again (screen readers still get it), and the answer leads in bold, as the card's own first
     // sentence says it; a restricted area whose text starts with its rule gets "Hunting restricted here" over it. An area that only says "check the rules" (ENTRY) has no answer to lead with and stays as it is.
+    // A DNR card that warns (a fish hatchery, a road, a rule to check) doesn't repeat its name either: its warning comes first.
     // The full stop is for screen readers: "No hunting here. No public entry."
-    const c1=q&&m&&/^[CF]/.test(m[1])&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
-      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|The DNR lists this state trail as closed)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
-    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1)b.parentNode.className='vh';if(cf)n.className='vh'}
+    const dn=!!m&&m[1][0]==='D'&&cs[0].classList.contains('stop'),c1=q&&m&&(dn||/^[CF]/.test(m[1]))&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
+      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|Closed to hunting and trapping all year)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
+    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1||q&&dn)b.parentNode.className='vh';if(cf)n.className='vh';
+    // The cards after it on the same place (a second closed area, the DNR's own card) say what they are; the name is the title's (screen readers still get it).
+    if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&y[2]===m[2])x.innerHTML=x.innerHTML.replace(/: .+$/,'<span class="vh">$&</span>')}}
   // Only with the tick (no warning, no other card that asks for permission): "Open to hunting" in bold, the rest of the card's sentence right under it in the same line of the card, every word kept.
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}

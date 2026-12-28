@@ -183,6 +183,8 @@ function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
+    // LM7: one lake by its name and place: OpenStreetMap renamed Devil's Lake (Sauk County) in 2026; the state park and the USGS keep the name.
+    lake=['case',['all',['==',name,'Spirit Lake'],['within',{type:'Polygon',coordinates:[[[-89.745,43.405],[-89.72,43.405],[-89.72,43.43],[-89.745,43.43],[-89.745,43.405]]]}]],"Devil's Lake",name],
     kindIs=(...k)=>['in',['get','kind'],['literal',k]],
     // Land = light fills with no outline at all (fill-antialias off): DNR, BCPL and county forest come as 40-acre pieces,
     // and any outline (line layer or the fill's own antialiased edge) draws their grid and the tile edges (QA M6, owner Dec 2).
@@ -257,7 +259,7 @@ function style(){
       {id:'river-label',...riv('LineString',{'symbol-placement':'line-center','text-max-angle':60})},
       {id:'river-side',...riv('Point',{'text-max-width':20,'text-anchor':['get','a'],'text-offset':['match',['get','a'],'left',['literal',[.7,0]],'right',['literal',[-.7,0]],['literal',[0,-.5]]]})},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:7,filter:['all',['==',['geometry-type'],'Point'],['!',kindIs('swimming_pool','fountain')]],
-        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':name,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
+        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':lake,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
       // off), below the town names. Text only through a text field (no HTML). OL1 (owner Dec 6, onX-like): one readable size
