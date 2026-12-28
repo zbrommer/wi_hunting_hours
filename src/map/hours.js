@@ -87,14 +87,14 @@ const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
 // aria-live="off": it reads like any text, and only #hsr is spoken when the minute changes it.
-// HP9b: with no waterfowl season open at the spot it isn't there, one season is named by itself ("Goose only: closes 4:24 PM"), and a day in doubt says to check. Beside waterfowl's own times it
+// HP9b: with no waterfowl season open at the spot it isn't there, one season is named by itself ("Goose only: closes 4:24 PM"), and a day in doubt says "if open" (what to check is in Land details). Beside waterfowl's own times it
 // starts with the one season that is open; beside "Not open here" also with spring turkey, in its season (sc).
 const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt,sp,shut}=v.b;if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),past=v.st[1].startsWith('closed'),
     one=!b||tl?'':shut?'Spring turkey':sp?'':only&&only+':',who=tl?'teal and geese':b?sp?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'ducks and geese':'deer and small game';
   return ((!b&&only?only+'. ':'')+(v.sc?v.tom?`Tomorrow spring turkey closes ${plain(v.sc)}, deer and small game ${c}`:`Spring turkey ${chi().sec<v.sc*60?'closes':'closed at'} ${plain(v.sc)}. Deer and small game close ${c}`
     :one?`${v.tom?'Tomorrow '+one[0].toLowerCase()+one.slice(1):one} ${past?'closed at':'closes'} ${c}`
     :past?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
-    :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?'. Check that your season is open.':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
+    :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?', if open':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
 // Of the big times' row only "closed at 4:26 PM" is said there (the live line says the rest); the row in Land details says how it stands until it closes (altLine says that).
 const rowSt=(v,i)=>!i===v.st[i].startsWith('closed')?v.st[i]:'';
 const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');

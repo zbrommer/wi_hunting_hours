@@ -28409,7 +28409,7 @@ for(const [d,p,h,w,m='',z='T18:00:00Z'] of [
  ['2026-12-18',MD,'bird',`Waterfowl, tomorrow | Closed now | ${O}${G}. Tomorrow deer and small game close T`,'',EV],['2026-12-18',MD,'big',`${big}, tomorrow | Closed now | ${O}Tomorrow goose only: closes T`,'',EV],
  ['2027-01-02',MD,'bird',`Waterfowl, tomorrow |  | ${none}. Next: ducks by falconry, Jan 8. Tomorrow deer and small game close T`,'',EV],['2027-01-02',MD,'big',`${big}, tomorrow | Closed now | Opens T Closes T`,'',EV],
  ['2027-04-21',EC,'bird',`Waterfowl, tomorrow |  | ${none}${LATE} Tomorrow spring turkey closes T, deer and small game T`,'','T03:00:00Z'],
- ['2027-09-05',EC,'big',`${big}, today | Legal now | ${O}Ducks and geese close T. Check that your season is open.`],['2027-09-05',EC,'bird',`Waterfowl, today | Legal now | ${O}${C} We don’t have every duck and goose date for this day. Check the DNR’s season dates.`],
+ ['2027-09-05',EC,'big',`${big}, today | Legal now | ${O}Ducks and geese close T, if open`,'We don’t have every duck and goose date for this day.'],['2027-09-05',EC,'bird',`Waterfowl, today | Legal now | ${O}${C} We don’t have every duck and goose date for this day. Check the DNR’s season dates.`],
  ['2026-09-03',EC,'big',`${big}, today | Not yet | ${O}Teal opens T. Teal and geese close T`,'','T10:00:00Z'],['2026-09-03',EC,'bird',`Waterfowl, today | Geese legal | ${O}${C}`,'','T11:10:00Z'],['2026-12-05',MD,'big',`${big}, today | Legal now | ${O}Ducks and geese close T`]]){
  at(d+z);const v=view(p,h),got=says(v);t('the card: '+(d+' '+h+(z===EV?' evening':'')),got===w,got);t('Land details',tx(X.moreRows(v)).includes(m),d+h+' '+tx(X.moreRows(v)))}
 at('2027-04-22T01:05:00Z');t('spring turkey said as past',/^Spring turkey closed at/.test(X.altLine(view(EC,'bird'))),X.altLine(view(EC,'bird')));
@@ -28522,7 +28522,7 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year, day of December (the 8th)]
 const CASES=[['legal','10:00',0,'big'],['bird-after-close','16:30',0,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__],['not-open','10:00',0,'bird',-90.02,'cross-hair',2026,28]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__],['not-open','10:00',0,'bird',-90.02,'cross-hair',2026,18]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal',alt:/^Ducks and geese close 4:/},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Deer & small game, tomorrow, ",alt:/^Tomorrow ducks and geese close 4:/},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},

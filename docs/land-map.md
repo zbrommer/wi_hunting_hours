@@ -169,7 +169,7 @@ Tap / "Check a spot" (`#check` aria-pressed: a fixed center cross-hair, arrows p
 | ducks and geese open | "Ducks and geese close 4:26 PM" | as before |
 | one kind open | "Goose only: closes 4:29 PM", "Ducks by falconry only: closes …" | the times, "Goose only. Deer and small game close …" |
 | nothing open | no line; in Land details "Not open here" and why | "Not open here" and why, with the next date, in place of the times, the chip and the band; the deer line stays |
-| in doubt (near a zone line, a year the table isn't checked for, a kept copy over 30 days old) | the line, with "Check that your season is open." | the times, and why |
+| in doubt (near a zone line, a year the table isn't checked for, a kept copy over 30 days old) | "Ducks and geese close 4:26 PM, if open" (one line at 390 px); in Land details what to check | the times, and why |
 | spring turkey's season | "Spring turkey closes 7:55 PM", alone or with ducks and geese | the same, beside "Not open here" |
 
 - Deer hours never depend on it: `check_hp9b` holds every time and word of the deer rows to a rule with everything open. If the rule itself fails, the times stay with "We can’t tell your duck and goose zones."
