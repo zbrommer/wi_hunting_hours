@@ -116,10 +116,11 @@ DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_
 # layer that fails keeps the cached copy, whose date is the county's as-of date. Each with two statewide shape counts
 # (Dec 23 2026: 146, 290, 12, grant 742), so a half-loaded service can't empty the map and a real drop can't stop the counties:
 # (refused under this: the service is broken, usual). Under "usual" it always warns, and is used only by a county that has
-# no copy it can use: not this month's (the cache key has the month), nor in a new month last month's (dnr_base). A drop that
-# turns out to be real: lower "usual"; a layer that ends for good: take it out of LAYERS.
+# no copy it can use: not this month's (the cache key has the month), nor for the closed areas (SHUT) in a new month last
+# month's (dnr_base). A drop that turns out to be real: lower "usual"; a layer that ends for good: take it out of LAYERS.
 FRESH = {"vpa": (15, 90), "closed": (60, 200), "fws": (1, 8), "grant": (300, 600)}
 JOIN = {"fws": "closed"}   # read as its own file, drawn as part of this layer
+SHUT = {"closed", "fws"}   # an old copy of these keeps closed land closed; of the other two it shows an ended lease or grant as land to hunt
 OPTIONAL = {*JOIN, "grant"}   # a county without a copy builds without it (dnr_layers warns): its land then reads as before
 GRANT_LAND = True   # LA3a, the switch: False leaves the grant layer out of every county's tiles (docs/land-map.md, State grant land)
 FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting",
@@ -3596,10 +3597,10 @@ def layer_lines(name, bbox, tries=None, timeout=120):
     return out
 
 
-def fresh_lines(name, bbox, kept, tries=2, timeout=30):
+def fresh_lines(name, bbox, kept, tries=2, timeout=30, few="used, as this county has no usable copy from this month to keep"):
     """A FRESH layer read now, after its statewide count shows the service is whole (LA2; the two counts: FRESH). `kept`:
     the county has a copy to fall back on. Two short tries unless told otherwise, so a service that is down costs a county
-    about a minute. (lines, whether the count was a low one)."""
+    about a minute. (lines, whether the count was a low one: then a warning says `few`, what is done with them)."""
     _, url, where_, _, _ = next(x for x in LAYERS if x[0] == name)
     n = ask(url + "/query?" + urllib.parse.urlencode({"where": where_, "returnCountOnly": "true", "f": "json"}),
             None, tries, timeout).get("count")
@@ -3607,8 +3608,7 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
     if type(n) is not int or n < (usual if kept else least):
         raise Fail("the service answered with too few shapes statewide")
     if n < usual:
-        print(f"::warning::map data: only {n} {FRESH_NAMES[name]} statewide (usually {usual} or more); used, as this "
-              "county has no fuller copy to keep")
+        print(f"::warning::map data: only {n} {FRESH_NAMES[name]} statewide (usually {usual} or more); {few}")
     return layer_lines(name, bbox, tries, timeout), n < usual
 
 
@@ -3666,16 +3666,16 @@ def dnr_base(cfg, cache):
     (date, file) of last month's copy}), see dnr_read. The first build of a month has no copy under its key, and about one GitHub machine in nine can't reach the DNR's map server at all (Dec 23
     2026), which cost those counties their build. If the workflow put last month's copy in dnr-old (never in the cached
     folder: GitHub would save it under this month's key for good), it is used when the fresh read fails, with its own date.
-    A low count of leases or closed areas fails that read too, by the same rule as next to this month's copy: a half-loaded
+    A low count of the DNR's closed areas fails that read too, by the same rule as next to this month's copy: a half-loaded
     list was saved for the whole month although last month's was fuller. Not when last month's was a low one itself: after
-    a real drop the county would stay on an old copy every other month."""
+    a real drop the county would stay on an old copy every other month. Only for SHUT: fewer leases is the safe side."""
     asof, files, low = dnr_copy(cache / "dnr-old" / cfg["fips"], DNR_OLD_DAYS) or (None, {}, [])
     if not all(x[0] in files or x[0] in OPTIONAL for x in LAYERS):   # none, too old, or a changed layer isn't in it
         files = {}
-    full = {n: f for n, f in files.items() if n not in low}
+    full = {n: f for n, f in files.items() if n in SHUT and n not in low and f.exists()}
     try:
         got = dnr_read(cfg, cache, full)
-        return *got, {n: (asof, full[n]) for n in OPTIONAL if n in full and n not in got[1] and full[n].exists()}
+        return *got, {n: (asof, files[n]) for n in OPTIONAL & SHUT if n in files and n not in got[1] and files[n].exists()}
     except Exception as e:   # noqa: BLE001
         if not files:
             raise
@@ -3688,8 +3688,9 @@ def dnr_read(cfg, cache, old):
     run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
     copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
     appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy.
-    `old`: the layers last month's copy has from a full count (dnr_base). Only to refuse a low one by: the read fails, or
-    for an OPTIONAL layer the new copy goes without it. Nothing from it goes into the folder."""
+    `old`: the closed areas last month's copy has from a full count (dnr_base). Only to refuse a low one by: the read
+    fails, or for an OPTIONAL layer the short list is saved for later builds, marked low, but not given to this one.
+    Nothing from it goes into the folder."""
     d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
     names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), dt.date.today().isoformat(), {}, {}
     copy = dnr_copy(d, DNR_MAX_AGE_DAYS)
@@ -3702,11 +3703,12 @@ def dnr_read(cfg, cache, old):
     old = old if whole else {}
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
-    new, low = set(), []
+    new, low, held = set(), [], set()
     for name in [n for n in names if n not in files]:
         try:
             lines, few = ((layer_lines(name, cfg["bbox"]), False) if name not in FRESH
-                          else fresh_lines(name, cfg["bbox"], old.get(name)) if name in OPTIONAL
+                          else fresh_lines(name, cfg["bbox"], None, few="saved for later builds; last month's copy has more")
+                          if name in OPTIONAL and name in old else fresh_lines(name, cfg["bbox"], None) if name in OPTIONAL
                           else fresh_lines(name, cfg["bbox"], old.get(name), None, 120))   # needed, so all the tries
         except Exception as e:
             if name in OPTIONAL:   # LA2: it only adds a caution; without it the county still builds (dnr_layers warns)
@@ -3719,13 +3721,14 @@ def dnr_read(cfg, cache, old):
         files[name] = part / f"{name}.geojson"
         new.add(name)
         low += [name] * few
+        held |= {name} if few and name in old and name in OPTIONAL else set()
     if whole:
         (part / "meta.json").write_text(json.dumps({"v": DNR_CACHE_VERSION, "fetched": asof, "layers": sorted(files),
                                                     "rev": {n: LAYER_REV[n] for n in files if n in LAYER_REV}, **({"low": low} if low else {})}))
         shutil.rmtree(d, ignore_errors=True)
         d.parent.mkdir(parents=True, exist_ok=True)
         part.replace(d)
-        files = {n: d / f"{n}.geojson" for n in files}
+        files, new = {n: d / f"{n}.geojson" for n in files if n not in held}, new - held
     print("DNR layers fetched: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     return asof, files, new
 
