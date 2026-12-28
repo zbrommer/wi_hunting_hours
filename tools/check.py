@@ -43,8 +43,8 @@ def page_copies(js, parts, timeout):
     """A script on tools/page_dom.js run on every copy of a page (the page itself and its broken copies), several copies to a process: Node's start, the page
     model and what the copies are held against are then paid for once per process (CHK2). parts = [(how many copies, what the script reads)], one process each; the
     script prints a list with one answer per copy. Returns ([every copy's answer, in order], ""), or ([], what went wrong) when a process failed or answered for
-    another number of copies, so no copy can go missing unseen."""
-    res = par_map(lambda p: subprocess.run([shutil.which("node"), *NODE_ARGS, "-e", js, str(ROOT / "tools" / "page_dom.js")], input=json.dumps(p[1]), capture_output=True, text=True, encoding="utf-8", timeout=timeout), parts)
+    another number of copies, so no copy can go missing unseen. timeout is one copy's, so a process gets it for each of its copies, inside the check's own limit."""
+    res = par_map(lambda p: subprocess.run([shutil.which("node"), *NODE_ARGS, "-e", js, str(ROOT / "tools" / "page_dom.js")], input=json.dumps(p[1]), capture_output=True, text=True, encoding="utf-8", timeout=max(timeout, min(timeout * p[0], WORKER_SECS - 60))), parts)
     out = []
     for (n, _), r in zip(parts, res):
         got = json.loads(r.stdout) if not r.returncode and r.stdout.strip() else None
