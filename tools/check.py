@@ -253,8 +253,8 @@ def check_workers():
 
 
 WORKERS = check_workers()
-# Where checks already keep every CPU busy, V8's helper threads only add to the work: measured on GitHub's machine, the same scripts took 17% less processor time
-# with --single-threaded (the map's label tests 30%) and gave the same answers (CHK2).
+# Where the checks keep every CPU busy, V8's helper threads only add to the work: on GitHub's machine, all CPUs busy, the same page scripts took 5 to 6% less
+# processor time with --single-threaded (six pairs of runs) and gave the same answers (CHK2).
 NODE_ARGS = ["--single-threaded"] if WORKERS > 1 else []
 
 
