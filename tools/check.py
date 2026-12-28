@@ -258,6 +258,7 @@ WORKERS = check_workers()
 def timed(fn):
     name = fn.__name__
     TIMED_NAMES.add(name)
+    return   # EXPERIMENT
     if ONLY and name not in ONLY:
         return
     if WORKERS > 1:
@@ -34815,6 +34816,36 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and "b::notice::z mid-line" in _gl and "::1 is not a command" in _gl and "x\x0c::warning::ff" in _gl
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
+if True:   # EXPERIMENT (CHK2): what V8's options and the width cost on this machine; taken out again in the next commit
+    import os
+    from concurrent.futures import ThreadPoolExecutor as _T
+    _n = shutil.which("node")
+    print(subprocess.run([_n, "-p", "process.version+' v8 '+process.versions.v8"], capture_output=True, text=True).stdout, subprocess.run(f"{_n} --v8-options | grep -A1 -E '^  --(maglev|sparkplug|always-sparkplug|concurrent-sparkplug|min-semi-space-size|max-semi-space-size|semi-space-growth-factor|turbofan|max-lazy|invocation-count-for-maglev|invocation-count-for-turbofan|interrupt-budget|single-threaded-gc|parallel-scavenge|flush-bytecode) '", shell=True, capture_output=True, text=True).stdout, flush=True)
+    _dom = str(ROOT / "tools" / "page_dom.js")
+    _every = r"""const L=JSON.parse(require('fs').readFileSync(0,'utf8')).map(js=>{const {log,warn,error}=console,out=[];console.log=(...a)=>out.push(a.join(' '));
+try{new Function('require',js)(require);return [out.join('\n'),'']}catch(e){return [out.join('\n'),String(e&&e.stack||e)]}finally{Object.assign(console,{log,warn,error})}});console.log(JSON.stringify(L))"""
+    _home = season_lists(html)
+    import make_season_zones as _mz
+    _sp = [[x, y, dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {s: [] for s in ("goose", "duck", "grouse", "rabbit", "deer")}] for x, y, *z in json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))["spots"]][:200]
+    _t = (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")
+    _where = [{"wiPlace": f"{la / 10:.4f}, -{lo / 10:.4f}", "wiRegion": "S", "wiZone": "C"} for la in range(425, 471, 2) for lo in range(868, 929, 2)]
+    _jobs = {"pl1": ([_every], [js for js, _ in _pl1[:8]]), "hp9": ([HP9_JS, _dom], [html] * 3), "in5": ([IN5_JS, _dom], {"pages": [_home], "spots": _sp, "cases": IN5_CASES, "plain": _home}),
+             "open1": ([OPEN1_JS, _dom], {"html": _t, "runs": [[1797012000000, w] for w in _where]})}
+    def _run(k, fl):
+        a, inp = _jobs[k]
+        r = subprocess.run([_n, *fl, "-e", *a], input=json.dumps(inp), capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, len(r.stdout), r.stderr[-200:]
+    def _cpu(f):
+        a = os.times(); w = time.perf_counter(); x = f(); b = os.times()
+        return b[2] + b[3] - a[2] - a[3], time.perf_counter() - w, x
+    for _fl in ([], ["--maglev"], ["--no-maglev"], ["--single-threaded-gc"], ["--single-threaded"], ["--min-semi-space-size=16", "--max-semi-space-size=64"], ["--max-semi-space-size=64"], ["--always-sparkplug"], ["--maglev", "--always-sparkplug"], ["--maglev", "--max-semi-space-size=64"], ["--no-flush-bytecode"], ["--max-lazy"], []):
+        _r = {k: min((_cpu(lambda: _run(k, _fl)) for _ in range(2)), key=lambda x: x[0]) for k in _jobs}
+        print("FLAGS", " ".join(_fl) or "none", {k: (round(c, 2), round(w, 2), x[0] or x[1]) for k, (c, w, x) in _r.items()}, round(sum(c for c, _, _ in _r.values()), 2), flush=True)
+    for _w in (1, 4, 8, 16, 32, 4):
+        _c = _cpu(lambda: list(_T(_w).map(lambda i: _run("hp9", []), range(32))))
+        print("WIDTH", _w, "cpu", round(_c[0], 1), "wall", round(_c[1], 1), flush=True)
+    sys.exit(1)
+
 _serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
 _own = cpu_secs()   # without the forked checks', which are waited for next
 join_checks()
