@@ -831,12 +831,12 @@ const TRIBAL_CLS=['fed'],TRIBAL_WHOLE=['Menominee'],TRIBAL_PID=/^\d{3}\s*(?:[A-Z
 function tribalLand(t,cls,pid,fed){const id=String(pid||'').trim(),k=pidKind(id);return !!(t&&!fed&&k!=='row'&&k!=='rail'&&k!=='water'&&
   (TRIBAL_CLS.includes(cls)||(cls==='exempt'&&t.k==='r'&&TRIBAL_WHOLE.includes(t.n))||TRIBAL_PID.test(id)||k==='nocode'))}
 function tribalCard(n){return `<div class="lc stop"><p><b>${n?'Tribal land: '+esc(n):'Tribal land'}</b></p>`+
-  `<p class="sub">${warnTxt("Tribal rules apply. Non-members need the tribe's permission to hunt here.")}</p>`+
-  `<p class="sub">Hours shown are the state's; tribal hours may differ.</p>`+
+  `<p class="sub">${warnTxt("Tribal rules apply. Non-members need the tribe’s permission to hunt here.")}</p>`+
+  `<p class="sub">Hours shown are the state’s; tribal hours may differ.</p>`+
   `<p class="sub"><a href="https://dnr.wisconsin.gov/topic/Hunt/regulations/OnlineHuntingRegulations/PublicPrivateOtherLands" target="_blank" rel="noopener">Tribal lands (DNR hunting rules)</a></p></div>`}
 // Any other spot inside a reservation (not off-reservation trust land, whose outline is looser than a parcel): a note.
 // priv: true on a private parcel, 'exempt' on a tax-exempt one (TL2: church, school, town or tribal land).
-const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner's permission.":priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
+const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner’s permission.":priv?"Private land: get the landowner’s permission.":'',"Nearby tribal land needs the tribe’s permission."]);
 // OL4: the own shapes for a label build from z16. A failure to read them leaves the circle's room (every label still
 // fits its lot; some show later or smaller) and warns with the error's type only, no name or ID.
 function lblShp(box,z){try{return lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),z,box)}

@@ -300,7 +300,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   <button type="button" class="fab sty" id="stybtn" aria-label="Map style: Map" aria-haspopup="dialog" aria-controls="stysheet" aria-expanded="false" hidden><svg class="pic" viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use id="stypic" href="#sp-map"/></svg><span id="stylbl">Map</span></button>
   <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg><svg class="cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5 15 15l-3-1.8L9 15z" fill="currentColor"/></svg>Here</button>
 </div>
-<div class="lbot"><div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its land and hours</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot in Tools, move the map with the arrow keys and press Enter; Esc goes back from the answer to the map.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
+<div class="lbot"><div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its land and hours</span><span class="vh"> You get the area, zone, today’s shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot in Tools, move the map with the arrow keys and press Enter; Esc goes back from the answer to the map.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar open" id="cbar"><button type="button" class="inf" id="credbtn" aria-label="Map credits and notices" aria-expanded="true" aria-controls="cbar"><i aria-hidden="true">i</i></button><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span> · <a href="../privacy.html">Privacy</a></p><p class="credits notes">Not an official Wisconsin DNR tool. Not a survey; signs on the ground override this map.</p></div></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
   <button type="button" class="grab" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="Show more"></button>
@@ -371,7 +371,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
     <div id="saved"></div>
     <details class="about" id="about"><summary class="rw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1"/></svg><span>About this map<small>Data dates, sources and notices</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
     <p class="fine" id="covm"></p>
-    <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
+    <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR’s open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner’s permission.</p>
     <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from wishootinghours.com. What you tap stays on your device, with two exceptions: a spot or a backup you choose to share, and a tapped parcel’s number and the part of the map on screen, which may be sent to wishootinghours.com to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
     </details>
     <p class="fine end">Not an official Wisconsin DNR tool. Not a survey. Signs on the ground override this map.</p>
@@ -863,6 +863,7 @@ function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
+    lake=['case',['all',['==',name,'Spirit Lake'],['within',{type:'Polygon',coordinates:[[[-89.745,43.405],[-89.72,43.405],[-89.72,43.43],[-89.745,43.43],[-89.745,43.405]]]}]],"Devil's Lake",name],
     kindIs=(...k)=>['in',['get','kind'],['literal',k]],
     noEdge={'fill-antialias':false,'fill-outline-color':'rgba(0,0,0,0)'},
     land=(id,src,key,col)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24,...noEdge}}],
@@ -915,7 +916,7 @@ function style(){
       {id:'river-label',...riv('LineString',{'symbol-placement':'line-center','text-max-angle':60})},
       {id:'river-side',...riv('Point',{'text-max-width':20,'text-anchor':['get','a'],'text-offset':['match',['get','a'],'left',['literal',[.7,0]],'right',['literal',[-.7,0]],['literal',[0,-.5]]]})},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:7,filter:['all',['==',['geometry-type'],'Point'],['!',kindIs('swimming_pool','fountain')]],
-        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':name,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
+        layout:{...lbl(['interpolate',['linear'],['zoom'],8,['step',wmz,14,11,12],14,['step',wmz,17,11,15,14,13]]),'text-field':lake,'text-max-width':7,'text-letter-spacing':.03,'text-padding':4,'symbol-sort-key':wmz},paint:{...txt,'text-color':C.wtext}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
@@ -1033,7 +1034,7 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),B=dayRows(tIso,rg,zn,at),th=B.t.filter(Boolean);
     if(th.length){const o=Math.min(...th.map(x=>x[0]));
       return {...B,tom:true,st:ks.map(()=>''),chip:B.no?'':'Closed now',cls:'closed',line:'',was:A.no,
-        ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${nm[i]} hours)`:'').filter(Boolean).join(' and ')+'.',
+        ended:`Today’s hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${nm[i]} hours)`:'').filter(Boolean).join(' and ')+'.',
         sr:B.no?`Waterfowl: not open here tomorrow, ${sname(tIso)}.`:onlySay(B)+`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
   const st=td.map((x,i)=>!x?'':s<x[0]*60?`opens in ${left(x[0])}`:geese[i]?`geese legal · teal in ${left(x[0]+30)}`:s<x[1]*60?(s>=(x[1]-30)*60?`legal · ${left(x[1])} left`:'legal'):`closed at ${plain(x[1])}`),
     v={...A,tom:false,st,chip:'',cls:'',line:'',ended:'',sr:A.no?'Waterfowl: not open here today.':''};
@@ -1046,7 +1047,7 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   v.sr=onlySay(v)+v.sr;return v}
-const HOURS_BAD="Couldn't work out the shooting hours right now. Check the DNR's charts.";
+const HOURS_BAD="Couldn’t work out the shooting hours right now. Check the DNR’s charts.";
 const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
 function spotHours(rg,zn,at){try{return spotView(rg,zn,at)}catch(e){console.error('IN3 hours',e);return badView()}}
 const dayHead=v=>`${upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
@@ -1101,7 +1102,7 @@ function showSpot(lat,lng,why,acc){
     `<div class="hours"><hgroup class="hst${v.tom?' tom':''}" id="hst"><h3 id="hday">${dayHead(v)}</h3><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p></hgroup>`+
     `<ul class="hrs" id="hrows">${rowsHtml(v)}</ul>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">${zoneLine(lon,zkm)}</p>`:'')+
-    (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
+    (akm<tol?`<p class="warn">About ${miTxt(akm)} from the Northern/Southern Area line (a county line). Check which county you’re in.</p>`:'')+
     `</div>${windBox}${mk?'<div id="mkbox"></div>':''}${cwdHit?cw:''}<button type="button" class="row" id="landbtn" aria-expanded="${FOLD}" aria-controls="landmore"><span>Land details<small id="landsub"></small></span>${mkSvg(ICN.down)}</button>`+
     `<div id="landmore"${FOLD?'':' hidden'}><div id="land"></div><div class="facts" id="hmore">${moreRows(v)}</div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p><p class="wide" id="hend"${v.ended?'':' hidden'}>${v.ended}</p></div>${cwdHit?'':cw}</div>`+
     `<p class="nsv"><span>Not a survey. Signs on the ground override this map.</span> <button type="button" class="qbtn" id="credgo">Map credits</button></p>`+
@@ -1228,7 +1229,7 @@ function windTag(v){if(WXMK&&(!v||WXMK.map!==map)){WXMK.mk.remove();WXMK=null}if
   WXMK.mk.setLngLat([WXAT.lng,WXAT.lat]);if(WXMK.s!==s){WXMK.s=s;WXMK.el.innerHTML=s}if(WXMK.t!==t){WXMK.t=t;WXMK.el.setAttribute('aria-label',t)}windPlace()}
 function windPlace(){if(!WXMK||!WXAT)return;const w=WXMK.el.offsetWidth,h=WXMK.el.offsetHeight,p=map.project([WXAT.lng,WXAT.lat]),pd=padNow||{left:0,right:0,bottom:0},W=map.getContainer().clientWidth-pd.right,H=map.getContainer().clientHeight-pd.bottom,R=tagRects(),sv=!!pinAt,gx=(sv?34:22)+w/2,dy=sv?-26:0,mx=Math.max(pd.left+4+w/2-p.x,Math.min(W-4-w/2-p.x,0)),
     free=(x,y)=>x-w/2>=pd.left+4&&x+w/2<=W-4&&y+h/2+6<=H&&!R.some(r=>x+w/2+6>r.left&&x-w/2-6<r.right&&y-h/2-6<r.bottom&&y+h/2+6>r.top),at=[[gx,dy],[-gx,dy],[mx,(sv?34:22)+h/2],[mx,-(sv?66:22)-h/2]],o=at.find(q=>free(p.x+q[0],p.y+q[1]))||at[2];
-  WXMK.mk.setOffset(o)}
+  WXMK.mk.setOffset(o);WXMK.el.style.visibility=p.y+o[1]+h/2>H?'hidden':''}
 function windDn(){const now=Date.now();if(!WXAT||!$('wind'))return 12;if(WX&&now<=WX.end)return WXMK?30:12;
   return!WXREAD&&+wxEnd()>now||WXNET||!WXOFF&&navigator.onLine!==false&&Math.abs(now-WXTRY)>=WX_GAP?30:12}
 new MutationObserver(()=>{if(!$('wind')){WXAT=null;windTag(null)}}).observe($('panel'),{childList:true});
@@ -1647,10 +1648,10 @@ const TRIBAL_CLS=['fed'],TRIBAL_WHOLE=['Menominee'],TRIBAL_PID=/^\d{3}\s*(?:[A-Z
 function tribalLand(t,cls,pid,fed){const id=String(pid||'').trim(),k=pidKind(id);return !!(t&&!fed&&k!=='row'&&k!=='rail'&&k!=='water'&&
   (TRIBAL_CLS.includes(cls)||(cls==='exempt'&&t.k==='r'&&TRIBAL_WHOLE.includes(t.n))||TRIBAL_PID.test(id)||k==='nocode'))}
 function tribalCard(n){return `<div class="lc stop"><p><b>${n?'Tribal land: '+esc(n):'Tribal land'}</b></p>`+
-  `<p class="sub">${warnTxt("Tribal rules apply. Non-members need the tribe's permission to hunt here.")}</p>`+
-  `<p class="sub">Hours shown are the state's; tribal hours may differ.</p>`+
+  `<p class="sub">${warnTxt("Tribal rules apply. Non-members need the tribe’s permission to hunt here.")}</p>`+
+  `<p class="sub">Hours shown are the state’s; tribal hours may differ.</p>`+
   `<p class="sub"><a href="https://dnr.wisconsin.gov/topic/Hunt/regulations/OnlineHuntingRegulations/PublicPrivateOtherLands" target="_blank" rel="noopener">Tribal lands (DNR hunting rules)</a></p></div>`}
-const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner's permission.":priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
+const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner’s permission.":priv?"Private land: get the landowner’s permission.":'',"Nearby tribal land needs the tribe’s permission."]);
 function lblShp(box,z){try{return lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),z,box)}
   catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}
 const LBLREP=200,LBLPUB=.7;let LBLUP=new Set(),LBLNO=new Set(),LBLFOR=[],LBLNK='',LBLNT=0;
@@ -1775,7 +1776,8 @@ const NOTHUNT="Hunting isn’t closed by this area.",NOTOTHER="Other hunting isn
   ['Early waterfowl closed area'+ANNU]:['restricted','','No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). '+NOTOTHER,1],
   ['No hunting of migratory birds (Clark County Code 28-81)|']:['restricted','','No hunting of migratory birds here at any time (Clark County Code 28-81). '+NOTOTHER,1],
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)|']:['restricted','','No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. '+NOTOTHER,1],
-  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)|']:['restricted','','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)|']:['restricted','','Closed to hunting and trapping all year on this state trail, the DNR’s list says. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  ['No hunting or trapping (Douglas County Ordinance 7.2)|']:['no','','No hunting or trapping here. Douglas County Ordinance 7.2 closes it.'],
   [APIS_NO+'|']:['no','',APIS_SAY],
   ['No hunting, the owner says|']:['no','','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water|']:['no','','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
@@ -1872,8 +1874,8 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
   cc=(MAN&&MAN.counties||[]).find(c=>c.name===COUNTY)||{},own=OWNF.has(cc.fips);
   return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Lines are approximate and can be off by many feet. `+
   `Parcels: statewide parcel map ${esc(a.parcels_release||'V12')} (from county tax rolls), file dated ${dt(a.parcels)}; DNR land as of ${dt(a.dnr)}. `+
-  `MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
-  (apiOn(cc)?'Owner names come from county tax rolls and can be wrong or out of date. ':'')+`Private land needs the owner's permission.`+
+  `MFL “likely open” comes from the DNR’s ${esc(yr||'current')} open-lands list and can change. `+
+  (apiOn(cc)?'Owner names come from county tax rolls and can be wrong or out of date. ':'')+`Private land needs the owner’s permission.`+
   (own?' Property lines join touching tax parcels listed under the same owner name, and touching public land of one kind (state, county, federal or county forest); the thin lines are the tax parcels.':'')+`</p></details>`};
 function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
 function highlight(h){const one=h.own!=null||h.parcel!=null;for(const k in HL){HL[k][2]=h[k]==null||one&&k!=='own'&&k!=='parcel'?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
@@ -1970,9 +1972,9 @@ function grantOwner(pid){const n=nameOf(pid),s=String(n&&n[0]||'').toUpperCase()
   return s?GRANTORS.find(o=>o[0].some(x=>s.startsWith(x)))||null:null}
 const GRANT_ON=true;
 const grantHere=(q,under)=>GRANT_ON&&q.length>0&&under.length>0&&under.every(x=>x.cls==='exempt'&&phKind(x.pid)==='tax'&&!pidKind(x.pid));
-function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner's hunting rules</a></p>`:''}
+function grantLink(under){const o=grantOwner(under[0].pid);return o&&todayIso()<=o[2]&&under.every(x=>grantOwner(x.pid)===o)?`<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner’s hunting rules</a></p>`:''}
 function grantCard(){
-  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details."])}
+  return stopCard('Bought with state grant money: check the rules first',["DNR records say a state grant helped buy land here. That doesn’t make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner’s own page, says you can hunt this place. The owner’s rules may be under Land details."])}
 const LINE_Z=14,LINE_PX=15,LINE_L=HIT.filter(l=>l!=='hit-dmu');
 function landKey(f){const q=f.properties||{},l=f.layer.id,k=l==='hit-parcel'?pidKind(q.pid):'';if(l==='hit-closed')return closedState(q)?'closed '+closedState(q)+' '+q.name:'';if(l==='hit-dnr')return `dnr ${q.ease} ${q.adm} ${q.tt} ${hatchLine(q.name)?q.name:''}`;if(l==='hit-vpa')return 'vpa '+q.prog;if(l==='hit-fed')return `fed ${q.agency} ${q.name}`;
   return l==='hit-cfl'?l+cflRule(q):l!=='hit-parcel'?l:['row','water'].includes(k)?'':`lot ${q.cls||''} ${k==='pub'||k==='rail'?k:''}`}
@@ -2030,7 +2032,7 @@ function landHtml(lat,lng){
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
     L.push(lim(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
       rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
-      "See the DNR page; don't contact the landowner.",
+      "See the DNR page; don’t contact the landowner.",
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   let mshut='';
@@ -2127,9 +2129,10 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
     if(q){d.was=d.was&&d.was[0]===q?d.was:[q,q.textContent,p,p&&p.innerHTML];q.textContent=d.was[4]=cf||(m?m[2]:t)}if(p)p.textContent=`${m?m[1]+pv+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;
-    const c1=q&&m&&/^[CF]/.test(m[1])&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
-      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|The DNR lists this state trail as closed)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
-    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1)b.parentNode.className='vh';if(cf)n.className='vh'}
+    const dn=!!m&&m[1][0]==='D'&&cs[0].classList.contains('stop'),c1=q&&m&&(dn||/^[CF]/.test(m[1]))&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
+      v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|Closed to hunting and trapping all year)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
+    if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1||q&&dn)b.parentNode.className='vh';if(cf)n.className='vh';
+    if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&y[2]===m[2])x.innerHTML=x.innerHTML.replace(/: .+$/,'<span class="vh">$&</span>')}}
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}
 new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
@@ -2691,10 +2694,10 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   PEEKH=Math.min(h,top);if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
-  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
+  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=(checking?cap:top)){PEEKX=n;set(h+n);return}
   if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(d<=(q.pair?80:60))RS.setProperty('--cutw',d+'px');return}
-  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(q.pair?up<=72:up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(up<=(q.pair?72:40)&&(q.pair&&!checking||h+up<=cap)){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
   const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;

@@ -3673,7 +3673,7 @@ def faq8_problems(by_q, privacy_page, map_page):
     if by_q[public_q] != FAQ8_PUBLIC:
         bad.append("the public-land answer changed (FAQ8_PUBLIC: 'Not by itself.', whoever manages the land decides, the owner's "
                    "permission, the tribal card's words); ask privacy-compliance, then change both")
-    if "Tribal rules apply. Non-members need the tribe's permission" not in map_page:
+    if "Tribal rules apply. Non-members need the tribe’s permission" not in map_page:
         bad.append("src/map/ no longer has the tribal card words the public-land answer uses")
     return bad
 
@@ -3726,7 +3726,7 @@ def check_faq8_land_map():
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
         ("the map rewords its Not a survey note", swap(lines_q, "Not a survey: lines are approximate", "Lines are approximate", "map"), "no longer has the 'Not a survey' note"),
-        ("the map rewords its tribal card", swap(public_q, "Non-members need the tribe's permission", "Ask the tribe", "map"), "no longer has the tribal card words"),
+        ("the map rewords its tribal card", swap(public_q, "Non-members need the tribe’s permission", "Ask the tribe", "map"), "no longer has the tribal card words"),
         ("a rival claim", swap(lines_q, "a guide, not a survey", "the first free guide, not a survey"), "no 'only' / 'first' claims"),
         ("a store app named", swap(signal_q, "tap Tools on the land map", "tap Tools in the iPhone app's land map"), "no store app or device names"),
         ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map/ gives that sheet"),
@@ -5381,7 +5381,7 @@ check("lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RU
       and "const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';" in mp_src
       and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
       "map page: MFL is labelled 'Likely open MFL land (DNR <year> list)' + 'On foot only: ...', never plain 'Open'")
-check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
+check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don’t contact the landowner" in mp_src
       and "<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary>" in mp_src,
       "map page: THAP / VPA labels and every tap result's disclaimer short form + More (design section 6); the as-of "
       "disclaimer's 'Signs and postings…' sentence is checked in the menu sheet by check_lm1")
@@ -5976,11 +5976,11 @@ for(const [q,k,lead] of [
   [{rest:'No hunting or trapping (Eau Claire County Code 16.30.210)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Beaver Creek Reserve rules)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Price County Code 398-27)'},'no','No hunting here. Closed to hunting.'],
-  [{rest:'No hunting or trapping (Douglas County Ordinance 7.2)'},'no','No hunting here. Closed to hunting.'],
+  [{rest:'No hunting or trapping (Douglas County Ordinance 7.2)'},'no','No hunting or trapping here. Douglas County Ordinance 7.2 closes it.'],
   [{rest:'Part of this area is closed: no hunting or trapping within the clubhouse, kennels, stables and corral areas (Douglas County Ordinance 7.2)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the boat landing (Douglas County Ordinance 7.2)'},'restricted',GEN],   // DG2
   [{rest:'No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)'},'restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn’t closed by this area."],
-  [{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'},'restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  [{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'},'restricted','Closed to hunting and trapping all year on this state trail, the DNR’s list says. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   [{rest:'No hunting or trapping (Apostle Islands National Lakeshore)'},'no','No hunting here. The park closes this island to hunting and trapping all year.'],
   [{rest:'No hunting (Juneau County Forestry)'},'no','No hunting here. Closed to hunting.'],
   [{rest:'No hunting or trapping (Marinette County Code 16.09)'},'no','No hunting here. Closed to hunting.'],
@@ -6073,8 +6073,9 @@ const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapp
   ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
   ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn’t an exception.'],
   ['No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)','','restricted',"No hunting or shooting with a rifle or with shotgun slugs on this trail or its right-of-way (Douglas County Ordinance 7.2). The edge drawn here is approximate. Other hunting isn’t closed by this area."],
-  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)','','restricted','The DNR lists this state trail as closed to hunting and trapping all year. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
+  ['Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)','','restricted','Closed to hunting and trapping all year on this state trail, the DNR’s list says. The county also bans rifles and shotgun slugs on it (Douglas County Ordinance 7.2). The edge drawn here is approximate.'],
   // LA3a: land trust places (data/closed-trust.json).
+  ['No hunting or trapping (Douglas County Ordinance 7.2)','','no','No hunting or trapping here. Douglas County Ordinance 7.2 closes it.'],   // LM7
   ['No hunting, the owner says','','no','No hunting here, the owner says.'],
   ['No hunting on this land, the owner says; hunting only from a boat or the water','','no','No hunting on this land, the owner says. The owner allows hunting only from a boat or the water.'],
   ['No hunting or trapping, the owner says; deer control by its permission','','no','No hunting or trapping here, the owner says. Deer are hunted only with its permission.']];
@@ -13399,8 +13400,8 @@ TL1_OUT = [(44.2947, -90.8515), (43.0747, -89.3842), (43.9847, -90.5040), (45.91
 TL1_NATIONS = {"Bad River", "Forest County Potawatomi", "Ho-Chunk Nation", "Lac Courte Oreilles", "Lac du Flambeau",
                "Menominee", "Oneida Nation", "Red Cliff", "St. Croix Chippewa", "Sokaogon Chippewa (Mole Lake)",
                "Stockbridge-Munsee", "Lac Vieux Desert", "Fond du Lac Band", "Mille Lacs Band"}
-TL1_CARD = "Tribal rules apply. Non-members need the tribe's permission to hunt here."
-TL1_HOURS = "Hours shown are the state's; tribal hours may differ."
+TL1_CARD = "Tribal rules apply. Non-members need the tribe’s permission to hunt here."
+TL1_HOURS = "Hours shown are the state’s; tribal hours may differ."
 
 
 def check_tl1():
@@ -13627,8 +13628,8 @@ const o=ownerHtml('053000000101','fed',true),os=strip(o);
 t('owner: tribal or trust land, no United States, no removal link ('+os+')',os.includes('Tribal or trust land')&&!/United States/.test(os)&&!o.includes('class="rm"')&&os.includes('Parcel 053000000101'));
 t('owner without tribal unchanged',strip(ownerHtml('053000000101','fed',false)).includes('United States'));
 const rp=strip(resCard('Bad River',true)),rn=strip(resCard('Bad River',false));
-t('reservation note ('+rp+')',rp.includes('Inside the Bad River reservation')&&rp.includes("Private land: get the landowner's permission.")&&rp.includes("Nearby tribal land needs the tribe's permission.")
-  &&rn.includes("Nearby tribal land needs the tribe's permission.")&&!rn.includes('Private land')&&!/\bopen\b|\bpublic\b/i.test(rp+rn));
+t('reservation note ('+rp+')',rp.includes('Inside the Bad River reservation')&&rp.includes("Private land: get the landowner’s permission.")&&rp.includes("Nearby tribal land needs the tribe’s permission.")
+  &&rn.includes("Nearby tribal land needs the tribe’s permission.")&&!rn.includes('Private land')&&!/\bopen\b|\bpublic\b/i.test(rp+rn));
 const [la,lo]=IN[0];
 t('no United States label on tribal land',pubLabel('fed','053',lo,la)===null&&pubLabel('exempt','053',lo,la)===null);
 t('state land label inside, federal outside',(pubLabel('state','053',lo,la)||[])[0]==='State of Wisconsin'&&(pubLabel('fed','053',-90.8515,44.2947)||[])[0]==='United States');
@@ -26050,7 +26051,7 @@ def check_lm1():
     men = sec("menusheet")
     _asof = re.search(r'<p class="fine" id="asof">(.*?)</p>', men)
     check(bool(_asof) and "Signs and postings on the ground override this map." in _asof.group(1)
-          and "Private land needs the owner's permission." in _asof.group(1) and 'id="asofd"' in _asof.group(1),
+          and "Private land needs the owner’s permission." in _asof.group(1) and 'id="asofd"' in _asof.group(1),
           "LM1: the as-of disclaimer (#asof, in the menu sheet, one tap from the map) keeps its dates and says signs and postings "
           "on the ground override the map and private land needs the owner's permission")
     _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
@@ -27732,7 +27733,7 @@ MP1_LEAD = r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svLate=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
-  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>/<b>/.test(m[2])?{textContent:P[0].textContent,parentNode:P[0]}:null}})}
+  contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>/<b>/.test(m[2])?{textContent:P[0].textContent,parentNode:P[0],get innerHTML(){return P[0].textContent},set innerHTML(v){const b=P[0].textContent,i=T._h.lastIndexOf('<b>'+b+'</b>')+3;T._h=T._h.slice(0,i)+v+T._h.slice(i+b.length)}}:null}})}
   querySelector(q){if(q==='.land'){const m=/^<div class="land">(.*)<\/div>/.exec(this._h);return m?{innerHTML:m[1]}:null}return this[q]=this[q]||{textContent:'was',get innerHTML(){return this.textContent},set innerHTML(v){this.textContent=v}}}}
 const EL={land:new N(),lead:new N(),panel:new N(),sph:new N()},$=id=>EL[id];
 /*CODE*/
@@ -27743,7 +27744,7 @@ for(const [n,h,k,title] of [['DNR land, open',C('DNR land: Oak WMA','Open to pub
   ['a DNR easement over closed MFL',C('DNR land: Oak Easement','Easement open for hunting only.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','Oak Easement'],['DNR land inside a reservation',C('DNR land: Oak WMA','Open to public hunting.')+C('Inside the X reservation','Nearby tribal land needs the tribe&#39;s permission.'),'stop','Oak WMA'],
   ['county forest over closed MFL',C('County forest','Open to hunting under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.')+C('MFL land closed to the public','You need the owner&#39;s permission.'),'stop','County forest'],
   ['nothing on the layers',C('No public land here','Treat it as private: ask the owner&#39;s permission before you hunt.'),'stop','No public land here'],['open water',C('Water','The shore can be private: ask the owner first.'),'stop','Water'],['federal land',C('Federal land: Forest','Check the rules.'),'info','Forest'],['MFL likely open',C('MFL likely open','Private land the owner enrolled as open.'),'info','MFL likely open'],['the unknown',C('Unknown','This map doesn’t have it.'),'info','Unknown']]){
-  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===(n!=='county forest, open'));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
+  const g=go('<div class="land">'+h+'</div><h3>Owner</h3><p>X</p>');t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': word for word',strip(EL.lead.innerHTML)===strip(h)&&(EL.lead.innerHTML===h)===!['county forest, open','DNR land with a warning'].includes(n));if(n==='county forest, open')t('"Open to hunting" bold, its rule plain under it',EL.lead.innerHTML.includes('<b>Open to hunting</b> <span class="rl">under county forest rules. Parks, campgrounds and boat landings can be closed to hunting: check signs.</span>'));t(n+': the title ('+g[1]+')',g[1]===title)}
 {const h='<p>Zoom in closer to see the land here.</p>',g=go(h);t('no answer yet: no picture, no title, the same words',g[0]===''&&g[1]==='was'&&EL.lead.innerHTML===h&&!EL.lead.add)}
 {const h='<h3>Land here</h3>'+C('Its land data didn’t load here.','The map can’t tell what land this is.'),g=go(h);t('LINE1 a card that can’t tell, no parcel: the info picture, no title, the same words',g[0]==='info'&&g[1]==='was'&&EL.lead.innerHTML===h&&/<svg/.test(EL.lead.add))}
 {const ti=()=>EL.sph.querySelector('h2').textContent+'/'+EL.sph.querySelector('p').textContent,dr=h=>{EL.land.innerHTML=h;landLead();return ti()},L=h=>'<div class="land">'+h+'</div>',D=C('DNR land: Oak WMA','Open to public hunting.'),X='<div class="lc"><p><strong>Its land data didn’t load.</strong></p></div>';go(L(D));
@@ -28288,10 +28289,10 @@ v=V('2026-12-08T16:46:00-06:00');
 t('at the later close: tomorrow',v.tom&&v.iso==='2026-12-09'&&v.chip==='Closed now');
 v=V('2026-12-08T19:45:00-06:00');
 t('after the later close',v.tom&&v.iso==='2026-12-09'&&v.chip==='Closed now'&&v.cls==='closed'&&v.line===''
-  &&dayHead(v)==='Deer & small game, tomorrow, Dec 9'&&v.ended==="Today's hours ended at 4:46 PM (deer & small game hours) and 4:26 PM (waterfowl & spring turkey hours)."
+  &&dayHead(v)==='Deer & small game, tomorrow, Dec 9'&&v.ended==="Today’s hours ended at 4:46 PM (deer & small game hours) and 4:26 PM (waterfowl & spring turkey hours)."
   &&rowsHtml(v).includes('Opens <b>6:55<i>AM</i></b>')&&!both(v).includes('done')&&moreRows(v).includes('<p id="hli1">6:55 AM to 4:26 PM<small')&&v.st.join('')===''&&v.sr==='Closed now. Tomorrow, Wed, Dec 9, legal light at 6:55 AM.');
 v=V('2026-12-08T19:45:00-06:00','bird');
-t('after the later close, waterfowl first',v.ended==="Today's hours ended at 4:26 PM (waterfowl & spring turkey hours) and 4:46 PM (deer & small game hours).");
+t('after the later close, waterfowl first',v.ended==="Today’s hours ended at 4:26 PM (waterfowl & spring turkey hours) and 4:46 PM (deer & small game hours).");
 v=V('2026-12-08T23:59:30-06:00');
 t('near midnight: still tomorrow',v.tom&&v.iso==='2026-12-09'&&v.line==='');
 v=V('2026-12-09T00:00:30-06:00');
@@ -28332,7 +28333,7 @@ render('2026-12-08T16:45:00-06:00');tick('2026-12-08T16:45:40-06:00');
 t('tick: nothing written in the same minute',WR===0);
 tick('2026-12-08T16:47:00-06:00');
 t('tick: the roll rewrites heading and rows once',RW===2&&EL.hmore.innerHTML.includes('6:55 AM to')&&EL.hday.textContent==='Deer & small game, tomorrow, Dec 9'&&EL.hrows.innerHTML.includes('6:55<i>AM</i>')
-  &&!EL.hend.hidden&&EL.hend.textContent.startsWith("Today's hours ended at 4:46 PM")&&EL.hchip.textContent==='Closed now'&&EL.hchip.getAttribute('class')==='chip closed'&&EL.hline.textContent===''&&EL.hst.getAttribute('class')==='hst tom'
+  &&!EL.hend.hidden&&EL.hend.textContent.startsWith("Today’s hours ended at 4:46 PM")&&EL.hchip.textContent==='Closed now'&&EL.hchip.getAttribute('class')==='chip closed'&&EL.hline.textContent===''&&EL.hst.getAttribute('class')==='hst tom'
   &&EL.hsr.textContent==='Closed now. Tomorrow, Wed, Dec 9, legal light at 6:55 AM.');
 render('2026-12-08T14:36:00-06:00');tick('2026-12-08T14:37:00-06:00');
 t('tick: a countdown minute leaves the spoken state alone',EL.hline.textContent==='Ends in 2 hr 9 min · 4:46 PM'&&EL.hsr.textContent==='Legal now. Ends at 4:46 PM.'&&WR===1);
@@ -28600,11 +28601,11 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year, day of December (the 8th)]
 const CASES=[['legal','10:00',0,'big'],['bird-after-close','16:30',0,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__],['not-open','10:00',0,'bird',-90.02,'cross-hair',2026,18]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__],['not-open','10:00',0,'bird',-90.02,'cross-hair',2026,18],['not-open-check','10:00',1,'bird',-90.02,'cross-hair',2026,18]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal',alt:/^Ducks and geese close 4:/},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Deer & small game, tomorrow, ",alt:/^Tomorrow ducks and geese close 4:/},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
-  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1},'not-open':{none:1}};
+  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1},'not-open':{none:1},'not-open-check':{none:1}};
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
 window.Date=F;window.__at=(y,h,m,d=8)=>{off=D.UTC(y,11,d,h+6,m,0)-D.now()}})();</script>`;
 const FONTS=`<style>:root{--sans:Arial,"Liberation Sans",sans-serif;--cond:"Arial Narrow","Liberation Sans Narrow",Arial,sans-serif}</style>`;
@@ -28654,7 +28655,7 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated'),none:(e=>e?box(e,pr.top,gr.top):'not there')(document.querySelector('#panel .hrs .nop')),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
     alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore')),brows:new Set([...document.querySelectorAll('.go1>.btn')].map(e=>e.offsetTop)).size,
-    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...peekRows(document.getElementById('panel'))].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,l1s:[lineOne(),gr.top,pr.top,pr.bottom,r.top,$('toprow').getBoundingClientRect().bottom,pn.scrollTop,sp.className].map(x=>typeof x==='number'?Math.round(x):x).join(' '),bfix:getComputedStyle(document.querySelector('.go1')).position}}`;
+    half:(()=>{const g=document.querySelector('.go1'),y=g?Math.min(g.getBoundingClientRect().top,$('panel').getBoundingClientRect().bottom):0;return [...peekRows(document.getElementById('panel'))].filter(e=>{const q=e.getBoundingClientRect();return q.height&&q.top<y-1.5&&q.bottom>y+1.5}).map(e=>e.textContent.slice(0,24))})(),line1:lineOne()>0&&lineOne()<=Math.min(gr.top,pr.bottom)+1,l1s:[lineOne(),gr.top,pr.top,pr.bottom,r.top,$('toprow').getBoundingClientRect().bottom,pn.scrollTop,sp.className].map(x=>typeof x==='number'?Math.round(x):x).join(' '),bfix:getComputedStyle(document.querySelector('.go1')).position,cross:$('cross').getClientRects().length?[$('cross').getBoundingClientRect().top,$('toprow').getBoundingClientRect().bottom].map(Math.round):null}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -28718,6 +28719,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if(!!W.est!==d.est)why_.push(`state: estimated ${d.est}`);if(!!W.gps!==d.gps)why_.push(`state: Update ${d.gps}`);if(!!W.warn!==d.warn)why_.push(`state: warning ${d.warn}`);
       if(!(W.alt||/ close \d/).test(d.alt)||d.altin||d.altn!==1&&w===390&&!big)why_.push(`other close: '${d.alt}' on ${d.altn} lines`);
       if(!big&&d.brows!==1)why_.push(d.brows+' rows of buttons');if(!d.line1)why_.push('the land’s first line is not in sight ('+d.l1s+')');if(!big&&w<900&&d.half.length)why_.push('half a line: '+d.half.join('; '));if(big&&w===320&&d.bfix!=='static')why_.push('large text: the buttons stand over the card');
+      if(chk&&w<560&&!big&&!(d.cross&&d.cross[0]>=d.cross[1]))why_.push('the cross-hair is behind the search box: '+d.cross);
       if(d.ntimes!==(W.none?0:2))why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
@@ -28790,7 +28792,7 @@ console.log(JSON.stringify(r));""")
     ln = re.search(r"\nfunction peekRows\(p\)\{.*?(?=\nlet PEEKX=0)", mp_src, re.S)
     check(bool(ln), "IN3-1: the counting of the card's lines isn't found")
     if ln:
-        ls = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=568,V='';const checking=false,topY=()=>120,RS={setProperty:(k,v)=>{if(k==='--peekh')V=parseInt(v)}};
+        ls = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let innerHeight=568,V='',checking=false;const topY=()=>120,RS={setProperty:(k,v)=>{if(k==='--peekh')V=parseInt(v)}};
 const R=(top,bottom,width=200)=>({top,bottom,width,height:bottom-top}),T=(...q)=>({q}),E=(cls,...k)=>{const e={cls,k,classList:{contains:c=>c===cls},closest(s){return '.'+cls===s?e:e.parentNode?e.parentNode.closest(s):null},getBoundingClientRect:()=>{const q=all(e);return R(Math.min(...q.map(x=>x.top)),Math.max(...q.map(x=>x.bottom)))},querySelectorAll:s=>s==='.lc p'?under(e).filter(x=>x.cls==='sub'||x.p):s==='button'?under(e).filter(x=>x.cls==='button'):[],querySelector:s=>under(e).find(x=>x.cls==='rl')||null};for(const x of k)x.parentNode=e;return e};
 const under=e=>e.k?e.k.flatMap(x=>x.k?[x,...under(x)]:[]):[],texts=e=>e.k?e.k.flatMap(texts):[e],all=e=>texts(e).flatMap(x=>x.q);
 const document={createTreeWalker:e=>{const l=texts(e);return {nextNode:()=>l.shift()}},createRange:()=>{let n;return {selectNodeContents(x){n=x},getClientRects:()=>n.q||[...all(n),...under(n).map(x=>x.getBoundingClientRect())]}}};
@@ -28805,11 +28807,14 @@ L=E('lead',E('x',T(R(150,168),R(171,189))),E('button',T(R(200,218))));t('no card
 // HP9b: the buttons' top at 258; the heading ends over it, "Not open here" would be under it. alt: the reason after it.
 const hrs=(a,b,c,no)=>{ROWS=[row('hday',a,a+19),row('hst',a,a+19),row('nop',b,c),row('alt',c+6,c+26)];NOP=no?ROWS[2]:null;L=null;PEEKX=0;peekFit(true,false);return V};
 t('"Not open here" comes with its heading ('+hrs(235,260,295,true)+')',V===369&&GO.getBoundingClientRect().top>=295);t('a heading that is cut itself: the same ('+hrs(250,275,310,true)+')',V===384);t('never more than 72 px for it ('+hrs(235,260,330,true)+')',V===303);
+checking=true;innerHeight=600;t('LM7 Check a spot: not even "Not open here" takes the cross-hair’s room ('+hrs(222,247,275,true)+')',V===290);
+ROWS=[];NOP=null;t('LM7 Check a spot: nor does a rule ('+go(card([R(210,228)],233,3))+')',V===301);checking=false;t('... it does without one ('+go(card([R(210,228)],233,3))+')',V===343);innerHeight=568;
 innerHeight=330;t('never over the search box ('+hrs(100,115,150,true)+')',V<=202);innerHeight=568;t('nothing cut: the same height ('+hrs(200,222,254,true)+')',V===328);t('under the buttons altogether: the same height ('+hrs(262,287,322,true)+')',V===328);t('no "Not open here": as before ('+hrs(235,260,295,false)+')',V===328);
 console.log(JSON.stringify(r));"""
         lm = {"320x568: the rule shows": ("function txtLines(e){", "function txtLines(e){const g0=document.createRange();g0.selectNodeContents(e);return [...g0.getClientRects()];"), "the full stop not one of them": ("if(n.parentNode.closest('.vh'))continue;", ""),
               "its first line still shows": ("if(n>0&&n<=40&&", "if(false&&"), "never more than 40 px": ("n<=40", "n<=400"),
-              "comes with its heading": ("if(!h)return L;", "return L;"), "never more than 72 px": ("up<=72", "up<=720")}
+              "comes with its heading": ("if(!h)return L;", "return L;"), "never more than 72 px": ("q.pair?72:40", "q.pair?720:40"),
+              "takes the cross-hair’s room": ("q.pair&&!checking||", "q.pair||"), "nor does a rule": ("(checking?cap:top)", "top")}
         res = node_many(node, [ls] + [ls.replace(x, y) if ls.count(x) == 1 else "console.log('anchor missing')" for x, y in lm.values()])
         check(res[0][0] == 0 and res[0][1] == "[]", f"IN3-1: the card's lines: {res[0][1][:400]} {res[0][2][:300]}")
         for k, (rc, so, se) in zip(lm, res[1:]):
@@ -28843,7 +28848,7 @@ console.log(JSON.stringify(r));"""
             + [{"name": "a weak place not brought up", "vp": [360, 740], "z": 2, "saved": 1, "how": ["weak"], "js": ["svShow(on||VIRT);svAt()}", "if(on)svShow(true);svAt()}"]}]
             + [{"name": "saved box stays in the bar", "vp": [320, 568], "z": 1.15, "saved": 1, "js": ["g.before(x);if(a", "if(a"]}]
             + [{"name": "kinds of one width", "vp": [320, 568], "z": 1, "saved": 1, "css": "#svbox .kinds{display:grid!important;grid-template-columns:repeat(5,1fr)!important}#svbox .kinds button{min-width:0!important}"}]
-            + [{"name": "main", "vp": v, "big": g} for v, g in vps] + [{"name": "main", "vp": v, "big": 0, "only": ["not-open"]} for v in ([375, 553], [360, 600], [320, 540])]
+            + [{"name": "main", "vp": v, "big": g} for v, g in vps] + [{"name": "main", "vp": v, "big": 0, "only": ["not-open", "not-open-check"]} for v in ([375, 553], [360, 600], [320, 540])]
             + [{"name": k, "vp": v, "big": g, "css": c, "only": o} for k, (v, g, c, o, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
            .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
@@ -28862,8 +28867,8 @@ console.log(JSON.stringify(r));"""
     print(f"IN3-1 card layout (Chrome): {len(bad)} failing of {len(main)}; {blocked} outside requests blocked; card heights "
           + ", ".join(f"{x['vp']} {x['lab']} {x['pct']}%" for x in main if x["lab"] in ("legal", "bird-after-close", "not-open")))
     harness = [x["why"] for x in rows if x["run"] == "harness"]
-    check(rc == 0 and len(main) >= 84 and not bad and not harness and blocked > 0,
-          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 84), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
+    check(rc == 0 and len(main) >= 96 and not bad and not harness and blocked > 0,
+          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 96), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
     sv = [x for x in rows if x["run"] == "saved"]
     sbad = [f"{x['vp']} {x['lab']}: {'; '.join(x['why'])}" for x in sv if not x["ok"]]
     print(f"IN3-1 the saved spot's box (Chrome): {len(sbad)} failing of {len(sv)}; where it is: " + ", ".join(f"{x['vp']} {x['lab'][6:]} {x['at']}" for x in sv))
@@ -30093,6 +30098,12 @@ def check_wl1():
           and "{id:'river-label',...riv('LineString'," in river and "{id:'river-side',...riv('Point'," in river and "'symbol-placement':'line-center'" in river and "keep-upright" not in river and "riv:{type:'geojson',data:RIV,buffer:256}" in st
           and "['geometry-type'],'Point'" in lake and "['!',kindIs('swimming_pool','fountain')]" in lake and "minzoom:7," in lake and "'symbol-sort-key':wmz" in lake,
           "WL1: rivers are named along their line or beside it and lakes at their point, larger ones first, in the water color, giving way to other names")
+    # LM7: Devil's Lake, by its name in the base map and its place (the label point is at 43.4177, -89.7320); not the Spirit Lake by Superior, nor any other name.
+    dl = re.search(r"lake=\['case',\['all',\['==',name,'Spirit Lake'\],\['within',\{type:'Polygon',coordinates:(\[\[.*?\]\]\])\}\]\],\"Devil's Lake\",name\]", st)
+    ring = json.loads(dl.group(1))[0] if dl else [[0, 0]]
+    w, e, s, n = min(p[0] for p in ring), max(p[0] for p in ring), min(p[1] for p in ring), max(p[1] for p in ring)
+    check(w + .005 < -89.732 < e - .005 and s + .005 < 43.4177 < n - .005 and e - w < .03 and n - s < .03 and "'text-field':lake," in lake and st.count("'text-field':lake") == 1,
+          "LM7: one lake's name is put right, by its name and place, on the lake labels only")
     # Each river once per screen (water.js): the real picker and its second look, on made-up rivers.
     a = mp_src.index("const RIVSTEP=")
     wjs = mp_src[a:mp_src.index("\n", mp_src.index("console.warn('River names: not drawn", a))]
@@ -30609,7 +30620,7 @@ const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf
 // The page around it.
 const EL={},mkEl=()=>({hidden:true,innerHTML:'',attr:{},setAttribute(k,v){this.attr[k]=String(v)},focus(){},scrollIntoView(){},querySelector:()=>null}),$=id=>EL[id]||null,mkSvg=()=>'<svg></svg>';let padNow=null,pinAt=null,RECTS=[];const tagRects=()=>RECTS;let VIRT=false,SPOTLV=null;let CLICK=null,FITS=0,FULL=0,MO=null;
 EL.panel={addEventListener:(k,f)=>{CLICK=f},scrollTop:0,querySelector:s=>s==='#landbtn'?{getBoundingClientRect:()=>({top:700+(EL.wind&&!EL.wind.hidden?90:0)-EL.panel.scrollTop})}:null};const rowY=()=>EL.panel.querySelector('#landbtn').getBoundingClientRect().top;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};
-let VIS=null;globalThis.document={activeElement:null,hidden:false,createElement:()=>({attr:{},ev:{},offsetWidth:110,offsetHeight:36,setAttribute(k,v){this.attr[k]=v},addEventListener(k,f){this.ev[k]=f},innerHTML:''}),addEventListener:(k,f)=>{if(k==='visibilitychange')VIS=f}};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
+let VIS=null;globalThis.document={activeElement:null,hidden:false,createElement:()=>({attr:{},ev:{},style:{},offsetWidth:110,offsetHeight:36,setAttribute(k,v){this.attr[k]=v},addEventListener(k,f){this.ev[k]=f},innerHTML:''}),addEventListener:(k,f)=>{if(k==='visibilitychange')VIS=f}};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
 const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++;SHEET=true};let SHEET=false;EL.spot={classList:{contains:()=>SHEET}};
 globalThis.location={protocol:PROTO,href:'https://wishootinghours.com/map/?styles=1#44.98,-90.5'};
 let AT={x:195,y:200};const MK=[];const map={project:()=>AT,getContainer:()=>({clientWidth:390,clientHeight:844}),on(){}},maplibregl={Marker:class{constructor(o){this.o=o;MK.push(this);this.on=false}setLngLat(p){this.p=p;return this}setOffset(p){this.off=p;return this}addTo(){this.on=true;return this}remove(){this.on=false}}};
@@ -30657,7 +30668,8 @@ t('west wind: the tag, at the spot: '+tagT(),tagT()==='Wind from W 9 mph'&&tag()
 // The tag keeps clear of the pin and of the buttons, with its whole touch area (6 px more on each side), and stays on screen.
 {const box=()=>{const [x,y]=tag()[0].off,X=AT.x+x,Y=AT.y+y;return{left:X-61,right:X+61,top:Y-24,bottom:Y+24}},hit=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom,pin=()=>pinAt?{left:AT.x-17,right:AT.x+17,top:AT.y-44,bottom:AT.y+4}:{left:AT.x-13,right:AT.x+13,top:AT.y-13,bottom:AT.y+13};
  for(const sv of [null,{}])for(const x of [30,195,380])for(const B of [[],[{left:x+20,right:x+80,top:186,bottom:296}]]){pinAt=sv;AT={x,y:200};RECTS=B;windPlace();const b=box();t('tag clear of the pin, the buttons and the edge ('+[!!sv,x,B.length]+')',!hit(b,pin())&&!B.some(q=>hit(b,q))&&b.left>=-3&&b.right<=393)}
- pinAt=null;AT={x:195,y:340};RECTS=[{left:100,right:390,top:334,bottom:420}];padNow={left:0,right:0,bottom:470};windPlace();t('the tag never goes under the card',box().bottom<=374);padNow=null;
+ pinAt=null;AT={x:195,y:340};RECTS=[{left:100,right:390,top:334,bottom:420}];padNow={left:0,right:0,bottom:470};windPlace();t('the tag never goes under the card',box().bottom<=374);const vis=()=>tag()[0].o.element.style.visibility;t('LM7 ... and is there',!vis());
+ RECTS=[{left:0,right:390,top:0,bottom:372}];windPlace();t('LM7 no room but behind the card: gone, no edge of it over the card',vis()==='hidden');RECTS=[];windPlace();t('LM7 room again: back',!vis());padNow=null;
  pinAt=null;AT={x:195,y:200};RECTS=[];windPlace();const n=FULL;tag()[0].o.element.ev.click({stopPropagation(){}});t('the tag opens the hours, at full height',!EL.windmore.hidden&&FULL===n+1);let FC=0;EL.windbtn={...mkEl(),focus(){FC++}};const tap=v=>{VIRT=v;tag()[0].o.element.ev.click({stopPropagation(){}})};tap(false);t('a mouse or finger tap on the tag moves no focus',FC===0);tap(true);t('a keyboard or a screen reader goes to the line',FC===1);VIRT=false;delete EL.windbtn;WXOPEN=false;windPaint();FULL=0;SHEET=false}
 t('the arrow is drawn pointing up, before it is turned',EL.windmore.innerHTML.includes('d="M8 14V2M4.8 5.2 8 2l3.2 3.2"'));
 t('rain and snow: one heading, said in full',EL.windmore.innerHTML.includes('<span class="vh">Chance of </span><span class="cap">rain or snow</span>')&&!/>Rain<|Precip/.test(EL.windmore.innerHTML));
@@ -31843,6 +31855,8 @@ console.log(JSON.stringify([r,[
   ['DNR fur farm',{entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}],['DNR area that says check the rules',{entry:'Y'}],['county trail',{rest:'No rifles or shotgun slugs on this trail (Douglas County Ordinance 7.2)'}],
   ['state trail on the county list',{rest:'Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)'}],
   ['land trust place',{rest:'No hunting, the owner says'}],['land trust place, by boat',{rest:'No hunting on this land, the owner says; hunting only from a boat or the water'}],['land trust place, deer',{rest:'No hunting or trapping, the owner says; deer control by its permission'}]].map(([n,q])=>O('ISL6 '+n,[hit('closed',{name:'Marsh',...q}),PA('state')],'stop','Marsh')),
+ O('ISL6 county park',[hit('closed',{name:'Marsh',rest:'No hunting or trapping (Douglas County Ordinance 7.2)'}),PA('state')],'stop','Marsh'),O('ISL6 hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery'),O('ISL6 rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station'),
+ O('ISL6 one name three times',[hit('closed',{name:HQ.name,entry:'N',rest:'No entry'}),hit('closed',{name:HQ.name,entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}),D(),PA('state')],'stop',HQ.name),
  O('ISL6 two closed areas',[CL('N'),hit('closed',{name:'Second Marsh',entry:'N',rest:'No entry'}),PA('state')],'stop','Marsh','Closed or restricted area: Second Marsh'),
  ['ISL6 Gull Island',(h=>h.slice(h.indexOf('<div class="land">'))+'</div>')(AT(...GU,APM,PA('fed'))),'stop','Apostle Islands National Lakeshore',[]]]]));"""
     # ISL3: each broken copy of the park's card must fail on its own line.
@@ -31856,7 +31870,7 @@ console.log(JSON.stringify([r,[
         bad = json.loads(out)[0] if out.startswith("[") else []
         check(any(w in b for b in bad), f"ISL3 mutant '{k}' was not caught: {bad[:3]} {err[:200]}")
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 46, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 50, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 const nz=x=>x.replace(/[\s.]/g,''),ADD=/^ISL6 (DNR refuge outside|DNR fur farm|county trail)/;for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -31868,14 +31882,20 @@ const at=n=>{go(S.find(x=>x[0]==='ISL6 '+n)[1]);const w=new N();w.innerHTML=EL.l
 const F=(n,first,more)=>{const [a,b]=at(n)[0],m=/^<b>(.*?)<span class="vh">\.<\/span><\/b>(?: <span class="rl">(.*)<\/span>)?$/.exec(b.innerHTML)||[];
   t('ISL6 '+n+': the answer leads ('+[a.className,b.innerHTML.slice(0,200)]+')',a.className==='vh'&&/^(Closed or restricted area|Federal land): /.test(a.textContent)&&(first.test?first.test(m[1]):m[1]===first)&&(more?(m[2]||'').startsWith(more):!m[2]))},HR='Hunting restricted here';
 F('DNR no-entry area','No hunting here','No public entry.');F('DNR closure with dates',/^No hunting here now, until [A-Z][a-z]{2} \d+$/,'(Closed to hunting ');F('DNR refuge outside its dates',HR,'Refuge ');F('DNR fur farm',HR,'No hunting or trapping of furbearing animals here');
-F('county trail',HR,'No hunting or shooting with a rifle');F('state trail on the county list','The DNR lists this state trail as closed to hunting and trapping all year','The county also bans rifles and shotgun slugs on it');F('land trust place','No hunting here, the owner says');F('land trust place, by boat','No hunting on this land, the owner says','The owner allows hunting only from a boat');
-F('land trust place, deer','No hunting or trapping here, the owner says','Deer are hunted only');F('Gull Island','No hunting here','The park closes this island to hunting and trapping all year. <a ');
+F('county trail',HR,'No hunting or shooting with a rifle');F('state trail on the county list','Closed to hunting and trapping all year on this state trail, the DNR’s list says','The county also bans rifles and shotgun slugs on it');F('land trust place','No hunting here, the owner says');F('land trust place, by boat','No hunting on this land, the owner says','The owner allows hunting only from a boat');
+F('land trust place, deer','No hunting or trapping here, the owner says','Deer are hunted only');F('county park','No hunting or trapping here','Douglas County Ordinance 7.2 closes it.');
+// LM7: a DNR card that warns doesn't repeat the title's name; nor do the cards after the first one on the same place.
+{const [a,b]=at('hatchery')[0];t('LM7 a hatchery: no hunting comes first ('+b.innerHTML+')',a.className==='vh'&&a.textContent==='DNR land: Nevin Hatchery'&&b.innerHTML.startsWith('<b>No hunting here<span class="vh">.</span></b> <span class="rl">Hunting is banned'));
+ const [c,d]=at('rearing station')[0];t('LM7 a rearing station: its warning comes first',c.className==='vh'&&/^<span class="no">Fish rearing station: check/.test(d.innerHTML));
+ const z=at('one name three times').map(x=>x[0].innerHTML);t('LM7 one name, once ('+z.join(' | ')+')',z.length===3&&z[1]==='<b>Closed or restricted area<span class="vh">: '+'Test HQ'+'</span></b>'&&z[2]==='<b>DNR land<span class="vh">: '+'Test HQ'+'</span></b>');
+ const y=at('two closed areas');t('LM7 another name stays',y[1][0].innerHTML==='<b>Closed or restricted area: Second Marsh</b>')}
+F('Gull Island','No hunting here','The park closes this island to hunting and trapping all year. <a ');
 {const x=at('DNR area that says check the rules')[0];t('ISL6 an area with no answer of its own keeps its first line',!x[0].className&&!/<b>/.test(x[1].innerHTML));
  const y=at('two closed areas');t('ISL6 a second closed area keeps its name',y[0][0].className==='vh'&&!y[1][0].className&&!/<b>/.test(y[1][1].innerHTML));
  for(const [w,f,g] of [['a saved spot',()=>{MKSEL='a'},()=>{MKSEL=''}],['You are here',()=>{lastShow=[44,-90,'gps']},()=>{lastShow=[44,-90,'']}]]){f();const z=at('DNR no-entry area')[0];g();t('ISL6 '+w+' has a title of its own: the area keeps its name',!z[0].className&&!/<b>/.test(z[1].innerHTML))}}
 console.log(JSON.stringify(r));"""
-    six = {"a trail the DNR closes read as restricted": ("|The DNR lists this state trail as closed)", ")", "state trail on the county list: the answer leads"), "no full stop after the answer": ('<span class="vh">.</span></b>`', '</b>`', "the answer leads"),
-           "the name shown twice": ("if(!m||!stop||v1)b.parentNode", "if(!m||!stop)b.parentNode", "the answer leads"), "an area that says check the rules read as restricted": ("&&!Object.values(ENTRY).includes(y1)", "", "keeps its first line"),
+    six = {"a trail the DNR closes read as restricted": ("|Closed to hunting and trapping all year)", ")", "state trail on the county list: the answer leads"), "no full stop after the answer": ('<span class="vh">.</span></b>`', '</b>`', "the answer leads"),
+           "the name shown twice": ("if(!m||!stop||v1||q&&dn)b.parentNode", "if(!m||!stop||q&&dn)b.parentNode", "the answer leads"), "an area that says check the rules read as restricted": ("&&!Object.values(ENTRY).includes(y1)", "", "keeps its first line"),
            "a rule with no answer over it": ("['','Hunting restricted here',y1]", "null", "county trail: the answer leads"), "a dated closure without its date": ("\\b[^.]*)\\. ?(.*)$/", ")(.*)$/", "DNR closure with dates")}
     for k, (x, _, _) in six.items():
         check(lead.count(x) == 1, f"ISL6 mutant '{k}' no longer applies (update it)")
@@ -32741,7 +32761,7 @@ def check_la3a():
     check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
           "LA3a: build.py puts the land trusts in the page")
     check(mp_src.count("GRANTORS") == 2 and "?GRANTORS.find(o=>" in mp_src and len(re.findall(r"\bgrantOwner\(", mp_src)) == 3
-          and mp_src.count('<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner\'s hunting rules</a></p>') == 1
+          and mp_src.count('<p class="ownlk"><a href="${esc(o[1])}" target="_blank" rel="noopener">The owner’s hunting rules</a></p>') == 1
           and re.search(r"\nconst GRANT_ON=(true|false);", mp_src)
           and '    if not GRANT_LAND:\n        layers.pop("grant", None)\n    if "grant" in layers and layers["grant"].stat().st_size:' in
           (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
@@ -32753,8 +32773,8 @@ def check_la3a():
         "BUTTE DES MORTS CONSERVATION CLUB", "CONSERVATION FUND", "MADISON AUDUBON SOCIETY", "DOOR COUNTY", "LAND TRUST", "THE", "__proto__"]
     js = re.sub(r"\nconst GRANT_ON=(true|false);", "\nlet GRANT_ON=true;", _pl4_pre(mp_src)) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
 let ASKED=0;globalThis.chi=()=>({iso:'2026-12-23'});globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};   // a fixed day
-const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner's hunting rules<\/a>/,
-  WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place. The owner’s rules may be under Land details.";
+const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner’s hunting rules<\/a>/,
+  WORDS="DNR records say a state grant helped buy land here. That doesn’t make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner’s own page, says you can hunt this place. The owner’s rules may be under Land details.";
 const say=(n,id=ID)=>NAPI.t.set(id,{n,at:Date.now()}),fresh=()=>{NAPI.on=true;NAPI.off=NAPI.mine=false;NAPI.fresh=true;NAPI.down='';NAPI.t.clear();NAPI.fips.clear();NAPI.fips.add('035')};
 // The owner block's link (LF1); the land's words are the same with and without it.
 const card0=(hs=[PA('exempt'),GR])=>{const [l,o]=tap(hs);return [l,o,LANDK]},own0=hs=>card0(hs)[1];
@@ -33074,7 +33094,7 @@ def dg3_page_red(page, areas):
     for h in areas:
         if h["name"].startswith(DG3_STATE):
             row = re.search(r"\['" + re.escape(h["rest"]) + r"\|'\]:\['(\w*)','','([^\n]*)", page)
-            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2] or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
+            if not row or row[1] != "restricted" or "closed to hunting and trapping all year" not in row[2].lower() or re.search(r"NOTOTHER|NOTHUNT|isn.t closed|,1\]", row[2]):
                 red.append(h["name"])
     return sorted(set(red))
 
