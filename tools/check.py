@@ -10212,10 +10212,15 @@ def check_mbc1b_matrix():
     ck = "map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.%s }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}\n"
     mv = ("      - if: steps.dnrcopy.outputs.cache-hit != 'true'\n"
           '        run: if [ -d "$RUNNER_TEMP/map-cache/dnr" ]; then mv "$RUNNER_TEMP/map-cache/dnr" "$RUNNER_TEMP/map-cache/dnr-old"; fi\n')
-    check("restore-keys" not in y or y.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in jj["county"]
-          and "- id: dnrcopy\n" in jj["county"]
-          and 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"' in jj["county"],
+    pv = 'echo "prev=$(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"'
+    old_copy = lambda t: (t.count("restore-keys") == 1 and f"key: {ck % 'm'}          restore-keys: {ck % 'prev'}{mv}" in t
+                          and "- id: dnrcopy\n" in t and pv in t)
+    check(y.count("restore-keys") == 1 and old_copy(jj["county"]),
           "map-data.yml: the only fallback cache is last month's DNR copy of the same county, moved out of the cached folder at once")
+    for k, a, b in (("the old copy stays in the cached folder", mv, ""), ("no fallback", f"          restore-keys: {ck % 'prev'}", ""),
+                    ("another county's copy", (ck % "prev").split("${{ matrix")[0] + "${{ matrix.fips }}", (ck % "prev").split("${{ matrix")[0]),
+                    ("Mar 31 - 1 month is March", "+%Y-%m-15) -1", "+%Y-%m-%d) -1")):
+        check(a in jj["county"] and not old_copy(jj["county"].replace(a, b)), f"map-data.yml: mutant '{k}' must fail the last month's copy check")
 
 
 def check_mbc1b_s3_fragments():
@@ -19675,12 +19680,13 @@ def check_s92c():
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
                 "api_gate", "pointer", "cdn", "served_live"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix", "hfail", "hcall", "bfail", "touched", "verdict", "age_h", "watch"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
+               "matrix", "hfail", "hcall", "bfail", "touched", "verdict", "age_h", "watch", "prev"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
     # NS1 touched: yes / no / unknown (names-served: did this run's map job publish anything; job states only)
     # CRON1 verdict: a fixed word (fresh / held / dispatched / dispatch-failed / dispatch-unconfirmed / unknown); age_h:
     # hours since pages.yml's last fresh map build (map-watch.yml; run times only, removal-free); watch: ok / silent /
     # new / unknown (pages.yml changes job: is map-watch.yml's cron firing; run times only)
+    # prev: last month as YYYY-MM, from `date` alone (map-data.yml: the key of last month's DNR copy; removal-free)
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""

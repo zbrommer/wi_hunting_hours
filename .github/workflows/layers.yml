@@ -40,7 +40,7 @@ on:
         default: "dem"
         required: true
       area:
-        description: "dem: test (Pepin) or all; naip: pilot (Jackson) or all"
+        description: "dem: test (Pepin) or all; naip: pilot (Jackson) or all; pilot-z17 / all-z17 = only the close-up photos"
         type: string
         default: "test"
         required: true
@@ -54,7 +54,7 @@ on:
         type: boolean
         default: false
       revoke:
-        description: "dem | naip: set names to revoke, comma-separated (e.g. dem-<12 hex>); pages drop their saved packs (LY4b)"
+        description: "dem | naip | off: set names to revoke, comma-separated (e.g. dem-<12 hex>); naip-off: z17 hides only the close-up photos, z17-on shows them"
         type: string
         default: ""
         required: false
@@ -192,7 +192,7 @@ jobs:
     needs: photo-plan
     if: needs.photo-plan.outputs.chunks != '[]'
     runs-on: ubuntu-24.04
-    # measured: 3-11 min each (up to 10 GB of photos); 72 statewide at 3 at once: 2.5-3.5 h, an estimate
+    # measured: z15-16 1-11 min each (up to 10 GB of photos), statewide at 3 at once about 2 h; z17 18-29 min each (27-34 GB)
     timeout-minutes: 60
     permissions:
       contents: read
@@ -217,7 +217,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           docker pull -q "$GDAL_IMAGE"
           df -h / "$RUNNER_TEMP"
-      - name: Build z15-16 of one z9 tile
+      - name: Build one z9 tile (z15-16, or z17 for a z17- key)
         run: python3 -I tools/layers_naip.py "--chunk=$CHUNK" --out "$RUNNER_TEMP/part"
       - name: Disk after the build
         if: always()
@@ -325,7 +325,7 @@ jobs:
             if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off "$@"
           elif [ "$WHAT" = "naip-off" ]; then
-            # LY5: hides the photos only; terrain, the revoked list and every archive stay (a revoke input: red after it)
+            # LY5: hides the photos only; terrain, the revoked list and every archive stay (revoke z17 / z17-on: only the close-up ones, LY5c; set names: red after it; anything else is refused)
             if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off --kind naip "$@"
           else
