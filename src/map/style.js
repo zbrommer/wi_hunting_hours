@@ -179,12 +179,17 @@ const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...O
 // Every layer says its zoom range, in every style: MapLibre 5.24's setStyle keeps a layer's old minzoom / maxzoom when the new
 // style gives none, so Satellite's maxzoom 10 on the main roads and town names stayed on Map, Topo and Hybrid (QA, PR 203).
 const zoomed=s=>({...s,layers:s.layers.map(l=>({minzoom:0,maxzoom:24,...l}))});
+// Lake names put right: [in the base map (OpenStreetMap), what the USGS calls it, longitude, latitude of its label]. Devil's Lake was renamed there in 2026; the others are misspelled, or carry the lake's size or their name twice. The DNR has
+// each name as the USGS does (Dec 28, 2026; both also say plain Sissabagama Lake for the big one). Not here: a lake the two call differently, or one with two names in use.
+const LAKES=[["Spirit Lake","Devil's Lake",-89.7325,43.4175],["Big Sissbagama Lake","Big Sissabagama Lake",-91.5141,45.7894],["Little Sissbagama Lake","Little Sissabagama Lake",-91.5183,45.7652],["Midred Lake","Mildred Lake",-89.5372,45.6756],
+  ["Scatterd Rice Lake","Scattered Rice Lake",-88.6847,45.5721],["Upper Gesham Lake","Upper Gresham Lake",-89.7277,46.0689],["Auororaville Millpond","Auroraville Millpond",-89.0103,44.0552],["McClain Lake","McLain Lake",-91.9497,46.0484],
+  ["Pesabic Lake","Lake Pesobic",-89.6801,45.2125],["Bucks Lake 7.7","Bucks Lake",-91.4488,45.577],["Mondeaux Flowage 24","Mondeaux Flowage",-90.4355,45.3064],["Potter Flowage 58","Potter Flowage",-90.5196,44.2919],["Marsh-Miller Lake;Marsh-Miller Lake 16","Marsh-Miller Lake",-91.387,45.1539]];
 function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
-    // LM7: one lake by its name and place: OpenStreetMap renamed Devil's Lake (Sauk County) in 2026; the state park and the USGS keep the name.
-    lake=['case',['all',['==',name,'Spirit Lake'],['within',{type:'Polygon',coordinates:[[[-89.745,43.405],[-89.72,43.405],[-89.72,43.43],[-89.745,43.43],[-89.745,43.405]]]}]],"Devil's Lake",name],
+    // LM7, LM8: a lake whose name is wrong in the base map (LAKES), by that exact name and its place.
+    lake=['case',...LAKES.flatMap(([a,b,x,y])=>[['all',['==',name,a],['within',{type:'Polygon',coordinates:[[[x-.0125,y-.0125],[x+.0125,y-.0125],[x+.0125,y+.0125],[x-.0125,y+.0125],[x-.0125,y-.0125]]]}]],b]),name],
     kindIs=(...k)=>['in',['get','kind'],['literal',k]],
     // Land = light fills with no outline at all (fill-antialias off): DNR, BCPL and county forest come as 40-acre pieces,
     // and any outline (line layer or the fill's own antialiased edge) draws their grid and the tile edges (QA M6, owner Dec 2).

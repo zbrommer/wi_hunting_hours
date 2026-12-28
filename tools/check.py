@@ -26214,7 +26214,7 @@ show(44.5,-90.005,TYPED);t('a place typed as numbers: no lookup, its label tile 
 show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
 KN='bird';show(44.5,-90.005,'');t('a hunt type changed in another tab: its row first, its link',kind==='bird'&&/id="hday">Waterfowl & spring turkey, today</.test(EL.panel.innerHTML)&&EL.panel.innerHTML.includes('type=bird'));KN='';kind='big';
 HRS=false;show(44.5,-90.005,'');
-t('no hours: one row says so',/<ul class="hrs" id="hrows"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
+t('no hours: one row says so',/<ul class="hrs" id="hrows"><li>No shooting hours for this date in this version\. Check the DNR’s charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
 console.log(JSON.stringify(r));""")
     # IN3: show() writes the hours block through spotView / dayHead / rowsHtml (the live state), so they run too.
     _in3 = mp_src[mp_src.index("const upf="):mp_src.index("const lvSet=")]
@@ -27631,7 +27631,7 @@ t('a failed save says so and leaves the other card open',MARKS.length===1&&MARKS
 F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}});for(let i=0;i<9;i++)await tick();t('Try again saves it, the other card still open',DISK.size===1&&!MARKS[0].kept&&mine());
 // IN3b: a card that can't be made never leaves the last spot's answer under the new pin; a part that fails leaves the rest.
 {const E=console.error,P=PLACES.slice();console.error=()=>{};await fresh();await tapPx(195,300);t('the first spot has its land',$('land').innerHTML==='<p>LAND</p>');
- PLACES.length=0;await tapPx(250,320);const h=$('panel').innerHTML+$('sph').innerHTML;t('a spot that can’t be shown: nothing of the last one, said plainly',!/Eleva|legal|id="land"|class="hours"/.test(h)&&/Couldn’t show this spot\./.test(h)&&/Tap it again, or reload the map\. For shooting hours, check the DNR's charts\./.test(h)&&SPOTLV===null&&!!pin);
+ PLACES.length=0;await tapPx(250,320);const h=$('panel').innerHTML+$('sph').innerHTML;t('a spot that can’t be shown: nothing of the last one, said plainly',!/Eleva|legal|id="land"|class="hours"/.test(h)&&/Couldn’t show this spot\./.test(h)&&/Tap it again, or reload the map\. For shooting hours, check the DNR’s charts\./.test(h)&&SPOTLV===null&&!!pin);
  await tapPx(195,300);t('... again, with no hours on the card: no word about them',/Couldn’t show this spot/.test($('panel').innerHTML)&&!/hours|DNR/.test($('panel').innerHTML));
  PLACES.push(...P);await tapPx(195,300);t('the next tap works again',$('land').innerHTML==='<p>LAND</p>');
  map.boom=true;await tapPx(250,320);t('land that can’t be worked out: said, the hours stay',/couldn’t be checked/.test($('land').innerHTML)&&!/LAND|Looking up|Reading/.test($('land').innerHTML)&&/class="hours"/.test($('panel').innerHTML));map.boom=false;
@@ -28569,6 +28569,13 @@ const SAVE=(l,how)=>`(async()=>{const tap=e=>{e.dispatchEvent(new PointerEvent('
   const lr=document.createRange();lr.selectNodeContents([...document.querySelectorAll('#svbox .kinds button')].pop());const last=lr.getBoundingClientRect(),kin=Math.round(last.bottom-(bar?pr.bottom:g.top)),KB=[...document.querySelectorAll('#svbox .kinds button')],spill=()=>KB.filter(b=>{const r=document.createRange();r.selectNodeContents(b);const t=r.getBoundingClientRect(),q=b.getBoundingClientRect();return t.left<q.left-.5||t.right>q.right+.5}).map(b=>b.textContent),cut=spill();for(const b of KB)b.style.fontSize='30px';await fr();cut.push(...spill());for(const b of KB)b.style.fontSize='';await fr();${how==='hand'?'pn.scrollTop=40;await fr();':''}document.querySelector('#svbox [data-sv=undo]').click();const shut=await till(()=>$('svbox').hidden);await fr();const back=[Math.round(pn.scrollTop)-s0,$('spot').classList.contains('full')];return {kin,cut,back,moved:Math.round(top1-top0),a,b,t0,t1,low,bar,open,shut,btns,nm,st,weak,wr:wr?[wr.top,wr.bottom,pn.getBoundingClientRect().top,pn.getBoundingClientRect().bottom].map(Math.round).join():'',wt:wk?wk.textContent:'',said:$('mstat').textContent}})()`;
 // Every text twice as big, as a phone's own text setting does it.
 const BIG=`window.__big=()=>{const q=[...document.querySelectorAll('body *')].filter(e=>!e.closest('svg'));for(const e of q)e.style.removeProperty('font-size');const a=q.map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,f] of a)e.style.setProperty('font-size',2*f+'px','important')}`;
+// LM8: a saved spot opened again on a phone on its side (both days: a day with hours, one with no waterfowl season): how far the status line, or "Not open here", ends over the buttons. three: land words of three lines.
+const SIDE=(d,h,three)=>`(async()=>{const $=x=>document.getElementById(x),fr=async()=>{for(let i=0;i<5;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)))},ids=()=>new Promise((ok,no)=>{const q=indexedDB.open('wiMarks');q.onerror=no;q.onsuccess=()=>{const t=q.result.transaction('spots').objectStore('spots').getAll();t.onsuccess=()=>{ok(t.result.map(x=>x.id));q.result.close()};t.onerror=no}});
+  __at(2026,${h},0,${d});$('mstat').textContent='';$('retry').hidden=true;$('zoomhint').hidden=true;let l=await ids().catch(()=>[]);if(!l.length){show(44.5115,-90.02,'',null);await fr();$('savespot').click();for(let i=0;i<100&&!l.length;i++){await new Promise(r=>setTimeout(r,50));l=await ids().catch(()=>[])}}
+  show(44.5,-90.03,'',null);await fr();show(44.5115,-90.02,'saved spot',l[0]);$('land').innerHTML=${JSON.stringify(LAND)}.replace('here.',${three}?'here. Some of it can be closed to you.':'here.');$('mstat').textContent='';await fr();fitSheet();await fr();
+  const g=document.querySelector('.go1').getBoundingClientRect(),n=document.querySelector('#panel .nop'),e=n||$('hlive'),q=e.getBoundingClientRect(),h=document.elementFromPoint(q.left+20,q.bottom-4),pr=$('panel').getBoundingClientRect();
+  return {saved:!!document.querySelector('.mkacts'),nop:!!n,text:($('hst').textContent+' '+(n?n.textContent:'')).trim(),end:Math.round(q.bottom),bar:Math.round(Math.min(g.top,pr.bottom)),hid:e.closest('[hidden]')!==null||!q.height,seen:!!h&&(h===e||e.contains(h)||h.contains(e)&&!h.closest('.go1')),lead:Math.round($('lead').getBoundingClientRect().height),title:document.querySelector('#sph h2').getBoundingClientRect().height>0,
+    btns:[...document.querySelectorAll('.go1>.btn')].map(b=>{const r=b.getBoundingClientRect();return r.height>=44&&r.bottom<=pr.bottom+1&&r.width>0}),vw:innerWidth,vh:innerHeight}})()`;
 const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=$('spot'),pn=$('panel'),r=sp.getBoundingClientRect(),pr=pn.getBoundingClientRect(),go=pn.querySelector('.go1'),gr=go?go.getBoundingClientRect():pr;
   const box=(e,b0,b1)=>{if(!e)return 'missing';const q=e.getBoundingClientRect(),cs=getComputedStyle(e),p=[];if(!(q.height>0&&q.width>0))p.push('zero box');if(cs.visibility!=='visible')p.push('visibility '+cs.visibility);
     if(!p.length){if(q.top<b0-.5)p.push('top '+Math.round(q.top)+' above '+Math.round(b0));if(q.bottom>b1+.5)p.push('ends '+Math.round(q.bottom)+' > '+Math.round(b1));if(q.right>r.right+.5||q.left<r.left-.5)p.push('out of the card sideways');if(q.bottom>innerHeight+.5)p.push('off screen');
@@ -28617,13 +28624,16 @@ await cdp('Fetch.enable',{patterns:[{urlPattern:'*'}]});await cdp('Page.enable')
 await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
 for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});
   for(const k of ['big','bird']){
-    const cs=run.saved?[]:CASES.filter(c=>c[3]===k&&(!run.only||run.only.includes(c[0])));if(!cs.length&&(!run.saved||k!=='big'))continue;
+    const cs=run.saved||run.side?[]:CASES.filter(c=>c[3]===k&&(!run.only||run.only.includes(c[0])));if(!cs.length&&!run.side&&(!run.saved||k!=='big'))continue;
     // The saved hunt type is read at load (wiKind; kind is block-scoped, out of reach of evaluate), so each type gets its own
     // load; the state checks (WANT) catch a load that kept the wrong one.
     await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?k=${k}&css=${encodeURIComponent(run.css||'')}&z=${run.z||1}&js=${encodeURIComponent(JSON.stringify(run.js||null))}`});
     let ready=false;for(let i=0;i<300&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
     if(!ready)throw new Error(`page not ready at ${vp} (${k})`);
     await ev(PROBE);await ev(BIG);
+    if(run.side)for(const three of [0,1]){const nop=k==='bird',d=await ev(SIDE(nop?18:8,10,three)),w_=[];if(d.vw!==w||d.vh!==h)w_.push(`viewport ${d.vw}x${d.vh}`);if(!d.saved||d.nop!==nop||d.hid||!d.title)w_.push('state: '+JSON.stringify(d));
+      if(nop&&!/^Waterfowl.*, today Not open here$/.test(d.text))w_.push('words: '+d.text);if(d.end>d.bar+.5||!d.seen)w_.push(`ends ${d.end}, buttons at ${d.bar}`);if(d.btns.length!==3||d.btns.includes(false))w_.push('buttons: '+d.btns);
+      out.push({run:run.name,vp,lab:(nop?'not open':'status line')+', '+(three?3:2)+' lines of land',ok:!w_.length,why:w_,room:d.bar-d.end,lead:d.lead})}
     if(run.saved)for(const l of ['mfl','cfl']){let d=await ev(SAVE(l));for(let i=0;i<4&&d.said;i++)d=await ev(SAVE(l));const w_=[];
       if(d.b.vw!==w||d.b.vh!==h)w_.push(`viewport ${d.b.vw}x${d.b.vh}`);if(!d.open||!d.shut)w_.push('the box: open '+d.open+', shut by Undo '+d.shut);if(d.b.hidden||d.b.full||d.st)w_.push('the card is not as it was');
       if(Math.abs(d.back[0])>2||d.back[1])w_.push('Undo leaves the card scrolled or in full: '+d.back);if(!d.low&&(run.z||1)===1&&d.kin>1)w_.push('Saved tapped: the last kind’s words are '+d.kin+' px under the edge');
@@ -28781,6 +28791,8 @@ console.log(JSON.stringify(r));"""
             + [{"name": "saved box stays in the bar", "vp": [320, 568], "z": 1.15, "saved": 1, "js": ["g.before(x);if(a", "if(a"]}]
             + [{"name": "kinds of one width", "vp": [320, 568], "z": 1, "saved": 1, "css": "#svbox .kinds{display:grid!important;grid-template-columns:repeat(5,1fr)!important}#svbox .kinds button{min-width:0!important}"}]
             + [{"name": "main", "vp": v, "big": g} for v, g in vps] + [{"name": "main", "vp": v, "big": 0, "only": ["not-open", "not-open-check"]} for v in ([375, 553], [360, 600], [320, 540])]
+            + [{"name": "sideways", "vp": v, "side": 1} for v in ([844, 390], [667, 375])]
+            + [{"name": "sideways, the numbers stay", "vp": [667, 375], "side": 1, "css": "#spot .ll{display:inline!important}#spot .hours .nop{display:block!important}"}]
             + [{"name": k, "vp": v, "big": g, "css": c, "only": o} for k, (v, g, c, o, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
            .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
@@ -28805,6 +28817,11 @@ console.log(JSON.stringify(r));"""
     sbad = [f"{x['vp']} {x['lab']}: {'; '.join(x['why'])}" for x in sv if not x["ok"]]
     print(f"IN3-1 the saved spot's box (Chrome): {len(sbad)} failing of {len(sv)}; where it is: " + ", ".join(f"{x['vp']} {x['lab'][6:]} {x['at']}" for x in sv))
     check(len(sv) == 2 * len(saved) == 28 and not sbad, f"IN3-1, MP1: after Save spot the land's first line and every button: {len(sbad)} failing of {len(sv)}: {sbad[:20]}")
+    sd = [x for x in rows if x["run"] == "sideways"]
+    print("IN3-1 a saved spot on a phone on its side (Chrome): px left over the buttons: " + ", ".join(f"{x['vp']} {x['lab']} {x.get('room')} (land {x.get('lead')})" for x in sd))
+    check(len(sd) == 8 and all(x["ok"] for x in sd if not (x["vp"] == "667x375" and "status line, 3" in x["lab"])), f"LM8: a saved spot sideways: the status line and \"Not open here\" stand over the buttons: {[(x['vp'], x['lab'], x['why'][:3]) for x in sd if not x['ok']]}")
+    mr = [x for x in rows if x["run"] == "sideways, the numbers stay"]
+    check(any("buttons at" in " ".join(x["why"]) for x in mr if "not open" in x["lab"]), f"LM8 layout mutant 'the numbers stay' must hide \"Not open here\": {[(x['lab'], x['why'][:3]) for x in mr]}")
     mr = [x for x in rows if x["run"] == "saved box stays in the bar"]
     check(len(mr) == 2 and "first line is not in sight" in " ".join(mr[0]["why"]), f"IN3-1 layout mutant 'saved box stays in the bar' must hide the first line on MFL land: {[(x['lab'], x['why'][:3]) for x in mr]}")
     mr = [x for x in rows if x["run"] == "kinds of one width"]
@@ -30030,12 +30047,13 @@ def check_wl1():
           and "{id:'river-label',...riv('LineString'," in river and "{id:'river-side',...riv('Point'," in river and "'symbol-placement':'line-center'" in river and "keep-upright" not in river and "riv:{type:'geojson',data:RIV,buffer:256}" in st
           and "['geometry-type'],'Point'" in lake and "['!',kindIs('swimming_pool','fountain')]" in lake and "minzoom:7," in lake and "'symbol-sort-key':wmz" in lake,
           "WL1: rivers are named along their line or beside it and lakes at their point, larger ones first, in the water color, giving way to other names")
-    # LM7: Devil's Lake, by its name in the base map and its place (the label point is at 43.4177, -89.7320); not the Spirit Lake by Superior, nor any other name.
-    dl = re.search(r"lake=\['case',\['all',\['==',name,'Spirit Lake'\],\['within',\{type:'Polygon',coordinates:(\[\[.*?\]\]\])\}\]\],\"Devil's Lake\",name\]", st)
-    ring = json.loads(dl.group(1))[0] if dl else [[0, 0]]
-    w, e, s, n = min(p[0] for p in ring), max(p[0] for p in ring), min(p[1] for p in ring), max(p[1] for p in ring)
-    check(w + .005 < -89.732 < e - .005 and s + .005 < 43.4177 < n - .005 and e - w < .03 and n - s < .03 and "'text-field':lake," in lake and st.count("'text-field':lake") == 1,
-          "LM7: one lake's name is put right, by its name and place, on the lake labels only")
+    # LM7, LM8: thirteen lakes by their exact name in the base map and their place (Devil's Lake's label point is at 43.4177, -89.7320: not the Spirit Lake by Superior), on the lake labels only.
+    tb = re.search(r"const LAKES=(\[\[.*?\]\]);", mp_src, re.S)
+    rows = json.loads(tb.group(1)) if tb else []
+    dev = next((r for r in rows if r[1] == "Devil's Lake"), None)
+    check(len(rows) == 13 == len({r[0] for r in rows}) and dev and abs(dev[2] + 89.732) < .007 and abs(dev[3] - 43.4177) < .007 and all(a != b and not re.search(r"\d|;", b) and -92.9 < x < -86.8 and 42.4 < y < 47.1 for a, b, x, y in rows)
+          and "lake=['case',...LAKES.flatMap(([a,b,x,y])=>[['all',['==',name,a],['within',{type:'Polygon'," in st and ",b]),name]," in st and "'text-field':lake," in lake and st.count("'text-field':lake") == 1 and max(float(v) for v in re.findall(r"[xy][-+](\.\d+)", st[st.index("lake=['case'"):][:400])) < .015,
+          f"LM7, LM8: the lakes' names put right, by the exact name and place, on the lake labels only: {rows}")
     # Each river once per screen (water.js): the real picker and its second look, on made-up rivers.
     a = mp_src.index("const RIVSTEP=")
     wjs = mp_src[a:mp_src.index("\n", mp_src.index("console.warn('River names: not drawn", a))]
@@ -31906,6 +31924,7 @@ console.log(JSON.stringify([r,[
   ['land trust place',{rest:'No hunting, the owner says'}],['land trust place, by boat',{rest:'No hunting on this land, the owner says; hunting only from a boat or the water'}],['land trust place, deer',{rest:'No hunting or trapping, the owner says; deer control by its permission'}]].map(([n,q])=>O('ISL6 '+n,[hit('closed',{name:'Marsh',...q}),PA('state')],'stop','Marsh')),
  O('ISL6 county park',[hit('closed',{name:'Marsh',rest:'No hunting or trapping (Douglas County Ordinance 7.2)'}),PA('state')],'stop','Marsh'),O('ISL6 hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery'),O('ISL6 rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station'),
  O('ISL6 one name three times',[hit('closed',{name:HQ.name,entry:'N',rest:'No entry'}),hit('closed',{name:HQ.name,entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}),D(),PA('state')],'stop',HQ.name),
+ O('ISL6 a refuge under its closed part',[hit('closed',{name:'Test Refuge, closed part',entry:'N',rest:'No entry'}),FE,PA('fed')],'stop','Test Refuge, closed part'),
  O('ISL6 two closed areas',[CL('N'),hit('closed',{name:'Second Marsh',entry:'N',rest:'No entry'}),PA('state')],'stop','Marsh','Closed or restricted area: Second Marsh'),
  ['ISL6 Gull Island',(h=>h.slice(h.indexOf('<div class="land">'))+'</div>')(AT(...GU,APM,PA('fed'))),'stop','Apostle Islands National Lakeshore',[]]]]));"""
     # ISL3: each broken copy of the park's card must fail on its own line.
@@ -31919,7 +31938,7 @@ console.log(JSON.stringify([r,[
         bad = json.loads(out)[0] if out.startswith("[") else []
         check(any(w in b for b in bad), f"ISL3 mutant '{k}' was not caught: {bad[:3]} {err[:200]}")
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 50, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 51, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 const nz=x=>x.replace(/[\s.]/g,''),ADD=/^ISL6 (DNR refuge outside|DNR fur farm|county trail)/;for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -31937,6 +31956,7 @@ F('land trust place, deer','No hunting or trapping here, the owner says','Deer a
 {const [a,b]=at('hatchery')[0];t('LM7 a hatchery: no hunting comes first ('+b.innerHTML+')',a.className==='vh'&&a.textContent==='DNR land: Nevin Hatchery'&&b.innerHTML.startsWith('<b>No hunting here<span class="vh">.</span></b> <span class="rl">Hunting is banned'));
  const [c,d]=at('rearing station')[0];t('LM7 a rearing station: its warning comes first',c.className==='vh'&&/^<span class="no">Fish rearing station: check/.test(d.innerHTML));
  const z=at('one name three times').map(x=>x[0].innerHTML);t('LM7 one name, once ('+z.join(' | ')+')',z.length===3&&z[1]==='<b>Closed or restricted area<span class="vh">: '+'Test HQ'+'</span></b>'&&z[2]==='<b>DNR land<span class="vh">: '+'Test HQ'+'</span></b>');
+ const v=at('a refuge under its closed part').map(x=>x[0].innerHTML);t('LM8 a refuge whose closed part is the title: its name once ('+v.join(' | ')+')',v.length===2&&v[1]==='<b>Federal land<span class="vh">: '+'Test Refuge'+'</span></b>');
  const y=at('two closed areas');t('LM7 another name stays',y[1][0].innerHTML==='<b>Closed or restricted area: Second Marsh</b>')}
 F('Gull Island','No hunting here','The park closes this island to hunting and trapping all year. <a ');
 {const x=at('DNR area that says check the rules')[0];t('ISL6 an area with no answer of its own keeps its first line',!x[0].className&&!/<b>/.test(x[1].innerHTML));

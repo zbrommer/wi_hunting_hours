@@ -32,7 +32,7 @@ function edgeSay(lat,lng){if(!map)return null;const n=isletAt(lat,lng),lk=inLake
   if(nr&&map.getZoom()<LOTZ)return `<p>Zoom in closer to see ${lk?'what land this is':'whether this spot is in Wisconsin'}.</p>`+'<button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
   if(!MAN||PLAIN||map.getZoom()<PZ)return null;const g=nr?landGap(lat,lng,n):null;return g?noDataHtml(...g):(EDGEQ||map.loaded())&&ovLoaded()?null:noDataHtml('','wait')}
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
-const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
+const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR’s charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
 // IN3: the hours block is live. spotView(rg,zn) is its whole state at chi(), in the top bar's words: a chip and a line
 // ("Not yet" · "Legal light in 14 min · 6:54 AM", "Legal now" / "Last light" · "Ends in …"; after the last close it is one
@@ -134,7 +134,7 @@ liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden)
 let DREW=false;
 function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
 function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');landTok++;if(DREW&&l){l.innerHTML=LANDBAD;try{highlight({})}catch(x){}return}
-  SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
+  SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR’s charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
 function showSpot(lat,lng,why,acc){
   // A distance in words, as on the hours page (its miTxt).
   const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};

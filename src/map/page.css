@@ -289,7 +289,10 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   .toprow{top:calc(var(--hdh) + 8px);max-width:380px}.toprow,.lcol{transition:none}.lcol{top:calc(var(--hdh) + 64px)}.spot-open :is(.toprow,.lcol,.lbot){left:calc(var(--sl) + 360px)}:root{--topb:calc(var(--hdh) + 56px)}
   .bar-place{--barh:0px;--topb:var(--hdh)}.bar-place .toprow{display:none}.bar-place .lcol{top:calc(var(--hdh) + 8px)}
   #spot,#spot.full{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--hdh) + 8px);bottom:auto;width:340px;margin:0;max-height:calc(100vh - var(--hdh) - var(--barh) - 16px - var(--cutw));max-height:calc(100dvh - var(--hdh) - var(--barh) - 16px - var(--cutw));border-radius:16px}#spot :is(.panel,.shead,.go1){--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
-  .grab{display:none}#spot .shead{padding-top:12px}.spot-full :is(.col.low,.lbot){display:flex}
+  /* LM8: a saved spot's card has the land's words and the hours in sight over its buttons: its numbers are in Land details, the gaps are smaller, and "Waterfowl, today: Not open here" is one line. */
+  #spot:has(.mkacts) .ll{display:none}#spot:has(.mkacts) .go1{padding-top:6px;padding-bottom:9px}#spot:has(.mkacts) .hours{margin-top:0;padding-top:8px}
+  #spot:has(.mkacts) .hours:has(.nop) :is(#hst,h3,.hrs,.hrs li,.nop){display:inline}#spot:has(.mkacts) .hours:has(.nop) :is(h3,.nop){font:700 22px/1.2 var(--cond)}#spot:has(.mkacts) .hours:has(.nop) h3::after{content:': '}
+  .grab{display:none}#spot .shead{padding-top:12px}#spot:has(.mkacts) .shead{padding-top:8px;padding-bottom:6px}.spot-full :is(.col.low,.lbot){display:flex}
   .dlg{left:auto;right:calc(var(--sr) + 8px);width:380px;margin:0;max-height:calc(100vh - var(--hdh) - 8px);max-height:calc(100dvh - var(--hdh) - 8px)}
   .fab.sty{height:56px;min-width:56px}.maplibregl-ctrl-top-right{top:auto;bottom:calc(var(--base) + 12px);right:calc(var(--sr) + 84px)}
 }
