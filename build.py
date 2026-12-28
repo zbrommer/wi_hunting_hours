@@ -332,6 +332,9 @@ def home_page(ctx: dict, live: list) -> str:
     keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am", "closed_counties", "hours", "only")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
+    # The stretch of days for which that table was checked against the DNR's whole list of waterfowl seasons: only then may the page say "Not open" (HP9).
+    wf = json.loads((ROOT / "data" / "waterfowl-list.json").read_text(encoding="utf-8"))
+    t = t.replace("__WATERFOWL__", json.dumps({k: wf[k] for k in ("from", "to", "also")}, ensure_ascii=False, separators=(",", ":")))
     t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
     t = t.replace("__TOWN_MOVES__", site_pages.town_moves(ctx["places"]))   # nothing while HOURS_AT_CENTRES is off
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
