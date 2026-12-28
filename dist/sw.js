@@ -76,6 +76,8 @@ const have = async (c, p) => {
 // Visits are numbered as they start, so a slow page that ends after a newer visit's was kept never takes its place.
 let visits = 0;
 const LAST = { home: 0, map: 0 };  // the visit whose page is kept
+// Where the map page's copy has its day, like the hours page's (putHome): when it is over 30 days old, the card no longer says that no waterfowl season is open (HP9b).
+const SPOT = '<section class="sheet" id="spot"', dated = (t, headers, day) => new Response(t.replace(SPOT, SPOT + ' data-kept="' + day + '"'), { headers });
 // Keep the map page (r: its answer from the network; none = the page asked) with what it needs to open offline. The page is
 // put last: when a file can't be fetched or stored, the copy that was there stays, whole, and the next visit tries again.
 // When the page asks, a whole copy already there is left alone; else mode says how to ask: 'force-cache' = the browser's own
@@ -83,15 +85,19 @@ const LAST = { home: 0, map: 0 };  // the visit whose page is kept
 // query (the browser's plain copy can be old). Only the plain address is asked for and nothing of the visit's own address
 // (?…) is stored. One at a time.
 async function keepNow(r, mode, n) {
-  const c = await caches.open(CACHE), old = await c.match('map/'), was = old ? mapFiles(await old.text()) : [];
+  const c = await caches.open(CACHE), old = await c.match('map/'), had = old ? await old.text() : '', was = mapFiles(had);
   if (!r) {
-    if (was.length && (await Promise.all(was.map(p => c.match(p)))).every(Boolean)) return;
+    if (was.length && (await Promise.all(was.map(p => c.match(p)))).every(Boolean)) {
+      // A copy the worker before this one kept has no day yet: the day the server sent it.
+      if (!had.includes(SPOT + ' data-kept=')) await c.put('map/', dated(had, old.headers, Date.parse(old.headers.get('date')) || Date.now()));
+      return;
+    }
     r = await limited(async signal => { const x = await fetch('map/', { cache: mode, signal }); return new Response(await x.text(), { status: x.status, headers: x.headers }); });
   }
   const html = r.ok ? await r.text() : '', files = mapFiles(html);
   if (!files.length || n < LAST.map) return;
   for (const p of files) await have(c, p);
-  await c.put('map/', new Response(html, { headers: r.headers }));
+  await c.put('map/', dated(html, r.headers, Date.now()));
   LAST.map = n;
   for (const p of was) if (!files.includes(p)) await c.delete(p);
   for (const p of GLYPHS) await have(c, p);

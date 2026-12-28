@@ -200,7 +200,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .hrs{list-style:none;margin:0;padding:0}.hrs .t{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr));gap:4px 16px}.hrs .t>span{font-size:13px;line-height:1.3;color:var(--mute)}
 .panel .hrs .t b{display:block;font:700 32px/1.1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}.hrs .t b i{font:700 17px/1 var(--cond);margin-left:3px;color:var(--mute)}
 .panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}.hrs :is(.rs,.est){margin-top:4px;display:block;font-size:15px;line-height:1.3;color:var(--mute)}
-.hrs .alt{display:block;margin-top:6px;font-size:15px;line-height:1.3}.alt:empty{display:none}
+.panel .hrs .nop{display:block;font:700 32px/1.1 var(--cond);color:var(--ink)}.hrs .alt{display:block;margin-top:6px;font-size:15px;line-height:1.3}.alt:empty{display:none}
 .lt{display:block;height:8px;margin-top:12px;background:linear-gradient(90deg,transparent var(--a),var(--go) var(--a),var(--go) var(--b),transparent var(--b)) var(--line)}
 @media (forced-colors: active){.lt{forced-color-adjust:none}}
 .panel .hours .warn{margin:8px 0 0;font-size:15px;line-height:1.35;color:var(--ink)}
@@ -415,6 +415,7 @@ const ISLETS=[["Door",-86.922,45.282,-86.917,45.287],["Door",-86.853,45.356,-86.
 const GRANTORS=[[["NATURE CONSERVANCY"],"https://www.nature.org/en-us/about-us/where-we-work/united-states/wisconsin/stories-in-wisconsin/hunting-opportunities-at-wisconsin-preserves/","2028-01-23"],[["MISSISSIPPI VALLEY CONSERV"],"https://www.mississippivalleyconservancy.org/node/105","2028-01-23"],[["LANDMARK CONSERV","WEST WISCONSIN LAND TR","BAYFIELD REGIONAL CONSERV"],"https://landmarkwi.org/hunting-regulations/","2028-01-23"],[["DOOR COUNTY LAND TR","DOOR CO LAND TR"],"https://www.doorcountylandtrust.org/what-we-do/hunting-program","2028-01-23"],[["PRAIRIE ENTHUSIASTS"],"https://theprairieenthusiasts.org/our-work/protected-land/hunting-and-fishing/","2028-01-23"],[["RESTORING LANDS","OZAUKEE WASHINGTON LAND TR","OZAUKEE WASH LAND TR"],"https://www.owlt.org/hunting-policy","2028-01-23"],[["GROUNDSWELL CONSERV"],"https://groundswellconservancy.org/view-all-projects/?hunting_allowed=1","2028-01-23"],[["ICE AGE TRAIL ALLIANCE","ICE AGE PARK TRAIL FOUND"],"https://iceagetrail.org/hunting-season-iata","2028-01-23"],[["STANDING CEDARS"],"https://standingcedars.org/volunteer-hunting/","2028-01-23"],[["NORTHEAST WISCONSIN LAND TR","NORTHEAST WI LAND TR"],"https://newlt.org/hunting-rules/","2028-01-23"],[["TALL PINES CONSERV"],"https://tallpinesconservancy.org/hunting-guidelines","2028-01-23"]];
 let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
 const kindNow=()=>{try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')return k}catch(e){}return kind};
+const turkNow=()=>{try{return localStorage.getItem('wiKind')==='bird'&&localStorage.getItem('wiMode')==='turkey'}catch(e){return false}};let turk=turkNow();
 const ZONES=[
  {z:'A',add:0,lon:'East of 88°',N:'Door Co., Marinette',S:'Milwaukee, Kenosha, Sheboygan, Manitowoc'},
  {z:'B',add:4,lon:'88°–89°',N:'Shawano, Florence',S:'Waukesha, Fond du Lac, Oshkosh, Appleton'},
@@ -443,6 +444,9 @@ const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,4
 const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
 const inLand=(lat,lon,P=WIMAP)=>{const x=-lon;let c=false;for(const R of P)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+function keptSay(kept){
+  const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
+  return kept>0&&Date.now()-kept>30*864e5?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:''}
 const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'mode-turkey':1e4,'area-pick':1e4,'zone-pick':1e4,
   'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
   'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,'here-row':1e4,'map-link-row':1e4,
@@ -925,6 +929,81 @@ function style(){
       ...markLayers()]},C));
 }
 
+const mapCounty=countyAt,ducksAt=(()=>{const SEASONS=[{"season":"Goose","zone":"goose:N","kind":"bird","open":"2026-09-16","close":"2026-12-16","status":"published"},{"season":"Goose","zone":"goose:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"season":"Goose","zone":"goose:M","kind":"bird","open":"2026-10-17","close":"2027-01-05","status":"published"},{"season":"Duck (and coot)","zone":"duck:S","kind":"bird","open":"2026-10-17","close":"2026-12-06","status":"published"},{"season":"Duck (and coot)","zone":"duck:O","kind":"bird","open":"2026-10-17","close":"2026-12-15","status":"published"},{"season":"Goose","zone":"goose:S","kind":"bird","open":"2026-12-19","close":"2027-01-02","status":"published"},{"season":"Spring turkey youth hunt","kind":"bird","mode":"turkey","open":"2027-04-17","close":"2027-04-18","status":"published"},{"season":"Spring turkey Period A","kind":"bird","mode":"turkey","open":"2027-04-21","close":"2027-04-27","status":"published"},{"season":"Spring turkey Period B","kind":"bird","mode":"turkey","open":"2027-04-28","close":"2027-05-04","status":"published"},{"season":"Spring turkey Period C","kind":"bird","mode":"turkey","open":"2027-05-05","close":"2027-05-11","status":"published"},{"season":"Spring turkey Period D","kind":"bird","mode":"turkey","open":"2027-05-12","close":"2027-05-18","status":"published"},{"season":"Spring turkey Period E","kind":"bird","mode":"turkey","open":"2027-05-19","close":"2027-05-25","status":"published"},{"season":"Spring turkey Period F","kind":"bird","mode":"turkey","open":"2027-05-26","close":"2027-06-01","status":"published"}];let region='N',zone='A',spotPt=null,spotKm=.3,was='';const place='',first=false,spotExact=true,
+  countyAt=(la,lo)=>mapCounty(la,-lo),coShapes=()=>({C:(mapCounty(45,-90),CO)}),tealAs=iso=>tealFor('bird',iso),keptOld=()=>keptSay(+$('spot').dataset.kept||0);
+const ZL={"goose":[["N","S",[-928044,447489,13,5,8,96,28,19,406,4,108,13,63,-12,229,3,244,-44,177,-56,101,-11,209,-41,159,-126,55,-19,422,-1,184,-23,107,23,190,1,25,-8,39,-26,28,-5,106,38,159,3,68,-16,40,15,140,0,33,12,115,5,66,-13,399,-302,253,-175,145,-15,98,17,51,-15,69,-4,33,-1,58,12,30,-6,101,-94,19,-106,40,-42,34,-15,110,-12,114,-32,243,-10,32,3,96,30,377,-3,24,-9,70,-55,97,-21,38,2,25,-6,16,-17,14,-63,24,-17,26,-6,202,46,86,8,87,-11,353,-2,47,5,296,-6,341,17,82,17,283,-70,346,-56,130,2,53,24,28,2,119,-47,103,-11,54,-24,198,-3,77,-52,155,-35,198,-88,309,-68,34,-6,455,-14,30,-7,141,-75,52,-18,364,-18,179,-92,129,-29,87,-66,23,-7,209,0,165,35,311,-7,269,41,385,38,174,30,406,-1,39,-8,86,-38,180,-24,286,-68,280,-108,53,-6,89,2,40,5,89,29,126,5,179,30,155,5,117,18,278,83,99,40,56,11,46,-1,61,-18,153,23,500,-2,32,8,225,102,323,-39,452,-25,202,-27,232,-13,338,27,224,2,364,122,77,15,772,-2,43,-5,87,-30,174,-21,472,32,163,-30,140,-9,222,-48,212,-157,44,-21,360,-48,27,2,85,30,105,2,198,-64,61,-57,131,-20,252,8,1342,2,30,14,58,83,3,161,13,21,27,11,723,12,25,13,10,15,9,93,18,16,39,10,455,11,1442,-6,5,264,150,-1,163,-25,135,0,128,41,262,5,130,-17,254,8,248,-62,495,2,61,-13,104,-44,77,-10,239,3,56,17,66,41,41,10,607,-7,47,-17,45,-37,278,-132,76,-15,311,-21,103,-2,175,22,198,-16,374,1,191,27,126,-17,155,10,155,-41,169,15,35,-15,126,-216,198,-237,55,-21,193,-1,63,-17,162,-159,61,-72,382,3,478,-30,102,-35,125,-89,128,-52,66,-13,175,-7,62,-17,446,-226,87,-36,102,-117,9,-121,13,-26,26,-22,193,-61,91,-17,456,-283,521,-236,188,-95,233,-88,179,-55,253,-182,57,-16,325,-53,86,-51,35,-11,445,-6,35,-7,69,-40,51,-15,299,-10,48,-12,164,-97,31,-37,7,-336,35,-54,70,-41,56,-12,155,-5,69,-11,102,-26,90,-45,36,-9,167,2,166,-25,201,-4,358,-145,63,-17,61,-6,366,1,74,-10,61,-22,140,-71,151,-132,70,-24,202,16,786,10,47,11,87,46,42,8,420,9,522,0,42,70,31,84,0,68,-14,55,2,431,15,43,37,33,40,18,53,7,1707,-15,57,9,376,103,201,129,97,95,69,95,350,390,74,126,298,276,299,194,180,262,16,36,-33,414,16,228,170,204,132,89,24,33,-2,252,-16,125,4,227,37,85,3,26,-41,103,-12,1118,9,146,42,114,67,61,178,79,33,6,272,7,58,9,378,134,261,181,203,176,18,38,1,114,40,76,3,151,-44,60,-3,36,31,35,91,29,55,36,99,135,18,39,-18,383,14,67,215,337,184,226,56,93,63,60,84,50,76,27,96,16,108,2,99,-19,210,-100,63,-8,71,10,39,18,195,169,48,20,87,19,167,64,313,174,53,60,84,66,83,8,45,32]],["S","M",[-928039,447479,36,-5,65,-42,137,-54,327,-151,128,-44,79,-60,298,-183,133,-110,60,-66,132,-95,332,-159,319,-113,46,-28,93,-81,774,-425,41,-9,157,-6,261,-2,190,10,65,-17,79,-53,61,-27,164,-49,126,4,150,28,203,12,337,-63,41,-15,139,-98,50,-51,46,-98,4,-114,69,-218,-5,-65,27,-43,68,-66,101,-63,219,-87,171,-97,95,-44,88,-26,129,-25,125,-59,73,-46,143,-44,190,-46,77,-8,130,-30,86,-3,1018,-128,82,-29,223,-149,54,-61,110,-92,112,-158,145,-116,238,-328,90,-162,32,-137,71,-91,169,-124,456,-455,710,-658,62,-46,200,-112,182,-160,454,-372,146,-99,189,-98,141,-63,390,-250,549,-158,117,-42,287,-73,131,-22,132,-35,63,-18,119,-50,317,-68,408,-161,319,-211,216,-65,320,-137,420,-303,91,-147,111,-265,8,-238,136,-223,11,-69,-14,-92,33,-253,126,-428,-10,-143,-109,-173,-55,-149,-30,-152,11,-374,-28,-255,12,-125,-51,-162,-30,-241,31,-295,110,-175,19,-55,-2,-46,-27,-99,28,-113,-25,-107,42,-271,63,-159,165,-284,117,-120,126,-106,110,-72,185,-69,246,-105,376,-215,31,-29,105,-136,63,-135,41,-128,-29,-289,-84,-191,-174,-177,-220,-150,-170,-162,-155,-199,-74,-187,-38,-190,19,-232,-5,-655,103,-310,7,-245,-81,-280,-27,-222,12,-54,26,-48,26,-29,244,-173,348,-360,40,-176,4,-129,-33,-129,-10,-88,11,-198,85,-241,74,-134,78,-102,85,-78,67,-54,316,-185,116,-95,71,-39,54,-18,369,-85,186,-19,122,-51,121,-30,150,-5,133,-22,324,-84,251,-22,563,-78,148,-6,158,-27,133,-45,257,-162,32,-27,87,-127,50,-99,49,-47,25,-38,10,-41,14,-281,12,-38,15,-22,60,-46,201,-137,48,-51,47,-106,3,-79,-75,-154,-80,-78]]]},ZWORD={N:'North',S:'South',M:'Mississippi River',A:'A',B:'B'},zmemo={};
+const LAKECO=new Set(['Marinette','Oconto','Brown','Door','Kewaunee','Manitowoc','Sheboygan','Ozaukee','Milwaukee','Racine','Kenosha']);
+const zlines=k=>zmemo[k]=zmemo[k]||ZL[k].map(([l,r,v,side])=>{const P=[];for(let i=0,x=0,y=0;i<v.length;i+=2)P.push((x+=v[i])*.71e-4,(y+=v[i+1])*1e-4);return [l,r,P,side]});
+function spotFor(){
+  if(spotPt&&spotExact)return {at:[spotPt],km:spotKm};
+  const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return zoneFor(+q[2])===zone?{at:[[+q[1],+q[2]]],km:.3}:null;
+  const n=place.replace(/^Near /,''),all=PLACES.filter(p=>p[0]===n),own=p=>[p[2],p[3],p[1]],now=all.filter(fits),
+    at=n===place?now.length?now.map(p=>p[9]&&fits(otherAt(p))?[...own(otherAt(p)),1]:own(p)):all.map(otherAt).filter(fits).map(p=>[...own(p),1]):all.flatMap(p=>{const t=otherAt(p);return t===p?[own(p)]:[own(p),[...own(t),1]]});
+  return at.length?{at,km:5,town:n}:null}
+const townsBy=(s,la,lo,other)=>s.town?(other?PLACES.map(otherAt):PLACES).filter(p=>Math.hypot(p[2]-la,(p[3]-lo)*.71)<1.2):[];
+const along=(x,y,ax,ay,dx,dy)=>{const L=dx*dx+dy*dy;return L?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/L)):0};
+function reach(s,near,x,y,ax,ay,dx,dy,d){
+  if(d*111.2<=s.km)return true;
+  if(s.town&&d<.6)for(let u=0,n=Math.ceil(Math.hypot(dx,dy)/.004)||1;u<=n;u++){const sx=ax+dx*u/n,sy=ay+dy*u/n,a=Math.hypot(sx-x,sy-y);if(near.every(p=>a<=Math.hypot(sy-p[2],sx+p[3]*.71)+.014))return true}
+  return false}
+function countyNear(s,k,has){const key=k+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=s.at.some(([la,lo,co,other])=>{co=co||countyAt(la,lo);if(!co||has(co))return true;const x=-lo*.71,near=townsBy(s,la,lo,other);
+    return coShapes().C.some(([n,R])=>has(n)&&R.some(P=>P.some((b,i)=>{if(!i)return false;const ax=P[i-1][0]*.71,ay=P[i-1][1],dx=b[0]*.71-ax,dy=b[1]-ay,t=along(x,la,ax,ay,dx,dy);
+      return reach(s,near,x,la,ax,ay,dx,dy,Math.hypot(x-ax-t*dx,la-ay-t*dy))})))})}
+const shore=()=>zmemo.shore=zmemo.shore||(()=>{const n={},own=[],S=[];
+  for(const [c,R] of COUNTIES.c)for(const i of R.flat()){const j=i<0?~i:i;n[j]=(n[j]||0)+1;if(LAKECO.has(c))own.push([j,c])}
+  for(const [j,c] of own)if(n[j]<2){const a=COUNTIES.a[j];for(let i=2,x=a[0],y=a[1];i<a.length;i+=2){if(y>=42500&&(c!=='Marinette'||y<=45100))S.push([x*.71e-3,y/1e3,a[i]*.71e-3,a[i+1]/1e3]);x+=a[i];y+=a[i+1]}}
+  return S})();
+const lakeAt=s=>{const key='lake'+s.at+s.km;if(key in zmemo)return zmemo[key];
+  return zmemo[key]=countyNear(s,'lakeco',n=>LAKECO.has(n))&&s.at.some(([la,lo,co])=>{const x=-lo*.71,most=(s.town?25:16+s.km)/111.2;return !(co||countyAt(la,lo))||shore().some(([ax,ay,dx,dy])=>{const t=along(x,la,ax,ay,dx,dy);return Math.hypot(x-ax-t*dx,la-ay-t*dy)<=most})})};
+function zonesAt(k,s){const key=k+s.at+s.km;if(zmemo[key])return zmemo[key];const out=new Set();
+  for(const [la,lo,,other] of s.at){const x=-lo*.71,y=la,near=townsBy(s,la,lo,other);let bd=9,bk=1,z='';
+    for(const [l,r,P,side] of zlines(k))for(let i=2;i<P.length;i+=2){const ax=P[i-2],ay=P[i-1],dx=P[i]-ax,dy=P[i+1]-ay,L=dx*dx+dy*dy,t=along(x,y,ax,ay,dx,dy),d=Math.hypot(x-ax-t*dx,y-ay-t*dy);
+      if(d<bd+1e-9){
+        const e=t<.5?1:-1,c=t===0||t===1?-e*(dx*(x-ax-t*dx)+dy*(y-ay-t*dy))/Math.sqrt(L||1):0;
+        if(d<bd-1e-9||c<bk){bd=d;bk=c;z=dx*(y-ay)>dy*(x-ax)?l:r}}
+      if(side||out.has(l)&&out.has(r))continue;
+      if(reach(s,near,x,y,ax,ay,dx,dy,d))out.add(l).add(r)}
+    out.add(z)}
+  return zmemo[key]=out}
+let hid=[],spent=[];
+function hereRows(iso,which=mine){
+  const rows=SEASONS.filter(which),s=spotFor(),out=[],mineZ={},left={};hid=[];spent=[];if(!s)return rows;
+  for(const r of rows){if(r.closed_counties&&!countyNear(s,'not'+r.closed_counties,n=>!r.closed_counties.includes(n)))continue;if(!r.zone){out.push(r.closed_counties&&!countyNear(s,'by'+r.closed_counties,n=>r.closed_counties.includes(n))?{...r,label:''}:r);continue}
+    
+    const [k,c]=r.zone.split(':');
+    if(c==='O'){if(lakeAt(s))out.push({...r,label:'Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore'});continue}
+    const L=[...zonesAt(k==='duck'?'goose':k,s)],own=l=>k==='deer'?l.split(':')[0]:k==='duck'&&l==='M'?'S':l,hit=L.filter(l=>own(l).includes(c)),names=new Set(L.map(own));
+    if(k!=='deer'&&names.size===1){mineZ[k]=ZWORD[own(L[0])];if(r.close>=iso)(left[k]=left[k]||[]).push(!!hit.length)}
+    if(!hit.length)continue;
+    if(hit.length<L.length){out.push({...r,near:k});continue}
+    if(k!=='deer'){out.push({...r,yours:1,label:`Your ${k} zone: ${ZWORD[c]}`});continue}
+    const m=new Set(L.map(l=>l.split(':')[1])),one=m.size===1&&[...m][0];
+    out.push({...r,yours:1,was:r.season,season:r.season.replace(/ \((extended|metro)\)$/,''),label:c==='h'?'Held in your deer unit':one?`Runs longer in your metro unit: ${one}`:c==='m'?'Runs longer in your metro unit':'Runs longer in your deer unit'})}
+  const over={};for(const k of Object.keys(mineZ).sort())if(!(left[k]||[]).includes(true))(over[mineZ[k]]=over[mineZ[k]]||[]).push(k);
+  if(Object.keys(left).some(k=>!left[k].includes(true)))for(const z in over){const K=over[z],one=K.length<2;spent.push(...K.map(k=>z.length<2?`${k} zone ${z}`:`the ${z} ${k} zone`));
+    hid.push(`Your ${K.join(' and ')} zone${one?'':'s'}: ${z}. No more ${K.join(' or ')} dates for ${one?'it':'them'} in our list.`)}
+  return out.filter(r=>!out.some(x=>x.was&&x.was!==x.season&&r!==x&&r.season===x.season&&r.open===x.open&&r.close<=x.close))}
+const spring=iso=>{const y=iso.slice(0,4),md=iso.slice(5),S=SEASONS.filter(r=>r.mode==='turkey'&&r.open.slice(0,4)===y);
+  return S.length?S.some(r=>r.open<=iso&&iso<=r.close)?'yes':'':md>='04-10'&&md<='06-10'?'maybe':''};
+const WF={"from":"2026-12-17","to":"2027-08-31","also":[{"season":"Duck, merganser and coot by falconry","open":"2027-01-08","close":"2027-02-12","name":"ducks by falconry","say":"Ducks by falconry only","tag":"falconry"}]},fowl=r=>r.kind==='bird'&&r.mode!=='turkey',NODATES='We don’t have every duck and goose date for this day. Check the DNR’s season dates.';
+function ducks(iso){
+  const old=!!keptOld(),key=[region,zone,place,first,spotPt,spotExact,spotKm,old].join('|'),was=[hid,spent];
+  if(ducks.k!==key){ducks.k=key;ducks.m={}}if(ducks.m[iso])return ducks.m[iso];
+  try{const all=hereRows(iso,fowl),L=all.filter(r=>r.status==='published'&&r.open<=iso&&iso<=r.close),any=!!L.length,s=spotFor(),Z=s?[...zonesAt('goose',s)]:['N','S','M'],zoned=Z.length===1,
+      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),late=all.some(r=>r.status!=='published'&&r.open<=iso&&iso<=r.close),also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
+      sure=!own&&list&&!late&&(zoned||!any),low=x=>x[0].toLowerCase()+x.slice(1),
+      names=[...new Set(L.map(r=>r.zone==='duck:O'?'Open Water ducks':r.season.replace(/ \((.+)\)$/,' $1')))],open=zoned?any||also:Z.every(z=>L.some(r=>r.zone==='goose:'+z)),hawk=sure&&!any&&also,
+      n=all.find(r=>r.open>iso),f=WF.also.find(r=>r.open>iso),nx=f&&(!n||f.open<n.open)?f:n,side=nx&&nx!==f&&nx.zone&&!nx.yours?` (${{...ZWORD,O:'Open Water'}[nx.zone.split(':')[1]]} zone)`:'';
+    const doubt=own||open||sure?'':any?s?'A duck or goose zone line runs close by. Check that your season is open on your side.':/^Around /.test(place)?'Zoom in on the map or pick a town, so we can tell your duck and goose zones.':'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.'
+      :late?'The DNR hasn’t published these season dates yet. Check that yours is open.':NODATES;
+    return ducks.m[iso]={shut:sure&&!any&&!also,only:!sure?'':names.length===1?names[0]+' only':hawk?also.say:'',hawk,doubt,tag:doubt?'check<span class="vh"> that your season is open</span>':hawk?also.tag:'',
+      why:'No duck or goose season open at your spot'+(nx?`. Next: ${nx.name||low(nx.season)}${side}, ${nx!==f&&nx.status!=='published'?'expected ':''}${sname(nx.open).replace(/^\w+, /,'')}${nx.open<addDays(iso,180)?'':', '+nx.open.slice(0,4)}.`:', and no later dates in our list.')}}
+  finally{[hid,spent]=was}}
+return Object.assign((iso,rg,zn,at)=>{if(was!==at.join()){was=at.join();for(const k in zmemo)if(/\d/.test(k))delete zmemo[k]}
+  region=rg;zone=zn;spotPt=[at[0],-at[1]];spotKm=at[2];const d=ducks(iso);
+  const sp=spring(iso),old=keptOld();return {...d,sp,doubt:d.doubt||old||(EST.has(iso.slice(0,4))||tealAs(iso)==='maybe'?NODATES:''),turk:old||(sp==='maybe'?`We don’t have the ${iso.slice(0,4)} spring turkey dates yet. Check that your season is open.`:'')}},{spring})})();
+function birdDay(iso,rg,zn,at){try{return ducksAt(iso,rg,zn,at)}catch(e){console.error('HP9b',e);return {shut:false,why:'',only:'',hawk:false,sp:ducksAt.spring(iso),turk:'',doubt:'We can’t tell your duck and goose zones. Check that your season is open.'}}}
 let map=null,pin=null,checking=false,lastShow=null,spotGen=0,FIX=null;
 let VGPS=false,MET=0,MEAWAY=false;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
@@ -942,46 +1021,54 @@ function edgeSay(lat,lng){if(!map)return null;const n=isletAt(lat,lng),lk=inLake
   if(!MAN||PLAIN||map.getZoom()<PZ)return null;const g=nr?landGap(lat,lng,n):null;return g?noDataHtml(...g):(EDGEQ||map.loaded())&&ovLoaded()?null:noDataHtml('','wait')}
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
-const KSH={big:'deer & small game',bird:'waterfowl & spring turkey'},upf=s=>s[0].toUpperCase()+s.slice(1);
+const upf=s=>s[0].toUpperCase()+s.slice(1);
 const tealFor=(k,iso)=>{const keep=kind;kind=k;try{return teal(iso)}finally{kind=keep}};
-function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':'big'],td=ks.map(k=>hoursFor(k,now.iso,rg,zn)),
+function dayRows(iso,rg,zn,at){const b=birdDay(iso,rg,zn,at),tk=turk&&kind==='bird',top=kind==='bird'&&(!tk||!!b.sp),ks=top?['bird','big']:['big','bird'],
+    off=b.shut&&!(b.sp&&(tk||!top)),nm={big:'deer & small game',bird:b.sp&&(b.shut?!off:top&&tk)?'spring turkey':b.sp&&!b.shut?'waterfowl & spring turkey':'waterfowl'};
+  return {iso,ks,nm:ks.map(k=>nm[k]),t:ks.map(k=>k==='bird'&&off?null:hoursFor(k,iso,rg,zn)),b:tk&&top?{...b,only:'',doubt:b.turk||'',shut:false}:b,no:top&&off?b.why:'',sc:top&&off&&b.sp?hoursFor('bird',iso,rg,zn)[1]:0}}
+const onlySay=v=>v.ks[0]==='bird'&&v.b.only?v.b.only+'. ':'';
+function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at),{ks,nm,t:td}=A,
     have=td.filter(Boolean),endT=have.length?Math.max(...have.map(x=>x[1])):null,left=m=>hm(Math.max(1,Math.ceil(realLeft(m*60-s)/60))),
     geese=ks.map((k,i)=>!!(td[i]&&tealFor(k,now.iso)==='yes'&&s>=td[i][0]*60&&s<(td[i][0]+30)*60));
-  if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),tm=ks.map(k=>hoursFor(k,tIso,rg,zn)),th=tm.filter(Boolean);
+  if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),B=dayRows(tIso,rg,zn,at),th=B.t.filter(Boolean);
     if(th.length){const o=Math.min(...th.map(x=>x[0]));
-      return {iso:tIso,tom:true,ks,t:tm,st:ks.map(()=>''),chip:'Closed now',cls:'closed',line:'',
-        ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${KSH[k]} hours)`:'').filter(Boolean).join(' and ')+'.',
-        sr:`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
+      return {...B,tom:true,st:ks.map(()=>''),chip:B.no?'':'Closed now',cls:'closed',line:'',was:A.no,
+        ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${nm[i]} hours)`:'').filter(Boolean).join(' and ')+'.',
+        sr:B.no?`Waterfowl: not open here tomorrow, ${sname(tIso)}.`:onlySay(B)+`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
   const st=td.map((x,i)=>!x?'':s<x[0]*60?`opens in ${left(x[0])}`:geese[i]?`geese legal · teal in ${left(x[0]+30)}`:s<x[1]*60?(s>=(x[1]-30)*60?`legal · ${left(x[1])} left`:'legal'):`closed at ${plain(x[1])}`),
-    v={iso:now.iso,tom:false,ks,t:td,st,chip:'',cls:'',line:'',ended:'',sr:''};
-  if(!have.length)return v;
-  const L=td.findIndex(x=>x&&s>=x[0]*60&&s<x[1]*60),shut=ks.map((k,i)=>td[i]&&s>=td[i][1]*60?` ${upf(KSH[k])} hours closed at ${plain(td[i][1])}.`:'').join(''),
+    v={...A,tom:false,st,chip:'',cls:'',line:'',ended:'',sr:A.no?'Waterfowl: not open here today.':''};
+  if(!have.length||A.no)return v;
+  const L=td.findIndex(x=>x&&s>=x[0]*60&&s<x[1]*60),shut=ks.map((k,i)=>td[i]&&s>=td[i][1]*60?` ${upf(nm[i])} hours closed at ${plain(td[i][1])}.`:'').join(''),
     o=Math.min(Infinity,...have.filter(x=>s<x[0]*60).map(x=>x[0]));
   if(L===0&&geese[0]){const g=td[0][0]+30;v.cls='legal';v.chip='Geese legal';v.line=`Teal in ${left(g)} · ${plain(g)}`;v.sr=`Geese legal. Teal starts at ${plain(g)}.`}
-  else if(L>=0){const c=td[L][1];v.cls='legal';v.chip=L?upf(KSH[ks[L]])+' legal':s>=(c-30)*60?'Last light':'Legal now';v.line=`Ends in ${left(c)} · ${plain(c)}`;
+  else if(L>=0){const c=td[L][1];v.cls='legal';v.chip=L?upf(nm[L])+' legal':s>=(c-30)*60?'Last light':'Legal now';v.line=`Ends in ${left(c)} · ${plain(c)}`;
     v.sr=`${v.chip}. Ends at ${plain(c)}.`+shut}
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
-  return v}
+  v.sr=onlySay(v)+v.sr;return v}
 const HOURS_BAD="Couldn't work out the shooting hours right now. Check the DNR's charts.";
-const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
-function spotHours(rg,zn){try{return spotView(rg,zn)}catch(e){console.error('IN3 hours',e);return badView()}}
-const dayHead=v=>`${upf(KSH[v.ks[0]])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
+const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
+function spotHours(rg,zn,at){try{return spotView(rg,zn,at)}catch(e){console.error('IN3 hours',e);return badView()}}
+const dayHead=v=>`${upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
 const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
-const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4);return t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span><span class="alt" id="halt" aria-live="off">${altLine(v)}</span>${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
-const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]);if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),
-    who=tl?'teal and geese':b?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'deer and small game';
-  return (v.st[1].startsWith('closed')?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
-    :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`).replace(/ ([AP]M)/g,'\u00a0$1')};
+const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
+const oneWho=o=>{const n=o.replace(/ only$/,''),w=n==='Goose'?'geese':/^Ducks|ducks$/.test(n)?n:n+' hours';return /^Open/.test(w)?w:w[0].toLowerCase()+w.slice(1)};
+const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt,sp,shut}=v.b;if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),past=v.st[1].startsWith('closed'),
+    one=b&&!tl&&shut?'Spring turkey':'',who=tl?'teal and geese':b&&only&&!sp?oneWho(only):b?sp?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'ducks and geese':'deer and small game';
+  return ((!b&&only?only+'. ':'')+(v.sc?v.tom?`Tomorrow spring turkey closes ${plain(v.sc)}, deer and small game ${c}`:`Spring turkey ${chi().sec<v.sc*60?'closes':'closed at'} ${plain(v.sc)}. Deer and small game close ${c}`
+    :one?`${v.tom?'Tomorrow spring turkey':one} ${past?'closed at':'closes'} ${c}`
+    :past?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
+    :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?', if open':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
 const rowSt=(v,i)=>!i===v.st[i].startsWith('closed')?v.st[i]:'';
-const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i];return i&&t?`<h3>${esc(KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
+const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}${b&&v.b.only&&!v.b.sp?`<small>${esc(v.b.only)}</small>`:''}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
 const zoneLine=(lon,km)=>{const L=Math.round(lon),e=zoneFor(L-.5),w=zoneFor(L+.5),east=zoneFor(lon)===w,yd=km*1093.6133;return `Zone ${east?e:w} starts about ${yd<880?Math.max(10,Math.round(yd/10)*10)+' yd':(yd/1760).toFixed(1)+' mi'} ${east?'east':'west'}. Its hours run 4 minutes ${east?'earlier':'later'}.`};
+const markKm=m=>Math.max(.3,(m.acc||0)/1000);
 let FOLD=false;
 const ICN={spot:'M5 4h14v17l-7-5-7 5z',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2',share:'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2',down:'m6 9 6 6 6-6'};
 const foldSet=()=>{const b=$('landbtn'),m=$('landmore');if(b)b.setAttribute('aria-expanded',FOLD);if(m)m.hidden=!FOLD};
 let SPOTLV=null;
 const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
-function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,spotView(lv.rg,lv.zn));
+function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,spotView(lv.rg,lv.zn,lv.at));
   try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
 function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom;
@@ -1003,11 +1090,12 @@ function showSpot(lat,lng,why,acc){
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
-  kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
-    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotHours(rg,zn),
-    area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
+  turk=turkNow();kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
+    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),me=why==='your location',
+    at=[lat,lng,mk?markKm(mk):Math.max(.3,me?(acc||0)/1000:why===TYPED?0:tolKm(lat))],v=spotHours(rg,zn,at),
+    area=`${rg==='N'?'Northern':'Southern'} Area`,
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
-  SPOTLV={rg,zn,iso:v.iso,tom:v.tom};
+  SPOTLV={rg,zn,at,iso:v.iso,tom:v.tom};
   const cw=`<div id="cwdbox">${cwdHtml(lat,lng)}</div>`;
   box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p><div id="lead"></div>`+
     `<div class="hours"><hgroup class="hst${v.tom?' tom':''}" id="hst"><h3 id="hday">${dayHead(v)}</h3><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p></hgroup>`+
@@ -1020,7 +1108,7 @@ function showSpot(lat,lng,why,acc){
     `<div class="go1">${mk?'':`<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">${mkSvg(ICN.spot)}<span>Save spot</span></button>`}<a class="btn" data-hrs href="${esc(use)}">${mkSvg(ICN.clock)}Use for hours</a></div>`;DREW=true;
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);else svDraw();
-  try{windAt(lat,lng,rg,zn,kind)}catch(e){console.error('WX1 windAt',e)}
+  try{windAt(lat,lng,rg,zn,iso=>{const d=dayRows(iso,rg,zn,at);return d.no?'deer':d.ks[0]})}catch(e){console.error('WX1 windAt',e)}
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
   landAt(lat,lng,gps,saved);
 }
@@ -1094,8 +1182,8 @@ function windView(w,at,now,gone){
   if(w.run>now)return{msg:'This phone’s clock looks wrong, so the wind can’t be shown. Check the date and time.'};
   const all=w.at(at.lat,at.lng);if(!all)return null;
   const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
-  for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
-    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
+  for(let i=0;i<3;i++){const iso=addDays(td,i),k=at.kind.call?at.kind(iso):at.kind,deer=k==='deer',t=hoursFor(deer?'big':k,iso,at.rg,at.zn);if(!t)continue;
+    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
   const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),other=!!at.iso&&at.iso!==td,full=h+(nw||r.iso===td&&!other?'':r.iso===td?' today':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
   return{r,when:r.iso===at.iso?h:full,full,age,days,end:wxLocal(w.end)}}
@@ -1107,7 +1195,7 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
   return`<div class="days" role="group" aria-label="Day">${v.days.map((x,i)=>`<button type="button" data-wxd="${x.iso}" aria-pressed="${x===d}">${x.name.startsWith('To')?x.name.split(',')[0]:wxDay(x.iso,'short')}</button>`).join('')}</div>`+
-  `<table class="wt"><caption>${d.name}: legal ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
+  `<table class="wt"><caption>${d.name}: ${d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
   `<p class="fine">Letters show where the wind comes from, and arrows where your scent goes. The forecast is for the area, not your tree: hills, trees and water turn the wind. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart. Rain or snow is the chance in the hour after each time; other forecasts can read higher. Based on NOAA/National Weather Service data.</p>`};
 
 const windBox='<div class="wind" id="wind" hidden></div><div class="windmore" id="windmore" aria-live="off" hidden></div>',WINDP='M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7a2 2 0 1 1-2 2';
@@ -2591,7 +2679,8 @@ function lowFit(bar){const lo=document.querySelector('.col.low');if(!bar||!lo||!
 const headFocus=()=>{const h=$('sph').querySelector('h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}};
 function spotHead(t,m){const s=$('sph'),on=s.querySelector('h2:focus');s.innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn();if(on)headFocus()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
-function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
+function peekRows(p){const one=lineOne(),L=[...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .nop,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')],n=p.querySelector('.hrs .nop'),h=n&&p.querySelector('.hours h3');if(!h)return L;
+  const a=h.getBoundingClientRect(),b=n.getBoundingClientRect(),q={top:a.top,bottom:b.bottom,height:b.bottom-a.top,pair:true};return L.filter(e=>e!==n&&e!==h&&e.id!=='hst').concat({textContent:'hours heading and '+n.textContent,getBoundingClientRect:()=>q})}
 function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
 function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return a.length||!l?a.flatMap(txtLines):[...txtLines(l),...[...l.querySelectorAll('button')].map(b=>b.getBoundingClientRect())]}
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
@@ -2604,8 +2693,8 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
   const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
   if(!q)return;
-  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
-  const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=(q.pair?80:60))RS.setProperty('--cutw',d+'px');return}
+  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(q.pair?up<=72:up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
   const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
@@ -2692,7 +2781,7 @@ function cardWords(e){if(!e)return '';const d=document.createElement('div');d.in
 function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG){$('landsay').textContent='';$('ownsay').textContent=OWSX=''}
   if(!g){SAYG=null;SAYX='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
   SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
-    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
+    if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .chk,.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
     SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
 let OWSX='';
 function ownSay(){const g=$('panel').firstChild,b=OWNB,n=$('ownsay');if(!g||SAYG!==g)return;const k=!!b&&napiKnown(b.pid),s=b&&ownEl()&&!NAPI.mine&&(k||!NAPI.w.has(b.pid))?(k?'Owner: ':'')+ownerOf(b.pid)+'.':'';
@@ -3087,9 +3176,9 @@ $('gostop').addEventListener('click',()=>goStop());
 $('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
 function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
 const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.label.toLowerCase():m.label;return (m.kind==='truck'||m.kind==='camp'?'Back to ':'To ')+n};
-function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;let v;try{kind=kindNow();v=spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon))}finally{kind=keep}
-  const t=v.t[0];if(!t)return '';const s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];
-  return v.tom?`Hours ended · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`}
+function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind,kt=turk;let v;try{kind=kindNow();turk=turkNow();v=spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon),[m.lat,m.lon,markKm(m)])}finally{kind=keep;turk=kt}
+  if(v.no)return 'Waterfowl: not open here'+(v.tom?' tomorrow':'');const t=v.t[0];if(!t)return '';const s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];
+  const b=v.ks[0]==='bird'?v.b:{};return (b.only?b.only+' · ':'')+(v.tom?`${v.was?'Not open today':'Hours ended'} · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`)+(b.doubt?' · check your season':'')}
 function goAim(f,m,c,min){const d=((bearTo(f,m)-c-GOA)%360+540)%360-180;if(Math.abs(d)<min)return;GOA+=d;$('goarr').style.transform=`rotate(${GOA}deg)`}
 function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
     k=near||old||!f?null:cmpNow(),c=near?null:k!==null?k:course(f),bad=!near&&!!GOT&&CMBAD>GOT,dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
