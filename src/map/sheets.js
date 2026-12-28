@@ -51,19 +51,20 @@ function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bo
 function ruleOne(){const e=$('lead')&&$('lead').querySelector('.lc .rl'),q=e?txtLines(e):[];return q.length?Math.min(...q.map(x=>x.bottom)):0}
 let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
 // top: the most the card may ever be, whatever asked for more (large text, a card left scrolled while the keyboard opens): what the search box
-// leaves free. cap: what it takes by itself: in Check a spot also what keeps the cross-hair in the clear; only the land's first line goes past that.
+// leaves free. cap: what it takes by itself, in Check a spot also what keeps the cross-hair in the clear. Past cap go only the land's first line, where large text needs it, and,
+// without a cross-hair, the first line of a rule and "Not open here" (LM7).
 function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}const H=innerHeight,tb=topY(),top=H-tb-8,cap=Math.min(H-tb-120,checking?H-2*(tb+25):H),h=Math.round(Math.max(180,Math.min(.6*H,cap))),set=v=>RS.setProperty('--peekh',wide?v:Math.max(96,Math.min(v,top))+'px'),p=$('panel'),g=p.querySelector('.go1'),
     edge=()=>Math.min(g.getBoundingClientRect().top,p.getBoundingClientRect().bottom),C=$('spot').classList,row=y=>{for(const e of peekRows(p)){const q=e.getBoundingClientRect();if(q.height&&q.top<y-1&&q.bottom>y-2)return q}return null};
   PEEKH=Math.min(h,top);if(!g||p.scrollTop||C.contains('full')){set(wide?'60vh':h+(g?PEEKX:0));return}
   PEEKX=0;set(wide?'60vh':h);RS.setProperty('--cutw','0px');if(!($('svbox')&&!$('svbox').hidden)){C.remove('golow');C.toggle('golow',lineOne()>edge()-6)}
   // Still not in sight (large text makes the header and the title tall too): the card is as much taller as the line needs, up to the search box. In steps: a title taller than the card leaves the panel no height to measure.
   if(!wide&&C.contains('golow')){let i=0;for(let n;i<5&&(n=Math.ceil(lineOne()-edge())+10)>4;i++){PEEKX=Math.max(0,Math.min(PEEKX+n,top-h));set(h+PEEKX)}if(i)return}
-  // Never the bold answer alone when up to 40 px more show the first line of its rule (past cap too, as for the first line).
-  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
+  // Never the bold answer alone when up to 40 px more show the first line of its rule (past cap too, but never over the cross-hair).
+  const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=(checking?cap:top)){PEEKX=n;set(h+n);return}
   if(!q)return;
   if(wide){const d=Math.ceil(y-q.top)+2;if(d<=(q.pair?80:60))RS.setProperty('--cutw',d+'px');return}
-  // Taller by what that row needs, if no other row is cut then; else it ends over the row. The hours heading with "Not open here" (pair) is the answer: up to 72 px for it, past cap too; set() stops at the search box.
-  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(q.pair?up<=72:up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  // Taller by what that row needs, if no other row is cut then; else it ends over the row. The hours heading with "Not open here" (pair) is the answer: up to 72 px for it, past cap too but for a cross-hair; set() stops at the search box.
+  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(up<=(q.pair?72:40)&&(q.pair&&!checking||h+up<=cap)){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
 // The "Spot saved" box stands over the buttons, unless it would then cover the land's first line at the card's first height, or push the buttons out of
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
