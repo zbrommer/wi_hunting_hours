@@ -90,13 +90,13 @@
       "show": "both",
       "group": "Rules",
       "q": "What are the duck and goose (waterfowl) shooting hours in Wisconsin?",
-      "a": "30 minutes before sunrise to sunset for ducks, geese and other waterfowl, except during the early teal season, when teal opens at sunrise (geese keep the normal hours). Spring turkey hours are 30 minutes before sunrise to sunset. Waterfowl hours close 20 minutes earlier than deer hours and, apart from early teal, open at the same time. On the hours page, tap your spot and pick \"Waterfowl\" under \"Hunting for\" to see them for your zone."
+      "a": "30 minutes before sunrise to sunset for ducks, geese and other waterfowl, except during the early teal season, when teal opens at sunrise (geese keep the normal hours). Spring turkey hours are 30 minutes before sunrise to sunset. Waterfowl hours close 20 minutes earlier than deer hours and, apart from early teal, open at the same time. On the hours page, tap \"Waterfowl\" above the times to see them for your zone."
     },
     {
       "show": "both",
       "group": "Rules",
       "q": "What are the turkey shooting hours in Wisconsin?",
-      "a": "Spring turkey: 30 minutes before sunrise to sunset. Fall turkey: 30 minutes before sunrise to 20 minutes after sunset, the same as deer. On the hours page, tap your spot and, under \"Hunting for\", pick \"Spring turkey\" for spring turkey or \"Deer and small game\" for fall turkey."
+      "a": "Spring turkey: 30 minutes before sunrise to sunset. Fall turkey: 30 minutes before sunrise to 20 minutes after sunset, the same as deer. On the hours page, pick \"Spring turkey\" above the times (it is there on the days of the spring season) or \"Deer & small game\" for fall turkey."
     },
     {
       "show": "both",

@@ -737,9 +737,11 @@ function render(now=chi()){
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
     put('teal',tl==='yes'?`<b>Early teal, ${ds}:</b> teal starts at sunrise.`:`<b>Early teal is usually ${ds};</b> check the DNR’s ${y2} regulations.`,1)}   // both openings stand under Opens
   let rows='',prev=get(addDays(from,-1));
-  for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
+  for(let i=0;i<14;i++){const d=addDays(from,i),[r,h,tl,no]=on(d,()=>[get(d),hunt,teal(d),shut(d)]);if(!r)break;
+    // Each day by the hunt it shows: a picked spring turkey's list can hold both, and a day of the other one says so. By falconry only: said too.
+    const w=h!==hunt?CLOSES[h].toLowerCase():h==='bird'&&ducks(d).tag;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td>${shut(d)?'<td class="no" colspan="2">Not open</td></tr>':`<td><span>${plain(r[0])}</span>${teal(d)?`<small class="teal">teal <span>${plain(r[0]+30)}</span></small>`:''}</td><td><span>${plain(r[1])}</span></td></tr>`}`;prev=r}
+    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td>${no?'<td class="no" colspan="2">Not open</td></tr>':`<td><span>${plain(r[0])}</span>${tl?`<small class="teal">teal <span>${plain(r[0]+30)}</span></small>`:''}</td><td><span>${plain(r[1])}</span>${w?`<small class="teal">${w}</small>`:''}</td></tr>`}`;prev=r}
   put('rows',rows,1);fitRows();
   allOpen(now);oldNote();calDraw(now);notices();
 }
@@ -765,11 +767,11 @@ function ducks(iso){
   const old=!!keptSay(+$('card').dataset.kept||0),key=[region,zone,place,first,spotPt,spotExact,spotKm,old].join('|'),was=[hid,spent];
   if(ducks.k!==key){ducks.k=key;ducks.m={}}if(ducks.m[iso])return ducks.m[iso];
   try{const all=hereRows(iso,fowl),L=all.filter(r=>r.status==='published'&&r.open<=iso&&iso<=r.close),s=spotFor(),Z=s?[...zonesAt('goose',s)]:['N','S','M'],zoned=Z.length===1,
-      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),sure=!own&&zoned&&list,also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
+      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),late=all.some(r=>r.status!=='published'&&r.open<=iso&&iso<=r.close),sure=!own&&zoned&&list&&!late,also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
       names=[...new Set(L.map(r=>r.zone==='duck:O'?'Open Water ducks':r.season.replace(/ \((.+)\)$/,' $1')))],open=zoned?L.length||also:Z.every(z=>L.some(r=>r.zone==='goose:'+z)),n=all.find(r=>r.open>iso);
-    return ducks.m[iso]={shut:sure&&!L.length&&!also,only:!sure?'':names.length===1?names[0]+' only':!names.length&&also?also.say:'',
+    return ducks.m[iso]={shut:sure&&!L.length&&!also,only:!sure?'':names.length===1?names[0]+' only':!names.length&&also?also.say:'',tag:sure&&!names.length&&also?also.tag:'',
       // own: the notice of an estimated, a teal or an old-copy day says it already, and the first visit's example is nobody's spot.
-      doubt:own||open?'':!s?'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.':!zoned?'A duck or goose zone line runs close by. Check that your season is open on your side.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.',
+      doubt:own||open||sure?'':!s?'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.':!zoned?'A duck or goose zone line runs close by. Check that your season is open on your side.':late?'The DNR hasn’t published these season dates yet. Check that yours is open.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.',
       why:'No duck or goose season open at your spot'+(n?`. Next: ${n.season}, ${n.status==='published'?'':'expected '}${sname(n.open).replace(/^\w+, /,'')}${n.open.slice(0,4)===iso.slice(0,4)?'':', '+n.open.slice(0,4)}.`:', and no later dates in our list.')}}
   finally{[hid,spent]=was}}
 const shut=iso=>hunt==='bird'&&ducks(iso).shut;

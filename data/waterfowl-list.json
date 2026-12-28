@@ -5,6 +5,6 @@
  "from": "2026-12-17",
  "to": "2027-08-31",
  "also": [
-  {"season": "Duck, merganser and coot by falconry", "open": "2027-01-08", "close": "2027-02-12", "say": "Ducks by falconry only"}
+  {"season": "Duck, merganser and coot by falconry", "open": "2027-01-08", "close": "2027-02-12", "say": "Ducks by falconry only", "tag": "falconry"}
  ]
 }
