@@ -19806,15 +19806,33 @@ process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing
 """, encoding="utf-8")
 
 
+# CHK2: a third of a small script's processor time was Node starting. A worker thread is a Node of its own (its own globals, process object, timers and exit
+# code) that starts from the one already there. They run one after another, each with its own time limit; the hook above is loaded in each.
+NODE_HOST = r"""const {Worker}=require('worker_threads'),{hook,files,ms}=JSON.parse(require('fs').readFileSync(0,'utf8')),all=s=>new Promise(f=>{const L=[];s.on('data',d=>L.push(d));s.on('end',()=>f(Buffer.concat(L).toString()))});
+const one=async file=>{let threw='',late=false;const w=new Worker(file,{execArgv:['--require',hook],stdout:true,stderr:true}),tm=setTimeout(()=>{late=true;w.terminate()},ms);w.on('error',e=>{threw=String(e&&e.stack||e)});
+const [code,out,err]=await Promise.all([new Promise(f=>w.on('exit',f)),all(w.stdout),all(w.stderr)]);clearTimeout(tm);if(late)throw new Error('a script was not done after '+ms/1000+' s');return [threw?code||1:code,out,err+threw]};
+(async()=>{const res=[];for(const f of files)res.push(await one(f));process.stdout.write(JSON.stringify(res))})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
 def node_many(node, scripts, timeout=HANG_SECS):
-    """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
-    def one(js):
+    """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order. With more scripts than
+    threads each Node takes a few of them in turn, in worker threads (NODE_HOST)."""
+    scripts = list(scripts)
+
+    def some(part):
         with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "t.js"
-            f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, "--require", str(NODE_HOOK), str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
-            return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
-    res = par_map(one, scripts)
+            files = [Path(tmp) / f"t{i}.js" for i in range(len(part))]
+            for f, js in zip(files, part):
+                f.write_text(js, encoding="utf-8")
+            if len(part) == 1:
+                rr = subprocess.run([node, "--require", str(NODE_HOOK), str(files[0])], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
+                return [(rr.returncode, rr.stdout.strip(), rr.stderr.strip())]
+            rr = subprocess.run([node, "-e", NODE_HOST], input=json.dumps({"hook": str(NODE_HOOK), "files": [str(f) for f in files], "ms": timeout * 1000}), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout * len(part) + 30)
+            got = json.loads(rr.stdout) if not rr.returncode and rr.stdout else []
+            if len(got) != len(part):
+                raise RuntimeError(f"node_many: {len(part)} scripts in one Node, {len(got)} results: {rr.stderr.strip()[-600:]}")
+            return [(code, out.strip(), err.strip()) for code, out, err in got]
+    res = [r for part in par_map(some, parted(scripts, max(1, min(10, -(-len(scripts) // check_jobs()))))) for r in part]
     mute = sum(1 for r in res if r[0] == 97)
     check(not mute, f"node_many: {mute} of {len(res)} Node script(s) ended without printing a result (DX40: a wait of 1 s or more?)")
     return res
