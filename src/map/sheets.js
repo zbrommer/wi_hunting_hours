@@ -38,7 +38,9 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 // 40 px taller, or a little lower, so it ends between two rows (PEEKX; measured at the top of the card only, so a card being scrolled keeps its size). On a phone on its side
 // the card has the whole height, and is up to 60 px lower for the same reason (--cutw). Where large text would leave the land's first line under the buttons, they go to the end of the card (.golow; not decided while the save box is open in them, which would take it out of sight).
 // The land's first line is never one of them: the card doesn't end over that one (golow).
-function peekRows(p){const one=lineOne();return [...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .nop,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')]}
+// HP9b: "Waterfowl, today" and "Not open here" under it are one row (pair), so the card never ends between them.
+function peekRows(p){const one=lineOne(),L=[...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .nop,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')],n=p.querySelector('.hrs .nop'),h=n&&p.querySelector('.hours h3');if(!h)return L;
+  const a=h.getBoundingClientRect(),b=n.getBoundingClientRect(),q={top:a.top,bottom:b.bottom,height:b.bottom-a.top,pair:true};return L.filter(e=>e!==n&&e!==h&&e.id!=='hst').concat({textContent:'hours heading and '+n.textContent,getBoundingClientRect:()=>q})}
 // The lines of a text, as they stand on the screen. Each piece of text is asked by itself: a range over a whole paragraph also gives the box of a block in it (.rl), and six lines would count as one.
 function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
 // The lines of the land's answer (where it is no card yet, its buttons too).
@@ -59,9 +61,9 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
   // Never the bold answer alone when up to 40 px more show the first line of its rule (past cap too, as for the first line).
   const y=edge(),q=row(y),n=wide?0:Math.ceil(ruleOne()-y)+2;if(n>0&&n<=40&&h+n<=top){PEEKX=n;set(h+n);return}
   if(!q)return;
-  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=60)RS.setProperty('--cutw',d+'px');return}
-  // Taller by what that row needs, if no other row is cut then; else it ends over the row.
-  const up=Math.ceil(q.bottom-y)+8;if(up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
+  if(wide){const d=Math.ceil(y-q.top)+2;if(d<=(q.pair?80:60))RS.setProperty('--cutw',d+'px');return}
+  // Taller by what that row needs, if no other row is cut then; else it ends over the row. The hours heading with "Not open here" (pair) is the answer: up to 72 px for it, past cap too; set() stops at the search box.
+  const up=Math.ceil(q.bottom-y)+(q.pair?4:8);if(q.pair?up<=72:up<=40&&h+up<=cap){set(h+up);if(!row(edge())){PEEKX=up;return}}
   PEEKX=Math.max(180-h,Math.floor(q.top-y)-2);set(h+PEEKX)}
 // The "Spot saved" box stands over the buttons, unless it would then cover the land's first line at the card's first height, or push the buttons out of
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens

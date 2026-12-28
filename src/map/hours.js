@@ -87,21 +87,23 @@ const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
 // aria-live="off": it reads like any text, and only #hsr is spoken when the minute changes it.
-// HP9b: with no waterfowl season open at the spot it isn't there, one season is named by itself ("Goose only: closes 4:24 PM"), and a day in doubt says "if open" (what to check is in Land details). Beside waterfowl's own times it
+// HP9b: with no waterfowl season open at the spot it isn't there, one season is named by itself ("Geese close 4:24 PM"), and a day in doubt says "if open" (what to check is in Land details). Beside waterfowl's own times it
 // starts with the one season that is open; beside "Not open here" also with spring turkey, in its season (sc).
+// The one season under deer's times, as who closes: "Goose only" is "Geese".
+const oneWho=o=>{const n=o.replace(/ only$/,''),w=n==='Goose'?'geese':/^Ducks|ducks$/.test(n)?n:n+' hours';return /^Open/.test(w)?w:w[0].toLowerCase()+w.slice(1)};
 const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt,sp,shut}=v.b;if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),past=v.st[1].startsWith('closed'),
-    one=!b||tl?'':shut?'Spring turkey':sp?'':only&&only+':',who=tl?'teal and geese':b?sp?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'ducks and geese':'deer and small game';
+    one=b&&!tl&&shut?'Spring turkey':'',who=tl?'teal and geese':b&&only&&!sp?oneWho(only):b?sp?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'ducks and geese':'deer and small game';
   return ((!b&&only?only+'. ':'')+(v.sc?v.tom?`Tomorrow spring turkey closes ${plain(v.sc)}, deer and small game ${c}`:`Spring turkey ${chi().sec<v.sc*60?'closes':'closed at'} ${plain(v.sc)}. Deer and small game close ${c}`
-    :one?`${v.tom?'Tomorrow '+one[0].toLowerCase()+one.slice(1):one} ${past?'closed at':'closes'} ${c}`
+    :one?`${v.tom?'Tomorrow spring turkey':one} ${past?'closed at':'closes'} ${c}`
     :past?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
     :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?', if open':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
 // Of the big times' row only "closed at 4:26 PM" is said there (the live line says the rest); the row in Land details says how it stands until it closes (altLine says that).
 const rowSt=(v,i)=>!i===v.st[i].startsWith('closed')?v.st[i]:'';
-const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
+const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}${b&&v.b.only&&!v.b.sp?`<small>${esc(v.b.only)}</small>`:''}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
 // A zone line near the spot: the zone, the way, how far, and what its hours do there: the zones are 4 minutes apart, later to the west (zoneFor, ZONES).
 const zoneLine=(lon,km)=>{const L=Math.round(lon),e=zoneFor(L-.5),w=zoneFor(L+.5),east=zoneFor(lon)===w,yd=km*1093.6133;return `Zone ${east?e:w} starts about ${yd<880?Math.max(10,Math.round(yd/10)*10)+' yd':(yd/1760).toFixed(1)+' mi'} ${east?'east':'west'}. Its hours run 4 minutes ${east?'earlier':'later'}.`};
-// How far off a saved spot may be, in km: what the phone said of its fix; one that was tapped is as far off as a tap here, as before it was saved.
-const markKm=m=>Math.max(.3,m.acc?m.acc/1000:tolKm(m.lat));
+// How far off a saved spot may be, in km: what the phone said of its fix, 0.3 at least. One that was tapped or sent is the place kept, 0.3 at every zoom, so its answer never changes with the zoom.
+const markKm=m=>Math.max(.3,(m.acc||0)/1000);
 // Land details (its tap is in sheets.js): closed on every new place, kept as it is on the same one. It only shows or hides what is written there: nothing in it is asked for by opening it.
 let FOLD=false;
 const ICN={spot:'M5 4h14v17l-7-5-7 5z',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2',share:'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2',down:'m6 9 6 6 6-6'};
@@ -141,7 +143,7 @@ function showSpot(lat,lng,why,acc){
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
   turk=turkNow();kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),me=why==='your location',
-    // How far off the spot may be, for the duck and goose zones: 0.3 km at least, as on the hours page; what the phone says of its own fix (kept with a saved spot), or how far off a tap can be.
+    // How far off the spot may be, for the duck and goose zones: 0.3 km at least, as on the hours page; what the phone says of its own fix (kept with a saved spot, markKm), or how far off a tap can be.
     at=[lat,lng,mk?markKm(mk):Math.max(.3,me?(acc||0)/1000:why===TYPED?0:tolKm(lat))],v=spotHours(rg,zn,at),
     area=`${rg==='N'?'Northern':'Southern'} Area`,
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
@@ -163,7 +165,7 @@ function showSpot(lat,lng,why,acc){
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);else svDraw();
-  try{windAt(lat,lng,rg,zn,iso=>{const d=dayRows(iso,rg,zn,at);return d.no?'big':d.ks[0]})}catch(e){console.error('WX1 windAt',e)} // WX1 (wind.js)
+  try{windAt(lat,lng,rg,zn,iso=>{const d=dayRows(iso,rg,zn,at);return d.no?'deer':d.ks[0]})}catch(e){console.error('WX1 windAt',e)} // WX1 (wind.js)
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
