@@ -176,14 +176,16 @@ function shutAt(lat,lng,got){const at=l=>l.filter(f=>f.layer.id==='hit-closed').
     ring=[0,1,2,3,4,5,6,7].map(i=>at(map.queryRenderedFeatures({x:p.x+r*Math.cos(i*Math.PI/4),y:p.y+r*Math.sin(i*Math.PI/4)},{layers:['hit-closed']})));
   return iso=>cl.every(q=>sureShut(q,iso))&&ring.every(l=>l.some(q=>sureShut(q,iso)))}
 // SHUTS: the answer by place, in memory only, so a saved spot's card, "You are here" and the way back (goHours) say the same. A closer look replaces it, a wider one never takes it away.
+// shutCard: the land's cards drop "ask first" only when today and the day the hours show are both closed. f.sure: read close up with every tile in.
 const SHUTS=new Map(),shutOn=(iso,lat,lng)=>{const f=SHUTS.get(lat+','+lng);return !!f&&f(iso)},
-  shutKeep=(lat,lng,f)=>{const k=lat+','+lng,near=map.getZoom()>=LINE_Z;if(f&&(near||!SHUTS.has(k)||f(todayIso())))SHUTS.set(k,f);else if(near)SHUTS.delete(k)};
+  shutCard=(lat,lng)=>shutOn(todayIso(),lat,lng)&&(!SPOTLV||!SPOTLV.iso||shutOn(SPOTLV.iso,lat,lng)),
+  shutKeep=(lat,lng,f)=>{const k=lat+','+lng,near=map.getZoom()>=LINE_Z;if(f)f.sure=near&&ovLoaded();if(f&&(near||!SHUTS.has(k)||f(todayIso())))SHUTS.set(k,f);else if(near)SHUTS.delete(k)};
 // The way back can start from My spots with no card opened: then what is drawn at the spot is read, once it is on the screen.
-function shutSeen(lat,lng){if(!map||PLAIN||SHUTS.has(lat+','+lng)||map.getZoom()<PZ||tribalAt(lat,lng))return;const p=map.project([lng,lat]),b=map.getContainer();if(p.x<0||p.y<0||p.x>b.clientWidth||p.y>b.clientHeight||landWait(lat,lng))return;
+function shutSeen(lat,lng){const h=SHUTS.get(lat+','+lng);if(!map||PLAIN||h&&(h.sure||h(todayIso()))||map.getZoom()<PZ||tribalAt(lat,lng))return;const p=map.project([lng,lat]),b=map.getContainer();if(p.x<0||p.y<0||p.x>b.clientWidth||p.y>b.clientHeight||landWait(lat,lng))return;
   const g=landHits(lat,lng),f=g.some(x=>x.layer.id==='hit-fed'&&plumIs(x.properties||{}))?null:shutAt(lat,lng,g);if(f)shutKeep(lat,lng,f)}
-// A card on land that is surely closed: whose land it is, as a plain fact: without the warning color and the sentences that ask for permission, say to check first or say what is open.
+// A card on land that is surely closed: whose land it is, as a plain fact: without the warning color (unless the card says itself that there is no hunting) and the sentences that ask for permission, say to check first or say what is open.
 const ASKS=/permission|\bpermits?\b|\bask\b|before (?:you )?hunt|\buntil\b|on foot only|open to the public|open status|listed open|turkey hunting|isn’t closed by|rules below|land details/i;
-const plainCard=h=>h.replace('<div class="lc stop">','<div class="lc">').replace(/Likely open (MFL land)|(Bought with state grant money): check the rules first|(THAP): turkey only/,'$1$2$3').replace(/<p class="sub">([\s\S]*?)<\/p>/g,(m,t)=>{
+const plainCard=h=>(/No hunting/.test(h)?h:h.replace('<div class="lc stop">','<div class="lc">')).replace(/Likely open (MFL land)|(Bought with state grant money): check the rules first|(THAP): turkey only/,'$1$2$3').replace(/<p class="sub">([\s\S]*?)<\/p>/g,(m,t)=>{
   const s=t.replace(/; ask [^.<]*|: get the [^.<]*permission[^.<]*/g,'').replace(/([.!?])\s+/g,'$1\u0001').split('\u0001').map(x=>ASKS.test(x.replace(/<[^>]*>/g,''))?(x.match(/<\/?span[^>]*>/g)||[]).join(''):x).filter(Boolean).join(' ');
   return s.replace(/<[^>]*>/g,'').trim()?`<p class="sub">${s}</p>`:''});
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
@@ -528,7 +530,7 @@ function landHtml(lat,lng){
     // land tile in view still on the way, drawn once more (LANDC). A county near by whose land isn't in: landGap.
     let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng),cl=uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed'));
       if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(cl,apisHere('',cl,lat,lng)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
-      if(!far&&cl.length)shutKeep(lat,lng,shutAt(lat,lng,landHits(lat,lng)));
+      if(!far&&cl.length&&!tribalAt(lat,lng)&&!landHits(lat,lng).some(f=>f.layer.id==='hit-fed'&&plumIs(f.properties||{})))shutKeep(lat,lng,shutAt(lat,lng,landHits(lat,lng)));
       if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
@@ -550,7 +552,8 @@ function landHtml(lat,lng){
   const tin=ovLoaded()||!parcel&&bareIn(lat,lng);
   let gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
   // LM8: closed to all hunting for certain (sf), kept for the hours; asked again when what lies around the spot is still on its way.
-  let sf=shutAt(lat,lng,got);if(sf||!gap&&tin)shutKeep(lat,lng,sf);if(sf&&!ovLoaded()&&!sf(todayIso()))LANDC=true;
+  // Not on tribal land (with no lot to tell: nowhere on a reservation) or Plum Island, before any early answer below.
+  const ta0=tribalAt(lat,lng),own0=by('fed').some(plumIs)||(parcel?tribalLand(ta0,parcel.cls,parcel.pid,by('fed').length>0):!!ta0);let sf=own0?null:shutAt(lat,lng,got);if(own0?parcel||!ta0:sf||!gap&&tin)own0?SHUTS.delete(lat+','+lng):shutKeep(lat,lng,sf);if(sf&&!ovLoaded()&&!sf(todayIso()))LANDC=true;
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
@@ -598,10 +601,9 @@ function landHtml(lat,lng){
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   // LM8: DNR land by its own access code: owned, a plain no-hunting code (EASE), the tax map agrees, no other layer there, and the same all around. Not a state park (its code says less than the park's
   // hunting map), an easement (the owner can hunt there) or a hatchery known by its name only. Tribal land and Plum Island have rules of their own beside the closed area's.
-  if(trl||by('fed').some(plumIs)){sf=null;SHUTS.delete(lat+','+lng)}
-  else if(!nc&&dn.length&&!mo&&![bc,cf,by('fed'),by('vpa')].some(x=>x.length)&&dn.every(q=>codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false)){const r=Math.max(nearPx(lat),map.getZoom()<LINE_Z?LINE_PX:0);
+  if(!own0&&!nc&&dn.length&&!mo&&![bc,cf,by('fed'),by('vpa')].some(x=>x.length)&&dn.every(q=>codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false)){const r=Math.max(nearPx(lat),map.getZoom()<LINE_Z?LINE_PX:0);
     if([0,1,2,3,4,5,6,7].every(i=>{const l=map.queryRenderedFeatures({x:p.x+r*Math.cos(i*Math.PI/4),y:p.y+r*Math.sin(i*Math.PI/4)},{layers:['hit-dnr']});return l.length&&l.every(f=>codeShut(f.properties||{}))}))shutKeep(lat,lng,sf=()=>true)}
-  const sh=shutOn(todayIso(),lat,lng);
+  const sh=shutCard(lat,lng);
   // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
   let mshut='';
   if(mo){
@@ -705,7 +707,9 @@ function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textConte
 // LTAP: the card as the hunter opened it, for the redraw of a repaired tile (heal, landHeal): own (the phone's place, a saved or sent spot) and the parcels asked for (asked) and answered (got: an answer that ran out since isn't a failure). It holds while landTok
 // is its own number, so a new card, a closed one and one that broke all end it. The redraw is the same tap: it asks for nothing itself, but a lookup that is out keeps its second try, and its end is said.
 let LTAP=null;
-function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
+// LM8: the day turned with the card open (midnight, or the hours went on to tomorrow), and the land's answer with it: the block is read again, as in landHeal: it asks for no owner.
+let LANDDAY='';const landDay=()=>{if(LANDDAY&&lastShow&&$('land')&&LANDDAY!==todayIso()+shutCard(lastShow[0],lastShow[1]))landAt(lastShow[0],lastShow[1],false,true,true)};
+function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;LANDDAY='';if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
   // the spot is counted once (counted). Still loading with the source loaded means the tile is on the map without a
@@ -731,7 +735,7 @@ function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTo
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
   const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;try{highlight({})}catch(x){}}
-    if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;nearSync();
+    if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;LANDDAY=todayIso()+shutCard(lat,lng);nearSync();
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
     if(WATW&&!wet){wet=true;landIdle(()=>late(),()=>{try{return ovLoaded()&&!baseLate(waterAt(map.project([lng,lat])))}catch(e){return false}})}
@@ -760,7 +764,7 @@ const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',st
 function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
 function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
-  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:|No (?:entry or )?hunting/.test(d.textContent);
   d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   // The title goes back to what it was when a redraw has no land to name any more (landGap): never "DNR land near…" over a card that can't tell.
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}

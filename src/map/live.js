@@ -173,7 +173,7 @@ function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);LVMS
 const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.label.toLowerCase():m.label;return (m.kind==='truck'||m.kind==='camp'?'Back to ':'To ')+n};
 // The chosen hunt's hours at the spot, in the sheet's own words and from its own rows (spotView); '' outside Wisconsin.
 function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind,kt=turk;let v;try{shutSeen(m.lat,m.lon);kind=kindNow();turk=turkNow();v=spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon),[m.lat,m.lon,markKm(m)])}finally{kind=keep;turk=kt}
-  if(v.near){const t=v.t[0]||v.t[1];return `No hunting there ${v.tom?'tomorrow':'today'}`+(t?` · hours nearby ${plain(t[0])} to ${plain(t[1])}`:'')}
+  if(v.near){const t=v.t[0]||v.t[1],n=v.ks[0]==='bird'&&!v.no?v.b:{};return `No hunting there ${v.tom?'tomorrow':'today'}`+(t?` · ${v.no?'deer ':''}hours nearby ${plain(t[0])} to ${plain(t[1])}`:'')+(n.only?' · '+n.only:'')+(n.doubt?' · check your season':'')}
   if(v.no)return 'Waterfowl: not open here'+(v.tom?' tomorrow':'');const t=v.t[0];if(!t)return '';const s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];
   const b=v.ks[0]==='bird'?v.b:{};return (b.only?b.only+' · ':'')+(v.tom?`${v.was?'Not open today':'Hours ended'} · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`)+(b.doubt?' · check your season':'')}
 // The arrow: the way to the spot, seen from the way the hunter faces (c); not moved for less than min degrees.

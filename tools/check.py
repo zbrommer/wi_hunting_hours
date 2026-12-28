@@ -26193,7 +26193,7 @@ console.log(JSON.stringify(r));
 
     def _tp2(show_src):
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
-                "let shutOn=()=>false,KN='',turk=false,LAND=null,TYPED='typed numbers',spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
+                "let shutOn=()=>false,landDay=()=>{},KN='',turk=false,LAND=null,TYPED='typed numbers',spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[],querySelector:()=>null,addEventListener(){}});\n"
                 "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=l=>l<88?'A':l<89?'B':l<90?'C':l<91?'D':l<92?'E':'F',lineKm=()=>.2,mkSvg=()=>'<svg></svg>',nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
@@ -26459,7 +26459,7 @@ globalThis.document={documentElement:{classList:cl()}};
 const TYPED='typed numbers',markKm=()=>.3;let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',turk=false,cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,LTAP=null,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
-const nearSync=()=>{};let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+const nearSync=()=>{},shutCard=()=>false,todayIso=()=>'';let LANDDAY='',OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=(la,lo)=>{LANDK='private';OWNB={pid:pidAt(la,lo)};return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',ks:['big','bird'],st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big',turkNow=()=>false;
@@ -26604,7 +26604,7 @@ let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=
 let HLN=0,OWNB=null,HTM0='';const lostHooks=()=>{},hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=h=>{if(!Object.keys(h).length)HLN++},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',ownEl=()=>OWNB,ownPut=()=>{},READING='<p>Reading the land data</p>',landHtml=(la,lo)=>{if(map.boom)throw new Error('boom');if(map.wlate)WATW=true;if(map.slow){LANDW=true;return 'still loading'}LANDK='private';OWNB={pid:pidAt(la,lo)};return map.wland||'<p>LAND</p>'},waterAt=()=>{if(map.wdead)throw new Error('gone');return []},baseLate=()=>!!map.wlate,publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,offSay=()=>['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'],tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
-const cwdHtml=()=>'';const style=()=>({}),MAPZ={},shutOn=()=>false,shutSeen=()=>{};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big',turk=false;const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return {ks:[kind],b:{},...OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}}};
+const cwdHtml=()=>'';const style=()=>({}),MAPZ={},shutOn=()=>false,shutCard=()=>false,todayIso=()=>'',shutSeen=()=>{};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big',turk=false;const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return {ks:[kind],b:{},...OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
             + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const turkNow=").replace("let turk=turkNow();", "") + ln("const markKm=") + ln("const nearView=") + ln("const nearSync=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
@@ -27830,9 +27830,9 @@ def check_mp1():
         return
     ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     js = lambda code: MP1_LEAD.replace("/*CODE*/", code)
-    lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "federal land: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
+    lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "federal land: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "county forest with a warning: the picture"),
           ("a card that asks for permission ticked", "&&!ask&&", "&&", "a DNR easement over closed MFL: the picture"), ("the same, inside a reservation", "&&!ask&&", "&&", "DNR land inside a reservation: the picture"),
-          ("a state park ticked", "&&!/State park:/.test(d.textContent)", "", "a state park, open in parts: the picture"),
+          ("a state park ticked", "&&!/State park:|No ", "&&!/No ", "a state park, open in parts: the picture"),
           ("the title keeps naming land the card can't tell", "if(d.was&&!(b&&box)){", "if(false){", "LINE1 a redraw that can’t tell"), ("no picture on a card that can't tell", ":cs.length?'info':'';if(d.className)", ":'';if(d.className)", "LINE1 a card that can’t tell"), ("a title changed since is put back", "if(q.textContent===now){", "{", "LINE1 a title changed since stays"),
           ("words of its own", "d.innerHTML=h;", "d.innerHTML=h.replace('No public','Open')", "nothing on the layers: word for word")]
     # The tag's surroundings, the first tap, the names once per block, miles: the page's own code on made-up places.
@@ -28168,7 +28168,7 @@ def check_in3():
     blk = mp_src[a:mp_src.index("function liveArm(")]
     lines = lambda pre: mp_src[mp_src.index(pre):mp_src.index("\n", mp_src.index(pre))]
     head = (r"""const REAL=Date;let FAKE=0;globalThis.Date=class extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}};
-const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big',turk=false;const shutOn=()=>false,birdDay=()=>({shut:false,why:'',only:'',hawk:false,doubt:'',sp:'yes'});const Y26=""" + ("true" if y26 else "false") + """;
+const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big',turk=false;const shutOn=()=>false,landDay=()=>{},birdDay=()=>({shut:false,why:'',only:'',hawk:false,doubt:'',sp:'yes'});const Y26=""" + ("true" if y26 else "false") + """;
 const D=""" + dm.group(1) + ",EST=new Set(" + dm.group(2) + ");\n" + shared_js + "\n" + lines("const esc=") + "\n" + lines("const KINDS=")
             + "\n" + lines("const NO_HOURS=") + "\n" + r"""
 let WR=0,RW=0,FS=0;const EL={};function fitSheet(){FS++}function windTick(){}
@@ -28346,10 +28346,10 @@ console.log(JSON.stringify({fail:r,n}));""")
         "no teal": ("if(L===0&&geese[0]){", "if(0){", ["teal: geese legal, teal in 20 min"]),
         "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first", "other close: teal, before the open and while only geese are legal"]),
         "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
-        "tick never re-rolls": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=false;", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today", FAILED]),
+        "tick never re-rolls": ("const day=v.iso!==lv.iso||v.tom!==lv.tom||!!v.near!==!!lv.near;", "const day=false;", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today", FAILED]),
         "tick never refits the peek": ("try{fitSheet()}catch", "try{0}catch", ["tick: refits the peek"]),
         "a failed tick hides only the live line": ("if(SPOTLV&&h){", "if(0){", [FAILED]),
-        "tick rewrites rows every minute": ("const day=v.iso!==lv.iso||v.tom!==lv.tom;", "const day=true;", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
+        "tick rewrites rows every minute": ("const day=v.iso!==lv.iso||v.tom!==lv.tom||!!v.near!==!!lv.near;", "const day=true;", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
     }
     if not y26:
         muts = {}
@@ -28395,7 +28395,7 @@ const el=id=>EL[id]={id,textContent:'',innerHTML:'',hidden:false,dataset:{},clas
 class FD extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}}
 const g={Date:FD,Intl,URL,URLSearchParams,TextEncoder,TextDecoder,performance,wiApp:true,console:{log(){},warn(){},error(){}},localStorage:{getItem:k=>LS.get(k)??null,setItem:(...a)=>OUTS.push(a),removeItem:k=>OUTS.push(k)},fetch:(...a)=>{OUTS.push(a);return new Promise(()=>{})},
   location:{protocol:'https:',hostname:'x',href:'https://x/map/',search:'',hash:''},document:{createElement:any,getElementById:i=>i in EL?EL[i]:any(),documentElement:any(),querySelector:()=>null,addEventListener(){}},navigator:{onLine:true},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},setTimeout(){},clearTimeout(){},maplibregl:any(),pmtiles:any(),getComputedStyle:()=>any(),CSS:any(),
-  markOpen:(w,a)=>/^saved/.test(w)?{id:'a',lat:44,acc:a}:null,markPanel(){},svDraw(){},samePlace:()=>false,windBox:'',windAt:(a,b,c,d,k)=>{WIND=k},windTick(){},fitSheet(){},cwdHtml:()=>'',cwdHit:false,mkSvg:()=>'',spotHead(){},highlight(){},landAt(){},landIdle(){},meHead(){},shutOn:()=>false,shutSeen(){},TYPED:'typed numbers',landTok:0,LANDBAD:'',YD:1.0936133};
+  markOpen:(w,a)=>/^saved/.test(w)?{id:'a',lat:44,acc:a}:null,markPanel(){},svDraw(){},samePlace:()=>false,windBox:'',windAt:(a,b,c,d,k)=>{WIND=k},windTick(){},fitSheet(){},cwdHtml:()=>'',cwdHit:false,mkSvg:()=>'',spotHead(){},highlight(){},landAt(){},landIdle(){},meHead(){},shutOn:()=>false,landDay(){},shutSeen(){},TYPED:'typed numbers',landTok:0,LANDBAD:'',YD:1.0936133};
 g.window=g.self=g.globalThis=g;vm.createContext(g);el('spot');el('panel');
 vm.runInContext(map+'\n;globalThis.X={hoursFor,inN:inNorth,zone:zoneFor,zoom(z){map=z?{getZoom:()=>z}:null},spotView,spotHours,altLine,rowsHtml,moreRows,dayHead,liveTick,goHours,show,plain,D,EST,lv:()=>SPOTLV,set(k,s){kind=k;turk=!!s}};',g);const X=g.X,own=g.birdDay;OUTS.length=0;
 const pick=h=>{LS.clear();LS.set('wiKind',h==='big'?'big':'bird');if(h==='turkey')LS.set('wiMode','turkey');X.set(h==='big'?'big':'bird',h==='turkey')};
@@ -28477,7 +28477,7 @@ def check_hp9b():
     cut = mp[mp.index("const D={"):mp.index("\nconst WXURL=") + 1] + mp[mp.index("function goHours("):mp.index("function goAim(")]
     muts = {"never \"not open\" where a season is": ("spotPt=[at[0],-at[1]]", "spotPt=[at[0]+.5,-at[1]]"), "the same answer as on the hours page": ("if(/\\d/.test(k))delete zmemo[k]", "if(false)delete zmemo[k]", "s.at+s.km;if(zmemo[key])return zmemo[key];const out", "(k+(s.at[0][0]>44));if(zmemo[key])return zmemo[key];const out"),
             "how far off the spot may be": ("spotKm=at[2]", "spotKm=.3"), "an old kept copy": ("keptOld=()=>keptSay(+$('spot').dataset.kept||0)", "keptOld=()=>''"), "the card: 2027-09-05 bird": ("==='maybe'?NODATES:''", "==='maybe'?'':''"),
-            "a rule that fails keeps the times and says so": ("doubt:'We can’t tell your duck and goose zones. Check that your season is open.'}", "doubt:''}"), "the card: 2026-12-28 bird": ("return v.no?`<li id=\"hli0\">", "return false?`<li id=\"hli0\">"),
+            "a rule that fails keeps the times and says so": ("doubt:'We can’t tell your duck and goose zones. Check that your season is open.'}", "doubt:''}"), "the card: 2026-12-28 bird": ("</li>`:v.no?`<li id=\"hli0\">", "</li>`:false?`<li id=\"hli0\">"),
             "the card: 2027-04-21 big": ("&&!tl&&shut?'Spring turkey'", "&&!tl&&false?'Spring turkey'"), "the card: 2027-04-21 bird": ("sc:top&&off&&b.sp?", "sc:false?"), "the card: 2027-04-21 turkey": ("off=b.shut&&!(b.sp&&(tk||!top))", "off=b.shut&&!(b.sp&&!top)"),
             "the card: 2026-12-28 turkey": ("top=kind==='bird'&&(!tk||!!b.sp)", "top=kind==='bird'"), "the card: 2026-12-28 big": ("k==='bird'&&off?null:", "false?null:"), "the card: 2026-12-18 bird evening": ("B=dayRows(tIso,rg,zn,at)", "B={...dayRows(tIso,rg,zn,at),no:A.no}"),
             "the card: 2027-01-02 bird evening": ("chip:B.no?'':'Closed now'", "chip:'Closed now'"), "Land details": ("return i&&b&&v.b.shut&&!t?", "return false?"), "the hours that ended: only of what was open": ("`${plain(td[i][1])} (${nm[i]} hours)`:''", "`${plain(td[i][1])} (${nm[i]} hours)`:'(waterfowl)'"),
@@ -30048,11 +30048,11 @@ def check_wl1():
           and "['geometry-type'],'Point'" in lake and "['!',kindIs('swimming_pool','fountain')]" in lake and "minzoom:7," in lake and "'symbol-sort-key':wmz" in lake,
           "WL1: rivers are named along their line or beside it and lakes at their point, larger ones first, in the water color, giving way to other names")
     # LM7, LM8: thirteen lakes by their exact name in the base map and their place (Devil's Lake's label point is at 43.4177, -89.7320: not the Spirit Lake by Superior), on the lake labels only.
-    tb = re.search(r"const LAKES=(\[\[.*?\]\]);", mp_src, re.S)
+    tb = re.search(r"const LAKEFIX=(\[\[.*?\]\]);", mp_src, re.S)
     rows = json.loads(tb.group(1)) if tb else []
     dev = next((r for r in rows if r[1] == "Devil's Lake"), None)
     check(len(rows) == 13 == len({r[0] for r in rows}) and dev and abs(dev[2] + 89.732) < .007 and abs(dev[3] - 43.4177) < .007 and all(a != b and not re.search(r"\d|;", b) and -92.9 < x < -86.8 and 42.4 < y < 47.1 for a, b, x, y in rows)
-          and "lake=['case',...LAKES.flatMap(([a,b,x,y])=>[['all',['==',name,a],['within',{type:'Polygon'," in st and ",b]),name]," in st and "'text-field':lake," in lake and st.count("'text-field':lake") == 1 and max(float(v) for v in re.findall(r"[xy][-+](\.\d+)", st[st.index("lake=['case'"):][:400])) < .015,
+          and "lake=['case',...LAKEFIX.flatMap(([a,b,x,y])=>[['all',['==',name,a],['within',{type:'Polygon'," in st and ",b]),name]," in st and "'text-field':lake," in lake and st.count("'text-field':lake") == 1 and max(float(v) for v in re.findall(r"[xy][-+](\.\d+)", st[st.index("lake=['case'"):][:400])) < .015,
           f"LM7, LM8: the lakes' names put right, by the exact name and place, on the lake labels only: {rows}")
     # Each river once per screen (water.js): the real picker and its second look, on made-up rivers.
     a = mp_src.index("const RIVSTEP=")
@@ -31060,7 +31060,7 @@ def _pl4_pre(src):
             "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
             "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
             # LF1: the 4 s of a slow lookup is its own number here, or it would be taken for LAND_FOL. ownSay (sheets.js) is check_lf1's.
-            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")].replace("OWN_SLOW=4e3", "OWN_SLOW=3999") + "\nconst nearSync=()=>{};\nconst ownSay=()=>{};\n"
+            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")].replace("OWN_SLOW=4e3", "OWN_SLOW=3999") + "\nconst nearSync=()=>{};var SPOTLV=null;\nconst ownSay=()=>{};\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
@@ -31229,18 +31229,24 @@ go([C(DNR,99)]);t('no parcel: closed all the same',shut());fresh();Z=11;t('zoome
 const N=(o={},half=99)=>({...hit('dnr',{...HQ,ease:'1222',adm:'FM',...o}),half});
 for(const [n,hs,w] of [['owned, hiking only',[PA('state'),N()],1],['an easement',[PA('state'),N({tt:2})],0],['a state park',[PA('state'),N({adm:'PR'})],0],['an odd code',[PA('state'),N({ease:'2222'})],0],['open',[PA('state'),N({ease:'1111'})],0],['a hatchery by its name',[PA('state'),N({ease:'1111',name:'Test State Fish Hatchery'})],0],
   ['a private lot',[PA(null),N()],0],['near its edge',[PA('state'),N({},20)],0],['a restricted area too',[PA('state'),N(),C(Q('Hunting/trapping Restrictions','Y','See property map link provided'),99)],0],['county forest too',[PA('state'),N(),hit('cfl',{name:'F'})],0]]){go(hs);t('the DNR’s code: '+n,shut()===!!w)}
+{go([PA('state'),N()]);const l=tap([PA('state'),N()])[0];t('the DNR’s code: its card keeps the warning',shut()&&/lc stop"><p><b>DNR land/.test(l)&&/No hunting here/.test(l));fresh();tap([PA('state'),N()]);Z=13;t('the DNR’s code: ... zoomed out too',/lc stop/.test(tap([PA('state'),N({},20)])[0]))}
+// The hours show tomorrow, and the closure ends tonight: the card asks again; closed both days: a plain fact.
+{const T=Q('No entry wildlife refuge','L','Sep 1 - Dec 31','https://docs.legis.wisconsin.gov/document/administrativecode/NR 11.04');fresh();ISO='2026-12-31';SPOTLV={iso:'2027-01-01'};const a=strip(tap([C(T,99),PA(null)])[0]);t('the last evening of a closure: the card asks',shut()&&/Ask the owner/.test(a));SPOTLV={iso:'2026-12-31'};t('... not while the hours are today’s',!/Ask the owner/.test(strip(tap([C(T,99),PA(null)])[0])));SPOTLV=null}
+// No lot at the spot: a reservation and Plum Island are never called closed, at any zoom.
+{const PL=hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:'Plum Island'});for(const z of [16.5,11]){fresh();Z=z;TRB={n:'Test',k:'r'};tap([C(DNR,2000)]);t('a reservation, no lot, zoom '+z,!shut());fresh();Z=z;tap([C(DNR,2000),PL]);t('Plum Island, no lot, zoom '+z,!shut())}}
 // The way back, with no card opened: read off the map once the spot is on it.
-fresh();HITS=[C(OURS,99),PA(null)];shutSeen(LAT0,LNG0);t('the way back reads the map',shut());fresh();TRB={n:'Test',k:'r'};shutSeen(LAT0,LNG0);t('... not on a reservation',!shut());fresh();shutSeen(LAT0+1,LNG0);t('... not off the screen',SHUTS.size===0);
+fresh();HITS=[C(OURS,99),PA(null)];shutSeen(LAT0,LNG0);t('the way back reads the map',shut());fresh();Z=13;HITS=[C(OURS,60),PA(null)];shutSeen(LAT0,LNG0);t('the way back zoomed out: not sure yet',!shut());Z=16.5;shutSeen(LAT0,LNG0);t('... and sure close up',shut());HITS=[C(OURS,99),PA(null)];fresh();TRB={n:'Test',k:'r'};shutSeen(LAT0,LNG0);t('... not on a reservation',!shut());fresh();shutSeen(LAT0+1,LNG0);t('... not off the screen',SHUTS.size===0);
 console.log(JSON.stringify(r))"""
 LM8_LAND_MUTS = {
     "certain only when the text says it all: L | No entry wildlife refuge | Sep 1 - Dec 31": ("||/\\bno entry\\b/i.test(r)&&REF_SHUT.test(String(q.auth||'')))}", "||true)}"),
     "certain only when the text says it all:  | No hunting on this land": ("c[0]==='no'&&!/\\bonly\\b/.test(c[2])", "c[0]==='no'"), "certain only when the text says it all: Y | Closed to hunting and trapping | See": ("(!d||ALLYR.test(d)||!!w&&inWin(w,iso))", "true"),
     "certain only when the text says it all: Y | Hunting/trapping": ("if(closedState(q,iso)!=='no')return false;", ""), "no \"ask first\" on closed land: private": ("if(i>=nc)L[i]=plainCard(x)", ""),
-    "no \"ask first\" on closed land: trapping": ("after.map(x=>sh?plainCard(x):x)", "after"), "no \"ask first\" on closed land: THAP": ("(THAP): turkey only", "(THAP) turkey only"), "tribal land has its own rules": ("if(trl||by('fed').some(plumIs))", "if(by('fed').some(plumIs))"),
-    "Plum Island: deer by permit": ("if(trl||by('fed').some(plumIs))", "if(trl)"), "a second area that differs": ("cl.every(q=>sureShut(q,iso))&&", "cl.some(q=>sureShut(q,iso))&&"), "the edge: ours, 9 m in": ("&&ring.every(l=>l.some(q=>sureShut(q,iso)))", ""),
+    "no \"ask first\" on closed land: trapping": ("after.map(x=>sh?plainCard(x):x)", "after"), "no \"ask first\" on closed land: THAP": ("(THAP): turkey only", "(THAP) turkey only"), "tribal land has its own rules": ("(parcel?tribalLand(ta0,parcel.cls,parcel.pid,by('fed').length>0):!!ta0)", "false"), "a reservation, no lot": ("(parcel?tribalLand(ta0,parcel.cls,parcel.pid,by('fed').length>0):!!ta0)", "(!!parcel&&tribalLand(ta0,parcel.cls,parcel.pid,by('fed').length>0))"),
+    "the DNR’s code: its card keeps the warning": ("(/No hunting/.test(h)?h:h.replace", "(false?h:h.replace"), "the last evening of a closure": ("&&(!SPOTLV||!SPOTLV.iso||shutOn(SPOTLV.iso,lat,lng))", ""), "... and sure close up": ("h&&(h.sure||h(todayIso()))", "h"),
+    "Plum Island: deer by permit": ("own0=by('fed').some(plumIs)||", "own0="), "a second area that differs": ("cl.every(q=>sureShut(q,iso))&&", "cl.some(q=>sureShut(q,iso))&&"), "the edge: ours, 9 m in": ("&&ring.every(l=>l.some(q=>sureShut(q,iso)))", ""),
     "the edge: the DNR’s, 20 m in": ("(cl.some(q=>val(q.entry))?1:SHUT_M/NEAR_M)", "SHUT_M/NEAR_M"), "the edge: ours, zoomed out": ("SHUT_M/NEAR_M),map.getZoom()<LINE_Z?LINE_PX:0),", "SHUT_M/NEAR_M),0),"), "zoomed out: the same answer and card": ("near||!SHUTS.has(k)||f(todayIso())", "true"),
-    "no longer closed there: gone": ("else if(near)SHUTS.delete(k)", ""), "only that place": ("SHUTS.get(lat+','+lng)", "[...SHUTS.values()][0]"), "the DNR’s code: an easement": ("String(q.tt==null?'':q.tt).trim()==='1'&&", ""), "the DNR’s code: a state park": ("&&String(q.adm||'').trim().toUpperCase()!=='PR'", ""),
-    "the DNR’s code: a private lot": ("codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false", "codeShut(q)"), "the DNR’s code: near its edge": ("return l.length&&l.every(f=>codeShut(f.properties||{}))", "return true"), "the DNR’s code: a restricted area too": ("else if(!nc&&dn.length", "else if(dn.length"),
+    "no longer closed there: gone": ("else if(near)SHUTS.delete(k)", ""), "only that place": ("{const f=SHUTS.get(lat+','+lng)", "{const f=[...SHUTS.values()][0]"), "the DNR’s code: an easement": ("String(q.tt==null?'':q.tt).trim()==='1'&&", ""), "the DNR’s code: a state park": ("&&String(q.adm||'').trim().toUpperCase()!=='PR'", ""),
+    "the DNR’s code: a private lot": ("codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false", "codeShut(q)"), "the DNR’s code: near its edge": ("return l.length&&l.every(f=>codeShut(f.properties||{}))", "return true"), "the DNR’s code: a restricted area too": ("if(!own0&&!nc&&dn.length", "if(!own0&&dn.length"),
     "... not on a reservation": ("map.getZoom()<PZ||tribalAt(lat,lng))return;const p", "map.getZoom()<PZ)return;const p")}
 # The hours: the page's own block and the way back, in HP9b's harness, with the land's answer given.
 LM8_HOURS = r"""
@@ -31256,13 +31262,13 @@ const ids=['hday','hst','hlive','hchip','hline','hrows','hmore','hend','hsr','ha
 DAYS=()=>true;X.nearSync();t('the land’s answer takes the orange away',EL.hlive.hidden&&!GO.test(EL.hrows.innerHTML)&&EL.hsr.textContent==='No hunting here today.'&&EL.hday.textContent==='Shooting hours nearby, today'&&EL.hchip.textContent===''&&EL.hline.textContent==='');{const h=EL.hrows.innerHTML;at('2026-12-28T18:01:00Z');X.liveTick();t('a minute later the same',EL.hlive.hidden&&EL.hrows.innerHTML===h)}
 at(N9);DAYS=()=>false;X.nearSync();t('... and gives it back',!EL.hlive.hidden&&EL.hrows.innerHTML===c0);
 DAYS=()=>true;X.show(...EC,'saved spot','a');t('a saved spot opened again: no orange first',!/class="lt"|Legal now/.test(EL.panel.innerHTML)&&/id="hlive" aria-hidden="true" hidden/.test(EL.panel.innerHTML)&&/Use for hours/.test(EL.panel.innerHTML));X.show(...EC,'your location');t('You are here: the same',!/class="lt"|Legal now/.test(EL.panel.innerHTML));
-{const s=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back: no countdown',/^No hunting there today · hours nearby \d+:\d\d AM to \d+:\d\d PM$/.test(s),s);DAYS=()=>false;t('the way back elsewhere: as ever',/^Hours end in /.test(X.goHours({lat:EC[0],lon:EC[1]})))}
+{const s=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back: no countdown',/^No hunting there today · hours nearby \d+:\d\d AM to \d+:\d\d PM$/.test(s),s);{pick('bird');const b=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back, no waterfowl season: whose hours',/^No hunting there today · deer hours nearby /.test(b),b);pick('big')}DAYS=()=>false;t('the way back elsewhere: as ever',/^Hours end in /.test(X.goHours({lat:EC[0],lon:EC[1]})))}
 t('nothing asked for or stored',OUTS.length===0);console.log(JSON.stringify([bad,n]));process.exit(0)"""
 LM8_HOURS_MUTS = {
     "closed today: plain times, nothing orange": ("near:true,chip:'',cls:'',line:'',", "near:true,"), "read out": ("sr:`No hunting here ${", "sr:v.sr+`No hunting here ${"), "in the evening tomorrow counts: open again": ("shutOn(v.iso,at[0],at[1])", "shutOn(chi().iso,at[0],at[1])"),
     "waterfowl, no season": ("return v.near&&(t||v.no)?", "return v.near&&t?"), "teal days": ("teal from ${plain(t[0]+30)}", "teal"), "an estimate still says so": ("${EST.has(y)?`<span class=\"est\">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?", "</li>`:v.no?"),
     "the land’s answer takes the orange away": ("||!!v.near!==!!lv.near;", ";"), "a minute later the same": ("hoursDraw(lv,nearView(spotView(lv.rg,lv.zn,lv.at),lv.at));", "hoursDraw(lv,{...spotView(lv.rg,lv.zn,lv.at)});"),
-    "a saved spot opened again: no orange first": ("try{return nearView(spotView(rg,zn,at),at)}", "try{return spotView(rg,zn,at)}"), "the way back: no countdown": ("if(v.near){const t=v.t[0]||v.t[1];", "if(false){const t=v.t[0]||v.t[1];")}
+    "a saved spot opened again: no orange first": ("try{return nearView(spotView(rg,zn,at),at)}", "try{return spotView(rg,zn,at)}"), "the way back: no countdown": ("if(v.near){const t=v.t[0]||v.t[1],", "if(false){const t=v.t[0]||v.t[1],"), "the way back, no waterfowl season": ("${v.no?'deer ':''}hours nearby ${plain(t[0])}", "hours nearby ${plain(t[0])}")}
 
 
 def check_lm8():
@@ -31270,7 +31276,8 @@ def check_lm8():
     as before. The areas' texts by hand, every kind of land under one, the edge, the zoom, the DNR's own code; then the hours block and the way back."""
     lost = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v if not any(k in h["rest"] for k in ("No hunting", "Part of", "Closed to hunting and trapping all year within", "No rifles", "Firearm"))})
     check(not lost, f"LM8: a hand-listed closed text of a new kind: say in LM8_AREAS whether it closes all hunting for certain: {lost}")
-    check(mp_src.count("nearSync();") == 1 and "HTM0=htm;nearSync();" in mp_src and "near:iso=>shutOn(iso,lat,lng)}" in mp_src and "d.near?(d.deer?'deer hours nearby':'hours nearby')" in mp_src and "near:!!at.near&&at.near(iso)" in mp_src
+    check(";landDay();\n" in mp_src and "LANDDAY!==todayIso()+shutCard(lastShow[0],lastShow[1]))landAt(lastShow[0],lastShow[1],false,true,true)" in mp_src, "LM8: the land is read again when the day turns with the card open")
+    check(mp_src.count("nearSync();") == 1 and "HTM0=htm;LANDDAY=todayIso()+shutCard(lat,lng);nearSync();" in mp_src and "near:iso=>shutOn(iso,lat,lng)}" in mp_src and "d.near?(d.deer?'deer hours nearby':'hours nearby')" in mp_src and "near:!!at.near&&at.near(iso)" in mp_src
           and "{try{shutSeen(m.lat,m.lon);" not in mp_src and "try{shutSeen(m.lat,m.lon);kind=kindNow()" in mp_src, "LM8: the hours are drawn again with the land's answer, the wind's table says hours nearby, and the way back reads the map")
     if not node:
         return
@@ -31924,6 +31931,7 @@ console.log(JSON.stringify([r,[
   ['land trust place',{rest:'No hunting, the owner says'}],['land trust place, by boat',{rest:'No hunting on this land, the owner says; hunting only from a boat or the water'}],['land trust place, deer',{rest:'No hunting or trapping, the owner says; deer control by its permission'}]].map(([n,q])=>O('ISL6 '+n,[hit('closed',{name:'Marsh',...q}),PA('state')],'stop','Marsh')),
  O('ISL6 county park',[hit('closed',{name:'Marsh',rest:'No hunting or trapping (Douglas County Ordinance 7.2)'}),PA('state')],'stop','Marsh'),O('ISL6 hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery'),O('ISL6 rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station'),
  O('ISL6 one name three times',[hit('closed',{name:HQ.name,entry:'N',rest:'No entry'}),hit('closed',{name:HQ.name,entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'}),D(),PA('state')],'stop',HQ.name),
+ O('DNR land closed by its own code',[D({ease:'1222',adm:'FM'}),PA('state')],'stop','Test HQ','No hunting here'),
  O('ISL6 a refuge under its closed part',[hit('closed',{name:'Test Refuge, closed part',entry:'N',rest:'No entry'}),FE,PA('fed')],'stop','Test Refuge, closed part'),
  O('ISL6 two closed areas',[CL('N'),hit('closed',{name:'Second Marsh',entry:'N',rest:'No entry'}),PA('state')],'stop','Marsh','Closed or restricted area: Second Marsh'),
  ['ISL6 Gull Island',(h=>h.slice(h.indexOf('<div class="land">'))+'</div>')(AT(...GU,APM,PA('fed'))),'stop','Apostle Islands National Lakeshore',[]]]]));"""
@@ -31938,7 +31946,7 @@ console.log(JSON.stringify([r,[
         bad = json.loads(out)[0] if out.startswith("[") else []
         check(any(w in b for b in bad), f"ISL3 mutant '{k}' was not caught: {bad[:3]} {err[:200]}")
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 51, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 52, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 const nz=x=>x.replace(/[\s.]/g,''),ADD=/^ISL6 (DNR refuge outside|DNR fur farm|county trail)/;for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
