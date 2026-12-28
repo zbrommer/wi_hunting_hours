@@ -116,8 +116,8 @@ DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_
 # layer that fails keeps the cached copy, whose date is the county's as-of date. Each with two statewide shape counts
 # (Dec 23 2026: 146, 290, 12, grant 742), so a half-loaded service can't empty the map and a real drop can't stop the counties:
 # (refused under this: the service is broken, usual). Under "usual" it always warns, and is used only by a county that has
-# no copy to keep, i.e. from the first build of the next month (the cache key has the month). A drop that turns out to be
-# real: lower "usual"; a layer that ends for good: take it out of LAYERS.
+# no copy it can use: not this month's (the cache key has the month), nor in a new month last month's (dnr_base). A drop that
+# turns out to be real: lower "usual"; a layer that ends for good: take it out of LAYERS.
 FRESH = {"vpa": (15, 90), "closed": (60, 200), "fws": (1, 8), "grant": (300, 600)}
 JOIN = {"fws": "closed"}   # read as its own file, drawn as part of this layer
 OPTIONAL = {*JOIN, "grant"}   # a county without a copy builds without it (dnr_layers warns): its land then reads as before
@@ -3608,7 +3608,7 @@ def fresh_lines(name, bbox, kept, tries=2, timeout=30):
         raise Fail("the service answered with too few shapes statewide")
     if n < usual:
         print(f"::warning::map data: only {n} {FRESH_NAMES[name]} statewide (usually {usual} or more); used, as this "
-              "county has no copy to keep")
+              "county has no usable copy to keep")
     return layer_lines(name, bbox, tries, timeout)
 
 
@@ -3642,37 +3642,46 @@ def dnr_layers(cfg, cache):
 
 def dnr_copy(d, days):
     """A DNR copy's folder: (date read, {layer: file}) of the layers still current (LAYER_REV), or None if there is none, it
-    has another format or it is more than `days` old."""
+    has another format, it is more than `days` old or its meta.json can't be read (a cut file: with a warning)."""
     if not (d / "meta.json").exists():
         return None
-    m = json.loads((d / "meta.json").read_text())
-    if m.get("v") != DNR_CACHE_VERSION or (dt.date.today() - dt.date.fromisoformat(m["fetched"])).days > days:
+    try:
+        m = json.loads((d / "meta.json").read_text())
+        if m.get("v") != DNR_CACHE_VERSION or (dt.date.today() - dt.date.fromisoformat(m["fetched"])).days > days:
+            return None
+        rev = m.get("rev", {})
+        return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"] if n in {x[0] for x in LAYERS} and rev.get(n, 0) == LAYER_REV.get(n, 0)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"::warning::map data: a saved DNR copy can't be read ({type(e).__name__} in its meta.json); not used")
         return None
-    rev = m.get("rev", {})
-    return m["fetched"], {n: d / f"{n}.geojson" for n in m["layers"] if n in {x[0] for x in LAYERS} and rev.get(n, 0) == LAYER_REV.get(n, 0)}
 
 
 def dnr_base(cfg, cache):
     """The county's DNR layers: (date read, {layer: file}, layers read in this run), see dnr_read. The first build of a
     month has no copy under its key, and about one GitHub machine in nine can't reach the DNR's map server at all (Dec 23
     2026), which cost those counties their build. If the workflow put last month's copy in dnr-old (never in the cached
-    folder: GitHub would save it under this month's key for good), it is used when the fresh read fails, with its own date."""
-    old = cache / "dnr-old" / cfg["fips"]
+    folder: GitHub would save it under this month's key for good), it is used when the fresh read fails, with its own date.
+    A FRESH layer with a low count fails that read too, by the same rule as next to this month's copy: a half-loaded list
+    was saved for the whole month although last month's was fuller."""
+    asof, files = dnr_copy(cache / "dnr-old" / cfg["fips"], DNR_OLD_DAYS) or (None, {})
+    if not all(x[0] in files or x[0] in OPTIONAL for x in LAYERS):   # none, too old, or a changed layer isn't in it
+        files = {}
     try:
-        return dnr_read(cfg, cache)
+        return dnr_read(cfg, cache, files)
     except Exception as e:   # noqa: BLE001
-        asof, files = dnr_copy(old, DNR_OLD_DAYS) or (None, {})
-        if not all(x[0] in files or x[0] in OPTIONAL for x in LAYERS):   # none, too old, or a changed layer isn't in it
+        if not files:
             raise
         print(f"::warning::map data: couldn't read the DNR layers ({where(e)}); using last month's copy from {asof}")
         return asof, files, set()
 
 
-def dnr_read(cfg, cache):
+def dnr_read(cfg, cache, old):
     """Non-name public layers; cached (Actions cache) for up to 30 days: (date read, {layer: file}, layers read in this
     run). A layer whose LAYER_REV changed since the copy is read again and never taken from it (DNR1); it isn't put in the
     copy, whose key GitHub never saves twice, so it's read on every build until the next month's copy. The copy's folder
-    appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy."""
+    appears only when every layer is in: a half-read one was saved under that key and kept the county without a copy.
+    `old`: last month's {layer: file} if the county can fall back on it whole (dnr_base), else {}. Only to judge a new
+    copy by: a layer it has must be read whole, or the read fails. Nothing from it goes into the folder."""
     d, part = cache / "dnr" / cfg["fips"], cache / "dnr-part" / cfg["fips"]
     names, asof, files, counts = list(dict.fromkeys(x[0] for x in LAYERS)), dt.date.today().isoformat(), {}, {}
     copy = dnr_copy(d, DNR_MAX_AGE_DAYS)
@@ -3682,15 +3691,16 @@ def dnr_read(cfg, cache):
         if all(n in files or n in OPTIONAL for n in names):   # an OPTIONAL layer the copy lacks: dnr_layers asks for it
             return asof, files, set()
     whole = not files
+    old = old if whole else {}
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
     new = set()
     for name in [n for n in names if n not in files]:
         try:
-            lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in OPTIONAL
-                     else fresh_lines(name, cfg["bbox"], None, None, 120))   # needed, so all the tries
+            lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], old.get(name)) if name in OPTIONAL
+                     else fresh_lines(name, cfg["bbox"], old.get(name), None, 120))   # needed, so all the tries
         except Exception as e:
-            if name in OPTIONAL:   # LA2: it only adds a caution; without it the county still builds (dnr_layers warns)
+            if name in OPTIONAL and name not in old:   # LA2: it only adds a caution; without it the county still builds (dnr_layers warns)
                 continue
             e.layer = name
             raise
