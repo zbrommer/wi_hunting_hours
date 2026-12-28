@@ -63,12 +63,15 @@ function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*
    if(!VOID.has(t)&&!m[4])cur=e;continue}
   const t=new Text_(doc,dec(m[0]));t.parentNode=cur;cur.childNodes.push(t)}}
 // A page's elements, read once, and a copy of them for each page(): its own nodes and attributes, on its own document.
-const read=once(6,html=>{const t=new El(null,'#root');parse(null,html,t);return t});
+const read=once(24,html=>{const t=new El(null,'#root');parse(null,html,t);return t});
 const copy=(n,doc)=>{if(n instanceof Text_)return new Text_(doc,n.data);const e=new El(doc,n.tagName);Object.assign(e.attrs,n.attrs);for(const c of n.childNodes){const k=copy(c,doc);k.parentNode=e;e.childNodes.push(k)}return e};
 // Making an Intl formatter is slow, and one never changes: the page gets the same one for the same words. Only with a time zone given, so TZ can't matter.
 const kept=once(500,k=>new Intl.DateTimeFormat(...JSON.parse(k))),fmtOf=(l,o)=>typeof l==='string'&&o&&typeof o.timeZone==='string'?kept(JSON.stringify([l,o])):new Intl.DateTimeFormat(l,o);
 const Intl_=Object.create(Intl,{DateTimeFormat:{value:new Proxy(Intl.DateTimeFormat,{construct:(_,[l,o])=>fmtOf(l,o)})}});
 const DAY_ONLY=/^(timeZone|weekday|year|month|day)$/,TIME_ONLY=/^(timeZone|hour|minute|second|hourCycle|hour12)$/,only=(o,re)=>o&&Object.keys(o).length>1&&Object.keys(o).every(k=>re.test(k)&&o[k]!==undefined);
+// Date on a clock of our own (clock.t), with the formatters above.
+const dateOn=clock=>class extends Date{constructor(...a){a.length?super(...a):super(clock.t)}static now(){return clock.t}
+  toLocaleDateString(l,o){return isNaN(this)||!only(o,DAY_ONLY)?super.toLocaleDateString(l,o):fmtOf(l,o).format(this)}toLocaleTimeString(l,o){return isNaN(this)||!only(o,TIME_ONLY)||!o.hour?super.toLocaleTimeString(l,o):fmtOf(l,o).format(this)}};
 // The names a script reads all the time. Found through with(W) each one is a slow search, so a script gets them as constants when it runs: set p.w.Date
 // and the like before p.run(), never after (it throws). Everything else (history, setTimeout, URL...) is looked up in W each time, so a case may change it.
 const FAST=['document','window','navigator','Date','Intl','Math','Promise','console','undefined','NaN','Infinity','isNaN','isFinite','parseInt','parseFloat','Object','Array','String','Number','Boolean','JSON','Map','Set','RegExp','Error','Symbol','encodeURIComponent','decodeURIComponent'];
@@ -80,8 +83,7 @@ function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',sear
  Object.assign(doc,{documentElement:root.querySelector('html'),head:root.querySelector('head'),body:root.querySelector('body'),getElementById:i=>map.get(i)||null,querySelector:s=>root.querySelector(s),querySelectorAll:s=>root.querySelectorAll(s),
   createElement:t=>{const e=new El(doc,t);if(t==='canvas')e.getContext=()=>({measureText:s=>({width:s.length*6})});return e},createTextNode:s=>new Text_(doc,s),C:{},addEventListener:(t,f,o)=>((o===true?doc.C:doc.L)[t]??=[]).push(f),fonts:{ready:Promise.resolve(),addEventListener(){}}});
  const map=new Map(root.all().filter(e=>e.id).map(e=>[e.id,e]));const store=new Map(Object.entries(ls)),mk=s=>({getItem:k=>s.has(k)?s.get(k):null,setItem:(k,v)=>s.set(k,String(v)),removeItem:k=>s.delete(k)});
- const clock={t:now},RD=Date;class D2 extends RD{constructor(...a){a.length?super(...a):super(clock.t)}static now(){return clock.t}
-  toLocaleDateString(l,o){return isNaN(this)||!only(o,DAY_ONLY)?super.toLocaleDateString(l,o):fmtOf(l,o).format(this)}toLocaleTimeString(l,o){return isNaN(this)||!only(o,TIME_ONLY)||!o.hour?super.toLocaleTimeString(l,o):fmtOf(l,o).format(this)}}
+ const clock={t:now},D2=dateOn(clock);
  const counts=[],timers=[];const w={};
  const nav={userAgent:ua,platform:/iPhone/.test(ua)?'iPhone':'Win32',maxTouchPoints:0,geolocation:geo,vibrate(){},standalone,serviceWorker:undefined,wakeLock:{request:async()=>({addEventListener(){},release:async()=>{}})}};delete nav.serviceWorker;
  const loc={protocol,search,hash:'',pathname:'/',origin:'https://wishootinghours.com',hostname:'wishootinghours.com',href:'https://wishootinghours.com/'+search};
@@ -93,4 +95,4 @@ function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',sear
  let F;const fast=()=>{F={};for(const k of FAST){const v=F[k]=k in w?w[k]:globalThis[k];if(k in w)Object.defineProperty(w,k,{enumerable:true,get:()=>v,set(){throw new Error(`page_dom: set ${k} before the page's first run()`)}})}return F};
  const run=(c,extra="")=>script(`${shared(c)}\n${extra}`)(w,F||fast());
  return {w,doc,root,map,$:i=>map.get(i),clock,counts,store,timers,run,code,html:root}}
-module.exports={page,El,Ev};
+module.exports={page,El,Ev,dateOn,Intl:Intl_};
