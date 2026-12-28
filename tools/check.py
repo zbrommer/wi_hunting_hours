@@ -9007,24 +9007,16 @@ console.log(JSON.stringify(r));""")
 
 def check_pl1_labels():
     """The real owner-label code on the PL1 / PL2 / OL1 tests (_pl1, above), and once per rule mutant. Its own timed check
-    since DX40: 126 runs of ~0.35 s took 44 s one after another. Eight to a process (CHK2): each script is one function run to its end, with a console of its own."""
+    since DX40: 126 runs of ~0.35 s took 44 s one after another. Each has a Node of its own (one test counts the processor time its script takes)."""
     if not node:
         return
-    # A script that throws is its own failure; a promise one leaves behind that fails ends the process, so its whole part.
-    every = r"""const L=JSON.parse(require('fs').readFileSync(0,'utf8')).map(js=>{const {log,warn,error}=console,out=[];console.log=(...a)=>out.push(a.join(' '));
-try{new Function('require',js)(require);return [out.join('\n'),'']}catch(e){return [out.join('\n'),String(e&&e.stack||e)]}finally{Object.assign(console,{log,warn,error})}});console.log(JSON.stringify(L))"""
-    res, err = page_copies(every, [(len(c), c) for c in parted((js for js, _ in _pl1), 8)], HANG_SECS)
-    if err:
-        return check(False, f"map page: PL1 / PL2 / OL1 label tests failed: {err}")
-    for mi, ((_, want), (said, threw)) in enumerate(zip(_pl1, res)):
-        # A mutant fails by a test that says so (a list of failed tests), never by a crash of the script (OL9).
-        check(not threw and (said == "[]" if want else said.startswith('["')),
+    res = node_many(node, [js for js, _ in _pl1])
+    for mi, ((_, want), (rc, said, threw)) in enumerate(zip(_pl1, res)):
+        # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+        check(rc == 0 and (said == "[]" if want else said.startswith('["')),
               f"map page: PL1 / PL2 / OL1 label tests {'failed' if want else f'pass (or crash) with rule mutant {mi} (grid filter, OL1 room or cell rule)'}: "
               f"{said[:600]} {threw[:300]}")
     check(len(_pl1) == 126, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {len(_pl1) - 1}")
-
-
-timed(check_pl1_labels)
 
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
@@ -19845,6 +19837,9 @@ def node_many(node, scripts, timeout=HANG_SECS):
     mute = sum(1 for r in res if r[0] == 97)
     check(not mute, f"node_many: {mute} of {len(res)} Node script(s) ended without printing a result (DX40: a wait of 1 s or more?)")
     return res
+
+
+timed(check_pl1_labels)   # defined far above; it needs node_many
 
 
 # OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
