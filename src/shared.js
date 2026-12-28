@@ -44,6 +44,10 @@ const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREAL
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
 // Inside the Wisconsin outline (even-odd over its rings), for map taps; or inside other rings (P).
 const inLand=(lat,lon,P=WIMAP)=>{const x=-lon;let c=false;for(const R of P)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+// The worker's copy of a page (sw.js writes the day into it), over 30 days old: its dates may be out of date. The hours are not.
+function keptSay(kept){
+  const kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
+  return kept>0&&Date.now()-kept>30*864e5?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:''}
 // Visit counts (AN2), website only: the apps send no analytics (wiApp, decided in the page head). A path is one of EV_GAP's
 // fixed names or one of EV_FAM's families, whose variable part comes from a fixed list: map-layer-<layer key>,
 // map-check-<land kind>, map-county-<3-digit FIPS> (the county the land map shows, once per county per page load),

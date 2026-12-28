@@ -20,11 +20,12 @@ SITE = "https://wishootinghours.com/"
 
 
 def home_src() -> str:
-    """src/template.html with the parts it shares with the plain pages: head script, style, header and the notice at the bottom (src/site/), and which seasons are open (src/seasons.js)."""
+    """src/template.html with the parts it shares with the plain pages: head script, style, header and the notice at the bottom (src/site/), which seasons are open (src/seasons.js) and
+    whether waterfowl is open at a spot (src/ducks.js)."""
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     for k, v in (("__SITE_HEAD__", site_pages.src("head.html").replace("__ROOT__", "")), ("__SITE_CSS__", site_pages.src("site.css")),
                  ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice()),
-                 ("__SEASONS_JS__", (ROOT / "src" / "seasons.js").read_text(encoding="utf-8").rstrip())):
+                 ("__DUCKS_JS__", site_pages.src_part("ducks.js")), ("__SEASONS_JS__", site_pages.seasons_js())):
         if t.count(k) != 1:
             sys.exit(f"src/template.html: {k} must be there once")
         t = t.replace(k, v)
@@ -251,7 +252,7 @@ def build_places(centres=HOURS_AT_CENTRES):
 
 # The land map page's source: the files of src/map/, joined in this order with nothing between them (docs/land-map.md, Source
 # files). The .js files are one script and share one scope, so their order matters like the order of lines in one file.
-MAP_PARTS = ("head.html", "page.css", "body.html", "load.js", "style.js", "hours.js", "wind.js", "names.js", "land.js", "controls.js",
+MAP_PARTS = ("head.html", "page.css", "body.html", "load.js", "style.js", "ducks.js", "hours.js", "wind.js", "names.js", "land.js", "controls.js",
              "topo.js", "photos.js", "water.js", "lost.js", "pieces.js", "sheets.js", "search.js", "spots.js", "live.js", "compass.js", "send.js", "measure.js", "backup.js", "start.js", "end.html")
 
 
@@ -294,6 +295,15 @@ def map_page(home: str) -> str:
     # Land trusts whose own hunting page the grant land card links to (LA3a; the short ids stay out of the page).
     m = m.replace("__GRANT_OWNERS__", json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
         (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")))
+    # HP9b: the hours page's own rule for a day without a waterfowl season (src/ducks.js, src/season-zones.js) with the only data it reads: the waterfowl and spring turkey rows, and the lines
+    # of the goose zones, which the duck zones follow too.
+    keep = ("season", "zone", "region", "kind", "mode", "open", "close", "status", "closed_counties")
+    birds = [{k: r[k] for k in keep if k in r} for r in json.loads(grab(r"const SEASONS=(\[.*?\]);\n").replace("<\\/", "</")) if r["kind"] == "bird"]
+    sets = {"goose"} | {r["zone"].split(":")[0] for r in birds if "zone" in r} - {"duck"}
+    zones = {k: v for k, v in json.loads(grab(r"const ZL=(\{.*?\}),ZWORD=")).items() if k in sets}
+    for k, v in (("__DUCKS_JS__", site_pages.src_part("ducks.js")), ("__ZONES_JS__", site_pages.src_part("season-zones.js")), ("__BIRDS__", json.dumps(birds, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")),
+                 ("__ZONES__", json.dumps(zones, separators=(",", ":"))), ("__WATERFOWL__", grab(r"const WF=(\{.*?\}),fowl="))):
+        m = m.replace(k, v)
     return m
 
 
@@ -330,7 +340,7 @@ def home_page(ctx: dict, live: list) -> str:
     # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields. Its lists leave out the rows with "only" (`mine`): they are for the number of seasons open on /seasons/ (OPEN1).
     seasons = site_pages.season_table()
     keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am", "closed_counties", "hours", "only")
-    t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
+    t = t.replace("__SEASONS__", json.dumps([{k: r[k] for k in keep if k in r} | {"season": site_pages.season_name(r)} for r in sorted(seasons, key=lambda r: (r["open"], r["season"]))],
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     # The stretch of days for which that table was checked against the DNR's whole list of waterfowl seasons: only then may the page say "Not open" (HP9).
     wf = json.loads((ROOT / "data" / "waterfowl-list.json").read_text(encoding="utf-8"))

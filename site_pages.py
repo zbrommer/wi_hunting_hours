@@ -491,9 +491,24 @@ SEASON_GROUPS = (("Deer", r"\bdeer\b"), ("Bear and elk", r"\b(bear|elk)\b"),
 DNR_DATES = "https://dnr.wisconsin.gov/topic/hunt/dates.html"
 
 
+def src_part(f: str) -> str:
+    """A file of src/ that several pages paste in."""
+    return (ROOT / "src" / f).read_text(encoding="utf-8").rstrip()
+
+
 def season_table() -> list:
     """The rows of data/season-dates.json for the hours page and /seasons/. A season with no closed time gets dates far away on both sides."""
     return [r | {"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else r for r in geo("season-dates.json")]
+
+
+def season_name(r: dict) -> str:
+    """A row's season as the pages say it: every goose row is for all wild geese (NR 10.01(1)), so Goose."""
+    return r["season"].replace("Canada goose", "Goose")
+
+
+def seasons_js() -> str:
+    """src/seasons.js with the zones of the hunter's spot in it (src/season-zones.js, which the land map has too)."""
+    return src_part("seasons.js").replace("__ZONES_JS__", src_part("season-zones.js"))
 
 
 def group_names() -> list:
@@ -503,13 +518,13 @@ def group_names() -> list:
 
 
 def season_list() -> list:
-    """season_table() for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose."""
+    """season_table() for /seasons/: "g" = its group."""
     keep, out = ("label", "zone", "region", "kind", "open", "close", "status", "opens_9am", "closed_counties", "hours", "permit", "bow_hours"), []
     for r in season_table():
         g = [i for i, (_, x) in enumerate(SEASON_GROUPS) if re.search(x, r["season"], re.I)]
         if len(g) != 1:
             sys.exit(f"/seasons/: {r['season']!r} is in {len(g)} groups of SEASON_GROUPS, it must be in one")
-        out.append({"season": r["season"].replace("Canada goose", "Goose"), "g": g[0]} | {k: r[k] for k in keep if k in r})
+        out.append({"season": season_name(r), "g": g[0]} | {k: r[k] for k in keep if k in r})
     return sorted(out, key=lambda r: (r["close"] > "9", r["open"], r["season"]))
 
 
@@ -552,10 +567,9 @@ def seasons_page(ctx: dict) -> Page:
         f'<p class="nt">Some state parks, wildlife areas and federal land have their own hours. {out("https://dnr.wisconsin.gov/topic/hunt/regulations.html", "DNR regulations")}</p>'
         f'<p class="nt">“No set hours”: see the {out(night.pop(), "DNR’s night hunting rules")}.</p>'
         f'<p class="nt">Not every season is listed: trapping, falconry, elk and snowshoe hare aren’t. {out(DNR_DATES, "See the DNR’s dates")}</p></section>', "</div>"])
-    part = lambda f: (ROOT / "src" / f).read_text(encoding="utf-8")
     js, co, home = src("seasons.js"), geo("wi-counties.json"), sorted({p[1] for p in ctx["places"]})   # home: the towns' counties, each named once
-    fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
-             "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
+    fills = {"__SHARED__": src_part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": seasons_js().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
+             "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", src_part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
              "__PLACES__": packed_json([[p[0], home.index(p[1]), *p[2:5], *([0, *p[6:]] if len(p) > 6 else [])] for p in ctx["places"]]), "__TOWN_COUNTIES__": packed_json(home), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
              "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names())}
     js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))

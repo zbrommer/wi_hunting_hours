@@ -94,7 +94,7 @@ function wxAge(run,now){const h=Math.floor((now-run)/WXH),t=wxLocal(run),td=wxLo
   return{old:0,text:`Forecast from ${wxHour(t.min)} ${t.iso===td?'today':'yesterday'}.`}}
 // The whole state for a spot at a moment, without the page: null = show nothing; msg = one line, no tag; else r (the hour
 // the line and the tag are for), age and days (the hours from one hour before opening to one after closing, today and the next two days,
-// in the spot's zone and the chosen hunt; only hours the file has, and only ones still to come).
+// in the spot's zone and the hunt whose hours the card has that day, at.kind(iso): 'deer' = waterfowl is picked and not open, so they are deer hours and the table says so; only hours the file has, and only ones still to come).
 // The file gives the chance of rain or snow for the hour that ENDS at each time; a row shows the hour that STARTS at its time,
 // so it takes the next hour's. Blank where the file has no value for exactly that hour (the last hourly row and later).
 const wxRain=l=>l.map((r,i)=>{const n=l[i+1];return{...r,rain:n&&n.time-r.time===WXH?n.rain:null}});
@@ -104,8 +104,8 @@ function windView(w,at,now,gone){
   if(w.run>now)return{msg:'This phone’s clock looks wrong, so the wind can’t be shown. Check the date and time.'};
   const all=w.at(at.lat,at.lng);if(!all)return null;
   const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
-  for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
-    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
+  for(let i=0;i<3;i++){const iso=addDays(td,i),k=at.kind.call?at.kind(iso):at.kind,deer=k==='deer',t=hoursFor(deer?'big':k,iso,at.rg,at.zn);if(!t)continue;
+    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
   const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),other=!!at.iso&&at.iso!==td,full=h+(nw||r.iso===td&&!other?'':r.iso===td?' today':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
   // The card's own hours are for that day too (at.iso): the day isn't said twice on screen; today's hour under tomorrow's card says "today". Read out it always is (full).
@@ -121,7 +121,7 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
 // The hours of one day (day: the one chosen; the first when it has none any more), with a button for each day.
 const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
   return`<div class="days" role="group" aria-label="Day">${v.days.map((x,i)=>`<button type="button" data-wxd="${x.iso}" aria-pressed="${x===d}">${x.name.startsWith('To')?x.name.split(',')[0]:wxDay(x.iso,'short')}</button>`).join('')}</div>`+
-  `<table class="wt"><caption>${d.name}: legal ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
+  `<table class="wt"><caption>${d.name}: ${d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
   `<p class="fine">Letters show where the wind comes from, and arrows where your scent goes. The forecast is for the area, not your tree: hills, trees and water turn the wind. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart. Rain or snow is the chance in the hour after each time; other forecasts can read higher. Based on NOAA/National Weather Service data.</p>`};
 
 // ---- on the page ----
