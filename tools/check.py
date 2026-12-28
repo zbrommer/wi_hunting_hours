@@ -989,7 +989,7 @@ check(all(f'id="{i}"' in aw for i in ("appoffer", "ahelp", "alertrow", "alertopt
 check(bool(re.search(r'<div id="alertopts" hidden><div id="leadbox">(?:(?!<div|</div>).|<div class="sg".*?</div>)*</div></div>\s*<p class="nt" id="alertnote"></p>', aw, re.S)) and "'Alerts only work while WI Shooting Hours is open on screen.'" in html
       and "'Alerts come even when the app is closed. Open it now and then to keep them coming.'" in html,
       "what alerts can and can't do (#alertnote) shows whether they are on or off, outside #alertopts")
-check("<small>Alert at legal light and when hours end</small>" in aw, "the Notify me switch must say it alerts at legal light and when hours end")
+check('<small id="alertsub">Alert at legal light and when deer hours end</small>' in aw, "the Notify me switch must say it alerts at legal light and when the hunt's hours end (check_hp9: each hunt)")
 lb = re.search(r'<div id="alertopts" hidden><div id="leadbox">\s*<p class="fl" id="ll">Extra warning before(.*?)</div>\s*<p class="nt" id="leadhint">(.*?)</p>', aw, re.S)
 check(bool(lb) and '<button type="button" data-l="0">None</button>' in lb.group(0) and ">Off<" not in lb.group(0)
       and lb.group(2) == "You’ll still get the alert at legal light and close.",
@@ -1035,7 +1035,7 @@ check(re.search(r"#tbnote\{position:fixed;[^}]*pointer-events:none", html) and "
       "#tbnote must be over everything, let taps through (QA t4), and move into the open window and back")
 # t5: the big Opens/Closes times shrink together when either is wider than its column, refit on render, resize and font load.
 check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
-      and "box.style.setProperty('--fit'," in html, "times: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
+      and "S=[box,$('topbar')].map(e=>e.style)" in html and "S.forEach(x=>x.setProperty('--fit'," in html, "times: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
 check(re.search(r"put\('open',[^\n]*\n[^\n]*'closel','closeh'[^\n]*\n(?:[^\n]*\n){3}\s*fitTimes\(\);", html) and '<small class="al" id="openalt">30 min before sunrise</small>' in html
       and '<small class="al" id="closealt">20 min after sunset</small>' in html and "Waterfowl and spring turkey close at sunset.</p>" in html and ".first #alertsw:not(.on){display:none}" in html,
       "render() must call fitTimes() after setting #open/#close (QA t5, HP3); without script the page says the rule in words and has no Notify me (HP4)")
@@ -1311,14 +1311,14 @@ const tx=(p,i)=>{for(let n=p.$(i);n&&n.attrs;n=n.parentNode)if(n.hidden)return '
 // Everything on the first screen, from the clock and the charts alone. pick: the day the hunter chose, '' for none. hand: only an area and a zone set.
 // k = the hunt picked; kt, kd = the one its hours are of today and on the day shown.
 const see=(p,k,id,pick='',a='N',z='E',hand=false)=>{
-  const w=chi(p.clock.t),kt=view(k,w.iso),h=hrs(w.iso,kt,a,z),d2=plus(w.iso,1),n2=hrs(d2,kt,a,z),over=w.sec>=h[1]*60,home=over&&n2?d2:w.iso,day=pick||home,kd=view(k,day),[o,c]=hrs(day,kd,a,z),tl=k==='bird'&&teal(day),today=day===w.iso,no=x=>!hand&&none(k,x);
+  const w=chi(p.clock.t),kt=view(k,w.iso),h=hrs(w.iso,kt,a,z),d2=plus(w.iso,1),n2=hrs(d2,kt,a,z),over=w.sec>=h[1]*60,home=over&&n2?d2:w.iso,day=pick||home,kd=view(k,day),[o,c]=hrs(day,kd,a,z),tl=k==='bird'&&teal(day),today=day===w.iso,no=x=>none(k,x)&&(!hand||x>'2027-01-05');   // by hand: every zone counts, and the Mississippi one is open to Jan 5
   id+=` ${k} ${w.iso} ${Math.floor(w.sec/3600)}:${two(Math.floor(w.sec/60)%60)}:${two(w.sec%60)}${pick&&' on '+pick}`;
   t('the day',p.$('date').value===day&&tx(p,'dayname')===(today?'Today':day===d2?'Tomorrow':word(day))&&tx(p,'daydate').startsWith(today||day===d2?word(day):day.slice(0,4)),`${id}: ${tx(p,'dayname')} ${tx(p,'daydate')} not ${day}`);
   t('its times',tx(p,'open')===clk(o+(tl?30:0)).replace(' ','')&&tx(p,'close')===clk(c).replace(' ',''),`${id}: ${tx(p,'open')} ${tx(p,'close')}`);
   t('the names of the times',tx(p,'openl')===(tl?'Teal opens':'Opens')&&tx(p,'closel')===NAME[kd]+': Closes'&&tx(p,'closeh')===NAME[kd]+': Closes',id);
   const B9=p.$('kinds').querySelectorAll('button').filter(b=>!b.hidden),on9=B9.filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.dataset.k).join();
   t('the hunt’s buttons',on9===kd&&B9.map(b=>b.dataset.k).join()===(SP(day)?'big,bird,turkey':'big,bird'),`${id}: ${on9} of ${B9.length}`);
-  t('one hunt at a time',tx(p,'closealt')===(k==='bird'&&!hand&&hawk(day)?'Ducks by falconry only':'')&&tx(p,'openalt')===(tl?`Geese and other waterfowl ${clk(o)}`:''),`${id}: ${tx(p,'closealt')} ${tx(p,'openalt')}`);
+  t('one hunt at a time',tx(p,'closealt')===(k==='bird'&&hawk(day)?'Ducks by falconry only':'')&&tx(p,'openalt')===(tl?`Geese and other waterfowl ${clk(o)}`:''),`${id}: ${tx(p,'closealt')} ${tx(p,'openalt')}`);
   t('not open',p.$('card').classList.contains('off')===no(day)&&/^Not open here/.test(tx(p,'shut'))===no(day),`${id}: ${tx(p,'shut')}`);
   t('the notes',!!tx(p,'est')===EST.includes(day.slice(0,4))&&!!tx(p,'teal')===tl,id);
   // The countdown: only beside the day it counts to, to a time that is on screen.
@@ -1330,7 +1330,7 @@ const see=(p,k,id,pick='',a='N',z='E',hand=false)=>{
   const lit=today&&!over&&w.sec>=h[0]*60&&!no(day),wd=lit?+((h[1]*60-w.sec)/(h[1]-h[0])/.6).toFixed(1):0;
   t('the band',p.$('bar').hidden===!lit&&(!lit||Math.abs(parseFloat(p.$('win').style.width)-wd)<.11&&p.$('bar').classList.contains('gs')===B&&/^Legal light left today: /.test(p.$('bar').getAttribute('aria-label'))),`${id}: ${p.$('bar').hidden} ${p.$('win').style.width} not ${wd}`);
   const r=p.$('rows').rows,sel=r.filter(x=>x.cl().includes('sel')).map(x=>x.getAttribute('data-d'));
-  t('the next days’ own hunt',r.every(x=>{const d=x.getAttribute('data-d'),v=view(k,d),q=hrs(d,v,a,z),s=x.textContent;return no(d)?/Not open$/.test(s)&&!/\d:\d\d/.test(s):s.includes(clk(q[0]))&&s.includes(clk(q[1])+(v!==kd?NAME[v].toLowerCase():k==='bird'&&!hand&&hawk(d)?'falconry':''))}),id);
+  t('the next days’ own hunt',r.every(x=>{const d=x.getAttribute('data-d'),v=view(k,d),q=hrs(d,v,a,z),s=x.textContent;return no(d)?/Not open$/.test(s)&&!/\d:\d\d/.test(s):s.includes(clk(q[0]))&&s.includes(clk(q[1])+(v!==kd?NAME[v].toLowerCase():k==='bird'&&hawk(d)?'falconry':''))}),id);
   t('the next days',r.length?r[0].getAttribute('data-d')===plus(pick&&(pick<w.iso||pick>plus(home,14))?pick:home,1)&&sel.every(x=>x===day):!hrs(plus(day,1),k),`${id}: ${r[0]?.getAttribute('data-d')} ${sel}`)};
 let views=0;
 for(const k of ['big','bird','turkey'])for(const d of days){const h=hrs(d,view(k,d)),oc=hrs(d,k==='big'?'bird':'big')[1],p=mk(when(d,0),HUNT[k]);see(p,k,'opened');
@@ -1417,12 +1417,12 @@ const tx=(p,i)=>{for(let n=p.$(i);n&&n.attrs;n=n.parentNode)if(n.hidden)return '
 const tap=(p,k)=>p.$('kinds').querySelector(`[data-k="${k}"]`).click(),row=(p,d)=>p.$('rows').rows.find(r=>r.getAttribute('data-d')===d)?.textContent||'';
 // Not open: no times on screen, no countdown, no band, not in the phone's strip either; the reason, and the next days say it too.
 const off=p=>p.$('card').classList.contains('off')&&/^Not open here/.test(tx(p,'shut'))&&!tx(p,'standbtn')&&p.$('bar').hidden&&!p.$('mini').classList.contains('on')&&!tx(p,'doubt')&&!tx(p,'closealt'),clear=p=>!p.$('card').classList.contains('off')&&!tx(p,'shut')&&/\d:\d\d/.test(tx(p,'close'));
-const none='Not open hereNo duck or goose season open at your spot, and no later dates in our list, except for falconry.';
+const none='Not open hereNo duck or goose season open at your spot. Next: ducks by falconry, Jan 8.';
 {const p=mk({...EC,...B});t('Eau Claire today',off(p)&&tx(p,'shut')===none,tx(p,'shut'));t('the seasons row says it once',!/duck or goose/.test(tx(p,'openn')),tx(p,'openn'));
 tap(p,'big');t('never for deer',clear(p)&&tx(p,'tblbl')==='Closes in'&&!p.$('bar').hidden&&/PM$/.test(row(p,'2026-12-29')));tap(p,'bird');t('back to waterfowl',off(p));
 p.at('2026-12-28T23:00:00Z');p.$('prev').click();t('no "hours are over" for a day with none',off(p)&&tx(p,'dayname')==='Today'&&tx(p,'today')==='Back to tomorrow',tx(p,'today'))}
-{const p=mk({...MD,...B});t('Canada goose only',clear(p)&&tx(p,'closealt')==='Canada goose only'&&tx(p,'tblbl')==='Closes in');
-day(p,'2026-12-18');t('the next date',off(p)&&tx(p,'shut')==='Not open hereNo duck or goose season open at your spot. Next: Canada goose, Dec 19.',tx(p,'shut'))}
+{const p=mk({...MD,...B});t('Goose only',clear(p)&&tx(p,'closealt')==='Goose only'&&tx(p,'tblbl')==='Closes in');
+day(p,'2026-12-18');t('the next date',off(p)&&tx(p,'shut')==='Not open hereNo duck or goose season open at your spot. Next: Goose, Dec 19.',tx(p,'shut'))}
 // Every day of the stretch the table was checked for, at three spots, against the DNR's dates: Northern geese to Dec 16; Southern Dec 19 to Jan 2; falconry Jan 8 to Feb 12; and the days around it.
 for(const [ls,open] of [[EC,()=>false],[MD,d=>d>='2026-12-19'&&d<='2027-01-02'],[MK,d=>d>='2026-12-19'&&d<='2027-01-02']]){const p=mk({...ls,...B},'2026-11-20T18:00:00Z');
 for(let d='2026-12-11';d<='2027-09-15';d=plus(d,15)){day(p,d);const R=[...p.$('rows').rows.map(r=>[r.getAttribute('data-d'),r.textContent]),[d,off(p)?'Not open':clear(p)?tx(p,'close'):'?']];for(const [x,s] of R){const shut=x>='2026-12-17'&&x<='2027-08-31'&&!open(x)&&!(x>='2027-01-08'&&x<='2027-02-12');days++;t('every day',/Not open$/.test(s)===shut&&/\d:\d\d/.test(s)!==shut,ls.wiPlace+' '+x+' '+s)}}}
@@ -1431,7 +1431,17 @@ t('by falconry only',tx(day(mk({...EC,...B}),'2027-01-20'),'closealt')==='Ducks 
 // Any doubt: the times stay, and a line says why.
 const doubt=(n,p,id,re)=>t(n,clear(p)&&!p.$('rows').rows.some(r=>/Not open/.test(r.textContent)&&r.getAttribute('data-d')===p.$('date').value)&&re.test(tx(p,id)),tx(p,id)+' / '+tx(p,'shut'));
 doubt('only an area and a zone',mk({wiZone:'C',wiRegion:'N',...B}),'doubt',/^We can’t tell your duck and goose zones\./);
-doubt('a rough spot',mk({...sp('Around Eau Claire','E','N'),...B}),'doubt',/^We can’t tell/);
+doubt('a rough spot',mk({...sp('Around Eau Claire','E','N'),...B}),'doubt',/^Zoom in on the map or pick a town, so we can tell your duck and goose zones\.$/);
+// Where the zone isn't sure: closed when no zone the spot may be in has a season, the falconers' days said, and "check" on the days one of them has.
+{const HAND={wiZone:'C',wiRegion:'N'},CH=/check that your season is open$/;for(const [n,ls] of [['La Crosse',LC],['a zone set by hand',HAND],['a rough spot',sp('Around Eau Claire','E','N')]]){const p=day(mk({...ls,...B}),'2027-01-06');
+t('closed on every side',off(p)&&tx(p,'shut')===none,n+' '+tx(p,'shut')+tx(p,'doubt'));t('falconry on every side',clear(day(p,'2027-01-20'))&&tx(p,'closealt')==='Ducks by falconry only'&&!tx(p,'doubt'),n+' '+tx(p,'closealt')+tx(p,'doubt'));
+const q=mk({...ls,...B},'2027-01-02T18:00:00Z'),R=d=>row(q,'2027-01-'+d);t('the rows to check',['03','04','05'].every(d=>CH.test(R(d))&&/\d:\d\d/.test(R(d)))&&['06','07'].every(d=>/Not open$/.test(R(d)))&&['08','09','16'].every(d=>/falconry$/.test(R(d))),n+' '+['03','05','06','08'].map(R).join(' / '))}
+const e=day(mk({...sp('Stevens Point','C','S'),...B}),'2026-12-18');t('the next date names its zone where that isn’t sure',off(e)&&/Next: Goose \(South zone\), Dec 19\.$/.test(tx(e,'shut')),tx(e,'shut'))}
+// Next days without the Opens and Closes headings only when no row on screen has times.
+{const c=(p,k)=>p.$('days').classList.contains(k),h=(ls,x)=>{const p=mk({...B,...ls},x);return +c(p,'no5')+''+ +c(p,'no14')},g=[h(EC,N),h(EC,'2027-02-20T18:00:00Z'),h(MD,N),h(EC,'2027-01-10T18:00:00Z'),h({...EC,wiKind:'big'},N)].join();t('headings only over times',g==='10,11,00,00,00',g);
+const p=mk({...EC,...B});tap(p,'big');t('headings back for deer',!c(p,'no5')&&!c(p,'no14'))}
+// The Notify me window names the hunt whose hours it goes by.
+t('alerts name the hunt',[['big',EC],['waterfowl',{...MD,...B}],['turkey',{...EC,...B,wiMode:'turkey'},'2027-04-22T18:00:00Z'],['deer',{...EC,...B,wiMode:'turkey'}]].every(([n,ls,x])=>mk(ls,x||N).$('alertsub').textContent===`Alert at legal light and when ${n==='big'?'deer':n} hours end`));
 doubt('near a zone line',day(mk({...LC,...B}),'2027-01-04'),'doubt',/^A duck or goose zone line runs close by\./);
 t('near a line with both sides open: nothing to check',clear(mk({...LC,...B}))&&!tx(mk({...LC,...B}),'doubt'));
 doubt('before the list was checked',day(mk({...MD,...B}),'2026-12-10'),'doubt',/^We don’t have every duck and goose date/);
@@ -1445,6 +1455,7 @@ doubt('early teal, usually',far('2027-09-05'),'teal',/^Early teal is usually/);
 // A phone that never picked opens on deer and stores no hunt; a saved pick is never written over by what is shown.
 {const p=mk({});t('never picked: deer',p.$('kinds').querySelector('[aria-pressed="true"]').dataset.k==='big'&&!p.store.has('wiKind')&&!tx(p,'closealt'));const q=mk(EC);t('a spot, never picked: deer',q.$('kinds').querySelector('[aria-pressed="true"]').dataset.k==='big'&&!q.store.has('wiKind')&&clear(q))}
 {const p=mk({...EC,...B,wiMode:'turkey'});t('spring turkey out of season is a view',tx(p,'closel')==='Deer: Closes'&&p.store.get('wiKind')==='bird'&&p.store.get('wiMode')==='turkey'&&/^Spring turkey isn’t open on this date/.test(tx(p,'tkhint')));
+const v=mk({...EC,...B,wiMode:'turkey'});v.$('zones').querySelector('[data-z="C"]').click();t('the picked hunt is the one saved',v.store.get('wiZone')==='C'&&v.store.get('wiKind')==='bird'&&v.store.get('wiMode')==='turkey',v.store.get('wiKind')+' '+v.store.get('wiMode'));
 day(p,'2027-04-22');t('spring turkey in season',tx(p,'closel')==='Spring turkey: Closes'&&!p.$('kinds').querySelector('[data-k="turkey"]').hidden);const q=mk({...EC,...B},N,{search:'?type=bird&hunt=turkey'});t('a hunt link wins',q.store.get('wiMode')==='turkey'&&tx(q,'closel')==='Deer: Closes');
 const T={...LC,...B,wiMode:'turkey'},l=mk(T,N,{search:'?area=S&zone=E&type=bird&place=La%20Crosse'});t('a waterfowl link with spring turkey saved',tx(l,'closel')==='Waterfowl: Closes'&&l.store.get('wiMode')==='turkey',tx(l,'closel'));
 t('the calendar is the picked hunt’s',/^7 season openers, Apr 17, 2027/.test(tx(mk({...EC,...B,wiMode:'turkey'}),'calsub'))&&!/^7 /.test(tx(mk(EC),'calsub')),tx(mk({...EC,...B,wiMode:'turkey'}),'calsub'));
@@ -1459,12 +1470,12 @@ const p=mk({...EC,...B,...A},N,{notif:'granted'});t('alerts that wait are told',
 p.$('alertrow').click();t('alerts off: nothing about them',tx(p,'shut')===none);await p.$('alertrow').click();await settle();t('alerts turned on there: told at once',w.test(tx(p,'shut')));tap(p,'big');t('deer: nothing about waiting',!/wait/.test(p.$('alertnote').textContent))}
 // The stand countdown left open over the last goose close, and over midnight into a day with nothing open: it says so in words.
 {const p=mk({...MD,...B},'2027-01-02T21:00:00Z');p.$('standbtn').click();p.at('2027-01-02T23:00:00Z');const a=[tx(p,'sthead'),tx(p,'stnum'),tx(p,'stto')].join('|');p.at('2027-01-03T18:00:00Z');const b=[tx(p,'sthead'),tx(p,'stnum'),tx(p,'stto')].join('|');
-t('the stand countdown never goes quiet',a==='Over for today||Not open here tomorrow. No duck or goose season open at your spot, and no later dates in our list, except for falconry.'&&b==='Not open today||No duck or goose season open at your spot, and no later dates in our list, except for falconry.'&&/No duck or goose/.test(p.$('stsr').textContent)&&off(p),a+' / '+b)}
+t('the stand countdown never goes quiet',a==='Over for today||Not open here tomorrow. No duck or goose season open at your spot. Next: ducks by falconry, Jan 8.'&&b==='Not open today||No duck or goose season open at your spot. Next: ducks by falconry, Jan 8.'&&/No duck or goose/.test(p.$('stsr').textContent)&&off(p),a+' / '+b)}
 // The iPhone app: alerts are put on the phone only for the days that are open, each with its own hunt; no Lock Screen countdown for a day that isn't, and one that runs is ended.
 {const phone=async(ls,now=N)=>{const live=[],q=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],nativePromise:async(p,m,o)=>{live.push(m+(o.spot?' '+o.spot:''));return {ok:true}},Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[]}),schedule:async o=>{q.push(...o.notifications)},cancel:async()=>{}}}};
 const p=mk({...ls,wiAlert:'1'},now,{native:nat,notif:'granted'});await settle();const got=()=>[...new Set(q.map(n=>new Date(+n.schedule.at-6*36e5).toISOString().slice(0,10)))];return {p,live,q,got}};
 let x=await phone({...MD,...B});const d=x.got();t('app: alerts on open days only',d.join()===Array.from({length:36},(_,i)=>plus('2026-12-28',i)).filter(d=>d<='2027-01-02'||d>='2027-01-08').slice(0,30).join()&&x.q.every(n=>/Waterfowl|falconry/.test(n.body)),d.join());t('app: a Lock Screen countdown where it is open',/^start .*Waterfowl$/.test(x.live[0]),x.live.join());
-x.q.length=0;x.live.length=0;x.p.$('zones').querySelector('[data-z="C"]').click();await settle();t('app: the spot’s zones unknown again: every day',x.got().length===30,x.got().length);
+x.q.length=0;x.live.length=0;x.p.$('zones').querySelector('[data-z="C"]').click();await settle();t('app: the spot’s zones unknown: every day one of them may be open',x.got().join()===Array.from({length:40},(_,i)=>plus('2026-12-28',i)).filter(d=>d<='2027-01-05'||d>='2027-01-08').slice(0,30).join(),x.got().join());
 x=await phone({...EC,...B});t('falconry is said away from the panel',x.q.every(n=>/· Ducks by falconry only/.test(n.body)),x.q[0].body);{const s=mk({...EC,...B},'2027-01-08T18:00:00Z');s.$('standbtn').click();t('falconry on the stand countdown',/^Ducks by falconry only/.test(tx(s,'stalt')),tx(s,'stalt'))}
 const z=await phone({...EC,...B},'2027-02-13T18:00:00Z');x.live.length=0;x=await phone({...EC,...B},'2027-01-10T18:00:00Z');t('app: no Lock Screen countdown for falconry alone',!x.live.some(l=>/^start/.test(l))&&/only falconry is open/.test(tx(x.p,'livest')),x.live.join());x=await phone({...EC,...B});t('app: the opening after a long break',z.got()[0]==='2027-09-01'&&z.got().length===30,z.got()[0]);t('app: none for Eau Claire before the falcons',x.got()[0]==='2027-01-08'&&!x.live.some(l=>/^start/.test(l)),x.got()[0]+' '+x.live);
 x=await phone(EC);x.live.length=0;tap(x.p,'bird');await settle();t('app: a running Lock Screen countdown ends',x.live.join()==='stop',x.live.join());
@@ -1487,18 +1498,23 @@ def check_hp9():
     have = {(r["zone"], r["close"]) for r in rows if r["close"] >= wf["from"] and r["open"] <= wf["to"]}
     check(all(r["status"] == "published" and r["source_url"].startswith("https://dnr.wisconsin.gov/") for r in rows if r["close"] >= wf["from"] and r["open"] <= wf["to"]) and any(z == "goose:S" for z, _ in have) and any(z == "goose:M" for z, _ in have),
           "HP9: every waterfowl row in the stretch is published, with the DNR's page, and both goose zones that run into it are there")
-    check(all(re.fullmatch(iso, a["open"]) and a["open"] <= a["close"] and a["say"].endswith(" only") and a["tag"] for a in wf["also"]) and any("falconry" in a["season"] for a in wf["also"]), "HP9: the seasons the table leaves out (falconry) are listed with their days and words")
+    check(all(re.fullmatch(iso, a["open"]) and a["open"] <= a["close"] and a["say"].endswith(" only") and a["name"] and a["tag"] for a in wf["also"]) and any("falconry" in a["season"] for a in wf["also"]), "HP9: the seasons the table leaves out (falconry) are listed with their days and words")
     css = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
     check(".tw{display:grid;margin-top:16px}.tw>*{grid-area:1/1;min-width:0}.off .tm{visibility:hidden}" in css and ".tm .al{min-height:1.3em;" in css and re.search(r'<div class="tw"><div class="tm">.*?</div>\n    </div><div id="shut" hidden><b>Not open here</b><p id="shutwhy"></p></div></div>', html, re.S),
           "HP9: the words stand in the times' own place and the line under the closing time is always there, so the panel keeps its height")
     check(re.search(r"\n\.sg button\{flex:1 1 0;min-width:min-content;min-height:44px;", css) and ".sg{display:flex;flex-wrap:wrap;" in css and ".hero .sg [aria-pressed=true]{background:var(--on);color:var(--hero)}" in css and "@media print{#kinds [aria-pressed=false]," in css,
           "HP9: the buttons are 44 px, wrap and never cut a word, the picked one is white, and paper shows only that one")
+    check("#shut{align-self:start;padding-top:8px;" in css and ".no5:not(.all) th+th,.no14 th+th{visibility:hidden}" in css, "HP9: Not open here stands at the top of the times' place, so nothing under it moves it, and Next days drops its headings without moving a row")
+    wide = css[css.index("@media(min-width:900px){\n.hi{display:grid;"):]
+    check(".hero .sg{max-width:440px}" in wide and "#card{grid-row:3/span 6;display:grid;grid-template:subgrid/minmax(0,1fr)}" in wide and ".tw{grid-row:4}" in wide and "#topbar{grid-row:6;align-self:start}" in wide and '.cd .cn::before{content:"\\200b";' in wide
+          and re.search(r"\.tm>div>b\{font-size:(calc\([^}]+\))\}", wide).group(1) == re.search(r"::before\{[^}]*font:700 (calc\(.+?px\))/1 ", wide).group(1), "HP9: on a computer the countdown stands in the row of the times, its number on their line of text")
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "HP9: Node is missing on the runner")
-    muts = {"only an area and a zone": ("sure=!own&&zoned&&list", "sure=!own&&list"), "near a zone line": ("zoned=Z.length===1", "zoned=Z.length>0"), "before the list was checked": ("list=iso>=WF.from&&", "list="), "after the list ends": ("&&iso<=WF.to", ""),
-            "an estimated year": ("old||EST.has(iso.slice(0,4))||", "old||"), "an old kept copy": ("own=first||old||", "own=first||"), "early teal, usually": ("||tealAs(iso),late", ",late"), "a date only expected": ("&&!late", ""),
-            "by falconry only": ("shut:sure&&!L.length&&!also", "shut:sure&&!L.length"), "every day": ("r.status==='published'&&r.open<=iso&&iso<=r.close),s=", "r.status==='published'&&r.open<=iso&&iso<r.close),s="), "never for deer": ("const shut=iso=>hunt==='bird'&&", "const shut=iso=>"),
-            "Canada goose only": ("names.length===1?names[0]+' only'", "false?''"), 'no "hours are over" for a day with none': ("done&&isToday&&!none?", "done&&isToday?"), "Eau Claire today": ("const live=!first&&to1===shown&&!off,", "const live=!first&&to1===shown,"),
+    muts = {"only an area and a zone": ("sure=!own&&list&&!late&&(zoned||!any)", "sure=!own&&list&&!late"), "near a zone line": ("zoned=Z.length===1", "zoned=Z.length>0"), "before the list was checked": ("list=iso>=WF.from&&", "list="), "after the list ends": ("&&iso<=WF.to", ""),
+            "an estimated year": ("old||EST.has(iso.slice(0,4))||", "old||"), "an old kept copy": ("own=first||old||", "own=first||"), "early teal, usually": ("||tealAs(iso),late", ",late"), "a date only expected": ("&&!late", ""), "closed on every side": ("&&(zoned||!any)", "&&zoned"), "falconry on every side": ("hawk=sure&&!any&&also", "hawk=sure&&zoned&&!any&&also"), "the rows to check": ("tag:doubt?", "tag:false?"),
+            "headings only over times": ("if(!no&&i<opens)opens=i;", ""), "the next date names its zone where that isn’t sure": ("nx.zone&&!nx.yours?", "false?"), "alerts name the hunt": ("CLOSES[huntOn(t)].toLowerCase()", "CLOSES.big.toLowerCase()"),
+            "by falconry only": ("shut:sure&&!any&&!also", "shut:sure&&!any"), "every day": ("r.status==='published'&&r.open<=iso&&iso<=r.close),any=", "r.status==='published'&&r.open<=iso&&iso<r.close),any="), "never for deer": ("const shut=iso=>hunt==='bird'&&", "const shut=iso=>"),
+            "Goose only": ("names.length===1?names[0]+' only'", "false?''"), "the next date": ("${nx.name||geese(nx.season)}", "${nx.name||nx.season}"), "the picked hunt is the one saved": ("KINDS[want].data);want==='turkey'", "KINDS[hunt].data);hunt==='turkey'"), 'no "hours are over" for a day with none': ("done&&isToday&&!none?", "done&&isToday?"), "Eau Claire today": ("const live=!first&&to1===shown&&!off,", "const live=!first&&to1===shown,"),
             "no alert while nothing is open": ("&&!first&&!none&&last&&", "&&!first&&last&&"), "alerts that wait are told": ("(alertOn?' Your alerts wait until it opens.':'')", "''"), "alerts off: nothing about them": ("natSync();if(dayOn)shutSay()}", "natSync()}"), "the stand countdown never goes quiet": ("if(off){hero=sr='';", "if(false){hero=sr='';"),
             "app: alerts on open days only": ("if(!no)days.push(", "days.push("), "app: a running Lock Screen countdown ends": ("if(!t||shut(iso)||", "if(!t||false||"), "app: each day by its own hunt": ("[t,name,no]=on(d,()=>[get(d),huntSay(d),shut(d)])", "[t,name,no]=[get(d),huntSay(d),shut(d)]"),
             "a waterfowl link with spring turkey saved": ("if(spring(chi().iso))hunt=was;else keep=true", "hunt=was"), "the calendar is the picked hunt’s": ("as(want,()=>{allOpen(now);calDraw(now)});", "allOpen(now);calDraw(now);"), "app: the opening after a long break": ("i<400&&days.length<(L?16:30)", "i<(L?16:30)"),
@@ -1554,7 +1570,7 @@ for(const K of ['big','bird','turkey'])for(const day of ['2026-12-22','2027-01-0
     t('the number is the page’s own',!p.$('stnum').hidden&&(!h||p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&p.$('mmain').innerHTML===p.$('stnum').innerHTML),id);
     const [O,C]=h||[],m=w.min,start=T&&k==='bird'?'Geese and other waterfowl start':'Legal light starts',es=y=>+y.slice(0,4)>2027?' (estimated)':'',dc=h&&hrs(w.iso,'big')[1],bc=h&&hrs(w.iso,'bird')[1];let e;
     const deer=k==='turkey'?`Deer and fall turkey end ${clk(dc)}`:`Deer ends ${clk(dc)}`;
-    const shut='No duck or goose season open at your spot, and no later dates in our list'+(w.iso<'2027-01-08'?', except for falconry.':'.'),d3=plus(w.iso,1);
+    const shut='No duck or goose season open at your spot'+(w.iso<'2027-01-08'?'. Next: ducks by falconry, Jan 8.':', and no later dates in our list.'),d3=plus(w.iso,1);
     if(!h)e=['No times for today','','Check the DNR’s shooting hours.',''];
     else if(none(k,m<C?w.iso:d3))e=[none(k,w.iso)?'Not open today':'Over for today','',(m<C?'':'Not open here tomorrow. ')+shut,''];
     else if(m<O)e=['Not legal yet',left((when(w.iso,O)-n)/1000),`${start} ${clk(O)}${es(w.iso)}`,T&&k!=='turkey'?tl(w.iso,O+30):''];
@@ -25800,12 +25816,12 @@ console.log(JSON.stringify(r)+' 14 cases');"""
     # wide, 100-200% text. Opens and Closes never overlap or shrink under 3/4 beside each other, and the table fits its column.
     js = "".join(m.group(0) for m in fns) + r"""
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,n=0;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},s=new Set(),cl={add:c=>s.add(c),remove:c=>s.delete(c)};
-const fit=e=>e.style.v['--fit']??1,box={classList:cl,style:st(),get clientWidth(){return W-32}},big=x=>({textContent:x,parentNode:{parentNode:box,get clientWidth(){return s.has('stack')?W-32:(W-48)/2}},getBoundingClientRect:()=>({width:143*X*fit(box)})}),O=big('10:15AM'),C=big('4:46PM');
+const fit=e=>e.style.v['--fit']??1,box={classList:cl,style:st(),get clientWidth(){return W-32}},big=x=>({textContent:x,parentNode:{parentNode:box,get clientWidth(){return s.has('stack')?W-32:(W-48)/2}},getBoundingClientRect:()=>({width:143*X*fit(box)})}),O=big('10:15AM'),C=big('4:46PM'),B={style:st()};
 const T={className:'',style:st(),get offsetWidth(){const c=this.className,f=/w3/.test(c)?fit(this):1,w1=/w1/.test(c),tm=X*f*(/w2/.test(c)?40:62);return Math.max(W-32,X*f*(w1?62:100)+2*(w1?tm:Math.max(84,tm)))}};
-const $=i=>({open:O,close:C,rows:{parentNode:T,_v:'x'},days:{get offsetWidth(){return W-32}}})[i];
+const $=i=>({open:O,close:C,topbar:B,rows:{parentNode:T,_v:'x'},days:{get offsetWidth(){return W-32}}})[i];
 for(W of [320,360,375,390,412,430])for(X of [1,1.15,1.3,1.5,1.65,1.8,2]){const w=W+' at '+X*100+'%';fitTimes(true);fitRows(true);n++;
   t('times apart '+w,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('beside only near full size '+w,s.has('stack')||fit(box)>=.7);t('table in its column '+w,T.offsetWidth<=W-32);
-  if(X===1&&W>=360)t('normal text: all of it '+w,!s.size&&T.className===''&&fit(box)===1)}
+  if(X===1&&W>=360)t('normal text: all of it '+w,!s.size&&T.className===''&&fit(box)===1);t('the countdown on the times’ line '+w,fit(B)===fit(box))}
 console.log(JSON.stringify(r)+' '+n+' views');"""
     res = node_many(node, [js, js.replace("if(r()<.75)", "if(false)"), js.replace("if(T.offsetWidth<=H.offsetWidth)break;", "break;")])
     check(res[0][0] == 0 and res[0][1].strip() == "[] 42 views", f"HP1 large text: {res[0][1][:700]} {res[0][2][:300]}")

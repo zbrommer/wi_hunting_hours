@@ -64,7 +64,7 @@ __SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:6
 .hero .sg{margin:8px 0 0;background:var(--tint)}.hero .sg [aria-pressed=true]{background:var(--on);color:var(--hero)}
 /* Not open: the words stand in the times' own place, so the panel keeps its height */
 .tw{display:grid;margin-top:16px}.tw>*{grid-area:1/1;min-width:0}.off .tm{visibility:hidden}
-#shut{align-self:center;font-size:15px;line-height:1.4}#shut b{display:block;margin-bottom:4px;font:700 32px/1.1 var(--cond)}
+#shut{align-self:start;padding-top:8px;font-size:15px;line-height:1.4}#shut b{display:block;margin-bottom:4px;font:700 32px/1.1 var(--cond)}
 .tm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.tm.stack{grid-template-columns:minmax(0,1fr)}
 .tm small{display:block;font-size:15px;line-height:1.3;color:var(--soft)}
 .tm>div>b{display:inline-block;vertical-align:top;min-height:1em;margin:2px 0 4px;font:700 calc(var(--fit,1)*72px)/1 var(--cond);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
@@ -98,7 +98,7 @@ html{scroll-padding-top:72px}html.app{scroll-padding-top:calc(72px + env(safe-ar
 #rows:empty{display:block;height:220px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .days th{width:84px;padding:0 0 6px 12px;font-weight:400;font-size:13px;line-height:1.2;color:var(--mute);text-align:right;vertical-align:bottom}.days th h2{color:var(--ink)}.days th:first-child{width:auto;padding-left:0;text-align:left}
 .days td{height:44px;padding:0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.days tr:first-child td{border-top:0}.days td+td{padding-left:12px}.days td:first-child{text-align:left}
-.days td small{font-size:13px;color:var(--mute)}.days td.no{color:var(--mute)}.days td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
+.days td small{font-size:13px;color:var(--mute)}.days td.no{color:var(--mute)}.no5:not(.all) th+th,.no14 th+th{visibility:hidden}.days td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
 .days td button{width:100%;min-height:44px;padding:0;border:0;background:none;line-height:1.3;font-weight:inherit;text-align:left}
 #rows tr{cursor:pointer}@media(hover:hover){#rows tr:hover td{background:var(--sel)}}
 tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:currentColor;vertical-align:2px}
@@ -189,8 +189,14 @@ dialog{display:block}dialog:not([open]){display:none}
 .hi{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 64px;padding-top:16px;padding-bottom:32px}
 .hi>*{grid-column:1/-1}.hi>#card{grid-column:1}.hi>#topbar{grid-column:2;align-self:center}
 .first .hi>h1{grid-row:1}.first .hi>.wr{grid-row:2}.first .hi>#card{grid-row:3/span 3}.first .hi>.ask,.first .hi>#herenote,.first .hi>#topbar{grid-column:2;align-self:start}.first .hi>.ask{grid-row:3}.first .hi>#herenote{grid-row:4}.first .hi>#topbar{grid-row:5}
-.dy{margin:16px 0 0}.tm>div>b{font-size:calc(var(--fit,1)*112px)}.tm i{font-size:calc(var(--fit,1)*32px)}
+.dy{margin:16px 0 0}.hero .sg{max-width:440px}.tm>div>b{font-size:calc(var(--fit,1)*112px)}.tm i{font-size:calc(var(--fit,1)*32px)}
 .cd{margin-top:40px}.cd .cl{flex:0 0 100%;font-size:15px}.cd b{margin-right:0;font-size:72px;line-height:1}
+/* The countdown shares the row of the times, whatever stands above or under them: label beside label, and on the times' own line of text (::before
+   is as tall as they are), number beside number. Without subgrid it stays in the middle. */
+@supports(grid-template-rows:subgrid){
+.hero:not(.first) .wr{grid-row:1}.hero:not(.first) #herenote{grid-row:2}.hero:not(.first) #card{grid-row:3/span 6;display:grid;grid-template:subgrid/minmax(0,1fr)}
+#over{grid-row:1}.dy{grid-row:2}#kinds{grid-row:3}.tw{grid-row:4}#under{grid-row:5}#tkhint{grid-row:6}.hero:not(.first) #topbar{grid-row:6;align-self:start}.hero:not(.first) #slow{grid-row:9}
+.cd{margin-top:16px}.cd .cn{align-items:baseline;padding-top:2px}.cd .cn::before{content:"\200b";width:0;margin-right:-10px;font:700 calc(var(--fit,1)*112px)/1 var(--cond)}.cd svg{position:relative;top:-15px}}
 .mini{display:none}html,html.app{scroll-padding-top:16px}
 .mn{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:32px 64px;padding-top:32px;align-items:start}.mn>*{grid-column:2}.mn>.days,.mn>.more{grid-column:1}.mn>.lgl{grid-column:1/-1}
 .days th{width:140px}
@@ -309,7 +315,7 @@ __QUESTIONS____SITE_NOTICE__
   <div id="appoffer" hidden><p>The free app alerts you even when it’s closed.</p><button type="button" class="go w" id="getapp">Get the app</button><button type="button" class="btn w" id="useweb">Use this website instead</button></div>
   <div id="ahelp" hidden><h3 id="ast" tabindex="-1"></h3><ol class="ol" id="asteps"></ol><p class="nt" id="asnote"></p></div>
   <div id="alertset">
-    <button type="button" class="r" id="alertrow" role="switch" aria-checked="false"><span>Notify me<small>Alert at legal light and when hours end</small></span><span class="tog"></span></button>
+    <button type="button" class="r" id="alertrow" role="switch" aria-checked="false"><span>Notify me<small id="alertsub">Alert at legal light and when deer hours end</small></span><span class="tog"></span></button>
     <div id="alertopts" hidden><div id="leadbox">
       <p class="fl" id="ll">Extra warning before <small>legal light and close</small></p>
       <div class="sg" id="leads" role="group" aria-labelledby="ll" aria-describedby="leadhint"><button type="button" data-l="0">None</button><button type="button" data-l="5">5 min</button><button type="button" data-l="10">10 min</button><button type="button" data-l="15">15 min</button><button type="button" data-l="30">30 min</button></div>
@@ -599,10 +605,10 @@ const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.
 // Times (QA t5): the big Opens/Closes pair shrinks together when either is wider than its column (a wider stand-in or system
 // font at 320px), so they never overlap; when that would take more than a quarter off (large text), Closes goes under Opens instead.
 function fitTimes(force){const bs=[$('open'),$('close')],box=bs[0].parentNode.parentNode,k=bs.map(b=>b.textContent).join('|')+'|'+box.clientWidth;
-  if(!force&&k===fitTimes.k)return;fitTimes.k=k;box.classList.remove('stack');box.style.removeProperty('--fit');
+  if(!force&&k===fitTimes.k)return;fitTimes.k=k;box.classList.remove('stack');const S=[box,$('topbar')].map(e=>e.style);S.forEach(x=>x.removeProperty('--fit'));
   const r=()=>Math.min(1,...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
   if(r()<.75)box.classList.add('stack');
-  const f=r();if(f<1)box.style.setProperty('--fit',(f*.97).toFixed(3))}
+  const f=r();if(f<1)S.forEach(x=>x.setProperty('--fit',(f*.97).toFixed(3)))}   // the countdown stands on the times' line on a computer
 // Next days (HP1): never wider than its column. When it is (320px with large text), first the dates take two lines, then the times
 // too, then the text shrinks to fit. A date breaks only after its weekday.
 function fitRows(force){const T=$('rows').parentNode,H=$('days'),k=H.offsetWidth+'|'+$('rows')._v;if(!force&&k===fitRows.k)return;fitRows.k=k;
@@ -712,7 +718,7 @@ function render(now=chi()){
   put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
   for(const i of ['closel','closeh'])put(i,`<span class="vh">${CLOSES[hunt]}: </span>Closes`,1);
   $('openalt').hidden=!tl;if(tl)put('openalt',`Geese and other waterfowl <b>${plain(o)}</b>`,1);
-  // Under the closing time, when only one waterfowl season is open ("Canada goose only"). Its line is always there, so the panel keeps its height.
+  // Under the closing time, when only one waterfowl season is open ("Goose only"). Its line is always there, so the panel keeps its height.
   const F=hunt==='bird'?ducks(iso):{};put('closealt',F.only||'');$('doubt').hidden=!F.doubt;put('doubt',F.doubt||'');shutSay();
   fitTimes();
   const isToday=now.iso===iso,tom=isTom(iso,now),pr0=get(addDays(iso,-1));
@@ -743,13 +749,13 @@ function render(now=chi()){
   const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
     put('teal',tl==='yes'?`<b>Early teal, ${ds}:</b> teal starts at sunrise.`:`<b>Early teal is usually ${ds};</b> check the DNR’s ${y2} regulations.`,1)}   // both openings stand under Opens
-  let rows='',prev=get(addDays(from,-1));
+  let rows='',prev=get(addDays(from,-1)),opens=14;   // opens = the first row with times
   for(let i=0;i<14;i++){const d=addDays(from,i),[r,h,tl,no]=on(d,()=>[get(d),hunt,teal(d),shut(d)]);if(!r)break;
-    // Each day by the hunt it shows: a picked spring turkey's list can hold both, and a day of the other one says so. By falconry only: said too.
-    const w=h!==hunt?CLOSES[h].toLowerCase():falcon(d)&&ducks(d).tag;
-    const dst=prev&&Math.abs(r[0]-prev[0])>30;
+    // Each day by the hunt it shows: a picked spring turkey's list can hold both, and a day of the other one says so. By falconry only, or to be checked: said too.
+    const w=h!==hunt?CLOSES[h].toLowerCase():h==='bird'&&ducks(d).tag;
+    const dst=prev&&Math.abs(r[0]-prev[0])>30;if(!no&&i<opens)opens=i;
     rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/(.+,) (.+)/,'<span>$1</span> <span>$2</span>')}${dst?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td>${no?'<td class="no" colspan="2">Not open</td></tr>':`<td><span>${plain(r[0])}</span>${tl?`<small class="teal">teal <span>${plain(r[0]+30)}</span></small>`:''}</td><td><span>${plain(r[1])}</span>${w?`<small class="teal">${w}</small>`:''}</td></tr>`}`;prev=r}
-  put('rows',rows,1);fitRows();
+  put('rows',rows,1);$('days').classList.toggle('no5',opens>4);$('days').classList.toggle('no14',opens>13);fitRows();
   as(want,()=>{allOpen(now);calDraw(now)});oldNote();notices();   // the seasons row and the calendar are for the hunt picked: spring turkey's openers, before its season
 }
 // At 320 x 568 two notices leave the times on the first screen and three don't: the ones past the second go under them.
@@ -763,26 +769,32 @@ const tealAs=iso=>{const was=hunt;hunt='bird';try{return teal(iso)}finally{hunt=
 const huntOn=iso=>want==='turkey'&&!spring(iso)?'big':want,see=h=>{hunt=h;kind=KINDS[h].data},
   as=(h,f)=>{const was=hunt;see(h);try{return f()}finally{see(was)}},on=(iso,f)=>as(huntOn(iso),f);
 // Waterfowl at the spot on a day (HP9): shut = surely nothing open, with why and what is next; only = the one season open; doubt = what the hunter has
-// to check. "Not open" hides hours, so it needs all of it: the spot's zones known and no line near, a day in the stretch for which the table was checked
+// to check; tag = its word in the next days. "Not open" hides hours, so it needs all of it: no season in any zone the spot may be in, a day in the stretch for which the table was checked
 // against the DNR's whole list (WF, data/waterfowl-list.json, with the seasons the table leaves out), DNR times, no old kept copy. Else the times stay.
 const WF=__WATERFOWL__,fowl=r=>r.kind==='bird'&&r.mode!=='turkey';
 function ducks(iso){
   const old=!!keptSay(+$('card').dataset.kept||0),key=[region,zone,place,first,spotPt,spotExact,spotKm,old].join('|'),was=[hid,spent];
   if(ducks.k!==key){ducks.k=key;ducks.m={}}if(ducks.m[iso])return ducks.m[iso];
-  try{const all=hereRows(iso,fowl),L=all.filter(r=>r.status==='published'&&r.open<=iso&&iso<=r.close),s=spotFor(),Z=s?[...zonesAt('goose',s)]:['N','S','M'],zoned=Z.length===1,
-      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),late=all.some(r=>r.status!=='published'&&r.open<=iso&&iso<=r.close),sure=!own&&zoned&&list&&!late,also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
-      names=[...new Set(L.map(r=>r.zone==='duck:O'?'Open Water ducks':r.season.replace(/ \((.+)\)$/,' $1')))],open=zoned?L.length||also:Z.every(z=>L.some(r=>r.zone==='goose:'+z)),n=all.find(r=>r.open>iso);
-    return ducks.m[iso]={shut:sure&&!L.length&&!also,only:!sure?'':names.length===1?names[0]+' only':!names.length&&also?also.say:'',tag:sure&&!names.length&&also?also.tag:'',
-      // own: the notice of an estimated, a teal or an old-copy day says it already, and the first visit's example is nobody's spot.
-      doubt:own||open||sure?'':!s?'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.':!zoned?'A duck or goose zone line runs close by. Check that your season is open on your side.':late?'The DNR hasn’t published these season dates yet. Check that yours is open.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.',
-      why:'No duck or goose season open at your spot'+(n?`. Next: ${n.season}, ${n.status==='published'?'':'expected '}${sname(n.open).replace(/^\w+, /,'')}${n.open.slice(0,4)===iso.slice(0,4)?'':', '+n.open.slice(0,4)}.`:`, and no later dates in our list${WF.also.some(r=>r.open>iso)?', except for falconry':''}.`)}}
+  try{const all=hereRows(iso,fowl),L=all.filter(r=>r.status==='published'&&r.open<=iso&&iso<=r.close),any=!!L.length,s=spotFor(),Z=s?[...zonesAt('goose',s)]:['N','S','M'],zoned=Z.length===1,
+      list=iso>=WF.from&&iso<=WF.to,own=first||old||EST.has(iso.slice(0,4))||tealAs(iso),late=all.some(r=>r.status!=='published'&&r.open<=iso&&iso<=r.close),also=WF.also.find(r=>r.open<=iso&&iso<=r.close),
+      // Nothing open in any zone the spot may be in is as sure as nothing open in its own.
+      sure=!own&&list&&!late&&(zoned||!any),geese=x=>x.replace('Canada goose','Goose'),   // a goose row is for all wild geese (NR 10.01(1)), as on /seasons/
+      names=[...new Set(L.map(r=>r.zone==='duck:O'?'Open Water ducks':geese(r.season).replace(/ \((.+)\)$/,' $1')))],open=zoned?any||also:Z.every(z=>L.some(r=>r.zone==='goose:'+z)),hawk=sure&&!any&&also,
+      // What opens next, the falconers' days too. Where the zone isn't sure, its name says for which one.
+      n=all.find(r=>r.open>iso),f=WF.also.find(r=>r.open>iso),nx=f&&(!n||f.open<n.open)?f:n,side=nx&&nx!==f&&nx.zone&&!nx.yours?` (${{...ZWORD,O:'Open Water'}[nx.zone.split(':')[1]]} zone)`:'';
+    // own: the notice of an estimated, a teal or an old-copy day says it already, and the first visit's example is nobody's spot.
+    const doubt=own||open||sure?'':any?s?'A duck or goose zone line runs close by. Check that your season is open on your side.':/^Around /.test(place)?'Zoom in on the map or pick a town, so we can tell your duck and goose zones.':'We can’t tell your duck and goose zones. Pick a town or spot, or check that your season is open.'
+      :late?'The DNR hasn’t published these season dates yet. Check that yours is open.':'We don’t have every duck and goose date for this day. Check the DNR’s season dates.';
+    return ducks.m[iso]={shut:sure&&!any&&!also,only:!sure?'':names.length===1?names[0]+' only':hawk?also.say:'',hawk,doubt,tag:doubt?'check<span class="vh"> that your season is open</span>':hawk?also.tag:'',
+      why:'No duck or goose season open at your spot'+(nx?`. Next: ${nx.name||geese(nx.season)}${side}, ${nx!==f&&nx.status!=='published'?'expected ':''}${sname(nx.open).replace(/^\w+, /,'')}${nx.open<addDays(iso,180)?'':', '+nx.open.slice(0,4)}.`:', and no later dates in our list.')}}
   finally{[hid,spent]=was}}
-const shut=iso=>hunt==='bird'&&ducks(iso).shut,falcon=iso=>hunt==='bird'&&!!ducks(iso).tag,
+const shut=iso=>hunt==='bird'&&ducks(iso).shut,falcon=iso=>hunt==='bird'&&!!ducks(iso).hawk,
   // The hunt's name where its buttons aren't: the alerts. By falconry only: it says so, or a gun hunter would take it for an opening.
   huntSay=iso=>falcon(iso)?ducks(iso).only:KINDS[hunt].short;
 // "Not open here" in place of the times. With alerts on it says that they wait, here and in the Notify me window: they never stop without a word.
 function shutSay(){const no=shut(dayOn),t=chi().iso;$('card').classList.toggle('off',no);$('shut').hidden=!no;
   if(no)put('shutwhy',ducks(dayOn).why+(alertOn?' Your alerts wait until it opens.':''));
+  put('alertsub',`Alert at legal light and when ${CLOSES[huntOn(t)].toLowerCase().replace('spring ','')} hours end`);
   put('alertnote',ALNOTE+(on(t,()=>shut(t))?' Waterfowl isn’t open at your spot today, so alerts wait until it is.':''))}
 // Under the times, for the day shown. In the spring season: that spring turkey ends earlier, with deer and spring turkey picked alike, so nothing moves
 // between the two (✕ hides it for that year, wiTkNote). Spring turkey picked and not in season: why deer hours are shown.
