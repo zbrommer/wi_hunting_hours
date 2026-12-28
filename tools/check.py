@@ -44,7 +44,7 @@ def page_copies(js, parts, timeout):
     model and what the copies are held against are then paid for once per process (CHK2). parts = [(how many copies, what the script reads)], one process each; the
     script prints a list with one answer per copy. Returns ([every copy's answer, in order], ""), or ([], what went wrong) when a process failed or answered for
     another number of copies, so no copy can go missing unseen."""
-    res = par_map(lambda p: subprocess.run([shutil.which("node"), "-e", js, str(ROOT / "tools" / "page_dom.js")], input=json.dumps(p[1]), capture_output=True, text=True, encoding="utf-8", timeout=timeout), parts)
+    res = par_map(lambda p: subprocess.run([shutil.which("node"), *NODE_ARGS, "-e", js, str(ROOT / "tools" / "page_dom.js")], input=json.dumps(p[1]), capture_output=True, text=True, encoding="utf-8", timeout=timeout), parts)
     out = []
     for (n, _), r in zip(parts, res):
         got = json.loads(r.stdout) if not r.returncode and r.stdout.strip() else None
@@ -253,12 +253,14 @@ def check_workers():
 
 
 WORKERS = check_workers()
+# Where checks already keep every CPU busy, V8's helper threads only add to the work: measured on GitHub's machine, the same scripts took 17% less processor time
+# with --single-threaded (the map's label tests 30%) and gave the same answers (CHK2).
+NODE_ARGS = ["--single-threaded"] if WORKERS > 1 else []
 
 
 def timed(fn):
     name = fn.__name__
     TIMED_NAMES.add(name)
-    return   # EXPERIMENT
     if ONLY and name not in ONLY:
         return
     if WORKERS > 1:
@@ -1197,7 +1199,7 @@ def check_page_dom():
         files = [Path(td) / f"{i}.js" for i in range(1 + len(muts))]
         for f, t in zip(files, [src, *(src.replace(o, n) for o, n in muts.values())]):
             f.write_text(t, encoding="utf-8")
-        res = par_map(lambda f: subprocess.run([node, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
+        res = par_map(lambda f: subprocess.run([node, *NODE_ARGS, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
     check(res[0].stdout.strip() == "[]", f"page_dom: one case's page shows in another's: {res[0].stdout[:300]} {res[0].stderr[-300:]}")
     check(all(k in (json.loads(r.stdout) if r.stdout.startswith("[") else []) for k, r in zip(muts, res[1:])), f"page_dom: a broken copy wasn't told: {[(k, r.stdout[:200], r.stderr[-200:]) for k, r in zip(muts, res[1:])]}")
 
@@ -1311,7 +1313,7 @@ def check_hp3_page():
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
             "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
-    r = subprocess.run([node, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
+    r = subprocess.run([node, *NODE_ARGS, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
     if r.returncode:
         return check(False, f"HP3: the page failed in Node: {r.stderr.strip()[-400:]}")
     got, *broken, wide = json.loads(r.stdout)
@@ -2195,7 +2197,7 @@ def check_in7():
              "app": {"now": now, "ls": turkey, "app": True}, "fail": {"now": now, "ls": turkey, "fail": True}, "odd": {"now": "2026-08-01T17:00Z", "ls": pl(*MAD, "bird"), "rows": odd},
              "wausau": {"now": "2026-09-01T17:00Z", "ls": pl("C", "N", "Wausau", "big")}, "madison": {"now": "2026-09-01T17:00Z", "ls": pl(*MAD, "big")}}
     def run(tz):
-        r = subprocess.run([node, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
+        r = subprocess.run([node, *NODE_ARGS, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
         return json.loads(r.stdout) if not r.returncode else r.stderr.strip()[-600:]
     got, *zones = par_map(run, ["America/Chicago", "Pacific/Auckland", "Pacific/Honolulu"])
     if isinstance(got, str):
@@ -2504,7 +2506,7 @@ def check_privacy_page():
     muts = {"nothing folds": (fold, ""), "paper keeps the folds": ("for(const d of parts)d.open=true", ""), "a part closed in the HTML": ("<details open>", "<details>"),
             "the app asks for lettering": ("if(!wiApp){const s", "{const s")}
     check(all(o in t for o, _ in muts.values()), "check_privacy_page: a broken copy changes nothing")
-    r = subprocess.run([node, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
+    r = subprocess.run([node, *NODE_ARGS, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
                        capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     if r.returncode:
         return check(False, f"privacy.html: Node stopped: {r.stderr[-600:]}")
@@ -2647,7 +2649,7 @@ def check_chart():
             ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", "F", f"#south-b-{ys[0]}-7", "print"]]]
 
     def play(page, runs):
-        r = subprocess.run([node, "-e", CHART_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([runs, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+        r = subprocess.run([node, *NODE_ARGS, "-e", CHART_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([runs, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-600:]}")
     if not (played := play(t, runs)):
         return
@@ -2862,7 +2864,7 @@ def check_zones_deer():
 
     def play(t, runs):
         js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
-        r = subprocess.run([node, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+        r = subprocess.run([node, *NODE_ARGS, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
     # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
     grab = lambda rx: re.search(rx, html, re.M).group(0)
@@ -3041,7 +3043,7 @@ def check_zones_deer():
     check(late.get("day", "").startswith("Tomorrow, ") and before.get("day") == f"Today, {label(day)}" and not late["ended"] and not before["ended"], f"/deer/: the minute the hours end: {before.get('day')} {late.get('day')}")
     check(gone.get("today") is True and gone["light"] == "", "/deer/: past the last year")
     # A browser that can't run the page's own script (an error while the page is read) shows the words for no script, not an empty panel.
-    r = subprocess.run([node, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
+    r = subprocess.run([node, *NODE_ARGS, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
 p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.werror||[])f({});out.push([was,on()])}process.stdout.write(JSON.stringify(out),()=>process.exit(0))""", str(ROOT / "tools" / "page_dom.js")],
                        input=json.dumps([dt_, (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     check(r.stdout == "[[true,false],[true,false]]", f"/deer/, /seasons/: a page whose script fails must read as without script: {r.stdout} {r.stderr[-200:]}")
@@ -3113,7 +3115,7 @@ def bar_problems(bars, ends):
 
 def open1_problems(node, page, sets, want):
     """What the page says at each [[instant, saved spot], name] of sets that isn't in want."""
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
     if r.returncode:
         return [f"crashed: {r.stderr.strip()[-300:]}"]
     return open1_wrong(json.loads(r.stdout), sets, want)
@@ -3333,17 +3335,17 @@ def check_open1():
     got = [x for part in par_map(lambda k: open1_problems(node, t, sets[k:k + size], wants[k:k + size]), range(0, len(sets), size)) for x in part]
     check(not got, f"OPEN1, /seasons/: {len(got)} problem(s) in {len(sets)}: {got[:3]}")
     # Only an area and a zone, or a rough spot: every zone is listed, so the line says so, and why stands under the list.
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": "B", "wiRegion": "S", "wiPlace": p}] for p in ("", "Around Eau Claire")]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": "B", "wiRegion": "S", "wiPlace": p}] for p in ("", "Around Eau Claire")]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
     said = [(x[0].split(". ")[-1], x[3]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     check(said == [("Every zone in Wisconsin.", "No town or spot is set, so every zone is listed."), ("Every zone in Wisconsin.", "Your saved spot is a rough one, so every zone is listed.")], f"/seasons/: without an exact spot: {said}")
     # Partridge is closed in three counties: "Near" a town in one of them may be a spot across the county line, so it stays, with its label.
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": z, "wiRegion": "N", "wiPlace": p}] for p, z in (("Near Hamburg", "D"), ("Hamburg", "D"), ("Medford", "D"))]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": z, "wiRegion": "N", "wiPlace": p}] for p, z in (("Near Hamburg", "D"), ("Hamburg", "D"), ("Medford", "D"))]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
     said = ["Hungarian partridge" in str(x[1]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     check(said == [True, True, False], f"/seasons/: partridge near Hamburg (by the county line), in Hamburg and in Medford: {said}")
     # Beside the hours: why there are none, that they are estimated, a town really across a line from its ZIP area (one of each kind, from the page's own table), an old kept copy.
     kept_ = lambda n: re.sub(r'<div id="today"', f'<div id="today" data-kept="{utc("2026-12-20", 720, 0) - n * 86_400_000}"', t)
     def beside(page, *runs):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [(re.findall(r'<p class="wn">(.*?)</p>', x[6]), x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     pl_ = json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1])
     lon_ = lambda n: next(p[3] for p in pl_ if p[0] == n)
@@ -3380,7 +3382,7 @@ def check_open1():
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
     def rows_of(page):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [("Open Water Duck Zone" in str(x[1]), "Not in Clark, Marathon or Taylor" in str(x[1])) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Near Lena": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False), "Brookfield": (False, False), "Near West Bend": (False, False),
              "Superior": (False, False), "43.0000, -87.5500": (True, True), "45.0500, -86.8000": (True, True), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
@@ -3393,7 +3395,7 @@ def check_open1():
     where = [{"wiPlace": w + p[0], "wiRegion": "N" if p[1] in NORTH else "S", "wiZone": sp.zone_of(p[3])} for p in pl_ for w in ("", "Near ")]
     where += [{"wiPlace": f"{la / 10:.4f}, -{lo / 10:.4f}", "wiRegion": "S", "wiZone": sp.zone_of(lo / 10)} for la in range(425, 471) for lo in range(868, 929)]
     def ducks(page):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), w] for w in where]}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), w] for w in where]}), capture_output=True, text=True, encoding="utf-8", timeout=300)
         return {w["wiPlace"] for w, x in zip(where, json.loads(r.stdout)[0]) if "Open Water Duck Zone" in str(x[1])} if not r.returncode else check(False, f"/seasons/: the lake's ducks by town: {r.stderr[-300:]}") or set()
     both_ = "countyNear(s,'lakeco',n=>LAKECO.has(n))&&s.at.some("
     has_, before, loose = par_map(ducks, [t, t.replace(both_, both_.replace("&&", "||false&&")), t.replace(both_, "s.at.some(")])
@@ -5106,7 +5108,7 @@ def check_strip():
     own = (re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + "".join(re.search(rf"const {k}=[^\n]*\n", mp).group(0) for k in ("limit", "within"))
            + "const OPEN={man:80,kept:40},WAIT={open:1e3},slowDb=()=>false,savedSet=()=>new Set(db0?['025']:[]),tx=async(d,mode,fn)=>fn({put:()=>({}),get:()=>({result:{blob:{text:async()=>'{\"v\":\"kept\"}'}}})}).result;let DBSLOW=false;\n"
            + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0))
-    run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+    run = lambda e, o=own: subprocess.run([node, *NODE_ARGS, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
     r = run("")
@@ -5212,7 +5214,7 @@ def check_old_colors():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "old browsers: Node is missing on the runner")
     own = "if(!d.showModal)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open')});"
-    r = subprocess.run([node, "-e", OLD_WINDOWS_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, t.replace(own, ""), t.replace("$(T).textContent=title;", "if(!A&&!$('help').showModal){note(title);return}$(T).textContent=title;")]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OLD_WINDOWS_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, t.replace(own, ""), t.replace("$(T).textContent=title;", "if(!A&&!$('help').showModal){note(title);return}$(T).textContent=title;")]), capture_output=True, text=True, encoding="utf-8", timeout=120)
     got = json.loads(r.stdout) if not r.returncode else r.stderr[-400:]
     check(t.count(own) == 1 and got == [[], ["settings stays open", "alertwin stays open", "mathwin stays open", "stand stays open", "help stays open"], ["help doesn't open with its steps"]], f"the hours page's windows where <dialog> isn't known: {got}")
 
@@ -19832,9 +19834,9 @@ def node_many(node, scripts, timeout=HANG_SECS):
             for f, js in zip(files, part):
                 f.write_text(js, encoding="utf-8")
             if len(part) == 1:
-                rr = subprocess.run([node, "--require", str(NODE_HOOK), str(files[0])], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
+                rr = subprocess.run([node, *NODE_ARGS, "--require", str(NODE_HOOK), str(files[0])], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
                 return [(rr.returncode, rr.stdout.strip(), rr.stderr.strip())]
-            rr = subprocess.run([node, "-e", NODE_HOST], input=json.dumps({"hook": str(NODE_HOOK), "files": [str(f) for f in files], "ms": timeout * 1000}), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout * len(part) + 30)
+            rr = subprocess.run([node, *NODE_ARGS, "-e", NODE_HOST], input=json.dumps({"hook": str(NODE_HOOK), "files": [str(f) for f in files], "ms": timeout * 1000}), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout * len(part) + 30)
             got = json.loads(rr.stdout) if not rr.returncode and rr.stdout else []
             if len(got) != len(part):
                 raise RuntimeError(f"node_many: {len(part)} scripts in one Node, {len(got)} results: {rr.stderr.strip()[-600:]}")
@@ -24885,7 +24887,7 @@ def check_ly5():
         ix2 = L.check_index({**ix, "naip": entry(pil[1:], "pilot")})
         js = ("const HEX64=/^[0-9a-f]{64}$/;\n" + fn.group(0) + "const [a,b]=JSON.parse(process.argv[1]).map(demOf);"
               "console.log(a&&a.packs['053']&&JSON.stringify(a)===JSON.stringify(b)?'same':'differs')")
-        r_ = subprocess.run([node, "-e", js, json.dumps([ix, ix2])], capture_output=True, text=True)
+        r_ = subprocess.run([node, *NODE_ARGS, "-e", js, json.dumps([ix, ix2])], capture_output=True, text=True)
         check(r_.stdout.strip() == "same", f"LY5: the page reads the same Topo entry with and without a photo entry next "
                                            f"to it: {r_.stdout.strip()} {r_.stderr[:200]}")
 
@@ -34784,7 +34786,7 @@ def check_isl4():
     muts = {"the lakes read outside": ("=>inLand(lat,lon,LAKES)?", "=>false?"), "every place outside is water": ("=>inLand(lat,lon,LAKES)?", "=>true?"), "typed water reads outside": ("qSay(lake?offW(lat,lon,1):", "qSay(false?'':"), "told to tap where there is no map": ("typed?'Type a town':", "false?'':"), "located on the water: not in Wisconsin": ("fail(inLand(lat,lon,LAKES)?", "fail(false?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
     for k, (x, _) in muts.items():
         check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
-    res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
+    res = par_map(lambda h: subprocess.run([node, *NODE_ARGS, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
     check(res[0].returncode == 0 and res[0].stdout.strip() == "[]", f"ISL4: the mini map's words: {res[0].stdout.strip()[:900]} {res[0].stderr.strip()[-300:]}")
     for k, x in zip(muts, res[1:]):
         check(x.returncode == 0 and x.stdout.strip() != "[]", f"ISL4 mutant '{k}' was not caught: {x.stdout[:200]} {x.stderr[-200:]}")
@@ -34822,36 +34824,6 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and "b::notice::z mid-line" in _gl and "::1 is not a command" in _gl and "x\x0c::warning::ff" in _gl
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
-if True:   # EXPERIMENT (CHK2): what V8's options and the width cost on this machine; taken out again in the next commit
-    import os
-    from concurrent.futures import ThreadPoolExecutor as _T
-    _n = shutil.which("node")
-    print(subprocess.run([_n, "-p", "process.version+' v8 '+process.versions.v8"], capture_output=True, text=True).stdout, subprocess.run(f"{_n} --v8-options | grep -A1 -E '^  --(maglev|sparkplug|always-sparkplug|concurrent-sparkplug|min-semi-space-size|max-semi-space-size|semi-space-growth-factor|turbofan|max-lazy|invocation-count-for-maglev|invocation-count-for-turbofan|interrupt-budget|single-threaded-gc|parallel-scavenge|flush-bytecode) '", shell=True, capture_output=True, text=True).stdout, flush=True)
-    _dom = str(ROOT / "tools" / "page_dom.js")
-    _every = r"""const L=JSON.parse(require('fs').readFileSync(0,'utf8')).map(js=>{const {log,warn,error}=console,out=[];console.log=(...a)=>out.push(a.join(' '));
-try{new Function('require',js)(require);return [out.join('\n'),'']}catch(e){return [out.join('\n'),String(e&&e.stack||e)]}finally{Object.assign(console,{log,warn,error})}});console.log(JSON.stringify(L))"""
-    _home = season_lists(html)
-    import make_season_zones as _mz
-    _sp = [[x, y, dict(zip(("goose", "duck", "grouse", "rabbit", "deer"), z)), {s: [] for s in ("goose", "duck", "grouse", "rabbit", "deer")}] for x, y, *z in json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))["spots"]][:200]
-    _t = (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")
-    _where = [{"wiPlace": f"{la / 10:.4f}, -{lo / 10:.4f}", "wiRegion": "S", "wiZone": "C"} for la in range(425, 471, 2) for lo in range(868, 929, 2)]
-    _jobs = {"pl1": ([_every], [js for js, _ in _pl1[:8]]), "hp9": ([HP9_JS, _dom], [html] * 3), "in5": ([IN5_JS, _dom], {"pages": [_home], "spots": _sp, "cases": IN5_CASES, "plain": _home}),
-             "open1": ([OPEN1_JS, _dom], {"html": _t, "runs": [[1797012000000, w] for w in _where]})}
-    def _run(k, fl):
-        a, inp = _jobs[k]
-        r = subprocess.run([_n, *fl, "-e", *a], input=json.dumps(inp), capture_output=True, text=True, encoding="utf-8")
-        return r.returncode, len(r.stdout), r.stderr[-200:]
-    def _cpu(f):
-        a = os.times(); w = time.perf_counter(); x = f(); b = os.times()
-        return b[2] + b[3] - a[2] - a[3], time.perf_counter() - w, x
-    for _fl in ([], ["--maglev"], ["--no-maglev"], ["--single-threaded-gc"], ["--single-threaded"], ["--min-semi-space-size=16", "--max-semi-space-size=64"], ["--max-semi-space-size=64"], ["--always-sparkplug"], ["--maglev", "--always-sparkplug"], ["--maglev", "--max-semi-space-size=64"], ["--no-flush-bytecode"], ["--max-lazy"], []):
-        _r = {k: min((_cpu(lambda: _run(k, _fl)) for _ in range(2)), key=lambda x: x[0]) for k in _jobs}
-        print("FLAGS", " ".join(_fl) or "none", {k: (round(c, 2), round(w, 2), x[0] or x[1]) for k, (c, w, x) in _r.items()}, round(sum(c for c, _, _ in _r.values()), 2), flush=True)
-    for _w in (1, 4, 8, 16, 32, 4):
-        _c = _cpu(lambda: list(_T(_w).map(lambda i: _run("hp9", []), range(32))))
-        print("WIDTH", _w, "cpu", round(_c[0], 1), "wall", round(_c[1], 1), flush=True)
-    sys.exit(1)
-
 _serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
 _own = cpu_secs()   # without the forked checks', which are waited for next
 join_checks()
