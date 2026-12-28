@@ -74,16 +74,20 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   v.sr=onlySay(v)+v.sr;return v}
+// LM8: a spot closed to all hunting that day for certain (shutOn, land.js): the day's hours stay as plain times, for the land around it: no chip, no countdown, no orange band. The land's answer comes after the
+// card, so nearSync draws the hours again when it changes them.
+const nearView=(v,at)=>v.iso&&at&&shutOn(v.iso,at[0],at[1])?{...v,near:true,chip:'',cls:'',line:'',sr:`No hunting here ${v.tom?'tomorrow, '+sname(v.iso):'today'}.`}:v;
+const nearSync=()=>{const lv=SPOTLV;if(lv&&lv.iso&&$('hlive')&&!!lv.near!==shutOn(lv.iso,lv.at[0],lv.at[1]))try{liveTick()}catch(e){liveFail(e)}};
 // IN3b: the hours can't be worked out (spotView threw): no time and no word about legal light, the DNR's charts instead. A stale "Legal now" is never left on the card.
 const HOURS_BAD="Couldn’t work out the shooting hours right now. Check the DNR’s charts.";
 const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
-function spotHours(rg,zn,at){try{return spotView(rg,zn,at)}catch(e){console.error('IN3 hours',e);return badView()}}
+function spotHours(rg,zn,at){try{return nearView(spotView(rg,zn,at),at)}catch(e){console.error('IN3 hours',e);return badView()}}
 // MP1, one style: the hunt picked on the hours page has the big times ("Deer & small game, tomorrow, Dec 23") over a band of the day's light, 4 AM to 10 PM; the other hunt's close is
 // one line under them (altLine), its whole hours a row in Land details (moreRows).
-const dayHead=v=>`${upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
+const dayHead=v=>`${v.near?'Shooting hours nearby':upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
 const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
 // Waterfowl picked and not open: the hours page's words in the times' place, with no band and no live line. A day in doubt keeps the times and says what to check.
-const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
+const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.near&&(t||v.no)?`<li class="near">${t?`<span>${esc(upf(v.nm[0]))}: ${plain(t[0])} to ${plain(t[1])}${v.ks[0]==='bird'&&tealFor('bird',v.iso)==='yes'?`, teal from ${plain(t[0]+30)}`:''}</span>`:`<span>${esc(v.no)}</span>`}${alt}${t&&v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
 // aria-live="off": it reads like any text, and only #hsr is spoken when the minute changes it.
@@ -98,7 +102,7 @@ const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt
     :past?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
     :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?', if open':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
 // Of the big times' row only "closed at 4:26 PM" is said there (the live line says the rest); the row in Land details says how it stands until it closes (altLine says that).
-const rowSt=(v,i)=>!i===v.st[i].startsWith('closed')?v.st[i]:'';
+const rowSt=(v,i)=>v.near?'':!i===v.st[i].startsWith('closed')?v.st[i]:'';
 const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}${b&&v.b.only&&!v.b.sp?`<small>${esc(v.b.only)}</small>`:''}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
 // A zone line near the spot: the zone, the way, how far, and what its hours do there: the zones are 4 minutes apart, later to the west (zoneFor, ZONES).
 const zoneLine=(lon,km)=>{const L=Math.round(lon),e=zoneFor(L-.5),w=zoneFor(L+.5),east=zoneFor(lon)===w,yd=km*1093.6133;return `Zone ${east?e:w} starts about ${yd<880?Math.max(10,Math.round(yd/10)*10)+' yd':(yd/1760).toFixed(1)+' mi'} ${east?'east':'west'}. Its hours run 4 minutes ${east?'earlier':'later'}.`};
@@ -115,14 +119,14 @@ const foldSet=()=>{const b=$('landbtn'),m=$('landmore');if(b)b.setAttribute('ari
 // section stays). A tick that throws takes the times and every "legal" away (liveFail) and the timer still re-arms; lv.iso is set last, so the next good tick writes them all again.
 let SPOTLV=null;
 const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
-function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,spotView(lv.rg,lv.zn,lv.at));
+function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,nearView(spotView(lv.rg,lv.zn,lv.at),lv.at));
   // A longer chip or status can wrap: the map's clear part is measured again; a layout error never hides the hours.
   try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
-function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom;
+function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom||!!v.near!==!!lv.near;
   if(day){lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);const mr=$('hmore');if(mr)mr.innerHTML=moreRows(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);lvSet('halt',altLine(v));
-  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom}
+  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom;lv.near=v.near}
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true;try{if(SPOTLV&&h){if(SPOTLV.iso!=='')SPOTLV.iso=null;hoursDraw(SPOTLV,badView())}}catch(x){console.error('IN3 liveFail',x);if($('panel'))$('panel').innerHTML=`<p>${HOURS_BAD}</p>`}}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
@@ -150,7 +154,7 @@ function showSpot(lat,lng,why,acc){
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
   // starts with the same facts as one visually hidden sentence for screen readers (ending with the IN3 state in #hsr). MP1: then what the land is and
   // whether you can hunt there (#lead, landLead), the hours, the wind, Land details (folded); the buttons stay at the bottom of the card.
-  SPOTLV={rg,zn,at,iso:v.iso,tom:v.tom};
+  SPOTLV={rg,zn,at,iso:v.iso,tom:v.tom,near:v.near};
   // A CWD station that was tapped itself has its card over the fold; the nearest ones are in it.
   const cw=`<div id="cwdbox">${cwdHtml(lat,lng)}</div>`;
   box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p><div id="lead"></div>`+

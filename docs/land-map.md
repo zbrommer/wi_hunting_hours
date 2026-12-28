@@ -343,6 +343,17 @@ then "Closed or restricted area: <name>" (`closedCard`; `closedState(q)` / `clos
 
 **Order** (CZ3, `czOrder(list)`): closed areas over one spot stand strictest first for today, whatever order the data has, also below zoom 13 and past the county outlines. By `CZ_RANK`: closed now; closed except for the refuge's deer hunts; restricted (a dated closure outside its dates stays here); a refuge or no-entry rule outside its dates; then areas that limit one kind of hunting (the `1` in `CZ_RULE`: "Other hunting isn't closed by this area" and the dove rule). Areas that close no hunting come after the land's own cards. A tie keeps the data's order. `check_cz3` runs every pair of the real texts in both orders on four days of the year; a new hand-listed text needs a strictness there.
 
+**Closed to all hunting, for certain** (LM8, `sureShut`, `shutAt`, `SHUTS`): there the card has no orange. No "Legal now" chip, no countdown, no band of light: the heading is "Shooting hours nearby, today", the hours are plain text ("Deer & small game: 6:56 AM to 4:49 PM", then the other hunt's close), and a screen reader hears "No hunting here today." The land cards say whose land it is and leave out every sentence about asking, checking first or what is open, and lose the warning color (`plainCard`: "Private land" stands alone). The closure stays first, in bold. Use for hours and Save spot stay. The wind's table says "hours nearby", and the way back (`goHours`) says "No hunting there today · hours nearby 6:56 AM to 4:49 PM". The day shown counts: in the evening the card shows tomorrow, so a closure that ends tonight no longer applies. The land's answer comes after the card, so `nearSync` draws the hours again; `SHUTS` holds the answer by place, in memory only, so a saved spot, "You are here", a sent spot and the way back agree. The rule, all of it needed:
+
+- The area's state is `no` on that day, by its own text: no hunting, no entry, or no gun and bow discharge, all year or in a date window that is on.
+- Not certain, so the card stays as it was: dates "on the property map" or set each year; our own words for the area say "only" (hunting from a boat, deer by the owner's permission); the text names a part; a "game refuge" with no ban in its text; a no-entry refuge, unless its rule is NR 11.03, 11.04 or 11.10 (11.05 to 11.07 let deer hunters in, 11.08 depends on signs); the state trails whose edge is ours.
+- Every closed area at the spot is certain. One that closes no hunting (marten, quiet area) doesn't count.
+- The spot is inside, not at the edge: the same is true at eight points around it, 15 m away for the areas we list by hand (drawn on the tax lots), 45 m for the DNR's, and what a finger covers (15 px) below zoom 14. What a closer look found holds when the map is zoomed out.
+- Not tribal land and not Plum Island: they have rules of their own.
+- With no closed area there, the DNR's access code alone is enough only for land the DNR owns, with a plain no-hunting code (`EASE`), where the tax map agrees and no other public layer lies: not an easement, a state park, or a hatchery known by its name only.
+
+`check_lm8`.
+
 **What the area closes** (CZ1, `CZ_RULE`, `closedRule(q)`): some of the DNR's areas close no hunting, or one kind, and their short names don't say so ("Marten protection area", "Closed: Jan 1 - Dec 31" over 404,000 acres of forest). For ten exact RESTRICTIONS + CLOSED texts, each read against its rule on Dec 23, 2026, the card says what the rule closes in place of the DNR's text:
 
 | Text (areas) | Rule | State |

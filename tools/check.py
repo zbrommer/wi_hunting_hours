@@ -26193,7 +26193,7 @@ console.log(JSON.stringify(r));
 
     def _tp2(show_src):
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
-                "let KN='',turk=false,LAND=null,TYPED='typed numbers',spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
+                "let shutOn=()=>false,KN='',turk=false,LAND=null,TYPED='typed numbers',spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[],querySelector:()=>null,addEventListener(){}});\n"
                 "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=l=>l<88?'A':l<89?'B':l<90?'C':l<91?'D':l<92?'E':'F',lineKm=()=>.2,mkSvg=()=>'<svg></svg>',nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
@@ -26459,7 +26459,7 @@ globalThis.document={documentElement:{classList:cl()}};
 const TYPED='typed numbers',markKm=()=>.3;let FOLD=false,SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',turk=false,cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,LTAP=null,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
-let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+const nearSync=()=>{};let OWNB=null,HTM0='';const READING='',ownEl=()=>OWNB,ownPut=()=>{},NAPI={on:true,off:false,t:new Map(),w:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,napiKnown=p=>NAPI.t.has(p),publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=(la,lo)=>{LANDK='private';OWNB={pid:pidAt(la,lo)};return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',ks:['big','bird'],st:[],sr:'',cls:'',chip:'',line:''}),spotHours=spotView,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',ICN={},mkSvg=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big',turkNow=()=>false;
@@ -26604,9 +26604,9 @@ let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=
 let HLN=0,OWNB=null,HTM0='';const lostHooks=()=>{},hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=h=>{if(!Object.keys(h).length)HLN++},night=()=>false,LANDBAD='<p>couldn’t be checked</p>',LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',ownEl=()=>OWNB,ownPut=()=>{},READING='<p>Reading the land data</p>',landHtml=(la,lo)=>{if(map.boom)throw new Error('boom');if(map.wlate)WATW=true;if(map.slow){LANDW=true;return 'still loading'}LANDK='private';OWNB={pid:pidAt(la,lo)};return map.wland||'<p>LAND</p>'},waterAt=()=>{if(map.wdead)throw new Error('gone');return []},baseLate=()=>!!map.wlate,publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,edgeSay=()=>null,offSay=()=>['Outside Wisconsin','<p>That spot is outside Wisconsin.</p>'],tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',moreRows=()=>'',zoneLine=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
-const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big',turk=false;const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return {ks:[kind],b:{},...OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}}};
+const cwdHtml=()=>'';const style=()=>({}),MAPZ={},shutOn=()=>false,shutSeen=()=>{};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big',turk=false;const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return {ks:[kind],b:{},...OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
-            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const turkNow=").replace("let turk=turkNow();", "") + ln("const markKm=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
+            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const turkNow=").replace("let turk=turkNow();", "") + ln("const markKm=") + ln("const nearView=") + ln("const nearSync=") + ln("let FOLD=") + ln("const ICN=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("const HOURS_BAD=", "// MP1, one style: the hunt picked") + cut("function show(lat,lng,why,acc){", "// ---- WX1: wind at the spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
             + ln("const lblWorld=") + cut("let LBL={type", "// World pixel cell").replace(",LBLG=0,LBLN=0,LBLR=null", "")
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
@@ -28168,7 +28168,7 @@ def check_in3():
     blk = mp_src[a:mp_src.index("function liveArm(")]
     lines = lambda pre: mp_src[mp_src.index(pre):mp_src.index("\n", mp_src.index(pre))]
     head = (r"""const REAL=Date;let FAKE=0;globalThis.Date=class extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}};
-const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big',turk=false;const birdDay=()=>({shut:false,why:'',only:'',hawk:false,doubt:'',sp:'yes'});const Y26=""" + ("true" if y26 else "false") + """;
+const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big',turk=false;const shutOn=()=>false,birdDay=()=>({shut:false,why:'',only:'',hawk:false,doubt:'',sp:'yes'});const Y26=""" + ("true" if y26 else "false") + """;
 const D=""" + dm.group(1) + ",EST=new Set(" + dm.group(2) + ");\n" + shared_js + "\n" + lines("const esc=") + "\n" + lines("const KINDS=")
             + "\n" + lines("const NO_HOURS=") + "\n" + r"""
 let WR=0,RW=0,FS=0;const EL={};function fitSheet(){FS++}function windTick(){}
@@ -28395,7 +28395,7 @@ const el=id=>EL[id]={id,textContent:'',innerHTML:'',hidden:false,dataset:{},clas
 class FD extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}}
 const g={Date:FD,Intl,URL,URLSearchParams,TextEncoder,TextDecoder,performance,wiApp:true,console:{log(){},warn(){},error(){}},localStorage:{getItem:k=>LS.get(k)??null,setItem:(...a)=>OUTS.push(a),removeItem:k=>OUTS.push(k)},fetch:(...a)=>{OUTS.push(a);return new Promise(()=>{})},
   location:{protocol:'https:',hostname:'x',href:'https://x/map/',search:'',hash:''},document:{createElement:any,getElementById:i=>i in EL?EL[i]:any(),documentElement:any(),querySelector:()=>null,addEventListener(){}},navigator:{onLine:true},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},setTimeout(){},clearTimeout(){},maplibregl:any(),pmtiles:any(),getComputedStyle:()=>any(),CSS:any(),
-  markOpen:(w,a)=>/^saved/.test(w)?{id:'a',lat:44,acc:a}:null,markPanel(){},svDraw(){},samePlace:()=>false,windBox:'',windAt:(a,b,c,d,k)=>{WIND=k},windTick(){},fitSheet(){},cwdHtml:()=>'',cwdHit:false,mkSvg:()=>'',spotHead(){},highlight(){},landAt(){},landIdle(){},meHead(){},TYPED:'typed numbers',landTok:0,LANDBAD:'',YD:1.0936133};
+  markOpen:(w,a)=>/^saved/.test(w)?{id:'a',lat:44,acc:a}:null,markPanel(){},svDraw(){},samePlace:()=>false,windBox:'',windAt:(a,b,c,d,k)=>{WIND=k},windTick(){},fitSheet(){},cwdHtml:()=>'',cwdHit:false,mkSvg:()=>'',spotHead(){},highlight(){},landAt(){},landIdle(){},meHead(){},shutOn:()=>false,shutSeen(){},TYPED:'typed numbers',landTok:0,LANDBAD:'',YD:1.0936133};
 g.window=g.self=g.globalThis=g;vm.createContext(g);el('spot');el('panel');
 vm.runInContext(map+'\n;globalThis.X={hoursFor,inN:inNorth,zone:zoneFor,zoom(z){map=z?{getZoom:()=>z}:null},spotView,spotHours,altLine,rowsHtml,moreRows,dayHead,liveTick,goHours,show,plain,D,EST,lv:()=>SPOTLV,set(k,s){kind=k;turk=!!s}};',g);const X=g.X,own=g.birdDay;OUTS.length=0;
 const pick=h=>{LS.clear();LS.set('wiKind',h==='big'?'big':'bird');if(h==='turkey')LS.set('wiMode','turkey');X.set(h==='big'?'big':'bird',h==='turkey')};
@@ -30555,7 +30555,7 @@ EL.panel={addEventListener:(k,f)=>{CLICK=f},scrollTop:0,querySelector:s=>s==='#l
 let VIS=null;globalThis.document={activeElement:null,hidden:false,createElement:()=>({attr:{},ev:{},style:{},offsetWidth:110,offsetHeight:36,setAttribute(k,v){this.attr[k]=v},addEventListener(k,f){this.ev[k]=f},innerHTML:''}),addEventListener:(k,f)=>{if(k==='visibilitychange')VIS=f}};const ONL=[];globalThis.addEventListener=(k,f)=>{if(k==='online')ONL.push(f)};
 const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:NAV});globalThis.innerHeight=844;const WIDE={matches:false},fitSheet=()=>{FITS++},spotFull=()=>{FULL++;SHEET=true};let SHEET=false;EL.spot={classList:{contains:()=>SHEET}};
 globalThis.location={protocol:PROTO,href:'https://wishootinghours.com/map/?styles=1#44.98,-90.5'};
-let AT={x:195,y:200};const MK=[];const map={project:()=>AT,getContainer:()=>({clientWidth:390,clientHeight:844}),on(){}},maplibregl={Marker:class{constructor(o){this.o=o;MK.push(this);this.on=false}setLngLat(p){this.p=p;return this}setOffset(p){this.off=p;return this}addTo(){this.on=true;return this}remove(){this.on=false}}};
+let AT={x:195,y:200},NEAR=null;const shutOn=(d,a,b)=>d===NEAR&&a===WXAT.lat&&b===WXAT.lng;const MK=[];const map={project:()=>AT,getContainer:()=>({clientWidth:390,clientHeight:844}),on(){}},maplibregl={Marker:class{constructor(o){this.o=o;MK.push(this);this.on=false}setLngLat(p){this.p=p;return this}setOffset(p){this.off=p;return this}addTo(){this.on=true;return this}remove(){this.on=false}}};
 const LS=new Map();globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
 // IndexedDB: one store; writes land when the transaction ends. IOFF: no database; ALTER: a copy that comes back damaged.
 const DISK=new Map();let IOFF=false,ALTER=false;globalThis.indexedDB={open:n=>{const q={};setImmediate(()=>{if(IOFF){q.error=new Error('no');q.onerror();return}
@@ -30607,7 +30607,8 @@ t('the arrow is drawn pointing up, before it is turned',EL.windmore.innerHTML.in
 t('rain and snow: one heading, said in full',EL.windmore.innerHTML.includes('<span class="vh">Chance of </span><span class="cap">rain or snow</span>')&&!/>Rain<|Precip/.test(EL.windmore.innerHTML));
 t('the chance is for one hour: said',text(EL.windmore.innerHTML).includes('Rain or snow is the chance in the hour after each time; other forecasts can read higher.'));
 t('both labels in the hours',text(EL.windmore.innerHTML).includes('Letters show where the wind comes from, and arrows where your scent goes.'));
-{const v=windView(WX,{...WXAT,kind:iso=>iso==='2026-12-22'?'deer':'bird'},NOW),c=d=>/<caption>(.*?)<\/caption>/.exec(wxTable(v,d))[1],b=windView(WX,{...WXAT,kind:'big'},NOW);t('waterfowl not open: the table says deer hours',/^Today: deer hours \d/.test(c('2026-12-22'))&&/^Tomorrow.*: legal \d/.test(c('2026-12-23'))&&''+v.days[0].t===''+b.days[0].t&&/^Today: legal /.test(/<caption>(.*?)<\/caption>/.exec(wxTable(b))[1]),c('2026-12-22')+c('2026-12-23'))}
+{const v=windView(WX,{...WXAT,kind:iso=>iso==='2026-12-22'?'deer':'bird'},NOW),c=d=>/<caption>(.*?)<\/caption>/.exec(wxTable(v,d))[1],b=windView(WX,{...WXAT,kind:'big'},NOW);t('waterfowl not open: the table says deer hours',/^Today: deer hours \d/.test(c('2026-12-22'))&&/^Tomorrow.*: legal \d/.test(c('2026-12-23'))&&''+v.days[0].t===''+b.days[0].t&&/^Today: legal /.test(/<caption>(.*?)<\/caption>/.exec(wxTable(b))[1]),c('2026-12-22')+c('2026-12-23'));
+ NEAR='2026-12-22';const w=windView(WX,WXAT,NOW),q=d=>/<caption>(.*?)<\/caption>/.exec(wxTable(w,d))[1];NEAR=null;t('LM8 closed to all hunting that day: hours nearby',/^Today: (?:deer )?hours nearby \d/.test(q('2026-12-22'))&&/^Tomorrow.*: (?:legal|deer hours) \d/.test(q('2026-12-23')),q('2026-12-22')+q('2026-12-23'))}
 t('one day at a time, a button for each',(EL.windmore.innerHTML.match(/data-wxd=/g)||[]).length===3&&(EL.windmore.innerHTML.match(/<table/g)||[]).length===1);CLICK({target:{closest:q=>q==='[data-wxd]'?{dataset:{wxd:'2026-12-23'}}:null}});t('a day chosen: its hours',EL.windmore.innerHTML.includes('data-wxd="2026-12-23" aria-pressed="true"')&&/<caption>Tomorrow/.test(EL.windmore.innerHTML));WXDAY='';windPaint();
 t('credit, area and storm lines',['Based on NOAA/National Weather Service data.','The forecast is for the area, not your tree: hills, trees and water turn the wind.','Not for storm warnings: check weather.gov','After 48 hours, rows are 3 hours apart.'].every(x=>text(EL.windmore.innerHTML).includes(x)));
 const TAP={target:{closest:q=>q==='#windbtn'?{}:null}};EL.windbtn=mkEl();t('no hours until asked',EL.windmore.hidden);CLICK(TAP);t('a tap opens them, at full height',!EL.windmore.hidden&&FULL===1&&EL.windbtn.attr['aria-expanded']==='true');
@@ -31041,7 +31042,7 @@ def _pl4_pre(src):
             "const atPt=(f,g)=>{const x=(g.x-400)*mpp(),y=(g.y-300)*mpp(),h=f.half||30;if(Math.hypot(g.x-400,g.y-300)<.01)return !f.at;"
             "const a=f.at;return a?x>=Math.min(a[0],a[0]+(a[0]<0?-40:40))&&x<=Math.max(a[0],a[0]+(a[0]<0?-40:40))&&y>=Math.min(a[1],a[1]+(a[1]<0?-40:40))&&y<=Math.max(a[1],a[1]+(a[1]<0?-40:40)):Math.abs(x)<=h&&Math.abs(y)<=h};\n"
             # LF1: the 4 s of a slow lookup is its own number here, or it would be taken for LAND_FOL. ownSay (sheets.js) is check_lf1's.
-            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")].replace("OWN_SLOW=4e3", "OWN_SLOW=3999") + "\nconst ownSay=()=>{};\n"
+            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")].replace("OWN_SLOW=4e3", "OWN_SLOW=3999") + "\nconst nearSync=()=>{};\nconst ownSay=()=>{};\n"
             + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
@@ -31149,7 +31150,7 @@ for(ISO of DAYS)for(const a of TX)for(const b of TX){n++;
 // Below zoom 12 with no parcel in the tile, the same order; and an area that closes no hunting stands under every one that does.
 if(!DAYS.length){ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
 Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn’t closed by this area"),j=l.indexOf('restricted area: N1');n++;
-  if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}}
+  if(j<0||(shutOn(ISO,LAT0,LNG0)?i>=0:i<j))bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}}
 console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
     # Three scripts side by side (one took over 60 s on a slow machine): two days each, and the rest (no days).
     parts = (["2026-01-15", "2026-04-20"], ["2026-09-01", "2026-12-24"], [])
@@ -31160,6 +31161,122 @@ console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
 
 
 timed(check_cz3)
+
+
+# LM8: a place closed to all hunting for certain has no orange, no countdown and no "ask first". [entry, words, dates, rule, day, certain?]: every kind of text in the map's closed areas, by hand.
+LM8_AREAS = [(e, r, "Jan 1 - Dec 31" if c == "A" else c, a, d, w) for e, r, c, a, d, w in (
+    ("Y", "Closed to hunting and trapping", "A", "", "12-28", 1), ("Y", "Closed to Hunting", "A", "", "12-28", 1), ("N", "Closed to Public", "A", "", "12-28", 1), ("N", "No public access", "A", "", "12-28", 1),
+    ("Y", "State Fish Hatchery Closed Area; No hunting or trapping", "A", "", "12-28", 1), ("Y", "Closed to hunting; trapping permitted by special permit", "A", "", "12-28", 1), ("L", "Year-round no entry", "A", "", "12-28", 1),
+    ("Y", "Year round closed area: No person may discharge any firearm, airgun, bow, or crossbow or trap upon", "A", "", "12-28", 1), ("L", "Year-round no entry wildlife refuge", "A", "NR 11.03(1)(a)", "12-28", 1),
+    ("", "No hunting or trapping (Douglas County Ordinance 7.2)", "", "", "12-28", 1), ("", "No hunting (U.S. Fish and Wildlife Service hunt units)", "", "", "12-28", 1), ("", "No hunting, the owner says", "", "", "12-28", 1),
+    ("", "No hunting or trapping (Apostle Islands National Lakeshore)", "", "", "12-28", 1), ("L", "No entry wildlife refuge", "Sep 1 - Dec 31", "NR%2011.04(1)(a)", "12-31", 1), ("L", "No entry wildlife refuge", "Dec 1 - Mar 31", "NR 11.10", "12-28", 1),
+    # The same two out of their dates, and refuges whose rule lets deer hunters in, or wasn't read for it.
+    ("L", "No entry wildlife refuge", "Sep 1 - Dec 31", "NR%2011.04(1)(a)", "01-01", 0), ("L", "No entry wildlife refuge", "Dec 1 - Mar 31", "NR 11.10", "04-01", 0), ("L", "No entry wildlife refuge", "Dec 1 - Mar 31", "NR 11.10", "11-30", 0),
+    ("L", "No entry wildlife refuge", "Sep 1 - Dec 31", "NR%2011.05(1)(a)", "12-28", 0), ("L", "No entry wildlife refuge", "Sep 1 - Nov 30", "NR%2011.07(9)(d)", "11-20", 0), ("L", "No entry wildlife refuge", "A", "NR%2011.06(2m)(a)", "12-28", 0),
+    ("L", "No entry wildlife refuge", "Sep 1 - Dec 31", "", "12-28", 0), ("Y", "Year-round game refuge", "A", "NR 11.02(1)", "12-28", 0),
+    ("L", "No entry wildlife refuge, rookeries, special areas when posted with department signs", "Apr 1 - Aug 24", "NR%2011.08(1)(a)", "05-01", 0),
+    # Dates on a map, one kind of hunting, a part, a permit, an edge that is ours, an exception of the owner's.
+    ("Y", "Closed to hunting and trapping", "See property map link provided", "", "12-28", 0), ("Y", "Hunting/trapping Restrictions", "See property map link provided", "", "12-28", 0), ("Y", "Hunting/trapping Restrictions", "A", "", "12-28", 0),
+    ("Y", "Archery only; firearms prohibited; trapping permitted by special permit", "A", "", "12-28", 0), ("Y", "Waterfowl closed area", "OPEN AND CLOSED DATES ESTABLISHED ANNUALLY", "", "12-28", 0),
+    ("Y", "No firearm hunting during all gun/muzzleloader deer seasons", "A", "", "12-28", 0), ("Y", "Horicon Marsh Fur Farm", "A", "", "12-28", 0), ("Y", "Marten protection area", "A", "", "12-28", 0),
+    ("", "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)", "", "", "12-28", 0), ("", "No hunting of migratory birds (Clark County Code 28-81)", "", "", "12-28", 0),
+    ("", "Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)", "", "", "12-28", 0), ("", "Part of this area is closed: no hunting", "", "", "12-28", 0),
+    ("", "Closed to hunting and trapping all year within the state trail (DNR list); no rifles or shotgun slugs (Douglas County Ordinance 7.2)", "", "", "12-28", 0),
+    ("", "No hunting on this land, the owner says; hunting only from a boat or the water", "", "", "12-28", 0), ("", "No hunting or trapping, the owner says; deer control by its permission", "", "", "12-28", 0))]
+LM8_LAND = r"""
+let ISO='2026-12-28';globalThis.chi=()=>({iso:ISO});
+// Words that let a hunter think a closed place could be hunted after a question, or is open.
+const ASK=/permission|\bask\b|before (?:you )?hunt|check who|likely open|check the rules first|turkey (?:only|hunting)|on foot only|open to the public|listed open|isn.t closed/i;
+const shut=()=>shutOn(ISO,LAT0,LNG0),Q=(rest,entry='',closed='',auth='')=>({name:'Test place',rest,...(entry&&{entry}),...(closed&&{closed}),auth}),C=(q,half)=>({...hit('closed',q),half}),OURS=Q('No hunting or trapping (Douglas County Ordinance 7.2)'),DNR=Q('Closed to hunting and trapping','Y','Jan 1 - Dec 31');
+const fresh=()=>{SHUTS.clear();Z=16.5;ISO='2026-12-28';TRB=null},go=hs=>{fresh();return strip(tap(hs)[0])};
+for(const [e,r0,c,a,d,w] of AREAS){fresh();ISO='2026-'+d;const [l]=tap([C(Q(r0,e,c,a),99),PA(null)]);t('certain only when the text says it all: '+[e,r0,c,a,d].join(' | '),shut()===!!w);t('the card asks unless it is certain: '+[r0,c,a,d].join(' | '),/Ask the owner/.test(strip(l))===!w&&l.includes('Private land'))}
+// Whose land it is stays; nothing about asking, whatever lies under the closed area. A restricted area there: every word as before.
+const G=hit('grant',{}),LANDS={private:[PA(null)],exempt:[PA('exempt')],'closed MFL':[PA('mfl-closed')],'open MFL':[PA('mfl-open')],'MFL lists disagree':[PA('mfl-closed'),hit('mfl',{tax:'MFL-OPEN',access:'A',acres:40,exp:'12/31/2040'})],state:[PA('state')],county:[PA('county')],federal:[PA('fed')],forest:[PA('cfl'),hit('cfl',{name:'TEST FOREST'})],
+  'forest, private lot':[PA(null),hit('cfl',{name:'TEST FOREST'})],'forest, federal lot':[PA('fed'),hit('cfl',{name:'TEST FOREST'})],rail:[PA(null,'035RAILROAD')],row:[PA(null,'035ROW')],water:[PA(null,'035WATER')],'public, no lot':[PA(null,'035STATE')],'no number':[PA(null,'999')],DNR:[PA('state'),D()],'DNR, private lot':[PA(null),D()],'DNR, open MFL lot':[PA('mfl-open'),D()],
+  'trust land':[PA('state'),hit('bcpl',{n:1})],refuge:[PA('fed'),hit('fed',{name:'TEST REFUGE',agency:'USFWS'})],VPA:[PA(null),hit('vpa',{prog:'VPA',rec:'V1',acres:40})],THAP:[PA(null),hit('vpa',{prog:'THP',rec:'T1',acres:40})],grant:[PA('exempt'),G],trapping:[PA('state'),C(Q('Marten protection area','Y','Jan 1 - Dec 31'),99)]};
+for(const [k,hs] of Object.entries(LANDS)){const s=go([C(DNR,99),...hs]);t('no "ask first" on closed land: '+k,shut()&&!ASK.test(s)&&s.indexOf('No hunting here. Closed to hunting.')>0&&s.length>s.indexOf('Closed: Jan 1')+30);
+  const o=go([C(Q('Hunting/trapping Restrictions','Y','See property map link provided'),99),...hs]);t('a restricted place keeps its words: '+k,!shut()&&(ASK.test(o)||['refuge','DNR','forest'].includes(k)||k==='VPA'&&o.includes('rules vary by property')))}
+{const s=go([C(DNR,99),PA(null)]);t('the owner stays a fact',/Private land\s*$/.test(s)&&tap([C(DNR,99),PA(null)])[0].split('lc stop').length===2)}
+{TRB=null;const s=(fresh(),TRB={n:'Test',k:'r'},strip(tap([C(DNR,99),PA(null)])[0]));t('inside a reservation: the fact, no question',/Inside the Test reservation Private land\./.test(s)&&!ASK.test(s));fresh();TRB={n:'Test',k:'r'};const u=strip(tap([C(DNR,99),PA('fed')])[0]);t('tribal land has its own rules',!shut()&&/tribe.s permission|tribe\?s permission/.test(u))}
+{const s=go([C(DNR,99),PA('fed'),hit('fed',{name:'GREEN BAY NATIONAL WILDLIFE REFUGE',agency:'USFWS',unit:'Plum Island'})]);t('Plum Island: deer by permit',!shut())}
+// Another area with its own rule, and an area that closes no hunting.
+go([C(DNR,99),C(Q('Horicon Marsh Fur Farm','Y','Jan 1 - Dec 31'),99),PA(null)]);t('a second area that differs',!shut());go([C(OURS,99),C(DNR,99),PA(null)]);t('two sure ones',shut());
+// Near the edge: ours 15 m, the DNR's 45 m, and what a finger covers below zoom 14.
+for(const [n,q,h,z,w] of [['ours, 20 m in',OURS,20,16.5,1],['ours, 9 m in',OURS,9,16.5,0],['the DNR’s, 50 m in',DNR,50,16.5,1],['the DNR’s, 20 m in',DNR,20,16.5,0],['ours, zoomed out',OURS,60,13,0],['ours, zoomed out, a big one',OURS,200,13,1]]){fresh();Z=z;tap([C(q,h),PA(null)]);t('the edge: '+n,shut()===!!w)}
+// What was seen close up holds when the map is zoomed out, and goes when a closer look says otherwise; no other place gets it.
+go([C(OURS,20),PA(null)]);Z=13;t('zoomed out: the same answer and card',!ASK.test(strip(tap([C(OURS,20),PA(null)])[0]))&&shut());Z=16.5;tap([PA(null)]);t('no longer closed there: gone',!shut());go([C(OURS,20),PA(null)]);t('only that place',!shutOn(ISO,LAT0+.001,LNG0)&&SHUTS.size===1);
+// No parcel under the tap, and below the zoom that shows every lot.
+go([C(DNR,99)]);t('no parcel: closed all the same',shut());fresh();Z=11;t('zoomed far out, a big one',(tap([C(DNR,2000)]),shut()));
+// The DNR's own code: owned, a plain no-hunting code, the tax map agrees, all around.
+const N=(o={},half=99)=>({...hit('dnr',{...HQ,ease:'1222',adm:'FM',...o}),half});
+for(const [n,hs,w] of [['owned, hiking only',[PA('state'),N()],1],['an easement',[PA('state'),N({tt:2})],0],['a state park',[PA('state'),N({adm:'PR'})],0],['an odd code',[PA('state'),N({ease:'2222'})],0],['open',[PA('state'),N({ease:'1111'})],0],['a hatchery by its name',[PA('state'),N({ease:'1111',name:'Test State Fish Hatchery'})],0],
+  ['a private lot',[PA(null),N()],0],['near its edge',[PA('state'),N({},20)],0],['a restricted area too',[PA('state'),N(),C(Q('Hunting/trapping Restrictions','Y','See property map link provided'),99)],0],['county forest too',[PA('state'),N(),hit('cfl',{name:'F'})],0]]){go(hs);t('the DNR’s code: '+n,shut()===!!w)}
+// The way back, with no card opened: read off the map once the spot is on it.
+fresh();HITS=[C(OURS,99),PA(null)];shutSeen(LAT0,LNG0);t('the way back reads the map',shut());fresh();TRB={n:'Test',k:'r'};shutSeen(LAT0,LNG0);t('... not on a reservation',!shut());fresh();shutSeen(LAT0+1,LNG0);t('... not off the screen',SHUTS.size===0);
+console.log(JSON.stringify(r))"""
+LM8_LAND_MUTS = {
+    "certain only when the text says it all: L | No entry wildlife refuge | Sep 1 - Dec 31": ("||/\\bno entry\\b/i.test(r)&&REF_SHUT.test(String(q.auth||'')))}", "||true)}"),
+    "certain only when the text says it all:  | No hunting on this land": ("c[0]==='no'&&!/\\bonly\\b/.test(c[2])", "c[0]==='no'"), "certain only when the text says it all: Y | Closed to hunting and trapping | See": ("(!d||ALLYR.test(d)||!!w&&inWin(w,iso))", "true"),
+    "certain only when the text says it all: Y | Hunting/trapping": ("if(closedState(q,iso)!=='no')return false;", ""), "no \"ask first\" on closed land: private": ("if(i>=nc)L[i]=plainCard(x)", ""),
+    "no \"ask first\" on closed land: trapping": ("after.map(x=>sh?plainCard(x):x)", "after"), "no \"ask first\" on closed land: THAP": ("(THAP): turkey only", "(THAP) turkey only"), "tribal land has its own rules": ("if(trl||by('fed').some(plumIs))", "if(by('fed').some(plumIs))"),
+    "Plum Island: deer by permit": ("if(trl||by('fed').some(plumIs))", "if(trl)"), "a second area that differs": ("cl.every(q=>sureShut(q,iso))&&", "cl.some(q=>sureShut(q,iso))&&"), "the edge: ours, 9 m in": ("&&ring.every(l=>l.some(q=>sureShut(q,iso)))", ""),
+    "the edge: the DNR’s, 20 m in": ("(cl.some(q=>val(q.entry))?1:SHUT_M/NEAR_M)", "SHUT_M/NEAR_M"), "the edge: ours, zoomed out": ("SHUT_M/NEAR_M),map.getZoom()<LINE_Z?LINE_PX:0),", "SHUT_M/NEAR_M),0),"), "zoomed out: the same answer and card": ("near||!SHUTS.has(k)||f(todayIso())", "true"),
+    "no longer closed there: gone": ("else if(near)SHUTS.delete(k)", ""), "only that place": ("SHUTS.get(lat+','+lng)", "[...SHUTS.values()][0]"), "the DNR’s code: an easement": ("String(q.tt==null?'':q.tt).trim()==='1'&&", ""), "the DNR’s code: a state park": ("&&String(q.adm||'').trim().toUpperCase()!=='PR'", ""),
+    "the DNR’s code: a private lot": ("codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false", "codeShut(q)"), "the DNR’s code: near its edge": ("return l.length&&l.every(f=>codeShut(f.properties||{}))", "return true"), "the DNR’s code: a restricted area too": ("else if(!nc&&dn.length", "else if(dn.length"),
+    "... not on a reservation": ("map.getZoom()<PZ||tribalAt(lat,lng))return;const p", "map.getZoom()<PZ)return;const p")}
+# The hours: the page's own block and the way back, in HP9b's harness, with the land's answer given.
+LM8_HOURS = r"""
+let DAYS=()=>false;g.shutOn=(d,a,b)=>a===EC[0]&&b===EC[1]&&DAYS(d);const N9='2026-12-28T18:00:00Z',EVE='2026-12-28T23:40:00Z',D0='2026-12-28',D1='2026-12-29',see=(h,z,p=EC)=>{at(z);pick(h);const [q,o]=rz(...p);return X.spotHours(q,o,[...p,.3])},
+  all=v=>[X.dayHead(v),v.chip,v.line,v.sr,tx(X.rowsHtml(v)),tx(X.moreRows(v))].join(' | '),GO=/legal|left|Ends in|Opens in|Not yet|Last light|class="lt"|<b>/i,no=v=>!GO.test([v.chip,v.line,v.sr,X.rowsHtml(v),X.moreRows(v).replace(/<h3>.*?<\/h3>/g,'')].join(' '));
+{const was=see('big',N9);DAYS=d=>d===D0;const v=see('big',N9);t('closed today: plain times, nothing orange',no(v)&&!no(was)&&X.dayHead(v)==='Shooting hours nearby, today'&&/^Deer & small game: T to T/.test(tx(X.rowsHtml(v))),all(v));t('read out',v.sr==='No hunting here today.',v.sr);
+  t('the times are the day’s own',X.rowsHtml(v).includes(X.plain(was.t[0][0])+' to '+X.plain(was.t[0][1])));t('another spot: as it was',X.dayHead(see('big',N9,MD))==='Deer & small game, today')}
+{const v=see('big',EVE);t('in the evening tomorrow counts: open again',v.tom&&!v.near&&v.chip==='Closed now');DAYS=d=>d===D1;const w=see('big',EVE);t('... closed tomorrow',w.tom&&no(w)&&/^Shooting hours nearby, tomorrow, Dec 29$/.test(X.dayHead(w))&&w.sr==='No hunting here tomorrow, Tue, Dec 29.',all(w));t('... and today it isn’t',!see('big',N9).near)}
+DAYS=()=>true;{const v=see('bird',N9);t('waterfowl, no season: the reason, then the hours nearby',no(v)&&/^No duck or goose season open at your spot.*Deer and small game close T$/.test(tx(X.rowsHtml(v))),all(v))}
+{const v=see('bird','2026-09-05T15:00:00Z');t('teal days: teal’s own start',no(v)&&/^Waterfowl: T to T, teal from T/.test(tx(X.rowsHtml(v))),all(v))}{const v=see('big','2029-07-01T15:00:00Z');t('an estimate still says so',/estimated: no DNR chart/.test(X.rowsHtml(v)))}{const v=see('big','2040-07-01T15:00:00Z');t('no hours: says so',/No shooting hours for this date/.test(X.rowsHtml(v)))}
+// The card open while the land's answer comes, and goes.
+const ids=['hday','hst','hlive','hchip','hline','hrows','hmore','hend','hsr','halt'];DAYS=()=>false;pick('big');at(N9);X.show(...EC,'');for(const i of ids)el(i);X.lv().iso=null;X.liveTick();const c0=EL.hrows.innerHTML;t('open: as ever',!EL.hlive.hidden&&/class="lt"/.test(c0));
+DAYS=()=>true;X.nearSync();t('the land’s answer takes the orange away',EL.hlive.hidden&&!GO.test(EL.hrows.innerHTML)&&EL.hsr.textContent==='No hunting here today.'&&EL.hday.textContent==='Shooting hours nearby, today'&&EL.hchip.textContent===''&&EL.hline.textContent==='');{const h=EL.hrows.innerHTML;at('2026-12-28T18:01:00Z');X.liveTick();t('a minute later the same',EL.hlive.hidden&&EL.hrows.innerHTML===h)}
+at(N9);DAYS=()=>false;X.nearSync();t('... and gives it back',!EL.hlive.hidden&&EL.hrows.innerHTML===c0);
+DAYS=()=>true;X.show(...EC,'saved spot','a');t('a saved spot opened again: no orange first',!/class="lt"|Legal now/.test(EL.panel.innerHTML)&&/id="hlive" aria-hidden="true" hidden/.test(EL.panel.innerHTML)&&/Use for hours/.test(EL.panel.innerHTML));X.show(...EC,'your location');t('You are here: the same',!/class="lt"|Legal now/.test(EL.panel.innerHTML));
+{const s=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back: no countdown',/^No hunting there today · hours nearby \d+:\d\d AM to \d+:\d\d PM$/.test(s),s);DAYS=()=>false;t('the way back elsewhere: as ever',/^Hours end in /.test(X.goHours({lat:EC[0],lon:EC[1]})))}
+t('nothing asked for or stored',OUTS.length===0);console.log(JSON.stringify([bad,n]));process.exit(0)"""
+LM8_HOURS_MUTS = {
+    "closed today: plain times, nothing orange": ("near:true,chip:'',cls:'',line:'',", "near:true,"), "read out": ("sr:`No hunting here ${", "sr:v.sr+`No hunting here ${"), "in the evening tomorrow counts: open again": ("shutOn(v.iso,at[0],at[1])", "shutOn(chi().iso,at[0],at[1])"),
+    "waterfowl, no season": ("return v.near&&(t||v.no)?", "return v.near&&t?"), "teal days": ("teal from ${plain(t[0]+30)}", "teal"), "an estimate still says so": ("${EST.has(y)?`<span class=\"est\">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?", "</li>`:v.no?"),
+    "the land’s answer takes the orange away": ("||!!v.near!==!!lv.near;", ";"), "a minute later the same": ("hoursDraw(lv,nearView(spotView(lv.rg,lv.zn,lv.at),lv.at));", "hoursDraw(lv,{...spotView(lv.rg,lv.zn,lv.at)});"),
+    "a saved spot opened again: no orange first": ("try{return nearView(spotView(rg,zn,at),at)}", "try{return spotView(rg,zn,at)}"), "the way back: no countdown": ("if(v.near){const t=v.t[0]||v.t[1];", "if(false){const t=v.t[0]||v.t[1];")}
+
+
+def check_lm8():
+    """LM8: where the map data closes a place to all hunting today, for certain, the card, a saved spot, "You are here" and the way back show no "Legal now", countdown or orange band, and nothing says to ask first; whatever isn't certain reads
+    as before. The areas' texts by hand, every kind of land under one, the edge, the zoom, the DNR's own code; then the hours block and the way back."""
+    lost = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v if not any(k in h["rest"] for k in ("No hunting", "Part of", "Closed to hunting and trapping all year within", "No rifles", "Firearm"))})
+    check(not lost, f"LM8: a hand-listed closed text of a new kind: say in LM8_AREAS whether it closes all hunting for certain: {lost}")
+    check(mp_src.count("nearSync();") == 1 and "HTM0=htm;nearSync();" in mp_src and "near:iso=>shutOn(iso,lat,lng)}" in mp_src and "d.near?(d.deer?'deer hours nearby':'hours nearby')" in mp_src and "near:!!at.near&&at.near(iso)" in mp_src
+          and "{try{shutSeen(m.lat,m.lon);" not in mp_src and "try{shutSeen(m.lat,m.lon);kind=kindNow()" in mp_src, "LM8: the hours are drawn again with the land's answer, the wind's table says hours nearby, and the way back reads the map")
+    if not node:
+        return
+    pre, cut = _pl4_pre(mp_src), mp[mp.index("const D={"):mp.index("\nconst WXURL=") + 1] + mp[mp.index("function goHours("):mp.index("function goAim(")]
+    hrs = HP9B_JS[:HP9B_JS.index("// [day, spot, hunt, what the card says")].replace("liveTick,goHours,", "liveTick,nearSync,goHours,") + LM8_HOURS
+    for k, (a, b) in LM8_LAND_MUTS.items():
+        check(pre.count(a) == 1, f"LM8: a broken copy no longer applies: {k}: {pre.count(a)}")
+    for k, (a, b) in LM8_HOURS_MUTS.items():
+        check(cut.count(a) == 1, f"LM8: a broken copy no longer applies: {k}: {cut.count(a)}")
+    js = "\nconst AREAS=" + json.dumps(LM8_AREAS) + ";" + LM8_LAND
+    res = node_many(node, [pre + js] + [pre.replace(a, b) + js for a, b in LM8_LAND_MUTS.values()])
+    out = lambda r: json.loads(r[1].splitlines()[-1]) if r[0] == 0 and r[1] else ["threw " + r[2][-400:]]
+    check(out(res[0]) == [], f"LM8: the land's cards: {out(res[0])[:6]}")
+    for k, r in zip(LM8_LAND_MUTS, res[1:]):
+        check(any(x.startswith(k) for x in out(r)), f"LM8: a broken copy wasn't reported: {k}: {out(r)[:3]}")
+    res = par_map(lambda m: subprocess.run([node, "-e", hrs, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": html, "map": m, "spots": []}), capture_output=True, text=True, encoding="utf-8", timeout=180),
+                  [cut] + [cut.replace(a, b) for a, b in LM8_HOURS_MUTS.values()])
+    got = [json.loads(r.stdout)[0] if r.returncode == 0 and r.stdout else ["threw " + r.stderr[-400:]] for r in res]
+    check(got[0] == [], f"LM8: the hours: {got[0][:5]}")
+    for k, g in zip(LM8_HOURS_MUTS, got[1:]):
+        check(any(x.startswith(k) for x in g), f"LM8: a broken copy wasn't reported: {k}: {g[:3]}")
+
+
+timed(check_lm8)
 
 
 def check_mw2():
@@ -32730,7 +32847,7 @@ t('no grant shape: private land as before',card0([PA('exempt')])[0].includes('Pr
 for(const x of [D(),hit('cfl',{name:'F'}),hit('fed',{name:'R',agency:'USFWS'}),hit('vpa',{prog:'VPA',rec:'V1'}),hit('bcpl',{n:1})])t('another land card: '+x.layer.id,!card0([x,PA('exempt'),GR])[0].includes(T));
 // A closed place first, in the owner's rule, with no link even for a listed owner; below it the same card.
 for(const [k,c] of Object.entries(CZ_RULE).filter(([k])=>/the owner says/.test(k))){fresh();say(['THE NATURE CONSERVANCY']);const q={name:'Bratt Woods',rest:k.split('|')[0]},l=card0([hit('closed',q),PA('exempt'),GR])[0];
-  t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T)&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!own0([hit('closed',q),PA('exempt'),GR]).includes('ownlk')&&!l.includes('Restrictions:'))}
+  t('closed place: '+k,closedState(q)==='no'&&c[2].includes(', the owner says.')&&l.indexOf('Closed or restricted area: Bratt Woods')<l.indexOf(c[2])&&l.indexOf(c[2])<l.indexOf(T.split(':')[0])&&l.indexOf(c[2])>0&&!l.includes('<a ')&&!own0([hit('closed',q),PA('exempt'),GR]).includes('ownlk')&&!l.includes('Restrictions:'))}
 t('three closed texts',Object.keys(CZ_RULE).filter(k=>/the owner says/.test(k)).length===3);
 fresh();GRANT_ON=false;t('switched off: private land as before',card0()[0]===card0([PA('exempt')])[0]&&card0()[0].includes('Private land'));GRANT_ON=true;
 t('the card asks for nothing',ASKED===0&&!COUNTS.length);
@@ -33454,8 +33571,8 @@ OFF1_MUTANTS = {
     "county line: only without a parcel": ("  if(gap){for(const k in h)", "  if(false){for(const k in h)"),
     "county line: only with a parcel": ("    if(gap)return closedOnly(by('closed')", "    if(false)return closedOnly(by('closed')"),
     "county line: a closed area is left out, no parcel": ("closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap)", "noDataHtml(...gap)"),
-    "county line: a closed area is left out, on a parcel": ("landOut(shutL+pc+", "landOut(pc+"),
-    "county line: the land cards stay": ("landOut(shutL+pc+", "landOut(L.join('')+"),
+    "county line: a closed area is left out, on a parcel": ("landOut(shutL+(sh", "landOut((sh"),
+    "county line: the land cards stay": ("landOut(shutL+(sh?plainCard(pc):pc)+", "landOut(L.join('')+"),
     "county line: an area that closes only trapping says hunting isn't closed": ("after.length=0;\n", "\n"),
     "county line: a saved county without a mark can't be re-read offline": ("PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)", "PACKS.has((MAN.counties.find(x=>x.name===countyAt(lat,lng))||{}).overlays)"),
     "the re-probe's redraw takes a closed area away": ("||/Closed or restricted area/.test(l.textContent))return false;", ")return false;"),
