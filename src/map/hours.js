@@ -76,8 +76,11 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   v.sr=onlySay(v)+v.sr;return v}
 // LM8: a spot closed to all hunting that day for certain (shutOn, land.js): the day's hours stay as plain times, for the land around it: no chip, no countdown, no orange band. The land's answer comes after the
 // card, so nearSync draws the hours again when it changes them.
-const nearView=(v,at)=>v.iso&&at&&shutOn(v.iso,at[0],at[1])?{...v,near:true,chip:'',cls:'',line:'',sr:`No hunting here ${v.tom?'tomorrow, '+sname(v.iso):'today'}.`}:v;
-const nearSync=()=>{const lv=SPOTLV;if(lv&&lv.iso&&$('hlive')&&!!lv.near!==shutOn(lv.iso,lv.at[0],lv.at[1]))try{liveTick()}catch(e){liveFail(e)}};
+// nearOn: 'no', closed that day; 'old', the land's card was read on a day it was closed, the day has moved on, and the spot can't be read now (landDay): plain hours too, and what to do.
+const nearOn=(iso,at)=>!iso||!at?'':shutOn(iso,at[0],at[1])?'no':LANDNO===at[0]+','+at[1]?'old':'';
+const oldSay=v=>`Show this spot on the map to check the land for ${v.tom?'tomorrow':'today'}.`;
+const nearView=(v,at)=>{const k=nearOn(v.iso,at);return k?{...v,near:k,chip:'',cls:'',line:'',sr:k==='no'?`No hunting here ${v.tom?'tomorrow, '+sname(v.iso):'today'}.`:'Shooting hours nearby. '+oldSay(v)}:v};
+const nearSync=()=>{const lv=SPOTLV;if(lv&&lv.iso&&$('hlive')&&(lv.near||'')!==nearOn(lv.iso,lv.at))try{liveTick()}catch(e){liveFail(e)}};
 // IN3b: the hours can't be worked out (spotView threw): no time and no word about legal light, the DNR's charts instead. A stale "Legal now" is never left on the card.
 const HOURS_BAD="Couldn’t work out the shooting hours right now. Check the DNR’s charts.";
 const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
@@ -87,7 +90,7 @@ function spotHours(rg,zn,at){try{return nearView(spotView(rg,zn,at),at)}catch(e)
 const dayHead=v=>`${v.near?'Shooting hours nearby':upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
 const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
 // Waterfowl picked and not open: the hours page's words in the times' place, with no band and no live line. A day in doubt keeps the times and says what to check.
-const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.near&&(t||v.no)?`<li class="near">${t?`<span>${esc(upf(v.nm[0]))}: ${plain(t[0])} to ${plain(t[1])}${v.ks[0]==='bird'&&tealFor('bird',v.iso)==='yes'?`, teal from ${plain(t[0]+30)}`:''}</span>`:`<span>${esc(v.no)}</span>`}${alt}${t&&v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
+const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.near&&(t||v.no)?`<li class="near">${t?`<span>${esc(upf(v.nm[0]))}: ${plain(t[0])} to ${plain(t[1])}${v.ks[0]==='bird'&&tealFor('bird',v.iso)==='yes'?`, teal from ${plain(t[0]+30)}`:''}</span>`:`<span>${esc(v.no)}</span>`}${alt}${v.near==='old'?`<span class="alt chk">${oldSay(v)}</span>`:''}${t&&v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
 // The other hunt's close, one line under the big times and never in the fold: ducks close 20 minutes before deer, and the big times are only the picked hunt's. It says the
 // chart's hours (never a season), "closed at" once they are over, "Tomorrow" when the big times are tomorrow's, and on confirmed teal dates that teal opens at sunrise (open + 30).
 // aria-live="off": it reads like any text, and only #hsr is spoken when the minute changes it.
@@ -123,7 +126,7 @@ function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,near
   // A longer chip or status can wrap: the map's clear part is measured again; a layout error never hides the hours.
   try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
-function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom||!!v.near!==!!lv.near;
+function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom||(v.near||'')!==(lv.near||'');
   if(day){lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);const mr=$('hmore');if(mr)mr.innerHTML=moreRows(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);lvSet('halt',altLine(v));
   v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom;lv.near=v.near}
@@ -132,7 +135,7 @@ function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTic
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
 // IN3b: a card that can't be made says so and has nothing of the last spot under the new pin; when only a part after the hours failed (DREW), the land says it couldn't be checked. A look-up still running for the last spot is dropped (landTok).
 let DREW=false;
-function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
+function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;LANDNO='';try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
 function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');landTok++;if(DREW&&l){l.innerHTML=LANDBAD;try{highlight({})}catch(x){}return}
   SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR’s charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
 function showSpot(lat,lng,why,acc){
@@ -145,6 +148,7 @@ function showSpot(lat,lng,why,acc){
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
+  if(why==='your location')shutAcc(lat,lng,acc>0?acc:Infinity);else if(why==='saved GPS spot')shutAcc(lat,lng,mk&&mk.acc||0);
   turk=turkNow();kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),me=why==='your location',
     // How far off the spot may be, for the duck and goose zones: 0.3 km at least, as on the hours page; what the phone says of its own fix (kept with a saved spot, markKm), or how far off a tap can be.

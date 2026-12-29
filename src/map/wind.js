@@ -128,7 +128,7 @@ const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
 // In show(): the line and, under it, the hours it opens. WXDAY: the day chosen there.
 const windBox='<div class="wind" id="wind" hidden></div><div class="windmore" id="windmore" aria-live="off" hidden></div>',WINDP='M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7a2 2 0 1 1-2 2';
 let WXDAY='';
-function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k,near:iso=>shutOn(iso,lat,lng)};windPaint();windLoad()}catch(e){windHide(e)}}
+function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k,near:iso=>SPOTLV&&SPOTLV.iso===iso?!!nearOn(iso,[lat,lng]):shutOn(iso,lat,lng)};windPaint();windLoad()}catch(e){windHide(e)}}
 // Each minute with a spot open (liveTick): the hour, the age, the end of the copy, a newer file.
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windTag(null)}

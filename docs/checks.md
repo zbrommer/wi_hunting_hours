@@ -213,7 +213,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 `check_cz2()`: the closed-area hatch leaves out exactly the areas that close no hunting, judged by the vendored MapLibre's own filter code (`docs/land-map.md`, The hatch). The refuges' deer words are in the closed-area text tests.
 
-`check_lm8()`: a place closed to all hunting for certain has no orange and no "ask first". Every kind of closed text by hand (`LM8_AREAS`: certain or not, with the day), every kind of land under a closed and under a restricted area, the edge, the zoom, the DNR's own code, through the page's own `landHtml`; then the hours block, a saved spot, "You are here" and the way back in the HP9b harness. 32 broken copies must be caught. A hand-listed text of a new kind fails it until it is judged there.
+`check_lm8()`: a place closed to all hunting for certain has no orange and no "ask first". Every kind of closed text by hand (`LM8_AREAS`: certain or not, with the day), every kind of land under a closed and under a restricted area, the edge, the zoom, the DNR's own code, through the page's own `landHtml`; then the hours block, a saved spot, "You are here" and the way back in the HP9b harness; and the day turning with the card open (closed for certain, not certain, private; each off the screen, at zoom 9, with tiles on the way and in sight). Its broken copies must be caught. A hand-listed text of a new kind fails it until it is judged there.
 
 `check_cz3()`: closed-area cards in order of strictness. Every pair of the real closed texts (`CZ3_TEXTS`, judged by hand, plus the texts `map_data.py` writes) in both data orders, in and out of season, through the page's own `landHtml`.
 

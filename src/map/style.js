@@ -183,7 +183,7 @@ const zoomed=s=>({...s,layers:s.layers.map(l=>({minzoom:0,maxzoom:24,...l}))});
 // each name as the USGS does (Dec 28, 2026; both also say plain Sissabagama Lake for the big one). Not here: a lake the two call differently, or one with two names in use.
 const LAKEFIX=[["Spirit Lake","Devil's Lake",-89.7325,43.4175],["Big Sissbagama Lake","Big Sissabagama Lake",-91.5141,45.7894],["Little Sissbagama Lake","Little Sissabagama Lake",-91.5183,45.7652],["Midred Lake","Mildred Lake",-89.5372,45.6756],
   ["Scatterd Rice Lake","Scattered Rice Lake",-88.6847,45.5721],["Upper Gesham Lake","Upper Gresham Lake",-89.7277,46.0689],["Auororaville Millpond","Auroraville Millpond",-89.0103,44.0552],["McClain Lake","McLain Lake",-91.9497,46.0484],
-  ["Pesabic Lake","Lake Pesobic",-89.6801,45.2125],["Bucks Lake 7.7","Bucks Lake",-91.4488,45.577],["Mondeaux Flowage 24","Mondeaux Flowage",-90.4355,45.3064],["Potter Flowage 58","Potter Flowage",-90.5196,44.2919],["Marsh-Miller Lake;Marsh-Miller Lake 16","Marsh-Miller Lake",-91.387,45.1539]];
+  ["Pesabic Lake","Lake Pesobic",-89.6801,45.2125],["Bucks Lake 7.7","Bucks Lake",-91.4488,45.577],["Mondeaux Flowage 24","Mondeaux Flowage",-90.4355,45.3064],["Potter Flowage 58","Potter Flowage",-90.5196,44.2919],["Lower Eau Claire Lake 55","Lower Eau Claire Lake",-91.567,46.26],["Marsh-Miller Lake;Marsh-Miller Lake 16","Marsh-Miller Lake",-91.387,45.1539]];
 function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
