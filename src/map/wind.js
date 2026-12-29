@@ -105,7 +105,7 @@ function windView(w,at,now,gone){
   const all=w.at(at.lat,at.lng);if(!all)return null;
   const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
   for(let i=0;i<3;i++){const iso=addDays(td,i),k=at.kind.call?at.kind(iso):at.kind,deer=k==='deer',t=hoursFor(deer?'big':k,iso,at.rg,at.zn);if(!t)continue;
-    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
+    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,near:!!at.near&&at.near(iso),rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
   const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),other=!!at.iso&&at.iso!==td,full=h+(nw||r.iso===td&&!other?'':r.iso===td?' today':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
   // The card's own hours are for that day too (at.iso): the day isn't said twice on screen; today's hour under tomorrow's card says "today". Read out it always is (full).
@@ -121,14 +121,14 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
 // The hours of one day (day: the one chosen; the first when it has none any more), with a button for each day.
 const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
   return`<div class="days" role="group" aria-label="Day">${v.days.map((x,i)=>`<button type="button" data-wxd="${x.iso}" aria-pressed="${x===d}">${x.name.startsWith('To')?x.name.split(',')[0]:wxDay(x.iso,'short')}</button>`).join('')}</div>`+
-  `<table class="wt"><caption>${d.name}: ${d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
+  `<table class="wt"><caption>${d.name}: ${d.near?(d.deer?'deer hours nearby':'hours nearby'):d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
   `<p class="fine">Letters show where the wind comes from, and arrows where your scent goes. The forecast is for the area, not your tree: hills, trees and water turn the wind. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart. Rain or snow is the chance in the hour after each time; other forecasts can read higher. Based on NOAA/National Weather Service data.</p>`};
 
 // ---- on the page ----
 // In show(): the line and, under it, the hours it opens. WXDAY: the day chosen there.
 const windBox='<div class="wind" id="wind" hidden></div><div class="windmore" id="windmore" aria-live="off" hidden></div>',WINDP='M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7a2 2 0 1 1-2 2';
 let WXDAY='';
-function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k};windPaint();windLoad()}catch(e){windHide(e)}}
+function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k,near:iso=>SPOTLV&&SPOTLV.iso===iso?!!nearOn(iso,[lat,lng]):shutOn(iso,lat,lng)};windPaint();windLoad()}catch(e){windHide(e)}}
 // Each minute with a spot open (liveTick): the hour, the age, the end of the copy, a newer file.
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windTag(null)}
