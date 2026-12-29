@@ -9,7 +9,7 @@ class Ev{constructor(type,o={}){this.type=type;Object.assign(this,o)}preventDefa
 class Node_{constructor(doc){this.doc=doc;this.parentNode=null;this.childNodes=[]}}
 class Text_ extends Node_{constructor(d,v){super(d);this.data=v}get textContent(){return this.data}set textContent(v){this.data=v}}
 class El extends Node_{
- constructor(doc,tag){super(doc);this.tagName=tag.toUpperCase();this.attrs={};this.L={};this.scrollTop=0}
+ constructor(doc,tag){super(doc);this.tagName=tag.toUpperCase();this.attrs={};this.L={};this.scrollTop=0;this._st=this._cl=this._ds=this._val=undefined}
  // Made when first asked for: most elements never are.
  get style(){return this._st??={removeProperty(k){delete this[k]},setProperty(k,v){this[k]=v}}}
  get classList(){const e=this;return this._cl??={has:c=>e.cl().includes(c),contains:c=>e.cl().includes(c),add:(...c)=>{for(const x of c)if(!e.cl().includes(x))e.className=[...e.cl(),x].join(' ')},remove:(...c)=>{e.className=e.cl().filter(x=>!c.includes(x)).join(' ')},toggle:(c,f)=>{const h=e.cl().includes(c),w=f===undefined?!h:!!f;w?e.classList.add(c):e.classList.remove(c);return w}}}
@@ -20,7 +20,7 @@ class El extends Node_{
  get firstElementChild(){return this.children[0]||null}get lastElementChild(){return this.children.at(-1)||null}get rows(){return this.children.filter(c=>c.tagName==='TR')}
  getAttribute(k){return k in this.attrs?this.attrs[k]:null}setAttribute(k,v){this.attrs[k]=String(v)}removeAttribute(k){delete this.attrs[k]}hasAttribute(k){return k in this.attrs}toggleAttribute(k,f){f?this.attrs[k]='':delete this.attrs[k]}
  get textContent(){return this.childNodes.map(c=>c.textContent).join('')}set textContent(v){this.childNodes=[];if(v!=='')this.append(String(v))}
- get innerHTML(){return this.childNodes.map(ser).join('')}set innerHTML(v){this.childNodes=[];parse(this.doc,String(v),this)}
+ get innerHTML(){return this.childNodes.map(ser).join('')}set innerHTML(v){this.childNodes=[];fill(this,String(v))}
  append(...xs){for(let x of xs){if(!(x instanceof Node_))x=new Text_(this.doc,String(x));x.remove?.();x.parentNode=this;this.childNodes.push(x)}}appendChild(x){this.append(x);return x}
  prepend(...xs){for(let x of xs.reverse()){if(!(x instanceof Node_))x=new Text_(this.doc,String(x));x.parentNode=this;this.childNodes.unshift(x)}}
  get nextElementSibling(){const s=this.parentNode?this.parentNode.children:[];return s[s.indexOf(this)+1]||null}
@@ -48,9 +48,9 @@ const classes=once(5000,s=>s.split(/\s+/).filter(Boolean));
 // One step of a selector ("button.on[data-z]") as its tests; one that can't be read throws when an element gets that far.
 const step=s=>{const re=/([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)([$^*]?)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/y,T=[];let i=0;while(i<s.length){re.lastIndex=i;const m=re.exec(s);if(!m){T.push({bad:s});break}i=re.lastIndex;T.push({tag:m[1]&&m[1].toUpperCase(),id:m[2],cls:m[3],at:m[4],op:m[5],v:m[6]??m[7]??m[8]})}return T};
 const selector=once(5000,s=>s.split(',').map(p=>p.trim().match(/(?:\[[^\]]*\]|[^\s])+/g).map(step)));
-const found=(e,S,out)=>{for(const c of e.childNodes)if(c instanceof El){for(const P of S)if(m1(c,P)){out.push(c);break}found(c,S,out)}return out};
-const simple=(e,T)=>{for(const t of T){if(t.bad)throw new Error('selector '+t.bad);
- if(t.tag&&e.tagName!==t.tag||t.id&&e.id!==t.id||t.cls&&!classes(e.attrs.class||'').includes(t.cls))return false;
+const found=(e,S,out)=>{const L=e.childNodes;for(let i=0;i<L.length;i++){const c=L[i];if(c instanceof El){for(let j=0;j<S.length;j++)if(m1(c,S[j])){out.push(c);break}if(c.childNodes.length)found(c,S,out)}}return out};
+const simple=(e,T)=>{for(let i=0;i<T.length;i++){const t=T[i];if(t.bad)throw new Error('selector '+t.bad);
+ if(t.tag&&e.tagName!==t.tag||t.id&&e.attrs.id!==t.id||t.cls&&!classes(e.attrs.class||'').includes(t.cls))return false;
  if(t.at){const v=t.v,a=e.attrs[t.at];if(a===undefined||v!==undefined&&!(t.op==='$'?a.endsWith(v):t.op==='^'?a.startsWith(v):t.op==='*'?a.includes(v):a===v))return false}}return true};
 const m1=(e,P)=>{let i=P.length-1;if(!simple(e,P[i--]))return false;let n=e.parentNode;for(;i>=0;i--){while(n instanceof El&&!simple(n,P[i]))n=n.parentNode;if(!(n instanceof El))return false;n=n.parentNode}return true};
 function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|[^<]+|</gi;let m;
@@ -63,12 +63,18 @@ function parse(doc,h,root){let cur=root;const re=/<!--[\s\S]*?-->|<!doctype[^>]*
    if(!VOID.has(t)&&!m[4])cur=e;continue}
   const t=new Text_(doc,dec(m[0]));t.parentNode=cur;cur.childNodes.push(t)}}
 // A page's elements, read once, and a copy of them for each page(): its own nodes and attributes, on its own document.
-const read=once(6,html=>{const t=new El(null,'#root');parse(null,html,t);return t});
+const read=once(24,html=>{const t=new El(null,'#root');parse(null,html,t);return t});
 const copy=(n,doc)=>{if(n instanceof Text_)return new Text_(doc,n.data);const e=new El(doc,n.tagName);Object.assign(e.attrs,n.attrs);for(const c of n.childNodes){const k=copy(c,doc);k.parentNode=e;e.childNodes.push(k)}return e};
+// The same for the text of an innerHTML: the page draws many lists again word for word. Only one that comes a second time is worth keeping.
+const seen=once(5000,()=>({n:0})),made=once(500,h=>{const t=new El(null,'#set');parse(null,h,t);return t});
+const fill=(e,h)=>{if(h.length<200||!seen(h).n++)return parse(e.doc,h,e);for(const c of made(h).childNodes){const k=copy(c,e.doc);k.parentNode=e;e.childNodes.push(k)}};
 // Making an Intl formatter is slow, and one never changes: the page gets the same one for the same words. Only with a time zone given, so TZ can't matter.
 const kept=once(500,k=>new Intl.DateTimeFormat(...JSON.parse(k))),fmtOf=(l,o)=>typeof l==='string'&&o&&typeof o.timeZone==='string'?kept(JSON.stringify([l,o])):new Intl.DateTimeFormat(l,o);
 const Intl_=Object.create(Intl,{DateTimeFormat:{value:new Proxy(Intl.DateTimeFormat,{construct:(_,[l,o])=>fmtOf(l,o)})}});
 const DAY_ONLY=/^(timeZone|weekday|year|month|day)$/,TIME_ONLY=/^(timeZone|hour|minute|second|hourCycle|hour12)$/,only=(o,re)=>o&&Object.keys(o).length>1&&Object.keys(o).every(k=>re.test(k)&&o[k]!==undefined);
+// Date on a clock of our own (clock.t), with the formatters above.
+const dateOn=clock=>class extends Date{constructor(...a){a.length?super(...a):super(clock.t)}static now(){return clock.t}
+  toLocaleDateString(l,o){return isNaN(this)||!only(o,DAY_ONLY)?super.toLocaleDateString(l,o):fmtOf(l,o).format(this)}toLocaleTimeString(l,o){return isNaN(this)||!only(o,TIME_ONLY)||!o.hour?super.toLocaleTimeString(l,o):fmtOf(l,o).format(this)}};
 // The names a script reads all the time. Found through with(W) each one is a slow search, so a script gets them as constants when it runs: set p.w.Date
 // and the like before p.run(), never after (it throws). Everything else (history, setTimeout, URL...) is looked up in W each time, so a case may change it.
 const FAST=['document','window','navigator','Date','Intl','Math','Promise','console','undefined','NaN','Infinity','isNaN','isFinite','parseInt','parseFloat','Object','Array','String','Number','Boolean','JSON','Map','Set','RegExp','Error','Symbol','encodeURIComponent','decodeURIComponent'];
@@ -80,8 +86,7 @@ function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',sear
  Object.assign(doc,{documentElement:root.querySelector('html'),head:root.querySelector('head'),body:root.querySelector('body'),getElementById:i=>map.get(i)||null,querySelector:s=>root.querySelector(s),querySelectorAll:s=>root.querySelectorAll(s),
   createElement:t=>{const e=new El(doc,t);if(t==='canvas')e.getContext=()=>({measureText:s=>({width:s.length*6})});return e},createTextNode:s=>new Text_(doc,s),C:{},addEventListener:(t,f,o)=>((o===true?doc.C:doc.L)[t]??=[]).push(f),fonts:{ready:Promise.resolve(),addEventListener(){}}});
  const map=new Map(root.all().filter(e=>e.id).map(e=>[e.id,e]));const store=new Map(Object.entries(ls)),mk=s=>({getItem:k=>s.has(k)?s.get(k):null,setItem:(k,v)=>s.set(k,String(v)),removeItem:k=>s.delete(k)});
- const clock={t:now},RD=Date;class D2 extends RD{constructor(...a){a.length?super(...a):super(clock.t)}static now(){return clock.t}
-  toLocaleDateString(l,o){return isNaN(this)||!only(o,DAY_ONLY)?super.toLocaleDateString(l,o):fmtOf(l,o).format(this)}toLocaleTimeString(l,o){return isNaN(this)||!only(o,TIME_ONLY)||!o.hour?super.toLocaleTimeString(l,o):fmtOf(l,o).format(this)}}
+ const clock={t:now},D2=dateOn(clock);
  const counts=[],timers=[];const w={};
  const nav={userAgent:ua,platform:/iPhone/.test(ua)?'iPhone':'Win32',maxTouchPoints:0,geolocation:geo,vibrate(){},standalone,serviceWorker:undefined,wakeLock:{request:async()=>({addEventListener(){},release:async()=>{}})}};delete nav.serviceWorker;
  const loc={protocol,search,hash:'',pathname:'/',origin:'https://wishootinghours.com',hostname:'wishootinghours.com',href:'https://wishootinghours.com/'+search};
@@ -93,4 +98,4 @@ function page(html,{now,ls={},ua='Mozilla/5.0 (Windows NT 10.0) Chrome/140',sear
  let F;const fast=()=>{F={};for(const k of FAST){const v=F[k]=k in w?w[k]:globalThis[k];if(k in w)Object.defineProperty(w,k,{enumerable:true,get:()=>v,set(){throw new Error(`page_dom: set ${k} before the page's first run()`)}})}return F};
  const run=(c,extra="")=>script(`${shared(c)}\n${extra}`)(w,F||fast());
  return {w,doc,root,map,$:i=>map.get(i),clock,counts,store,timers,run,code,html:root}}
-module.exports={page,El,Ev};
+module.exports={page,El,Ev,dateOn,Intl:Intl_};
