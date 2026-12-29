@@ -200,7 +200,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .hrs{list-style:none;margin:0;padding:0}.hrs .t{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr));gap:4px 16px}.hrs .t>span{font-size:13px;line-height:1.3;color:var(--mute)}
 .panel .hrs .t b{display:block;font:700 32px/1.1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}.hrs .t b i{font:700 17px/1 var(--cond);margin-left:3px;color:var(--mute)}
 .panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}.hrs :is(.rs,.est){margin-top:4px;display:block;font-size:15px;line-height:1.3;color:var(--mute)}
-.panel .hrs .nop{display:block;font:700 32px/1.1 var(--cond);color:var(--ink)}.hrs .alt{display:block;margin-top:6px;font-size:15px;line-height:1.3}.alt:empty{display:none}
+.panel .hrs .nop{display:block;font:700 32px/1.1 var(--cond);color:var(--ink)}.hrs .near>span:first-child{display:block;font-size:15px;line-height:1.3}.hrs .alt{display:block;margin-top:6px;font-size:15px;line-height:1.3}.alt:empty{display:none}
 .lt{display:block;height:8px;margin-top:12px;background:linear-gradient(90deg,transparent var(--a),var(--go) var(--a),var(--go) var(--b),transparent var(--b)) var(--line)}
 @media (forced-colors: active){.lt{forced-color-adjust:none}}
 .panel .hours .warn{margin:8px 0 0;font-size:15px;line-height:1.35;color:var(--ink)}
@@ -258,7 +258,9 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   .toprow{top:calc(var(--hdh) + 8px);max-width:380px}.toprow,.lcol{transition:none}.lcol{top:calc(var(--hdh) + 64px)}.spot-open :is(.toprow,.lcol,.lbot){left:calc(var(--sl) + 360px)}:root{--topb:calc(var(--hdh) + 56px)}
   .bar-place{--barh:0px;--topb:var(--hdh)}.bar-place .toprow{display:none}.bar-place .lcol{top:calc(var(--hdh) + 8px)}
   #spot,#spot.full{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--hdh) + 8px);bottom:auto;width:340px;margin:0;max-height:calc(100vh - var(--hdh) - var(--barh) - 16px - var(--cutw));max-height:calc(100dvh - var(--hdh) - var(--barh) - 16px - var(--cutw));border-radius:16px}#spot :is(.panel,.shead,.go1){--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
-  .grab{display:none}#spot .shead{padding-top:12px}.spot-full :is(.col.low,.lbot){display:flex}
+  #spot:has(.mkacts) .ll{display:none}#spot:has(.mkacts) .go1{padding-top:4px;padding-bottom:6px}#spot:has(.mkacts) .hours{margin-top:-4px;padding-top:8px}
+  #spot:has(.mkacts) .hours:has(.nop) :is(#hst,h3,.hrs,.hrs li,.nop){display:inline}#spot:has(.mkacts) .hours:has(.nop) :is(h3,.nop){font:700 22px/1.2 var(--cond)}#spot:has(.mkacts) .hours:has(.nop) h3::after{content:': '}
+  .grab{display:none}#spot .shead{padding-top:12px}#spot:has(.mkacts) .shead{padding-top:6px;padding-bottom:5px}.spot-full :is(.col.low,.lbot){display:flex}
   .dlg{left:auto;right:calc(var(--sr) + 8px);width:380px;margin:0;max-height:calc(100vh - var(--hdh) - 8px);max-height:calc(100dvh - var(--hdh) - 8px)}
   .fab.sty{height:56px;min-width:56px}.maplibregl-ctrl-top-right{top:auto;bottom:calc(var(--base) + 12px);right:calc(var(--sr) + 84px)}
 }
@@ -859,11 +861,14 @@ const mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o];
 const parcelOp=()=>photoOn()?phOp(1):topoOn()?tpOp():['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 const zoomed=s=>({...s,layers:s.layers.map(l=>({minzoom:0,maxzoom:24,...l}))});
+const LAKEFIX=[["Spirit Lake","Devil's Lake",-89.7325,43.4175],["Big Sissbagama Lake","Big Sissabagama Lake",-91.5141,45.7894],["Little Sissbagama Lake","Little Sissabagama Lake",-91.5183,45.7652],["Midred Lake","Mildred Lake",-89.5372,45.6756],
+  ["Scatterd Rice Lake","Scattered Rice Lake",-88.6847,45.5721],["Upper Gesham Lake","Upper Gresham Lake",-89.7277,46.0689],["Auororaville Millpond","Auroraville Millpond",-89.0103,44.0552],["McClain Lake","McLain Lake",-91.9497,46.0484],
+  ["Pesabic Lake","Lake Pesobic",-89.6801,45.2125],["Bucks Lake 7.7","Bucks Lake",-91.4488,45.577],["Mondeaux Flowage 24","Mondeaux Flowage",-90.4355,45.3064],["Potter Flowage 58","Potter Flowage",-90.5196,44.2919],["Lower Eau Claire Lake 55","Lower Eau Claire Lake",-91.567,46.26],["Marsh-Miller Lake;Marsh-Miller Lake 16","Marsh-Miller Lake",-91.387,45.1539]];
 function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
-    lake=['case',['all',['==',name,'Spirit Lake'],['within',{type:'Polygon',coordinates:[[[-89.745,43.405],[-89.72,43.405],[-89.72,43.43],[-89.745,43.43],[-89.745,43.405]]]}]],"Devil's Lake",name],
+    lake=['case',...LAKEFIX.flatMap(([a,b,x,y])=>[['all',['==',name,a],['within',{type:'Polygon',coordinates:[[[x-.0125,y-.0125],[x+.0125,y-.0125],[x+.0125,y+.0125],[x-.0125,y+.0125],[x-.0125,y-.0125]]]}]],b]),name],
     kindIs=(...k)=>['in',['get','kind'],['literal',k]],
     noEdge={'fill-antialias':false,'fill-outline-color':'rgba(0,0,0,0)'},
     land=(id,src,key,col)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24,...noEdge}}],
@@ -1020,7 +1025,7 @@ let EDGEQ=false;
 function edgeSay(lat,lng){if(!map)return null;const n=isletAt(lat,lng),lk=inLake(lat,lng),nr=atEdge(lat,lng);if(!nr&&!lk)return null;
   if(nr&&map.getZoom()<LOTZ)return `<p>Zoom in closer to see ${lk?'what land this is':'whether this spot is in Wisconsin'}.</p>`+'<button type="button" class="qbtn" data-zoomin>Zoom in here</button>';
   if(!MAN||PLAIN||map.getZoom()<PZ)return null;const g=nr?landGap(lat,lng,n):null;return g?noDataHtml(...g):(EDGEQ||map.loaded())&&ovLoaded()?null:noDataHtml('','wait')}
-const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
+const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR’s charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;try{return hoursAt(iso,rg,zn)}finally{kind=keep}}
 const upf=s=>s[0].toUpperCase()+s.slice(1);
 const tealFor=(k,iso)=>{const keep=kind;kind=k;try{return teal(iso)}finally{kind=keep}};
@@ -1047,12 +1052,16 @@ function spotView(rg,zn,at){const now=chi(),s=now.sec,A=dayRows(now.iso,rg,zn,at
   else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
   else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
   v.sr=onlySay(v)+v.sr;return v}
+const nearOn=(iso,at)=>!iso||!at?'':shutOn(iso,at[0],at[1])?'no':LANDNO===at[0]+','+at[1]?'old':'';
+const oldSay=v=>`Show this spot on the map to check the land for ${v.tom?'tomorrow':'today'}.`;
+const nearView=(v,at)=>{const k=nearOn(v.iso,at);return k?{...v,near:k,chip:'',cls:'',line:'',sr:k==='no'?`No hunting here ${v.tom?'tomorrow, '+sname(v.iso):'today'}.`:'Shooting hours nearby.'}:v};
+const nearSync=()=>{const lv=SPOTLV;if(lv&&lv.iso&&$('hlive')&&(lv.near||'')!==nearOn(lv.iso,lv.at))try{liveTick()}catch(e){liveFail(e)}};
 const HOURS_BAD="Couldn’t work out the shooting hours right now. Check the DNR’s charts.";
 const badView=()=>({iso:'',tom:false,ks:[kind,kind==='big'?'bird':'big'],nm:kind==='big'?['deer & small game','waterfowl']:['waterfowl','deer & small game'],b:{},no:'',t:[null,null],st:['',''],chip:'',cls:'',line:'',ended:'',sr:HOURS_BAD,bad:true});
-function spotHours(rg,zn,at){try{return spotView(rg,zn,at)}catch(e){console.error('IN3 hours',e);return badView()}}
-const dayHead=v=>`${upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
+function spotHours(rg,zn,at){try{return nearView(spotView(rg,zn,at),at)}catch(e){console.error('IN3 hours',e);return badView()}}
+const dayHead=v=>`${v.near?'Shooting hours nearby':upf(v.nm[0])}, ${v.tom?'tomorrow, '+sname(v.iso).replace(/^\w+, /,''):'today'}`;
 const bandAt=m=>Math.max(0,Math.min(100,(m-240)/10.8)).toFixed(1)+'%';
-const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
+const rowsHtml=v=>{const t=v.t[0],y=v.iso.slice(0,4),alt=`<span class="alt" id="halt" aria-live="off">${altLine(v)}</span>`;return v.near&&(t||v.no)?`<li class="near">${t?`<span>${esc(upf(v.nm[0]))}: ${plain(t[0])} to ${plain(t[1])}${v.ks[0]==='bird'&&tealFor('bird',v.iso)==='yes'?`, teal from ${plain(t[0]+30)}`:''}</span>`:`<span>${esc(v.no)}</span>`}${alt}${t&&v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?`<li id="hli0"><b class="nop">Not open here</b><span class="alt">${esc(v.no)}</span>${alt}</li>`:t?`<li id="hli0"${v.st[0].startsWith('closed')?' class="done"':''}><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span><i class="lt" style="--a:${bandAt(t[0])};--b:${bandAt(t[1])}" aria-hidden="true"></i><span class="rs" id="hrs0" aria-hidden="true">${rowSt(v,0)}</span>${alt}${v.ks[0]==='bird'&&v.b.doubt?`<span class="alt chk">${esc(v.b.doubt)}</span>`:''}${EST.has(y)?`<span class="est">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.bad?`<li>${HOURS_BAD}</li>`:NO_HOURS};
 const oneWho=o=>{const n=o.replace(/ only$/,''),w=n==='Goose'?'geese':/^Ducks|ducks$/.test(n)?n:n+' hours';return /^Open/.test(w)?w:w[0].toLowerCase()+w.slice(1)};
 const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt,sp,shut}=v.b;if(!t)return '';const tl=b&&tealFor('bird',v.iso)==='yes',o=tl&&plain(t[0]+30),past=v.st[1].startsWith('closed'),
     one=b&&!tl&&shut?'Spring turkey':'',who=tl?'teal and geese':b&&only&&!sp?oneWho(only):b?sp?v.tom?'ducks, geese, spring turkey':'ducks, geese and spring turkey':'ducks and geese':'deer and small game';
@@ -1060,7 +1069,7 @@ const altLine=v=>{const t=v.t[1],b=v.ks[1]==='bird',c=t&&plain(t[1]),{only,doubt
     :one?`${v.tom?'Tomorrow spring turkey':one} ${past?'closed at':'closes'} ${c}`
     :past?`${upf(who)} closed at ${c}`:v.tom?tl?`Tomorrow teal ${o} to ${c}, geese to ${c}`:`Tomorrow ${who} close ${c}`
     :(tl&&/^(opens|geese)/.test(v.st[1])?`Teal opens ${o}. `:'')+`${upf(who)} close ${c}`)+(b&&doubt&&!past?', if open':'')).replace(/ ([AP]M)/g,'\u00a0$1')};
-const rowSt=(v,i)=>!i===v.st[i].startsWith('closed')?v.st[i]:'';
+const rowSt=(v,i)=>v.near?'':!i===v.st[i].startsWith('closed')?v.st[i]:'';
 const moreRows=v=>v.ks.map((k,i)=>{const t=v.t[i],b=k==='bird';return i&&b&&v.b.shut&&!t?`<h3>${esc(upf(v.nm[i]))}</h3><p>Not open here</p><p class="wide">${esc(v.b.why)}</p>`:i&&t?`<h3>${esc(b?upf(v.nm[i]):KINDS[k])}</h3><p id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}>${plain(t[0])} to ${plain(t[1])}${b&&v.b.only&&!v.b.sp?`<small>${esc(v.b.only)}</small>`:''}<small id="hrs${i}" aria-hidden="true">${rowSt(v,i)}</small></p>${b&&v.b.doubt?`<p class="wide">${esc(v.b.doubt)}</p>`:''}`:''}).join('')+(v.ks[0]==='big'?'<p class="wide">Bear and fall turkey have the deer and small game hours.</p>':'');
 const zoneLine=(lon,km)=>{const L=Math.round(lon),e=zoneFor(L-.5),w=zoneFor(L+.5),east=zoneFor(lon)===w,yd=km*1093.6133;return `Zone ${east?e:w} starts about ${yd<880?Math.max(10,Math.round(yd/10)*10)+' yd':(yd/1760).toFixed(1)+' mi'} ${east?'east':'west'}. Its hours run 4 minutes ${east?'earlier':'later'}.`};
 const markKm=m=>Math.max(.3,(m.acc||0)/1000);
@@ -1069,20 +1078,20 @@ const ICN={spot:'M5 4h14v17l-7-5-7 5z',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-1
 const foldSet=()=>{const b=$('landbtn'),m=$('landmore');if(b)b.setAttribute('aria-expanded',FOLD);if(m)m.hidden=!FOLD};
 let SPOTLV=null;
 const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
-function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,spotView(lv.rg,lv.zn,lv.at));
+function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;hoursDraw(lv,nearView(spotView(lv.rg,lv.zn,lv.at),lv.at));landDay();
   try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
-function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom;
+function hoursDraw(lv,v){const day=v.iso!==lv.iso||v.tom!==lv.tom||(v.near||'')!==(lv.near||'');
   if(day){lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);const mr=$('hmore');if(mr)mr.innerHTML=moreRows(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended;lvSet('hst','hst'+(v.tom?' tom':''),'class')}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);lvSet('halt',altLine(v));
-  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom}
+  v.st.forEach((x,i)=>{lvSet('hrs'+i,rowSt(v,i));const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});lv.iso=v.iso;lv.tom=v.tom;lv.near=v.near}
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true;try{if(SPOTLV&&h){if(SPOTLV.iso!=='')SPOTLV.iso=null;hoursDraw(SPOTLV,badView())}}catch(x){console.error('IN3 liveFail',x);if($('panel'))$('panel').innerHTML=`<p>${HOURS_BAD}</p>`}}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
 let DREW=false;
-function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
+function show(lat,lng,why,acc){spotGen++;SPOTLV=null;DREW=false;LANDNO='';try{showSpot(lat,lng,why,acc)}catch(e){showBad(e,lat,lng)}}
 function showBad(e,lat,lng){console.error('Spot card',e);const l=$('land');landTok++;if(DREW&&l){l.innerHTML=LANDBAD;try{highlight({})}catch(x){}return}
-  SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR's charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
+  SPOTLV=null;const had=/class="hours"/.test($('panel').innerHTML);$('panel').innerHTML=`<p><b>Couldn’t show this spot.</b></p><p>Tap it again, or reload the map.${had?" For shooting hours, check the DNR’s charts.":''}</p>`;spotHead('Spot not shown',`${lat.toFixed(4)}° N, ${(-lng).toFixed(4)}° W`);try{highlight({})}catch(x){}}
 function showSpot(lat,lng,why,acc){
   const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
   const lon=-lng,box=$('panel'),same=samePlace(lastShow,[lat,lng]);lastShow=[lat,lng,why,acc];if(!same)FOLD=false;
@@ -1091,12 +1100,13 @@ function showSpot(lat,lng,why,acc){
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){const at=edgeSay(lat,lng),of=offSay(lat,lng),t=at&&isletAt(lat,lng)?'By a small island':of[0],g=spotGen;box.innerHTML=(at||of[1])+(mk?'<div id="mkbox"></div>':'');
     spotHead(t,ll);if(mk)markPanel(mk,t,ll);highlight({});if(at&&!at.includes('data-zoomin')&&!EDGEQ)landIdle(()=>{if(g===spotGen){EDGEQ=true;try{show(lat,lng,why,acc)}finally{EDGEQ=false}}},true);return}
+  if(why==='your location')shutAcc(lat,lng,acc>0?acc:Infinity);else if(why==='saved GPS spot')shutAcc(lat,lng,mk&&mk.acc>0?mk.acc:Infinity);
   turk=turkNow();kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),me=why==='your location',
     at=[lat,lng,mk?markKm(mk):Math.max(.3,me?(acc||0)/1000:why===TYPED?0:tolKm(lat))],v=spotHours(rg,zn,at),
     area=`${rg==='N'?'Northern':'Southern'} Area`,
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
-  SPOTLV={rg,zn,at,iso:v.iso,tom:v.tom};
+  SPOTLV={rg,zn,at,iso:v.iso,tom:v.tom,near:v.near};
   const cw=`<div id="cwdbox">${cwdHtml(lat,lng)}</div>`;
   box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p><div id="lead"></div>`+
     `<div class="hours"><hgroup class="hst${v.tom?' tom':''}" id="hst"><h3 id="hday">${dayHead(v)}</h3><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p></hgroup>`+
@@ -1184,7 +1194,7 @@ function windView(w,at,now,gone){
   const all=w.at(at.lat,at.lng);if(!all)return null;
   const td=wxLocal(now).iso,rows=wxRain(all).filter(r=>r.time>now-WXH/2).map(r=>({...r,...wxLocal(r.time)})),days=[];
   for(let i=0;i<3;i++){const iso=addDays(td,i),k=at.kind.call?at.kind(iso):at.kind,deer=k==='deer',t=hoursFor(deer?'big':k,iso,at.rg,at.zn);if(!t)continue;
-    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
+    const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,deer,near:!!at.near&&at.near(iso),rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
   const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),other=!!at.iso&&at.iso!==td,full=h+(nw||r.iso===td&&!other?'':r.iso===td?' today':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
   return{r,when:r.iso===at.iso?h:full,full,age,days,end:wxLocal(w.end)}}
@@ -1196,12 +1206,12 @@ const wxRow=r=>{const L=wxLight(r),m=L?Math.floor(r.mph):Math.round(r.mph);
   return`<tr><th scope="row">${wxHour(r.min)}</th><td class="wd">${wxIcon(r)}${L?'<span>Light</span><span class="vh"> wind, direction can’t be trusted</span>':`<span aria-hidden="true">${wx8(r.from)[0]}</span><span class="vh">from the ${wx8(r.from)[1]}</span>`}</td><td>${m}</td><td>${Math.round(r.gust)}</td><td>${Math.round(r.temp)}°</td><td>${r.rain===null?'<span class="vh">not given</span>':Math.round(r.rain/10)*10+'%'}</td></tr>`};
 const wxTable=(v,day)=>{const d=v.days.find(x=>x.iso===day)||v.days[0];
   return`<div class="days" role="group" aria-label="Day">${v.days.map((x,i)=>`<button type="button" data-wxd="${x.iso}" aria-pressed="${x===d}">${x.name.startsWith('To')?x.name.split(',')[0]:wxDay(x.iso,'short')}</button>`).join('')}</div>`+
-  `<table class="wt"><caption>${d.name}: ${d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
+  `<table class="wt"><caption>${d.name}: ${d.near?(d.deer?'deer hours nearby':'hours nearby'):d.deer?'deer hours':'legal'} ${plain(d.t[0])} to ${plain(d.t[1])}</caption><thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col"><span aria-hidden="true">mph</span><span class="vh">Wind, miles an hour</span></th><th scope="col">Gust</th><th scope="col">Temp</th><th scope="col"><span class="vh">Chance of </span><span class="cap">rain or snow</span></th></tr></thead><tbody>${d.rows.map(wxRow).join('')}</tbody></table>`+
   `<p class="fine">Letters show where the wind comes from, and arrows where your scent goes. The forecast is for the area, not your tree: hills, trees and water turn the wind. Not for storm warnings: check <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p><p class="fine">${v.age.text} It ends ${wxDay(v.end.iso)} at ${wxHour(v.end.min)}. After 48 hours, rows are 3 hours apart. Rain or snow is the chance in the hour after each time; other forecasts can read higher. Based on NOAA/National Weather Service data.</p>`};
 
 const windBox='<div class="wind" id="wind" hidden></div><div class="windmore" id="windmore" aria-live="off" hidden></div>',WINDP='M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7a2 2 0 1 1-2 2';
 let WXDAY='';
-function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k};windPaint();windLoad()}catch(e){windHide(e)}}
+function windAt(lat,lng,rg,zn,k){try{if(!WXAT||WXAT.lat!==lat||WXAT.lng!==lng){WXOPEN=false;WXDAY=''}WXAT={lat,lng,rg,zn,kind:k,near:iso=>SPOTLV&&SPOTLV.iso===iso?!!nearOn(iso,[lat,lng]):shutOn(iso,lat,lng)};windPaint();windLoad()}catch(e){windHide(e)}}
 function windTick(){if(!WXAT)return;try{windPaint();if(!document.hidden)windLoad()}catch(e){windHide(e)}}
 function windHide(e){if(e)console.error('WX1 wind',e);for(const i of ['wind','windmore']){const x=$(i);if(x)x.hidden=true}windTag(null)}
 function windStay(){const p=$('panel'),g=p.scrollTop>0&&p.querySelector('#landbtn'),y=g?g.getBoundingClientRect().top:0;
@@ -1804,6 +1814,26 @@ function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=Stri
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
 function closedCard(q,today){if(q.rest===APIS_NO)return apisStop();const u=dnrHref(q.url)||dnrHref(q.auth),c=closedRule(q),l0=esc(closedLead(q,today)),soft=c&&!c[0];return `<div class="lc${soft?'':' stop'}"><p><b>${c&&c[1]||`Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}`}</b></p>`+[soft?l0:warnTxt(l0),!c&&val(q.rest)?'Restrictions: '+esc(q.rest):'',!c&&val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+const REF_SHUT=/\bNR(?:%20| )11\.(?:03|04|10)\b/,SHUT_M=15;
+function sureShut(q,iso){const c=closedRule(q);if(c)return c[0]==='no'&&!/\bonly\b/.test(c[2]);if(closedState(q,iso)!=='no')return false;
+  const r=val(q.rest)?String(q.rest):'',d=val(q.closed)?String(q.closed):'',w=winOf(undate(d));
+  return (!d||ALLYR.test(d)||!!w&&inWin(w,iso))&&!/\b(?:part|portion)\b/i.test(r)&&(!SH_REF.test(r+' '+d)||/\bno entry\b/i.test(r)&&REF_SHUT.test(String(q.auth||'')))}
+function shutAt(lat,lng,got){const at=l=>l.filter(f=>f.layer.id==='hit-closed').map(f=>f.properties||{}).filter(q=>closedState(q)),cl=at(got);if(!cl.length)return null;
+  const p=map.project([lng,lat]),r=Math.max(nearPx(lat)*(cl.some(q=>val(q.entry))?1:SHUT_M/NEAR_M),map.getZoom()<LINE_Z?LINE_PX:0),
+    ring=[0,1,2,3,4,5,6,7].map(i=>at(map.queryRenderedFeatures({x:p.x+r*Math.cos(i*Math.PI/4),y:p.y+r*Math.sin(i*Math.PI/4)},{layers:['hit-closed']})));
+  return Object.assign(iso=>cl.every(q=>sureShut(q,iso))&&ring.every(l=>l.some(q=>sureShut(q,iso))),{m:cl.some(q=>val(q.entry))?NEAR_M:SHUT_M})}
+const SHUTS=new Map(),SHACC=new Map(),shutAcc=(lat,lng,m)=>{SHACC.set(lat+','+lng,m)},shutOn=(iso,lat,lng)=>{const k=lat+','+lng,f=SHUTS.get(k);return !!f&&f(iso)&&!(SHACC.get(k)>f.m)},
+  shutCard=(lat,lng)=>shutOn(todayIso(),lat,lng)&&(!SPOTLV||!SPOTLV.iso||shutOn(SPOTLV.iso,lat,lng)),
+  shutKeep=(lat,lng,f)=>{const k=lat+','+lng,near=map.getZoom()>=LINE_Z,was=SHUTS.get(k);if(!f){if(!near)return;f=()=>false}f.near=near;f.sure=near&&ovLoaded();if(near||!was||!was.near&&f(todayIso()))SHUTS.set(k,f)},
+  landSeen=(lat,lng)=>{if(!map||PLAIN||map.getZoom()<PZ)return false;const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!landWait(lat,lng)};
+const shutRead=(lat,lng)=>{const h=SHUTS.get(lat+','+lng);return !!h&&(h.sure||h(todayIso()))||!!tribalAt(lat,lng)};
+function shutSeen(lat,lng){if(shutRead(lat,lng)||!landSeen(lat,lng))return;
+  const g=landHits(lat,lng),f=g.some(x=>x.layer.id==='hit-fed'&&plumIs(x.properties||{}))?null:shutAt(lat,lng,g);
+  if(f||MAN&&!landGap(lat,lng,countyAt(lat,lng))&&!g.some(x=>x.layer.id==='hit-dnr'&&codeShut(x.properties||{})))shutKeep(lat,lng,f)}
+const ASKS=/permission|\bpermits?\b|\bask\b|before (?:you )?hunt|\buntil\b|on foot only|open to the public|open status|listed open|turkey hunting|isn’t closed by|rules below|land details/i;
+const plainCard=h=>(/No hunting/.test(h)?h:h.replace('<div class="lc stop">','<div class="lc">')).replace(/Likely open (MFL land)|(Bought with state grant money): check the rules first|(THAP): turkey only/,'$1$2$3').replace(/<p class="sub">([\s\S]*?)<\/p>/g,(m,t)=>{
+  const s=t.replace(/; ask [^.<]*|: get the [^.<]*permission[^.<]*/g,'').replace(/([.!?])\s+/g,'$1\u0001').split('\u0001').map(x=>ASKS.test(x.replace(/<[^>]*>/g,''))?(x.match(/<\/?span[^>]*>/g)||[]).join(''):x).filter(Boolean).join(' ');
+  return s.replace(/<[^>]*>/g,'').trim()?`<p class="sub">${s}</p>`:''});
 const CZ_LINE={no:'No hunting here: closed area (see above).',except:'No entry or hunting here now, except as the refuge rule above says.',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
 const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl'],CFL_AGREE=['cfl','county','state'],NEAR_M=45,NEAR_PX=400,NEAR_PTS=4e5,LOAD_WAIT=2500;
 const phWords=pid=>String(pid==null?'':pid).trim().replace(/^\d{3}\s*/,'').toUpperCase();
@@ -1833,6 +1863,7 @@ const DNR_SOFT={county:'On the tax roll as county land, not DNR. Check before hu
   near:'DNR lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:"The county tax map has no real parcel here, so this can’t be checked against it. Check posted signs.",
   load:'The property lines here are still loading, so this can’t be checked against the tax map yet. Check posted signs, or tap the spot again in a moment.'};
+const codeShut=q=>String(q.tt==null?'':q.tt).trim()==='1'&&String(q.adm||'').trim().toUpperCase()!=='PR'&&((EASE[String(q.ease==null?'':q.ease).trim()]||[])[0]==='no'||(hatchLine(q.name)||[])[0]==='no');
 function hatchLine(n){return /\bhatcher(?:y|ies)\b/i.test(String(n||''))?['no','No hunting here. Hunting is banned in state fish hatcheries.']
   :/\brearing\s+stations?\b/i.test(String(n||''))?['ask','Fish rearing station: check with the DNR before you hunt here. Hunting is banned in state fish hatcheries.']:null}
 function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const e0=easeLine(q.ease),[k0,t0]=e0[0]!=='no'&&hatchLine(q.name)||e0,[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash&&!soft)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR’s map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner’s permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'&&!soft?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t):warnTxt(esc(t)),soft&&k==='ask'?warnTxt(esc(t)):'',DNR_TT[tt]&&clash!=='exempt'?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'&&!soft?'State park: hunting only in open areas and set seasons. Check the park’s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
@@ -1991,6 +2022,7 @@ function landHtml(lat,lng){
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     let z='';if(map.getZoom()>=PZ){const g=cn?null:landGap(lat,lng,cn),far=landWait(lat,lng),cl=uniq(landHits(lat,lng).filter(f=>f.layer.id==='hit-closed'));
       if(far||!ovLoaded())LANDC=true;if(!far)z=closedOnly(cl,apisHere('',cl,lat,lng)?'':(g?noDataHtml(...g,'warn'):`<p class="warn">${outsideTxt(cn)}</p>`)+`<p class="sub">${PAL}</p>`);
+      if(!far&&cl.length&&!tribalAt(lat,lng)&&!landHits(lat,lng).some(f=>f.layer.id==='hit-fed'&&plumIs(f.properties||{})))shutKeep(lat,lng,shutAt(lat,lng,landHits(lat,lng)));
       if(!z&&g){highlight({});return noDataHtml(...g)}}
     if(!z)highlight({});return z||outsideHtml(cn)}
   const closer=`<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`;
@@ -2005,6 +2037,7 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,L=[],h={};
   const tin=ovLoaded()||!parcel&&bareIn(lat,lng);
   let gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
+  const ta0=tribalAt(lat,lng),own0=by('fed').some(plumIs)||(parcel?tribalLand(ta0,parcel.cls,parcel.pid,by('fed').length>0):!!ta0);let sf=own0?null:shutAt(lat,lng,got);if(own0){if(parcel||!ta0){SHUTS.delete(lat+','+lng);shutKeep(lat,lng,null)}}else if(sf||!gap&&tin)shutKeep(lat,lng,sf);if(sf&&!ovLoaded()&&!sf(todayIso()))LANDC=true;
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     if(map.getZoom()<LOTZ){const ok=ovLoaded();return closedOnly(by('closed'),closer.replace(/^.*?class="sub"/,'<p class="warn"'))||(ok?closer:noDataHtml(cn,'wait'))}}
@@ -2035,6 +2068,9 @@ function landHtml(lat,lng){
       "See the DNR page; don’t contact the landowner.",
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
+  if(!own0&&!nc&&dn.length&&!mo&&![bc,cf,by('fed'),by('vpa')].some(x=>x.length)&&dn.every(q=>codeShut(q)&&dnrVerdict(q,under,pv.near,pv.ok,mo)===false)){const r=Math.max(nearPx(lat),map.getZoom()<LINE_Z?LINE_PX:0);
+    if([0,1,2,3,4,5,6,7].every(i=>{const l=map.queryRenderedFeatures({x:p.x+r*Math.cos(i*Math.PI/4),y:p.y+r*Math.sin(i*Math.PI/4)},{layers:['hit-dnr']});return l.length&&l.every(f=>codeShut(f.properties||{}))}))shutKeep(lat,lng,sf=Object.assign(()=>true,{m:NEAR_M}))}
+  const sh=shutCard(lat,lng);
   let mshut='';
   if(mo){
     L.push(lim(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,under.some(x=>phKind(x.pid)==='row')?'On a road right-of-way here. Road shooting rules apply; check posted signs before you hunt.':'',...mp,
@@ -2058,17 +2094,18 @@ function landHtml(lat,lng){
   else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
   const near=map.getZoom()<LINE_Z&&lineNear(p,got,mo,lat,lng,parcel,pts)?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
-  const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
+  const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.map(x=>sh?plainCard(x):x).join('')}</div>`+near+own+disclaimer();
   if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;
     const C=MAN.counties.find(x=>x.name===cn),res=!trl&&ta&&ta.k==='r'&&!ta.h,pc=!C||!hasData(C)||!gap[2]?'':trl?tribalCard(ta.n):mshut?mshut+(res?resCard(ta.n,false):'')
       :priv&&!grantHere(by('grant'),under)?res?resCard(ta.n,cls==='exempt'?'exempt':true):L[L.length-1]:'';
-    return landOut(shutL+pc+noDataHtml(...gap,pc?'priv':true))}
+    return landOut(shutL+(sh?plainCard(pc):pc)+noDataHtml(...gap,pc?'priv':true))}
   if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
     :by('fed').length||cls==='fed'?'federal':mo?'mfl-open':by('vpa').length?'vpa':priv||shut?'private':'unknown';
   if(!L.length)L.push(onWater(p)?card('Water',["The map shows water here, but not who can use it. Check access and the rules for this water before you hunt. The shore can be private: ask the owner first."]):card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner’s permission before you hunt."]));
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
+  if(sh)L.forEach((x,i)=>{if(i>=nc)L[i]=plainCard(x)});
   if(mgap)LANDK=null;return landOut(L.join('')+(mgap?noDataHtml(...mgap,'priv'):''));
 }
 let HTM0='';const READING='<p class="sub">Reading the land data for this spot…</p>';
@@ -2100,12 +2137,13 @@ function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textConte
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
   if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
 let LTAP=null;
-function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
+let LANDDAY='',LANDNO='',LANDIN=['',0];const landDay=()=>{if(!LANDDAY||!lastShow||!$('land'))return;const [a,b]=lastShow;if(LANDDAY!==todayIso()+shutCard(a,b)&&landSeen(a,b)&&(map.getZoom()>=LOTZ||LANDIN[1]<LOTZ)&&pidAt(a,b)===LANDIN[0]&&ovLoaded()&&map.loaded()&&map.areTilesLoaded())landAt(a,b,false,true,true)};
+function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTok?LTAP:{own:!!(mine||quiet),asked:new Set(),got:new Set()},tok=tap.tok=++landTok;LTAP=tap;LANDDAY='';if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=plainLand(lat,lng);return}
   let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;HTM0='';let PID0='',wet=false;const own=mine||quiet,asked=tap.asked;
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
     if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
   const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;let htm;try{htm=landHtml(lat,lng)}catch(e){console.error('Land block',e);htm=LANDBAD;LANDK=null;LANDC=LANDW=WATW=false;OWNW=OWNB=null;try{highlight({})}catch(x){}}
-    if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
+    if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;{const c=shutCard(lat,lng);LANDDAY=todayIso()+c;LANDNO=c?lat+','+lng:'';LANDIN=[pidAt(lat,lng),map.getZoom()]}nearSync();
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
     if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
     if(WATW&&!wet){wet=true;landIdle(()=>late(),()=>{try{return ovLoaded()&&!baseLate(waterAt(map.project([lng,lat])))}catch(e){return false}})}
@@ -2122,9 +2160,9 @@ function landAt(lat,lng,mine,quiet,heal){const tap=heal&&LTAP&&LTAP.tok===landTo
 function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
 function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
-function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
+function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),old=SPOTLV&&SPOTLV.near==='old'?`<p class="ld"><b>${oldSay(SPOTLV)}</b></p>`:'',h=old+(box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML);l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
-  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:/.test(d.textContent);
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:|No (?:entry or )?hunting/.test(d.textContent);
   d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
   if(d.was&&!(b&&box)){const [q,x,p,y,now]=d.was;d.was=null;if(q.textContent===now){q.textContent=x;if(p)p.innerHTML=y}}
   if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),pv=m&&m[1][0]==='C'&&cs.some(c=>/^(?:Private land|Bought with state grant money|MFL land|Railroad \(private\)|Inside the .* reservationPrivate land)/.test(c.textContent))?' on private land':'',n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
@@ -2132,7 +2170,7 @@ function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.q
     const dn=!!m&&m[1][0]==='D'&&cs[0].classList.contains('stop'),c1=q&&m&&(dn||/^[CF]/.test(m[1]))&&cs[0].classList.contains('stop')&&cs[0].children[1],y1=c1?c1.innerHTML.replace(/^<span class="no">(.*)<\/span>$/,'$1'):'',
       v1=/^((?:No hunting(?: or trapping)? (?:here|on this land)|No entry or hunting here|Hunting restricted here|Closed to hunting and trapping all year)\b[^.]*)\. ?(.*)$/.exec(y1)||(c1&&m[1][0]==='C'&&!Object.values(ENTRY).includes(y1)?['','Hunting restricted here',y1]:null);
     if(v1)c1.innerHTML=`<b>${v1[1]}<span class="vh">.</span></b>`+(v1[2]?` <span class="rl">${v1[2]}</span>`:'');if(!m||!stop||v1||q&&dn)b.parentNode.className='vh';if(cf)n.className='vh';
-    if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&y[2]===m[2])x.innerHTML=x.innerHTML.replace(/: .+$/,'<span class="vh">$&</span>')}}
+    const bare=x=>x.replace(/, closed part$/,'').toLowerCase();if(q&&m)for(const c of cs.slice(1)){const x=c.querySelector('b'),y=x&&/^(DNR land|Federal land|Closed or restricted area): (.+)$/.exec(x.textContent);if(y&&bare(y[2])===bare(m[2]))x.innerHTML=x.innerHTML.replace(/: .+$/,'<span class="vh">$&</span>')}}
   const v=open&&cs[0].children[1],s=v&&/^(Open to hunting) (under .*)$/.exec(v.innerHTML);if(s)v.innerHTML=`<b>${s[1]}</b> <span class="rl">${s[2]}</span>`;
   if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}fitSheet();svLate()}
 new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
@@ -2685,7 +2723,7 @@ const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.client
 function peekRows(p){const one=lineOne(),L=[...leadLines().filter(q=>q.top>one-3).map(q=>({textContent:'land',getBoundingClientRect:()=>q})),...p.querySelectorAll('.hours h3,#hst,.hrs .t>span,.hrs .nop,.hrs .alt,.wl .wx,#landbtn>span,.nsv>span')],n=p.querySelector('.hrs .nop'),h=n&&p.querySelector('.hours h3');if(!h)return L;
   const a=h.getBoundingClientRect(),b=n.getBoundingClientRect(),q={top:a.top,bottom:b.bottom,height:b.bottom-a.top,pair:true};return L.filter(e=>e!==n&&e!==h&&e.id!=='hst').concat({textContent:'hours heading and '+n.textContent,getBoundingClientRect:()=>q})}
 function txtLines(e){const w=document.createTreeWalker(e,4),o=[];for(let n;n=w.nextNode();){if(n.parentNode.closest('.vh'))continue;const g=document.createRange();g.selectNodeContents(n);o.push(...[...g.getClientRects()].filter(x=>x.width>2&&x.height>2))}return o}
-function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p')].filter(x=>!x.classList.contains('vh')):[];return a.length||!l?a.flatMap(txtLines):[...txtLines(l),...[...l.querySelectorAll('button')].map(b=>b.getBoundingClientRect())]}
+function leadLines(){const l=$('lead'),a=l?[...l.querySelectorAll('.lc p,.ld')].filter(x=>!x.classList.contains('vh')):[];return a.length||!l?a.flatMap(txtLines):[...txtLines(l),...[...l.querySelectorAll('button')].map(b=>b.getBoundingClientRect())]}
 function lineOne(){const q=leadLines();return q.length?Math.min(...q.map(x=>x.bottom)):0}
 function ruleOne(){const e=$('lead')&&$('lead').querySelector('.lc .rl'),q=e?txtLines(e):[];return q.length?Math.min(...q.map(x=>x.bottom)):0}
 let PEEKX=0,PEEKH=0,TOP0=false,SVW=false,SVB=null;
@@ -2753,7 +2791,7 @@ addEventListener('resize',()=>{if(!map)fitSheet()});
 function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now();fitSheet();panPin()}
 function spotFull(f){if(!f)TOP0=true;if(SVB)SVB.full=false;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
-function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;$('panel').innerHTML='';markOpen(null);if(pin){pin.remove();pin=null}if(map)highlight({})}
+function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;LANDNO='';$('panel').innerHTML='';markOpen(null);if(pin){pin.remove();pin=null}if(map)highlight({})}
 function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('mark')).focus()}
 $('spotx').addEventListener('click',closeSpot);
 function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
@@ -3179,9 +3217,10 @@ $('gostop').addEventListener('click',()=>goStop());
 $('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
 function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
 const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.label.toLowerCase():m.label;return (m.kind==='truck'||m.kind==='camp'?'Back to ':'To ')+n};
-function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind,kt=turk;let v;try{kind=kindNow();turk=turkNow();v=spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon),[m.lat,m.lon,markKm(m)])}finally{kind=keep;turk=kt}
+function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind,kt=turk;let v;try{if(m.gps)shutAcc(m.lat,m.lon,m.acc>0?m.acc:Infinity);shutSeen(m.lat,m.lon);kind=kindNow();turk=turkNow();v=spotHours(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon),[m.lat,m.lon,markKm(m)])}finally{kind=keep;turk=kt}
+  if(v.near==='no'){const t=v.t[0]||v.t[1],n=v.ks[0]==='bird'&&!v.no?v.b:{};return `No hunting there ${v.tom?'tomorrow':'today'}`+(t?` · ${v.no?'deer ':''}hours nearby ${plain(t[0])} to ${plain(t[1])}`:'')+(n.only?' · '+n.only:'')+(n.doubt?' · check your season':'')}
   if(v.no)return 'Waterfowl: not open here'+(v.tom?' tomorrow':'');const t=v.t[0];if(!t)return '';const s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];
-  const b=v.ks[0]==='bird'?v.b:{};return (b.only?b.only+' · ':'')+(v.tom?`${v.was?'Not open today':'Hours ended'} · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`)+(b.doubt?' · check your season':'')}
+  const b=v.ks[0]==='bird'?v.b:{};return (b.only?b.only+' · ':'')+(v.near?`Hours nearby ${v.tom?'tomorrow':'today'} ${plain(t[0])} to ${plain(t[1])}`:v.tom?`${v.was?'Not open today':'Hours ended'} · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`)+(b.doubt?' · check your season':'')}
 function goAim(f,m,c,min){const d=((bearTo(f,m)-c-GOA)%360+540)%360-180;if(Math.abs(d)<min)return;GOA+=d;$('goarr').style.transform=`rotate(${GOA}deg)`}
 function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
     k=near||old||!f?null:cmpNow(),c=near?null:k!==null?k:course(f),bad=!near&&!!GOT&&CMBAD>GOT,dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
