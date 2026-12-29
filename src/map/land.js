@@ -185,7 +185,7 @@ const SHUTS=new Map(),SHACC=new Map(),shutAcc=(lat,lng,m)=>{SHACC.set(lat+','+ln
   // The spot's land can be read off the map now: close enough, on the screen, its own tile in.
   landSeen=(lat,lng)=>{if(!map||PLAIN||map.getZoom()<PZ)return false;const p=map.project([lng,lat]),b=map.getContainer();return p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!landWait(lat,lng)};
 // The way back can start from My spots with no card opened: then what is drawn at the spot is read, once it is on the screen.
-// shutRead: whether that has been answered; until then the way back shows plain hours. A reservation has its own rules (the card's), so nothing is waited for there.
+// shutRead: whether that has been answered; until then the way back reads the map again each time it is drawn, and counts down as ever. A reservation has its own rules (the card's): nothing is read there.
 const shutRead=(lat,lng)=>{const h=SHUTS.get(lat+','+lng);return !!h&&(h.sure||h(todayIso()))||!!tribalAt(lat,lng)};
 function shutSeen(lat,lng){if(shutRead(lat,lng)||!landSeen(lat,lng))return;
   const g=landHits(lat,lng),f=g.some(x=>x.layer.id==='hit-fed'&&plumIs(x.properties||{}))?null:shutAt(lat,lng,g);// Land the DNR's own code closes (codeShut) is judged with the tax map, by the card: not read here.
@@ -771,7 +771,7 @@ function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l
 const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
 // The words under "Land details": what is in it. Written only when they change (the observer sees this write too).
 function landSub(l){const n=$('landsub');if(!n)return;const u=l.querySelector('h3+.lc b'),o=l.querySelector(':scope>h3+p'),t=(l.classList.contains('all')||!o?['More hours','coordinates']:[u&&u.textContent,'owner','parcel']).filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase());if(n.textContent!==t)n.textContent=t}
-function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
+function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),old=SPOTLV&&SPOTLV.near==='old'?`<p class="ld"><b>${oldSay(SPOTLV)}</b></p>`:'',h=old+(box?box.innerHTML+[...l.querySelectorAll(':scope>.warn,:scope>.warn+.qbtn')].map(x=>x.outerHTML).join(''):l.innerHTML);l.classList.toggle('led',!!box);l.classList.toggle('all',!box);landSub(l);
   if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
   const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',ask=/permission|ask the owner/i.test(d.textContent),open=!!box&&!stop&&!ask&&/^(DNR land: |County forest$)/.test(t)&&!/State park:|No (?:entry or )?hunting/.test(d.textContent);
   d.className=box?open?'open':stop||ask?'stop':'info':cs.length?'info':'';if(d.className)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));

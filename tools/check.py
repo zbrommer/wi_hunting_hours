@@ -27730,7 +27730,7 @@ MP1_MUTS = [
     ("typed numbers saved as a tap", "gps:me||why===TYPED,", "gps:me,", "typed numbers can be where someone is: saved as such"),
 ]
 MP1_LEAD = r"""
-const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svLate=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''];
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};globalThis.MutationObserver=class{observe(){}};const document={activeElement:null},TYPED='typed numbers',PLACES=[['Eleva']],nearest=()=>0,zoneFor=()=>'D',landFocus=()=>{},fitSheet=()=>{},svLate=()=>{},mkSvg=()=>'<svg></svg>';let MKSEL='',lastShow=[44,-90,''],SPOTLV=null,oldSay=()=>'';
 // Just enough of a page: a node that reads its text, its cards and their titles back from the HTML it was given.
 const strip=h=>h.replace(/<[^>]+>/g,'');class N{constructor(){this.c=new Set();const c=this.c;this.classList={toggle:(k,f)=>f?c.add(k):c.delete(k),contains:k=>c.has(k)};this._h='';this.add=''}set innerHTML(v){this._h=v;this.cs=null}get innerHTML(){return this._h}get textContent(){return strip(this._h)}
   contains(){return false}insertAdjacentHTML(a,h){this.add+=h}querySelectorAll(q){if(q!=='.lc')return [];const T=this;return this.cs=this.cs||[...this._h.matchAll(/<div class="lc( stop)?">(.*?)<\/div>/g)].map(m=>{const P=[...m[2].matchAll(/<p[^>]*>(.*?)<\/p>/g)].map(x=>({textContent:strip(x[1]),get innerHTML(){return x[1]},set innerHTML(v){T._h=T._h.replace(x[1],()=>v)},children:/</.test(x[1])?[1]:[],className:''}));return {classList:{contains:k=>k==='stop'&&!!m[1]},textContent:strip(m[2]),children:P,querySelector:()=>/<b>/.test(m[2])?{textContent:P[0].textContent,parentNode:P[0],get innerHTML(){return P[0].textContent},set innerHTML(v){const b=P[0].textContent,i=T._h.lastIndexOf('<b>'+b+'</b>')+3;T._h=T._h.slice(0,i)+v+T._h.slice(i+b.length)}}:null}})}
@@ -31357,21 +31357,31 @@ DAYS=()=>true;X.nearSync();t('the land’s answer takes the orange away',EL.hliv
 at(N9);DAYS=()=>false;X.nearSync();t('... and gives it back',!EL.hlive.hidden&&EL.hrows.innerHTML===c0);
 DAYS=()=>true;X.show(...EC,'saved spot','a');t('a saved spot opened again: no orange first',!/class="lt"|Legal now/.test(EL.panel.innerHTML)&&/id="hlive" aria-hidden="true" hidden/.test(EL.panel.innerHTML)&&/Use for hours/.test(EL.panel.innerHTML));X.show(...EC,'your location');t('You are here: the same',!/class="lt"|Legal now/.test(EL.panel.innerHTML));
 {const s=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back: no countdown',/^No hunting there today · hours nearby \d+:\d\d AM to \d+:\d\d PM$/.test(s),s);{pick('bird');const b=X.goHours({lat:EC[0],lon:EC[1]}).replace(/[\s\u00a0]+/g,' ');t('the way back, no waterfowl season: whose hours',/^No hunting there today · deer hours nearby /.test(b),b);pick('big')}DAYS=()=>false;t('the way back elsewhere: as ever',/^Hours end in /.test(X.goHours({lat:EC[0],lon:EC[1]})))}
-// The land was read on a day it was closed, and can't be read for this one: plain hours, and what to do; and before it is read at all, no countdown on the way back.
-pick('big');at(N9);{const K=EC[0]+','+EC[1],E={lat:EC[0],lon:EC[1]},go=()=>X.goHours(E).replace(/[\s\u00a0]+/g,' '),PH=/^Hours today \d+:\d\d AM to \d+:\d\d PM$/;X.show(...EC,'');for(const i of ids)el(i);X.lv().iso=null;X.liveTick();t('open again',!EL.hlive.hidden);
- g.LANDNO=K;X.liveTick();t('the day moved on, the land not read for it: plain hours',EL.hlive.hidden&&!GO.test(EL.hrows.innerHTML)&&/Show this spot on the map to check the land for today\./.test(EL.hrows.innerHTML)&&EL.hday.textContent==='Shooting hours nearby, today'&&EL.hsr.textContent==='Shooting hours nearby. Show this spot on the map to check the land for today.',EL.hrows.innerHTML+EL.hsr.textContent);
- {const v=see('big',EVE);t('... and for tomorrow',v.near==='old'&&/check the land for tomorrow\./.test(v.sr)&&no(v))}at(N9);pick('big');t('... the way back too',/^Hours nearby today \d+:\d\d AM to \d+:\d\d PM$/.test(go()),go());t('... only that place',!see('big',N9,MD).near);
+// The land was read on a day it was closed, and can't be read for this one: plain hours, and what to do. Not read at all: the way back counts down as ever.
+pick('big');at(N9);{const K=EC[0]+','+EC[1],E={lat:EC[0],lon:EC[1]},go=()=>X.goHours(E).replace(/[\s\u00a0]+/g,' ');X.show(...EC,'');for(const i of ids)el(i);X.lv().iso=null;X.liveTick();t('open again',!EL.hlive.hidden);
+ g.LANDNO=K;X.liveTick();t('the day moved on, the land not read for it: plain hours',EL.hlive.hidden&&!GO.test(EL.hrows.innerHTML)&&!/Show this spot/.test(EL.hrows.innerHTML)&&EL.hday.textContent==='Shooting hours nearby, today'&&EL.hsr.textContent==='Shooting hours nearby.',EL.hrows.innerHTML+EL.hsr.textContent);
+ {const v=see('big',EVE);t('... and for tomorrow',v.near==='old'&&v.tom&&no(v))}at(N9);pick('big');t('... the way back too',/^Hours nearby today \d+:\d\d AM to \d+:\d\d PM$/.test(go()),go());t('... only that place',!see('big',N9,MD).near);
  g.LANDNO='';X.nearSync();t('... read again: as ever',!EL.hlive.hidden&&EL.hrows.innerHTML===c0);g.LANDNO=K;X.show(...EC,'');t('a card opened anew starts afresh',g.LANDNO===''&&/Legal now/.test(EL.panel.innerHTML));
- g.shutRead=()=>false;t('the way back, its land not read yet: plain hours',PH.test(go()),go());at(EVE);t('... tomorrow’s',/^Hours tomorrow \d+:\d\d AM to /.test(go()),go());at(N9);pick('bird');t('... waterfowl not open still says so',go()==='Waterfowl: not open here',go());g.shutRead=()=>true;pick('big');t('... read: the countdown',/^Hours end in /.test(go()));
- const AC=[];g.shutAcc=(a,b,m)=>AC.push(m);X.show(...EC,'your location',60);X.show(...EC,'your location');X.show(...EC,'');X.show(...EC,'saved spot','a');X.show(...EC,'saved GPS spot',35);X.goHours({...E,gps:true,acc:22});X.goHours(E);t('how far off: the phone’s own places only',AC.join()==='60,Infinity,35,22',AC.join())}
+ g.shutRead=()=>false;t('the way back, its land not read yet: the countdown',/^Hours end in \d.* · \d+:\d\d PM$/.test(go()),go());at(EVE);t('... tomorrow’s',/^Hours ended · opens \d+:\d\d AM tomorrow$/.test(go()),go());at(N9);DAYS=()=>true;t('... read and closed: the bar changes',/^No hunting there today · hours nearby /.test(go()),go());DAYS=()=>false;g.shutRead=()=>true;
+ const AC=[];g.shutAcc=(a,b,m)=>AC.push(m);X.show(...EC,'your location',60);X.show(...EC,'your location');X.show(...EC,'');X.show(...EC,'saved spot','a');X.show(...EC,'saved GPS spot',35);X.goHours({...E,gps:true,acc:22});X.goHours(E);t('how far off: the phone’s own places only',AC.join()==='60,Infinity,35,22',AC.join());AC.length=0;X.show(...EC,'saved GPS spot',null);t('a saved spot that doesn’t say how far off',AC.join()==='Infinity',AC.join());X.goHours({...E,gps:true,acc:null});t('... nor on the way back',AC.join()==='Infinity,Infinity',AC.join())}
 t('nothing asked for or stored',OUTS.length===0);return bad};
 console.log(JSON.stringify(maps.map(m=>{try{return play(m)}catch(e){return ['threw '+e]}})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 LM8_HOURS_MUTS = {
-    "the day moved on, the land not read for it": ("LANDNO===at[0]+','+at[1]?'old':''", "''"), "the way back, its land not read yet": ("(v.near||!shutRead(m.lat,m.lon)?", "(v.near?"), "how far off": ("if(m.gps)shutAcc(m.lat,m.lon,m.acc||0);", ""), "a card opened anew": ("LANDNO='';try{showSpot(", "try{showSpot("),
+    "the day moved on, the land not read for it": ("LANDNO===at[0]+','+at[1]?'old':''", "''"), "the way back, its land not read yet": ("(v.near?`Hours nearby", "(v.near||!shutRead(m.lat,m.lon)?`Hours nearby"), "how far off": ("if(m.gps)shutAcc(m.lat,m.lon,m.acc>0?m.acc:Infinity);", ""), "a saved spot that doesn’t say how far off": ("mk&&mk.acc>0?mk.acc:Infinity", "mk&&mk.acc||0"), "... nor on the way back": ("m.acc>0?m.acc:Infinity", "m.acc||0"), "a card opened anew": ("LANDNO='';try{showSpot(", "try{showSpot("),
     "closed today: plain times, nothing orange": ("near:k,chip:'',cls:'',line:'',", "near:k,"), "read out": ("sr:k==='no'?`No hunting here ${", "sr:k==='no'?v.sr+`No hunting here ${"), "in the evening tomorrow counts: open again": ("nearOn(v.iso,at);return k", "nearOn(chi().iso,at);return k"),
     "waterfowl, no season": ("return v.near&&(t||v.no)?", "return v.near&&t?"), "teal days": ("teal from ${plain(t[0]+30)}", "teal"), "an estimate still says so": ("${EST.has(y)?`<span class=\"est\">(estimated: no DNR chart for ${y} here yet)</span>`:''}</li>`:v.no?", "</li>`:v.no?"),
     "the land’s answer takes the orange away": ("||(v.near||'')!==(lv.near||'');", ";"), "a minute later the same": ("hoursDraw(lv,nearView(spotView(lv.rg,lv.zn,lv.at),lv.at));", "hoursDraw(lv,{...spotView(lv.rg,lv.zn,lv.at)});"),
     "a saved spot opened again: no orange first": ("try{return nearView(spotView(rg,zn,at),at)}", "try{return spotView(rg,zn,at)}"), "the way back: no countdown": ("if(v.near==='no'){const t=v.t[0]||v.t[1],", "if(false){const t=v.t[0]||v.t[1],"), "the way back, no waterfowl season": ("${v.no?'deer ':''}hours nearby ${plain(t[0])}", "hours nearby ${plain(t[0])}")}
+
+# The card's first lines, in MP1's harness: a kept card whose closure has ended says what to do first, over the old closure; closing the card forgets the place.
+LM8_LEAD = r"""
+{const K='<div class="land">'+C('Closed or restricted area: Marsh','No hunting here. No public entry.',1)+C('Private land','')+'</div>',f=d=>`<p class="ld"><b>Show this spot on the map to check the land for ${d}.</b></p>`;SPOTLV={near:'no',tom:false};const k=go(K).join(),was=EL.lead.innerHTML,see=v=>{SPOTLV=v;landLead();return EL.lead.innerHTML};
+ t('closed today: the closure first',was.startsWith('<div class="lc stop">')&&!was.includes('Show this spot'));for(const d of ['today','tomorrow'])t('the closure has ended: what to do first, over the old closure, '+d,see({near:'old',tom:d==='tomorrow'})===f(d)+was&&EL.lead.className==='stop');
+ t('... read again: gone',see({near:'',tom:false})===was&&go(K).join()===k)}
+{let landTok=0,spotGen=0,LANDNO='44,-90',pin=null,map=null;const markOpen=()=>{},highlight=()=>{};/*CLEAR*/
+ clearSpot();t('the card closed: its place is forgotten',LANDNO==='')}
+console.log(JSON.stringify(r));"""
+LM8_LEAD_MUTS = {"the closure has ended": ("h=old+(box?", "h=(box?"), "the closure has ended: what to do first, over": (":l.innerHTML);l.classList", ":l.innerHTML)+old;l.classList"), "the card closed": ("SPOTLV=null;LANDNO='';", "SPOTLV=null;")}
 
 
 def check_lm8():
@@ -31381,7 +31391,7 @@ def check_lm8():
     check(not lost, f"LM8: a hand-listed closed text of a new kind: say in LM8_AREAS whether it closes all hunting for certain: {lost}")
     check(";landDay();\n" in mp_src and "landAt(a,b,false,true,true)};" in mp_src, "LM8: the land is read again when the day turns with the card open")
     check(mp_src.count("nearSync();") == 1 and "LANDNO=c?lat+','+lng:'';LANDIN=[pidAt(lat,lng),map.getZoom()]}nearSync();" in mp_src and "near:iso=>SPOTLV&&SPOTLV.iso===iso?!!nearOn(iso,[lat,lng]):shutOn(iso,lat,lng)}" in mp_src and "d.near?(d.deer?'deer hours nearby':'hours nearby')" in mp_src and "near:!!at.near&&at.near(iso)" in mp_src
-          and "{try{shutSeen(m.lat,m.lon);" not in mp_src and "try{if(m.gps)shutAcc(m.lat,m.lon,m.acc||0);shutSeen(m.lat,m.lon);kind=kindNow()" in mp_src, "LM8: the hours are drawn again with the land's answer, the wind's table says hours nearby, and the way back reads the map")
+          and "{try{shutSeen(m.lat,m.lon);" not in mp_src and "try{if(m.gps)shutAcc(m.lat,m.lon,m.acc>0?m.acc:Infinity);shutSeen(m.lat,m.lon);kind=kindNow()" in mp_src, "LM8: the hours are drawn again with the land's answer, the wind's table says hours nearby, and the way back reads the map")
     if not node:
         return
     pre, cut = _pl4_pre(mp_src), mp[mp.index("const D={"):mp.index("\nconst WXURL=") + 1] + mp[mp.index("function goHours("):mp.index("function goAim(")]
@@ -31395,6 +31405,15 @@ def check_lm8():
     out = lambda r: json.loads(r[1].splitlines()[-1]) if r[0] == 0 and r[1] else ["threw " + r[2][-400:]]
     check(out(res[0]) == [], f"LM8: the land's cards: {out(res[0])[:6]}")
     for k, r in zip(LM8_LAND_MUTS, res[1:]):
+        check(any(x.startswith(k) for x in out(r)), f"LM8: a broken copy wasn't reported: {k}: {out(r)[:3]}")
+    say, clr = (re.search(p, mp_src, re.M).group(0) for p in (r"^const oldSay=.*$", r"^function clearSpot\(.*$"))
+    ll = re.search(r"const ENTRY=[^\n]*\n", mp_src).group(0) + mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")] + say.replace("const ", "", 1)
+    lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + LM8_LEAD.replace("/*CLEAR*/", clr)
+    for k, (a, b) in LM8_LEAD_MUTS.items():
+        check(lead.count(a) == 1, f"LM8: a broken copy no longer applies: {k}: {lead.count(a)}")
+    res = node_many(node, [lead] + [lead.replace(a, b) for a, b in LM8_LEAD_MUTS.values()])
+    check(out(res[0]) == [] and "querySelectorAll('.lc p,.ld')" in mp_src, f"LM8: the card's first lines: {out(res[0])[:6]}")
+    for k, r in zip(LM8_LEAD_MUTS, res[1:]):
         check(any(x.startswith(k) for x in out(r)), f"LM8: a broken copy wasn't reported: {k}: {out(r)[:3]}")
     # Several copies in one process, as in check_hp9b.
     cuts = [cut] + [cut.replace(a, b) for a, b in LM8_HOURS_MUTS.values()]
