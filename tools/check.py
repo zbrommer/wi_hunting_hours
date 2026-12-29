@@ -33,6 +33,27 @@ def par_map(fn, items):
         return list(ex.map(fn, items))
 
 
+def parted(items, size):
+    """items in lists of at most size, in order."""
+    items = list(items)
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def page_copies(js, parts, timeout):
+    """A script on tools/page_dom.js run on every copy of a page (the page itself and its broken copies), several copies to a process: Node's start, the page
+    model and what the copies are held against are then paid for once per process (CHK2). parts = [(how many copies, what the script reads)], one process each; the
+    script prints a list with one answer per copy. Returns ([every copy's answer, in order], ""), or ([], what went wrong) when a process failed or answered for
+    another number of copies, so no copy can go missing unseen. timeout is one copy's, so a process gets it for each of its copies, inside the check's own limit."""
+    res = par_map(lambda p: subprocess.run([shutil.which("node"), *NODE_ARGS, "-e", js, str(ROOT / "tools" / "page_dom.js")], input=json.dumps(p[1]), capture_output=True, text=True, encoding="utf-8", timeout=max(timeout, min(timeout * p[0], WORKER_SECS - 60))), parts)
+    out = []
+    for (n, _), r in zip(parts, res):
+        got = json.loads(r.stdout) if not r.returncode and r.stdout.strip() else None
+        if not isinstance(got, list) or len(got) != n:
+            return [], f"copies {len(out)} to {len(out) + n - 1}: {'no' if got is None else len(got)} answers for {n}: {r.stderr.strip()[-500:]}"
+        out += got
+    return out, ""
+
+
 def lock_file(f):
     """Lock an open file without waiting; the OS drops the lock when its process ends. False when another process has it."""
     import os
@@ -232,6 +253,9 @@ def check_workers():
 
 
 WORKERS = check_workers()
+# Where the checks keep every CPU busy, V8's helper threads only add to the work: on GitHub's machine, all CPUs busy, the same page scripts took 5 to 6% less
+# processor time with --single-threaded (six pairs of runs) and gave the same answers (CHK2).
+NODE_ARGS = ["--single-threaded"] if WORKERS > 1 else []
 
 
 def timed(fn):
@@ -254,6 +278,18 @@ def cpu_secs():
     """Processor seconds of this process and of the children it has waited for: what a check costs, however busy the machine is."""
     import os
     return sum(os.times()[:4])
+
+
+def machine_secs():
+    """[processor seconds, those not used, those the host gave to other machines] of this whole machine since it started (Linux), else None."""
+    try:
+        t = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+        return [sum(t), t[3] + t[4], t[7]]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+MACHINE0 = machine_secs()
 
 
 def fork_check(fn):
@@ -1156,14 +1192,14 @@ def check_page_dom():
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "page_dom: Node is missing on the runner")
     src = (ROOT / "tools" / "page_dom.js").read_text(encoding="utf-8")
     muts = {"its own elements": ("Object.assign(e.attrs,n.attrs);", "e.attrs=n.attrs;"),
-            "a broken copy is its own page": ("const read=once(6,html=>", "const same=new Map(),read=h=>same.get(h.length)||(same.set(h.length,read1(h)),same.get(h.length)),read1=once(6,html=>"),
+            "a broken copy is its own page": ("const read=once(24,html=>", "const same=new Map(),read=h=>same.get(h.length)||(same.set(h.length,read1(h)),same.get(h.length)),read1=once(24,html=>"),
             "a date format by its own words": ("kept(JSON.stringify([l,o]))", "kept(JSON.stringify([l,{timeZone:'UTC',day:'numeric'}]))"), "Date can’t be replaced too late, history can": ("throw new Error(`page_dom: set", "return;(`page_dom: set")}
     check(all(src.count(o) == 1 for o, _ in muts.values()), f"page_dom: a broken copy no longer applies: {[k for k, (o, _) in muts.items() if src.count(o) != 1]}")
     with tempfile.TemporaryDirectory() as td:
         files = [Path(td) / f"{i}.js" for i in range(1 + len(muts))]
         for f, t in zip(files, [src, *(src.replace(o, n) for o, n in muts.values())]):
             f.write_text(t, encoding="utf-8")
-        res = par_map(lambda f: subprocess.run([node, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
+        res = par_map(lambda f: subprocess.run([node, *NODE_ARGS, "-e", PAGE_DOM_JS, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS), files)
     check(res[0].stdout.strip() == "[]", f"page_dom: one case's page shows in another's: {res[0].stdout[:300]} {res[0].stderr[-300:]}")
     check(all(k in (json.loads(r.stdout) if r.stdout.startswith("[") else []) for k, r in zip(muts, res[1:])), f"page_dom: a broken copy wasn't told: {[(k, r.stdout[:200], r.stderr[-200:]) for k, r in zip(muts, res[1:])]}")
 
@@ -1277,7 +1313,7 @@ def check_hp3_page():
             "teal": ("tp.hidden=!tl;", "tp.hidden=true;"), "ended": ("$('ended').hidden=!(!to1&&isToday);", "$('ended').hidden=true;"), "nine": ("$('nine').hidden=!L.length;", "$('nine').hidden=true;"), "nine names its zone: Green Bay": ("r.season+(r.label&&!r.yours?", "r.season+(0?"), "nine names its zone: Madison": ("(r.label&&!r.yours?` (${r.label.replace(/ only", "(r.label?` (${r.label.replace(/ only"), "two notices above the day": ("$(i<2?'over':'under')", "$('over')"),
             "back on today, it says the hours are over": ("$('today').hidden=live||shown===home;", "$('today').hidden=true;")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), "HP3: a broken copy no longer applies (update it)")
-    r = subprocess.run([node, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
+    r = subprocess.run([node, *NODE_ARGS, "-e", f"const TOWNS={json.dumps(TOWN_TYPED)};" + HP3_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([new, [html, *(html.replace(o, n) for o, n in muts.values())], [html, *(f.read_text(encoding="utf-8") for f in (ROOT / "dist").glob("*/index.html") if f.parent.name != "map")]]), capture_output=True, text=True, encoding="utf-8", timeout=180)
     if r.returncode:
         return check(False, f"HP3: the page failed in Node: {r.stderr.strip()[-400:]}")
     got, *broken, wide = json.loads(r.stdout)
@@ -1391,11 +1427,10 @@ def check_hp4():
             "the next days": ("const from0=addDays(home,1)", "const from0=home"), "a row of a far list": ("if(!ownFrom||iso<ownFrom||iso>addDays(ownFrom,13))", ""), "a date being typed stays": ("&&(left||document.activeElement!==$('date'))", ""), "a first visit": ("const live=!first&&to1===shown", "const live=to1===shown")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP4: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     few = ("2026-11-01", "2026-10-31", "2026-09-05", "2026-12-23", "2027-04-19")
-    runs = [([html], HP4_DAYS[k::4], HP4_DEEP[k::4]) for k in range(4)] + [([html.replace(o, n)], few, HP4_DEEP[4:5]) for o, n in muts.values()]
-    res = par_map(lambda x: subprocess.run([node, "-e", HP4_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": x[0], "days": x[1], "deep": x[2]}), capture_output=True, text=True, encoding="utf-8", timeout=300), runs)
-    if any(r.returncode for r in res):
-        return check(False, f"HP4: the page failed in Node: {[r.stderr.strip()[-400:] for r in res if r.returncode][0]}")
-    res = [json.loads(r.stdout)[0] for r in res]
+    runs = [([html], HP4_DAYS[k::4], HP4_DEEP[k::4]) for k in range(4)] + [(c, few, HP4_DEEP[4:5]) for c in parted((html.replace(o, n) for o, n in muts.values()), 5)]
+    res, err = page_copies(HP4_JS, [(len(c), {"pages": c, "days": days, "deep": deep}) for c, days, deep in runs], 300)
+    if err:
+        return check(False, f"HP4: the page failed in Node: {err}")
     check(not sum((x[0] for x in res[:4]), []), f"HP4: {sum((x[0] for x in res[:4]), [])}")
     n = sum(x[1] for x in res[:4])
     check(n > 900, f"HP4: only {n} moments were looked at")
@@ -1522,10 +1557,10 @@ def check_hp9():
             "never picked: deer": ("let kind='big',hunt='big',want='big';", "let kind='bird',hunt='bird',want='bird';"), "spring turkey out of season is a view": ("see(huntOn(iso));if(first)", "see(huntOn(iso));want=hunt;saveKind();if(first)"), "a hunt link wins": ("else keep=true}want=hunt}", "else keep=true}want=was}"),
             "the seasons row says it once": ("  if(shut(now.iso)&&shut(dayOn))h='';", "")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"HP9: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
-    res = par_map(lambda x: subprocess.run([node, "-e", HP9_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([x]), capture_output=True, text=True, encoding="utf-8", timeout=180), [html, *(html.replace(o, n) for o, n in muts.values())])
-    if any(r.returncode for r in res):
-        return check(False, f"HP9: the page failed in Node: {[r.stderr.strip()[-400:] for r in res if r.returncode][0]}")
-    (got, days), *broken = [json.loads(r.stdout)[0] for r in res]
+    res, err = page_copies(HP9_JS, [(len(c), c) for c in parted([html, *(html.replace(o, n) for o, n in muts.values())], 6)], 180)
+    if err:
+        return check(False, f"HP9: the page failed in Node: {err}")
+    (got, days), *broken = res
     check(not got and days > 800, f"HP9: {got} ({days} days)")
     check(all(any(b.startswith(k) for b in x[0]) for k, x in zip(muts, broken)), f"HP9: a broken copy wasn't reported: {[(k, x[0][:3]) for k, x in zip(muts, broken) if not any(b.startswith(k) for b in x[0])]}")
     print(f"waterfowl not open: {days} days at 3 spots against the DNR's dates")
@@ -1655,12 +1690,11 @@ def check_in11():
             "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
             "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
-    # One Node run per copy, side by side: all 14 in one run took over its 240 s on a slow GitHub machine (Dec 23).
-    res = par_map(lambda h: subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([h]), capture_output=True, text=True, encoding="utf-8", timeout=240),
-                  [html, *(html.replace(o, n) for o, n in muts.values())])
-    if fails := [r.stderr.strip()[-400:] for r in res if r.returncode]:
-        return check(False, f"IN11: the page failed in Node: {fails[0]}")
-    got, *broken = [json.loads(r.stdout)[0] for r in res]
+    # A few copies per run, side by side: all 14 in one run took over its 240 s on a slow GitHub machine (Dec 23).
+    res, err = page_copies(IN11_JS, [(len(c), c) for c in parted([html, *(html.replace(o, n) for o, n in muts.values())], 4)], 240)
+    if err:
+        return check(False, f"IN11: the page failed in Node: {err}")
+    got, *broken = res
     check(not got, f"IN11: {got}")
     check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN11: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
 
@@ -1712,6 +1746,8 @@ const note=p=>p.$('znote').hidden?'':p.$('znote').textContent,HAND='Only an area
 // The day in the worker's copy (data-kept), and what the page says by the season dates.
 const oldSay=(H,now,kept)=>{const p=mk(kept?H.replace('<div id="card"','<div id="card" data-kept="'+at(kept)+'"'):H,at(now),{wiZone:'C',wiRegion:'S',wiPlace:'Madison',wiKind:'big'});return p.$('oldnote').hidden?'':p.$('oldnote').textContent};
 const mk=(H,now,ls,o)=>{const p=page(H,{now,ls,...o});p.code.forEach(c=>p.run(c));return p};
+// Answers that are asked for again: worked out once in M (one per copy of the page, or one for all of them where the copy has no part in it).
+const once=(M,k,f)=>{if(!M.has(k))M.set(k,f());return M.get(k)},PLAIN=new Map();
 const type=(p,la,lo)=>{p.$('q').value=`${la}, ${lo}`;p.$('q').dispatchEvent({type:'input'});p.$('sugg').querySelector('button').click()};
 // Rows that all open today, so each one that applies is on the list, with a label of its own when its side isn't sure.
 const T='2026-11-02',R=(season,kind,zone,close)=>({season,kind,zone,label:'Label '+zone,open:T,close,status:'published'});
@@ -1725,7 +1761,7 @@ const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
 // The town a spot is kept as: the nearest one, and [.., 1] the one whose ZIP area is nearest, as phones kept it before Dec 2026.
 const kept=(la,lo)=>{const [now,was]=[0,1].map(was=>{let b=9,i=0;PL.forEach((q,j)=>{const k=!!q[9]===!!was?1e-3:0,d=(q[2]+(q[6]||0)*k-la)**2+((q[3]+(q[7]||0)*k-lo)*.7)**2;if(d<b){b=d;i=j}});return [i,was]});return now[0]===was[0]?[now]:[now,was]};
 for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,at(T+'T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind});
-  spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
+  const NEAR=new Map();spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
     for(const r of rows){const s=r.zone.split(':')[0],own=truth[s],L=[...new Set([own,...near[s]])],hit=L.filter(l=>fits(r.zone,l)).length,g=got.find(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8)));
       if(!hit)t('a season that doesn’t apply is left out',!g,id+' '+r.zone);
       else if(hit<L.length){part.add(KIND[s]);sure.both++;t('near a line both sides are shown',g&&g[1]===r.label,`${id} ${r.zone} ${JSON.stringify(g)}`)}
@@ -1733,7 +1769,7 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
         t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
     t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
     // The same spot remembered by its nearest town only: what is true there is still on the list.
-    if(k%6===0||k%6===1)for(const [i,was] of kept(la,-lo)){const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
+    if(k%6===0||k%6===1)for(const [i,was] of kept(la,-lo)){const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],g2=once(NEAR,z+i,()=>list(mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),'onlist'));
       for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t(was?'never hidden for a spot kept by the older points':'never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
@@ -1741,7 +1777,7 @@ for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onl
 // Without an exact place (first visit; an area and zone picked by hand; an area alone; a place the page doesn't know, or one that
 // isn't in the saved zone) the lists are the ones of a page that knows no zones.
 for(const d of ['2026-09-12','2026-11-28','2026-12-05','2026-12-24','2027-04-20'])for(const kind of ['big','bird'])for(const ls of [{},{wiZone:'C',wiRegion:'S'},{wiZone:'A',wiRegion:'N'},{wiZone:'C',wiRegion:'S',wiPlace:'Nowhere'},{wiZone:'A',wiRegion:'S',wiPlace:'Eau Claire'}]){
-  const a=mk(H,at(d+'T12:00'),{...ls,wiKind:kind}),b=mk(plain,at(d+'T12:00'),{...ls,wiKind:kind});t('without a place, the rows as they were',['onlist','oplist'].every(i=>a.$(i).innerHTML===b.$(i).innerHTML)&&(!note(a)||note(a)===HAND&&ls.wiZone&&!ls.wiPlace),`${d} ${kind} ${JSON.stringify(ls)}`)}
+  const own=h=>{const p=mk(h,at(d+'T12:00'),{...ls,wiKind:kind});return [p,['onlist','oplist'].map(i=>p.$(i).innerHTML)]},[a,A]=own(H),B=once(PLAIN,d+kind+JSON.stringify(ls),()=>own(plain)[1]);t('without a place, the rows as they were',A.every((x,i)=>x===B[i])&&(!note(a)||note(a)===HAND&&ls.wiZone&&!ls.wiPlace),`${d} ${kind} ${JSON.stringify(ls)}`)}
 // Picking a zone by hand after a town takes the place away, and with it the zones.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:'bird'});p.root.querySelector('#zones [data-z="D"]').click();t('a zone picked by hand shows every zone again',list(p,'onlist').length===3&&list(p,'onlist').every(x=>/ only$/.test(x[1]))&&note(p)===HAND&&!note(mk(H,at('2026-12-01T12:00'),{}))&&!note(mk(H,at('2027-04-22T12:00'),{wiZone:'C',wiRegion:'S',wiMode:'turkey',wiKind:'bird'})),JSON.stringify(list(p,'onlist')))}
 {const g=[['2026-12-04T12:00','2026-11-03T12:00'],['2026-12-03T11:00','2026-11-03T12:00'],['2026-12-04T12:00',''],['2027-01-05T12:00','2026-11-03T23:30'],['2026-11-03T12:00','2026-12-04T12:00']].map(x=>oldSay(H,...x));t('a copy over 30 days old says its day',JSON.stringify(g)===JSON.stringify(['Saved on this device Nov 3. Season dates may have changed since.','','','Saved on this device Nov 3, 2026. Season dates may have changed since.','']),JSON.stringify(g))}
@@ -1842,13 +1878,10 @@ def check_in5():
     plain = re.sub(r', ?"zone": ?"\w+:\w+"', "", home)
     check(plain != home and '"zone": "' not in plain, "IN5: the copy without zones still has them")
     pages = [home, *(home.replace(o, n) for o, n in muts.values())]
-    def run(h):
-        return subprocess.run([node, "-e", IN5_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"pages": [h], "spots": spots, "cases": IN5_CASES, "plain": plain}), capture_output=True, text=True, encoding="utf-8", timeout=300)
-    res = par_map(run, pages)
-    for r in res:
-        if r.returncode:
-            return check(False, f"IN5: the page failed in Node: {r.stderr.strip()[-500:]}")
-    got, *broken = [json.loads(r.stdout)[0] for r in res]
+    res, err = page_copies(IN5_JS, [(len(c), {"pages": c, "spots": spots, "cases": IN5_CASES, "plain": plain}) for c in parted(pages, 3)], 300)
+    if err:
+        return check(False, f"IN5: the page failed in Node: {err}")
+    got, *broken = res
     check(not got, f"IN5: {got}")
     check(all(any(k in x for x in b) for k, b in zip(muts, broken)), f"IN5: a broken copy wasn't reported: { {k: b[:2] for k, b in zip(muts, broken)} }")
 
@@ -1860,40 +1893,47 @@ timed(check_in5)
 HOURS_MOVE = """Adell SB SA, Barronett NF NE, Bryant NB NC, Cedarburg SB SA, Eau Galle NE NF, Edgar ND NC, Eleva NE SE, Elkhart Lake SA SB, Green Bay SA SB, Greenfield SA SB, Hamburg ND NC,
 Kiel SA SB, Loretta NE ND, Markesan SC SB, Melrose SE SD, Middle Inlet NB NA, Moquah ND NE, Niagara NB NA, Ogdensburg SB SC, Pembine NB NA, Reedsburg SC SD, Rock Falls SE NE"""
 MOVED = {m[0]: (m[1], m[2]) for m in (x.rsplit(" ", 2) for x in re.split(r",\s+", HOURS_MOVE))}
-TC1_JS = r"""const {page}=require(process.argv[1]),{zip,real,now,spots,towns,at,pick,kinds,moves,warn,by,saved}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+': '+x)};
+TC1_JS = r"""const {page}=require(process.argv[1]),{zip,real,pages,spots,towns,at,pick,kinds,moves,warn,by,saved}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+// zip: a page that knows only the middle of each ZIP area, so the hours as they were; real: one that knows only the towns themselves. They are the same beside every copy in
+// pages, so each is opened once and what it says to a question (its whole state set by the question) is worked out once and kept: KEPT.
+const KEPT=new Map(),once=(k,f)=>{if(!KEPT.has(k))KEPT.set(k,f());return KEPT.get(k)};
 const EX=`window.T={PLACES,nearest,choose,setOpen,at:()=>spotPt,pt:()=>placePt(),href:()=>landHref()[0],zoneFor,inNorth,on:(a,o)=>!!(inLand(a,o)||countyAt(a,o)),see:()=>JSON.stringify([region,zone,...[chi().iso,'2026-11-21','2026-10-17','2027-11-20'].map(get)]),keep(p,z,r){place=p;zone=z;region=r;spotPt=null;spotExact=false;render()}}`;
 const mk=(H,kind)=>{const p=page(H.replace("$('slow').remove();",m=>m+EX),{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind}});p.code.forEach(c=>p.run(c));return p};
 const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=(p,f=p.$('found').innerHTML)=>p.w.T.see()+f+rows(p)+p.$('znote').textContent,
  // [season, its row, its date]: near a line the row's small text says both sides, and its date may stand there.
+ words=p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>','').replace(/<span class="warn">.*?<\/span>/g,''),
  items=p=>(rows(p).join('').match(/<li class="r">.*?<\/li>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'|').split('|').filter(Boolean)).map(x=>[x[0],x.join(' '),x.at(-1)]);
+const play=now=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+': '+x)};
 // By the times: the window's own sentence, without "below", for a town whose hours moved (a line runs between it and its ZIP area), and for no other.
 const line=(p,w,id)=>{const l=p.$('lnline');t('a saved town: the warning by the times',w?!l.hidden&&l.textContent.startsWith(w)&&[...l.textContent.matchAll(/, tap (.+?) to (pick that zone|check its area)\./g)].some(m=>m[1]===p.$('spotsum').textContent):l.hidden,id+' '+(l.hidden?'':l.textContent))};
 // The page loaded anew with one of them saved, as it is now and as it was before its hours moved, on the website and in the app, and from a link to it; "Near" it is an exact spot, which has no line.
 for(const [who,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativePlatform:()=>true}}],['link',{}]])for(const [n,...pairs] of saved)for(const az of pairs){const near=who!=='link'&&n===saved[0][0];for(const as of near?[n,'Near '+n]:[n]){
  const p=page(now,{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:who==='link'?{}:{wiZone:az[1],wiRegion:az[0],wiPlace:as},...o,...(who==='link'?{search:'?area='+az[0]+'&zone='+az[1]+'&place='+encodeURIComponent(n)}:{})});p.w.history.replaceState=(a,b,u)=>{p.w.location.search=new URL(u,'https://x.y/').search};p.code.forEach(c=>p.run(c));line(p,as===n&&by[n],who+' '+as+' '+az);
  if(as===n&&by[n]){p.$('spotbtn').click();t('a saved town: its warnings in Your spot',p.$('found').innerHTML.includes(by[n])&&p.$('adjust').open,who+' '+n)}}}
-// zip: a page that knows only the middle of each ZIP area, so the hours as they were; real: one that knows only the towns themselves.
-let more=0,other=0,named=0;for(const [k,kind] of ['big','bird'].entries()){const a=mk(zip,kind),c=mk(real,kind),b=mk(now,kind),A=a.w.T,C=c.w.T,B=b.w.T,row=(T,i)=>T.PLACES[at[i]];
- A.PLACES.forEach((q,i)=>{if(!pick.includes(i)||kinds<2&&(i>>2)%2!==k)return;const id=q[0]+', '+q[1],mv=moves[q[0]],was=()=>{const s=JSON.parse(A.see());return s[0]+s[1]};
-  A.choose(q[0],q[1],q[2],q[3],false);for(const T of [B,C])T.choose(...row(T,i).slice(0,4),false);
+let more=0,other=0,named=0;for(const [k,kind] of ['big','bird'].entries()){const [a,c]=once(kind,()=>[mk(zip,kind),mk(real,kind)]),b=mk(now,kind),A=a.w.T,C=c.w.T,B=b.w.T,row=(T,i)=>T.PLACES[at[i]];
+ A.PLACES.forEach((q,i)=>{if(!pick.includes(i)||kinds<2&&(i>>2)%2!==k)return;const id=q[0]+', '+q[1],mv=moves[q[0]];
+  const K=once(kind+i,()=>{const pickIt=()=>A.choose(q[0],q[1],q[2],q[3],false);pickIt();C.choose(...row(C,i).slice(0,4),false);const s=JSON.parse(A.see()),x={was:s[0]+s[1],see:A.see()};
+   if(mv){A.keep('',mv[1][1],mv[1][0]);x.since=A.see();pickIt()}return {...x,words:words(c),said:said(mv?c:a,''),rows:rows(a)+''}});B.choose(...row(B,i).slice(0,4),false);
   // Its hours: as they were, or those of the area and zone HOURS_MOVE has for it, today and on opening days; its seasons and words those of the town itself.
-  if(mv){t('a moved town: the area and zone it had',was()===mv[0],id);const h=A.see();A.keep('',mv[1][1],mv[1][0]);t('a moved town: its new hours',A.see()===B.see()&&h!==B.see(),id+B.see());A.choose(q[0],q[1],q[2],q[3],false)}
-  else t('a picked town: hours, area and zone as before',A.see()===B.see(),id+A.see()+B.see());
-  const f=[b,c].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>','').replace(/<span class="warn">.*?<\/span>/g,''));t('a picked town: its words',f[0]===f[1],id);
+  if(mv){t('a moved town: the area and zone it had',K.was===mv[0],id);t('a moved town: its new hours',K.since===B.see()&&K.see!==B.see(),id+B.see())}
+  else t('a picked town: hours, area and zone as before',K.see===B.see(),id+K.see+B.see());
+  t('a picked town: its words',words(b)===K.words,id);
   // The seasons of the ones that moved are the town's own; every other town keeps its list.
-  t(mv?'a moved town: its own seasons':'a picked town: seasons as before',said(b,'')===said(mv?c:a,''),id);
-  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>b.$('found').innerHTML.includes(w))&&(!warn[i].length||b.$('adjust').open),id+b.$('found').innerHTML);other+=!!mv&&rows(a)+''!==rows(b)+'';
+  t(mv?'a moved town: its own seasons':'a picked town: seasons as before',said(b,'')===K.said,id);
+  t('a picked town: its warnings',warn[i].length===b.$('found').querySelectorAll('.warn').length&&warn[i].every(w=>b.$('found').innerHTML.includes(w))&&(!warn[i].length||b.$('adjust').open),id+b.$('found').innerHTML);other+=!!mv&&K.rows!==rows(b)+'';
   // On the map a town is where it really is.
   const [la,lo]=towns[i],[r,z]=JSON.parse(B.see());t('a town in the water',B.on(la,lo),id);t('a town on the map',B.zoneFor(lo)===z&&B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String([la,lo])&&String(B.pt())===String(B.at()),id+B.at()+' '+B.pt());
   // Saved and opened again: Your spot has the warnings it had when it was picked, and the ones that moved have theirs by the times too.
   const w=b.$('found').querySelector('.warn')?b.$('found').innerHTML:'';B.keep(q[0],z,r);line(b,by[q[0]],id);b.$('found').innerHTML='';B.setOpen(true);t('a saved town: its warnings in Your spot',b.$('found').innerHTML===w,id);B.setOpen(false);
   // "Near" it, saved before or since: the hours it was saved with, and no season gone.
-  for(const p of mv||[r+z]){for(const T of [A,B])T.keep('Near '+q[0],p[1],p[0]);t('a saved Near <town>: hours, area and zone as before',A.see()===B.see(),id);const g=items(b);t('a saved Near <town>: no season gone',items(a).every(x=>g.some(y=>y[0].startsWith(x[0])&&y[1].includes(x[2]))),id);more+=said(a,'')!==said(b,'')}});
+  for(const p of mv||[r+z]){const N=once(kind+i+p,()=>{A.keep('Near '+q[0],p[1],p[0]);return {see:A.see(),items:items(a),said:said(a,'')}});B.keep('Near '+q[0],p[1],p[0]);t('a saved Near <town>: hours, area and zone as before',N.see===B.see(),id);const g=items(b);t('a saved Near <town>: no season gone',N.items.every(x=>g.some(y=>y[0].startsWith(x[0])&&y[1].includes(x[2]))),id);more+=N.said!==said(b,'')}});
  // A spot north of the area line kept as a town south of it: the dot is at the town, not at its ZIP area farther away.
  B.keep('Near Mondovi','E','N');t('a saved Near <town>: its dot',String(B.pt())===String(towns[A.PLACES.findIndex(q=>q[0]==='Mondovi')]),B.pt());
- for(const [la,lo] of spots.filter((s,i)=>kinds>1||i%2===k)){const n=[A,B].map(T=>T.nearest(la,lo)),id=`${la}, -${lo}`;let k=0,m=9;towns.forEach((q,j)=>{const d=(q[0]-la)**2+((q[1]-lo)*.7)**2;if(d<m-1e-12){m=d;k=j}});t('the nearest town',n[1]===at[k],id);named+=at[n[0]]!==n[1];
-  [A,B].forEach((T,j)=>T.choose('Your location, near '+T.PLACES[n[j]][0],'',la,lo,true,20));t('an exact spot: hours, area, zone, warnings and seasons as before',said(a).replace('near '+A.PLACES[n[0]][0]+'<','near <')===said(b).replace('near '+B.PLACES[n[1]][0]+'<','near <'),id)}}
-console.log(JSON.stringify([bad,more/kinds,named/kinds,spots.length,other]));process.exit(0)"""
+ for(const [la,lo] of spots.filter((s,i)=>kinds>1||i%2===k)){const id=`${la}, -${lo}`,here=(p,n)=>{p.w.T.choose('Your location, near '+p.w.T.PLACES[n][0],'',la,lo,true,20);return said(p).replace('near '+p.w.T.PLACES[n][0]+'<','near <')},
+  S=once(kind+id,()=>{let k=0,m=9;towns.forEach((q,j)=>{const d=(q[0]-la)**2+((q[1]-lo)*.7)**2;if(d<m-1e-12){m=d;k=j}});const n=A.nearest(la,lo);return {k,n,said:here(a,n)}}),n=B.nearest(la,lo);t('the nearest town',n===at[S.k],id);named+=at[S.n]!==n;
+  t('an exact spot: hours, area, zone, warnings and seasons as before',S.said===here(b,n),id)}}
+return [bad,more/kinds,named/kinds,spots.length,other]};
+console.log(JSON.stringify(pages.map(play)));process.exit(0)"""
 
 
 def check_tc1():
@@ -1946,12 +1986,11 @@ def check_tc1():
     # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours moved, and some more.
     some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] in MOVED or p[0] in ("Milwaukee", "Crivitz", "Beloit", "Clintonville", "Mondovi")]   # the last five: warned for one of their two points only
     kept = [[n, *p] for n, p in MOVED.items()]
-    runs = [(home, range(k, len(zip_rows), 4), spots[k::4], kept[k::4]) for k in range(4)] + [(home.replace(*m), some, spots[::19], [x for x in kept if x[0] in ("Green Bay", "Hamburg")]) for m in muts.values()]
-    res = par_map(lambda x: subprocess.run([node, "-e", TC1_JS, str(ROOT / "tools" / "page_dom.js")], capture_output=True, text=True, encoding="utf-8", timeout=300,
-                  input=json.dumps({"zip": rows(home, zip_rows), "real": rows(home, sorted([*t, *p[4:]] for t, p in zip(there, zip_rows))), "now": x[0], "pick": [*x[1]], "spots": x[2], "kinds": 1, "moves": MOVED, "warn": warn, "by": by, "saved": x[3], "at": at, "towns": [t[2:] for t in there]})), runs)
-    if any(r.returncode for r in res):
-        return check(False, f"TC1: the page failed in Node: {[r.stderr.strip()[:400] for r in res if r.returncode][0]}")
-    res = [json.loads(r.stdout) for r in res]
+    runs = [([home], range(k, len(zip_rows), 4), spots[k::4], kept[k::4]) for k in range(4)] + [(c, some, spots[::19], [x for x in kept if x[0] in ("Green Bay", "Hamburg")]) for c in parted((home.replace(*m) for m in muts.values()), 4)]
+    all_runs = {"zip": rows(home, zip_rows), "real": rows(home, sorted([*t, *p[4:]] for t, p in zip(there, zip_rows))), "kinds": 1, "moves": MOVED, "warn": warn, "by": by, "at": at, "towns": [t[2:] for t in there]}
+    res, err = page_copies(TC1_JS, [(len(c), {**all_runs, "pages": c, "pick": [*pick], "spots": q, "saved": s}) for c, pick, q, s in runs], 300)
+    if err:
+        return check(False, f"TC1: the page failed in Node: {err}")
     got, broken = sum((x[0] for x in res[:4]), []), res[4:]
     more, named, n, other = (sum(x[k] for x in res[:4]) for k in (1, 2, 3, 4))
     check(not got, f"TC1: {got}")
@@ -2027,12 +2066,11 @@ def check_tc2():
     zips = re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(build.build_places(None), separators=(',', ':'))};", home, count=1).replace(moves, "")
     lines = dict.fromkeys(MOVED, 1)
     # The page as it is in four parts; the broken copies with two towns each.
-    runs = [((), table[k::4] + [x for x in table if x[0] == "Green Bay" and x not in table[k::4]], others[k::16]) for k in range(4)] + [(m, [x for x in table if x[0] in ("Green Bay", "Barronett")], []) for m in muts.values()]
-    res = par_map(lambda x: subprocess.run([node, "-e", TC2_JS, str(ROOT / "tools" / "page_dom.js")], capture_output=True, text=True, encoding="utf-8", timeout=300,
-                  input=json.dumps({"pages": [{k: v.replace(*x[0]) for k, v in good.items()} if x[0] else good], "moves": x[1], "all": x[2], "zip": zips, "lines": lines})), runs)
-    if any(r.returncode for r in res):
-        return check(False, f"TC2: the page failed in Node: {[r.stderr.strip()[:400] for r in res if r.returncode][0]}")
-    res = [json.loads(r.stdout)[0] for r in res]
+    runs = [([good], table[k::4] + [x for x in table if x[0] == "Green Bay" and x not in table[k::4]], others[k::16]) for k in range(4)]
+    runs += [(c, [x for x in table if x[0] in ("Green Bay", "Barronett")], []) for c in parted(({k: v.replace(*m) for k, v in good.items()} for m in muts.values()), 3)]
+    res, err = page_copies(TC2_JS, [(len(c), {"pages": c, "moves": mv, "all": al, "zip": zips, "lines": lines}) for c, mv, al in runs], 300)
+    if err:
+        return check(False, f"TC2: the page failed in Node: {err}")
     check(not sum(res[:4], []), f"TC2: {sum(res[:4], [])}")
     check(all(any(b.startswith(k) for b in x) for k, x in zip(muts, res[4:])), f"TC2: a broken copy wasn't reported: {[(k, x) for k, x in zip(muts, res[4:])]}")
 
@@ -2159,7 +2197,7 @@ def check_in7():
              "app": {"now": now, "ls": turkey, "app": True}, "fail": {"now": now, "ls": turkey, "fail": True}, "odd": {"now": "2026-08-01T17:00Z", "ls": pl(*MAD, "bird"), "rows": odd},
              "wausau": {"now": "2026-09-01T17:00Z", "ls": pl("C", "N", "Wausau", "big")}, "madison": {"now": "2026-09-01T17:00Z", "ls": pl(*MAD, "big")}}
     def run(tz):
-        r = subprocess.run([node, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
+        r = subprocess.run([node, *NODE_ARGS, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
         return json.loads(r.stdout) if not r.returncode else r.stderr.strip()[-600:]
     got, *zones = par_map(run, ["America/Chicago", "Pacific/Auckland", "Pacific/Honolulu"])
     if isinstance(got, str):
@@ -2468,7 +2506,7 @@ def check_privacy_page():
     muts = {"nothing folds": (fold, ""), "paper keeps the folds": ("for(const d of parts)d.open=true", ""), "a part closed in the HTML": ("<details open>", "<details>"),
             "the app asks for lettering": ("if(!wiApp){const s", "{const s")}
     check(all(o in t for o, _ in muts.values()), "check_privacy_page: a broken copy changes nothing")
-    r = subprocess.run([node, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
+    r = subprocess.run([node, *NODE_ARGS, "-e", PRIVACY_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, *(t.replace(o, n, 1) for o, n in muts.values())]),
                        capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     if r.returncode:
         return check(False, f"privacy.html: Node stopped: {r.stderr[-600:]}")
@@ -2611,7 +2649,7 @@ def check_chart():
             ["", {"wiZone": "toString", "wiRegion": "constructor"}, ["D", "m5", "F", f"#south-b-{ys[0]}-7", "print"]]]
 
     def play(page, runs):
-        r = subprocess.run([node, "-e", CHART_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([runs, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+        r = subprocess.run([node, *NODE_ARGS, "-e", CHART_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([runs, page]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/chart/: the script failed in Node: {r.stderr.strip()[-600:]}")
     if not (played := play(t, runs)):
         return
@@ -2826,7 +2864,7 @@ def check_zones_deer():
 
     def play(t, runs):
         js = re.findall(r"<script>\n(.*?)\n</script>", t, re.S)[-1]
-        r = subprocess.run([node, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+        r = subprocess.run([node, *NODE_ARGS, "-e", ZD_JS], input=json.dumps([js, runs]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
         return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
     # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
     grab = lambda rx: re.search(rx, html, re.M).group(0)
@@ -3005,7 +3043,7 @@ def check_zones_deer():
     check(late.get("day", "").startswith("Tomorrow, ") and before.get("day") == f"Today, {label(day)}" and not late["ended"] and not before["ended"], f"/deer/: the minute the hours end: {before.get('day')} {late.get('day')}")
     check(gone.get("today") is True and gone["light"] == "", "/deer/: past the last year")
     # A browser that can't run the page's own script (an error while the page is read) shows the words for no script, not an empty panel.
-    r = subprocess.run([node, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
+    r = subprocess.run([node, *NODE_ARGS, "-e", r"""const {page}=require(process.argv[1]),out=[];for(const h of JSON.parse(require('fs').readFileSync(0,'utf8'))){const p=page(h,{now:Date.parse('2026-12-23T18:00:00Z')}),on=()=>p.doc.documentElement.classList.contains('js');
 p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.werror||[])f({});out.push([was,on()])}process.stdout.write(JSON.stringify(out),()=>process.exit(0))""", str(ROOT / "tools" / "page_dom.js")],
                        input=json.dumps([dt_, (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     check(r.stdout == "[[true,false],[true,false]]", f"/deer/, /seasons/: a page whose script fails must read as without script: {r.stdout} {r.stderr[-200:]}")
@@ -3028,7 +3066,9 @@ p.code.slice(0,-1).forEach(c=>p.run(c));const was=on();for(const f of p.doc.L.we
 timed(check_zones_deer)
 
 
-OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
+# In: {html, runs}, or {pages: a list of those}, a broken copy each. Out: what the page says at each run, or a list of that.
+OPEN1_JS = r"""const {page}=require(process.argv[1]),IN=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const play=({html,runs})=>{const p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
 p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],tx=e=>e?e.textContent.replace(/\u00a0/g,' '):'',text=(e,s)=>tx(e.querySelector(s)),was=[...p.store.keys()].length;
 // A row: its name, its hours, the bow line, its last days, its small lines, and its bar [dark part, light part] in % of the view. What a group's heading says stands for each of its rows.
 const row=(l,g)=>[text(l,'b'),text(l,'.h')||(g&&/^No set hours/.test(text(g,'h3'))?'No set hours':''),text(l,'.bow')||(g?text(g,'.bow'):''),l.querySelectorAll('.to').map(tx),l.querySelectorAll('small').map(tx).join(' '),l.querySelector('.bar')?[...l.querySelectorAll('.bar i')].map(e=>+/width:([\d.]+)/.exec(e.getAttribute('style'))[1]).reverse():null];
@@ -3037,7 +3077,8 @@ for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlac
   [...G.map(g=>[g.querySelector('h3').childNodes[0].textContent,R(g,g)]),...p.$('list').querySelectorAll('.exp').map(g=>[text(g,'h2'),R(g)]),...(p.$('next').hidden?[]:[[text(p.$('next'),'h2'),R(p.$('next'))]])],
   u?u[0]:'',p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length,p.$('warn').innerHTML,
   p.$('own').hidden?'':tx(p.$('own')),p.doc.documentElement.classList.contains('kept')])}
-process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
+return [out,was,p.$('dates').open,p.$('today').hidden]};
+process.stdout.write(JSON.stringify(IN.pages?IN.pages.map(play):play(IN)),()=>process.exit(0))"""
 
 LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the counties on Lake Michigan or Green Bay
 
@@ -3074,10 +3115,15 @@ def bar_problems(bars, ends):
 
 def open1_problems(node, page, sets, want):
     """What the page says at each [[instant, saved spot], name] of sets that isn't in want."""
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
     if r.returncode:
         return [f"crashed: {r.stderr.strip()[-300:]}"]
-    got, stored, opened, hidden = json.loads(r.stdout)
+    return open1_wrong(json.loads(r.stdout), sets, want)
+
+
+def open1_wrong(answer, sets, want):
+    """The same for an answer OPEN1_JS gave already."""
+    got, stored, opened, hidden = answer
     out = [] if not stored and opened is False and hidden is False else ["the page stored something, its list isn't shown, or the dates aren't folded away"]
     late, ahead = "Expected today, not yet published", "Opens next"
     for (_, name), (line, groups, usual, notes, dates, bare, by, own, kept), w in zip(sets, got, want):
@@ -3100,15 +3146,18 @@ def open1_problems(node, page, sets, want):
 
 
 # The hours page's link beside /seasons/ itself: the same phone, the same moment.
-OPEN1_LINK_JS = r"""const {page}=require(process.argv[1]),{home,html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&bad.length<9)bad.push(n+': '+x)};
+OPEN1_LINK_JS = r"""const {page}=require(process.argv[1]),{homes,html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const EX="window.T={go(k,at,g){hunt=g;kind=KINDS[g].data;[region,zone,place,first]=k?[k.wiRegion,k.wiZone,k.wiPlace,false]:['N','E','',true];spotPt=at;spotExact=!!at;const n=chi(),was=()=>JSON.stringify([region,zone,place,first,spotPt]),a=was();dayOn=n.iso;T.off=shut(dayOn);openers(n);allOpen(n);return a===was()}};";
-const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...o});p.code.forEach(c=>p.run(c));return p},h=open(home.replace("$('slow').remove();",m=>m+EX)),s=open(html),show=s.timers.find(x=>x[1]===30000)[0];
-const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),seen=new Set();let shown=0,none=0;
-for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])}
- const same=h.w.T.go(here||kept,at,hunt);show();const id=new Date(now).toISOString()+' '+JSON.stringify(kept)+at+hunt,n=parseInt(s.$('head').textContent)||0,a=h.$('allopen');seen.add(n>3);
+const open=(H,o={})=>{const p=page(H,{now:Date.parse('2026-12-23T18:00:00Z'),...o});p.code.forEach(c=>p.run(c));return p},s=open(html),show=s.timers.find(x=>x[1]===30000)[0];
+// /seasons/ is the same beside every copy of the hours page: what it says at each run is read once.
+const LISTS=[],lists=(i,x)=>LISTS[i]??=(at(s,x),show(),{head:s.$('head').textContent,names:s.$('list').querySelectorAll('.s').map(l=>l.querySelector('b').textContent),html:s.$('list').innerHTML});
+const at=(p,[now,kept])=>{p.clock.t=now;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);for(const k in kept||{})p.store.set(k,kept[k])};
+const base=x=>x.replace(/ \((extended|metro)\)$/,'').replace('Canada goose','Goose'),play=home=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&bad.length<9)bad.push(n+': '+x)},h=open(home.replace("$('slow').remove();",m=>m+EX)),seen=new Set();let shown=0,none=0;
+for(const [i,run] of runs.entries()){const [now,kept,pt,hunt,here]=run,S=lists(i,run);at(h,run);
+ const same=h.w.T.go(here||kept,pt,hunt),id=new Date(now).toISOString()+' '+JSON.stringify(kept)+pt+hunt,n=parseInt(S.head)||0,a=h.$('allopen');seen.add(n>3);
  t('the number',h.$('openc').textContent===(n?''+n:'')&&(n?h.$('opent').textContent===(n>1?'Seasons open now':'Season open now'):/^(Opens next|Seasons)$/.test(h.$('opent').textContent)),id+' '+a.textContent+' / '+n);t('the spot of this visit is left alone',same,id);
  if(here)continue;   // a spot of this visit that isn't kept: the link counts for the kept one, the lists are for this one
- const names=new Set(s.$('list').querySelectorAll('.s').map(l=>base(l.querySelector('b').textContent))),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
+ const names=new Set(S.names.map(base)),on=h.$('onlist').querySelectorAll('li').map(l=>base(l.querySelector('span').childNodes[0].textContent));shown+=on.length;
  t('In season has a row the full list lacks',on.every(x=>names.has(x)),id+' '+on);
  // Its small text: nothing while this hunt has a season open; else what comes next, or that nothing does.
  const say=h.$('openn').textContent,nx=h.$('oplist').querySelector('li');
@@ -3116,7 +3165,7 @@ for(const [now,kept,at,hunt,here] of runs){for(const p of [h,s]){p.clock.t=now;f
  if(kept&&hunt==='turkey'&&!on.length)t('the words under it: spring turkey only',/^No spring turkey season open(?: in our list\. Next: |, and no later dates in our list\.)/.test(say)&&!/duck|goose/.test(say),id+' '+say);
  // A season the DNR hasn't published yet that should be open today is named first, and /seasons/ has it under its own heading.
  const late=(/^(.+): expected to be open, not yet published by the DNR\.$/.exec(say)||[])[1];
- if(kept)t('the words under it',h.w.T.off?!/duck|goose|our list/.test(say):on.length?!say:late?s.$('list').innerHTML.split('<h2>Expected today, not yet published</h2>')[1]?.split('</section>')[0].includes(late):nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
+ if(kept)t('the words under it',h.w.T.off?!/duck|goose|our list/.test(say):on.length?!say:late?S.html.split('<h2>Expected today, not yet published</h2>')[1]?.split('</section>')[0].includes(late):nx?say.includes(nx.querySelector('span').childNodes[0].textContent)&&(/Expected/.test(nx.textContent)?/ expected /.test(say):!/expected/.test(say)):/ in our list\.$/.test(say),id+' '+say+' / '+(nx?nx.textContent:''));
  none+=!!kept&&!on.length&&!nx&&n>3}
 t('days when this hunt has nothing left and many others are open',none>0);
 t('the days tried have few and many seasons and rows to compare',seen.size===2&&shown>50,[...seen]+' '+shown);
@@ -3125,7 +3174,8 @@ for(const [w,o] of [['website',{}],['app',{protocol:'capacitor:',native:{isNativ
  t(w+': the link',a.$('allopen').getAttribute('href')===(app?'seasons/index.html':'seasons/'),a.$('allopen').getAttribute('href'));t(w+': the same number',/^\d+$/.test(a.$('openc').textContent)&&b.$('head').textContent===a.$('openc').textContent+' seasons open today'&&!/Every zone/.test(b.$('day').textContent),b.$('head').textContent);
  const L=b.root.querySelectorAll('a').map(x=>x.getAttribute('href')).filter(x=>!/^(https:|mailto:)/.test(x));t(w+': links back to the hours page',L.filter(x=>x==='../').length>=3,L);if(app)t('app: a link the app would answer with the hours page',L.every(x=>x==='../'||/\.html$/.test(x)),L);
  t(w+': our lettering',b.doc.head.querySelectorAll('style').some(x=>x.textContent.includes('@font-face'))!==app);t(w+': counts',!b.counts.length,b.counts);t(w+': stored',[...b.store.keys()].join()==='wiZone,wiRegion,wiPlace',[...b.store.keys()])}
-process.stdout.write(JSON.stringify(bad),()=>process.exit(0))"""
+return bad};
+process.stdout.write(JSON.stringify(homes.map(play)),()=>process.exit(0))"""
 
 
 def check_open1():
@@ -3285,17 +3335,17 @@ def check_open1():
     got = [x for part in par_map(lambda k: open1_problems(node, t, sets[k:k + size], wants[k:k + size]), range(0, len(sets), size)) for x in part]
     check(not got, f"OPEN1, /seasons/: {len(got)} problem(s) in {len(sets)}: {got[:3]}")
     # Only an area and a zone, or a rough spot: every zone is listed, so the line says so, and why stands under the list.
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": "B", "wiRegion": "S", "wiPlace": p}] for p in ("", "Around Eau Claire")]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": "B", "wiRegion": "S", "wiPlace": p}] for p in ("", "Around Eau Claire")]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
     said = [(x[0].split(". ")[-1], x[3]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     check(said == [("Every zone in Wisconsin.", "No town or spot is set, so every zone is listed."), ("Every zone in Wisconsin.", "Your saved spot is a rough one, so every zone is listed.")], f"/seasons/: without an exact spot: {said}")
     # Partridge is closed in three counties: "Near" a town in one of them may be a spot across the county line, so it stays, with its label.
-    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": z, "wiRegion": "N", "wiPlace": p}] for p, z in (("Near Hamburg", "D"), ("Hamburg", "D"), ("Medford", "D"))]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": t, "runs": [[utc("2026-12-20", 720, 0), {"wiZone": z, "wiRegion": "N", "wiPlace": p}] for p, z in (("Near Hamburg", "D"), ("Hamburg", "D"), ("Medford", "D"))]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
     said = ["Hungarian partridge" in str(x[1]) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     check(said == [True, True, False], f"/seasons/: partridge near Hamburg (by the county line), in Hamburg and in Medford: {said}")
     # Beside the hours: why there are none, that they are estimated, a town really across a line from its ZIP area (one of each kind, from the page's own table), an old kept copy.
     kept_ = lambda n: re.sub(r'<div id="today"', f'<div id="today" data-kept="{utc("2026-12-20", 720, 0) - n * 86_400_000}"', t)
     def beside(page, *runs):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [(re.findall(r'<p class="wn">(.*?)</p>', x[6]), x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     pl_ = json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1])
     lon_ = lambda n: next(p[3] for p in pl_ if p[0] == n)
@@ -3321,17 +3371,18 @@ def check_open1():
     marks = sorted({(d, m) for d in ("2026-10-17", "2026-10-31", "2026-11-21", "2026-12-16", "2026-12-23", "2027-01-03", "2027-01-10", "2027-01-31", "2027-02-28", "2027-03-24", "2027-04-17", "2027-06-02", "2027-10-20") for m in (0, 480, 545, 720, 1050, 1439)})
     runs = [[utc(d, m, 0), k, [44.95, 90.0] if k and k["wiPlace"] == "Near Hamburg" and m != 720 else None, ("big", "bird", "turkey")[(i + j) % 3]] for i, (d, m) in enumerate(marks) for j, k in enumerate(kept)]
     runs += [[*r[:3], "big", kept[1]] for r in runs if r[1] in (None, kept[2])]
-    def link(home):
-        r = subprocess.run([node, "-e", OPEN1_LINK_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": home, "html": t, "runs": runs}), capture_output=True, text=True, encoding="utf-8", timeout=300)
-        return json.loads(r.stdout) if not r.returncode else [f"crashed: {r.stderr.strip()[-400:]}"]
     home_ = season_lists(html)
-    said, *broken = par_map(link, [home_, *(home_.replace(o, n) if home_.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
-                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("if(!first&&!openNow(now).length)", "if(!first)"), ("(x.mode||x.kind)===hunt", "x.kind===kind"), ("r.status==='expected'?'expected ':''", "''")))])
+    homes_ = [home_, *(home_.replace(o, n) if home_.count(o) == 1 else "" for o, n in (("spotPt=null;n=openList(now).length", "n=openList(now).length"), ("[region,zone,place,first]=keptSpot();spotPt=null", "spotPt=null"),
+                                                                                                          ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("if(!first&&!openNow(now).length)", "if(!first)"), ("(x.mode||x.kind)===hunt", "x.kind===kind"), ("r.status==='expected'?'expected ':''", "''")))]
+    res, err = page_copies(OPEN1_LINK_JS, [(len(c), {"homes": c, "html": t, "runs": runs}) for c in parted(homes_, 4)], 300)
+    if err or not all(homes_):
+        return check(False, f"OPEN1: the hours page's link: {err or 'a broken copy no longer applies (update it)'}")
+    said, *broken = res
     check(not said, f"the hours page's link to /seasons/: {said}")
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
     # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
     def rows_of(page):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next((q for q in pl_ if q[0] == p.replace("Near ", "")), ["", "Milwaukee" if p < "44" else "Door", 0, float(p.split("-")[-1]) if "-" in p else 0])]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [("Open Water Duck Zone" in str(x[1]), "Not in Clark, Marathon or Taylor" in str(x[1])) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
     lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Near Lena": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False), "Brookfield": (False, False), "Near West Bend": (False, False),
              "Superior": (False, False), "43.0000, -87.5500": (True, True), "45.0500, -86.8000": (True, True), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
@@ -3344,7 +3395,7 @@ def check_open1():
     where = [{"wiPlace": w + p[0], "wiRegion": "N" if p[1] in NORTH else "S", "wiZone": sp.zone_of(p[3])} for p in pl_ for w in ("", "Near ")]
     where += [{"wiPlace": f"{la / 10:.4f}, -{lo / 10:.4f}", "wiRegion": "S", "wiZone": sp.zone_of(lo / 10)} for la in range(425, 471) for lo in range(868, 929)]
     def ducks(page):
-        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), w] for w in where]}), capture_output=True, text=True, encoding="utf-8", timeout=300)
+        r = subprocess.run([node, *NODE_ARGS, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), w] for w in where]}), capture_output=True, text=True, encoding="utf-8", timeout=300)
         return {w["wiPlace"] for w, x in zip(where, json.loads(r.stdout)[0]) if "Open Water Duck Zone" in str(x[1])} if not r.returncode else check(False, f"/seasons/: the lake's ducks by town: {r.stderr[-300:]}") or set()
     both_ = "countyNear(s,'lakeco',n=>LAKECO.has(n))&&s.at.some("
     has_, before, loose = par_map(ducks, [t, t.replace(both_, both_.replace("&&", "||false&&")), t.replace(both_, "s.at.some(")])
@@ -3376,10 +3427,11 @@ def check_open1():
             ("a bow line for every unit after Jan 3", "' where archery deer is open'", "''", "2027-01-20"), ("the bow line only for a sure unit", "r=>every(r)&&r.bow_hours&&", "r=>every(r)&&r.bow_hours&&!r.zone&&", "2027-01-20"), ("birds with deer hours", "[o,c-20]", "[o,c]", "2026-10-20"),
             ("partridge in a closed county", "if(r.closed_counties&&", "if(false&&", "Clark"), ("a zone that isn't here", "if(!hit.length)continue;", "", "2026-12-20"), ("a 9 AM opener from first light", "r.nine.length===r.label.length?540:h[0]", "h[0]", "2026-10-17"),
             ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "localStorage.getItem('wiRegion')==='S'?'S':'N'", "'N'", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))
-    def broken(m):
-        on_ = [k for k, s in enumerate(sets) if m[3] in s[1]]
-        return open1_problems(node, t.replace(m[1], m[2]), [sets[k] for k in on_], [wants[k] for k in on_]) if m[1] in t else ["crashed: not in the page"]
-    res = par_map(broken, muts)
+    on_ = [[k for k, s in enumerate(sets) if m[3] in s[1]] for m in muts]
+    said, err = page_copies(OPEN1_JS, [(len(c), {"pages": c}) for c in parted(({"html": t.replace(m[1], m[2]), "runs": [sets[k][0] for k in ks]} for m, ks in zip(muts, on_)), 8)], 600)
+    if err:
+        return check(False, f"OPEN1: a broken copy crashed: {err}")
+    res = [open1_wrong(x, [sets[k] for k in ks], [wants[k] for k in ks]) if m[1] in t else ["crashed: not in the page"] for m, ks, x in zip(muts, on_, said)]
     check(not (bad := [(m[0], g[:1]) for m, g in zip(muts, res) if not g or "crashed" in g[0]]), f"OPEN1: a broken copy wasn't told (or no longer applies): {bad}")
     print(f"/seasons/: {len(sets)} moments at {len(spots)} spots match the season table and the charts")
 
@@ -5056,7 +5108,7 @@ def check_strip():
     own = (re.search(r"const LIVE=.*?\nconst DATA=[^\n]*\n", mp, re.S).group(0) + "".join(re.search(rf"const {k}=[^\n]*\n", mp).group(0) for k in ("limit", "within"))
            + "const OPEN={man:80,kept:40},WAIT={open:1e3},slowDb=()=>false,savedSet=()=>new Set(db0?['025']:[]),tx=async(d,mode,fn)=>fn({put:()=>({}),get:()=>({result:{blob:{text:async()=>'{\"v\":\"kept\"}'}}})}).result;let DBSLOW=false;\n"
            + re.search(r"async function manifest\(db\)\{.*?\n\}\n", mp, re.S).group(0))
-    run = lambda e, o=own: subprocess.run([node, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
+    run = lambda e, o=own: subprocess.run([node, *NODE_ARGS, "-e", EARLY_JS], input=json.dumps([e, o]), capture_output=True, text=True, encoding="utf-8", timeout=HANG_SECS)
     r = run(early)
     check(r.returncode == 0 and r.stdout.strip() == "[]", f"/map/: the early manifest request: {r.stdout.strip()[:400]} {r.stderr.strip()[-300:]}")
     r = run("")
@@ -5162,7 +5214,7 @@ def check_old_colors():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "old browsers: Node is missing on the runner")
     own = "if(!d.showModal)Object.defineProperty(d,'open',{get:()=>d.hasAttribute('open')});"
-    r = subprocess.run([node, "-e", OLD_WINDOWS_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, t.replace(own, ""), t.replace("$(T).textContent=title;", "if(!A&&!$('help').showModal){note(title);return}$(T).textContent=title;")]), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = subprocess.run([node, *NODE_ARGS, "-e", OLD_WINDOWS_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([t, t.replace(own, ""), t.replace("$(T).textContent=title;", "if(!A&&!$('help').showModal){note(title);return}$(T).textContent=title;")]), capture_output=True, text=True, encoding="utf-8", timeout=120)
     got = json.loads(r.stdout) if not r.returncode else r.stderr[-400:]
     check(t.count(own) == 1 and got == [[], ["settings stays open", "alertwin stays open", "mathwin stays open", "stand stays open", "help stays open"], ["help doesn't open with its steps"]], f"the hours page's windows where <dialog> isn't known: {got}")
 
@@ -8956,24 +9008,16 @@ console.log(JSON.stringify(r));""")
 
 def check_pl1_labels():
     """The real owner-label code on the PL1 / PL2 / OL1 tests (_pl1, above), and once per rule mutant. Its own timed check
-    since DX40: 126 runs of ~0.35 s took 44 s one after another."""
+    since DX40: 126 runs of ~0.35 s took 44 s one after another. Each has a Node of its own (one test counts the processor time its script takes)."""
     if not node:
         return
-
-    def run(js):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "pl1.js"
-            f.write_text(js, encoding="utf-8")
-            return subprocess.run([node, str(f)], capture_output=True, text=True)
-    for mi, ((_, want), rr) in enumerate(zip(_pl1, par_map(lambda c: run(c[0]), _pl1))):
+    res = node_many(node, [js for js, _ in _pl1])
+    for mi, ((_, want), (rc, said, threw)) in enumerate(zip(_pl1, res)):
         # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
-        check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if want else rr.stdout.strip().startswith('["')),
+        check(rc == 0 and (said == "[]" if want else said.startswith('["')),
               f"map page: PL1 / PL2 / OL1 label tests {'failed' if want else f'pass (or crash) with rule mutant {mi} (grid filter, OL1 room or cell rule)'}: "
-              f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+              f"{said[:600]} {threw[:300]}")
     check(len(_pl1) == 126, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {len(_pl1) - 1}")
-
-
-timed(check_pl1_labels)
 
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
@@ -19764,18 +19808,39 @@ process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing
 """, encoding="utf-8")
 
 
+# CHK2: a third of a small script's processor time was Node starting. A worker thread is a Node of its own (its own globals, process object, timers and exit
+# code) that starts from the one already there. They run one after another, each with its own time limit; the hook above is loaded in each.
+NODE_HOST = r"""const {Worker}=require('worker_threads'),{hook,files,ms}=JSON.parse(require('fs').readFileSync(0,'utf8')),all=s=>new Promise(f=>{const L=[];s.on('data',d=>L.push(d));s.on('end',()=>f(Buffer.concat(L).toString()))});
+const one=async file=>{let threw='',late=false;const w=new Worker(file,{execArgv:['--require',hook],stdout:true,stderr:true}),tm=setTimeout(()=>{late=true;w.terminate()},ms);w.on('error',e=>{threw=String(e&&e.stack||e)});
+const [code,out,err]=await Promise.all([new Promise(f=>w.on('exit',f)),all(w.stdout),all(w.stderr)]);clearTimeout(tm);if(late)throw new Error('a script was not done after '+ms/1000+' s');return [threw?code||1:code,out,err+threw]};
+(async()=>{const res=[];for(const f of files)res.push(await one(f));process.stdout.write(JSON.stringify(res))})().catch(e=>{console.error(e);process.exit(1)})"""
+
+
 def node_many(node, scripts, timeout=HANG_SECS):
-    """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
-    def one(js):
+    """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order. With more scripts than
+    threads each Node takes a few of them in turn, in worker threads (NODE_HOST)."""
+    scripts = list(scripts)
+
+    def some(part):
         with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "t.js"
-            f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, "--require", str(NODE_HOOK), str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
-            return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
-    res = par_map(one, scripts)
+            files = [Path(tmp) / f"t{i}.js" for i in range(len(part))]
+            for f, js in zip(files, part):
+                f.write_text(js, encoding="utf-8")
+            if len(part) == 1:
+                rr = subprocess.run([node, *NODE_ARGS, "--require", str(NODE_HOOK), str(files[0])], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
+                return [(rr.returncode, rr.stdout.strip(), rr.stderr.strip())]
+            rr = subprocess.run([node, *NODE_ARGS, "-e", NODE_HOST], input=json.dumps({"hook": str(NODE_HOOK), "files": [str(f) for f in files], "ms": timeout * 1000}), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout * len(part) + 30)
+            got = json.loads(rr.stdout) if not rr.returncode and rr.stdout else []
+            if len(got) != len(part):
+                raise RuntimeError(f"node_many: {len(part)} scripts in one Node, {len(got)} results: {rr.stderr.strip()[-600:]}")
+            return [(code, out.strip(), err.strip()) for code, out, err in got]
+    res = [r for part in par_map(some, parted(scripts, max(1, min(10, -(-len(scripts) // check_jobs()))))) for r in part]
     mute = sum(1 for r in res if r[0] == 97)
     check(not mute, f"node_many: {mute} of {len(res)} Node script(s) ended without printing a result (DX40: a wait of 1 s or more?)")
     return res
+
+
+timed(check_pl1_labels)   # defined far above; it needs node_many
 
 
 # OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
@@ -24818,7 +24883,7 @@ def check_ly5():
         ix2 = L.check_index({**ix, "naip": entry(pil[1:], "pilot")})
         js = ("const HEX64=/^[0-9a-f]{64}$/;\n" + fn.group(0) + "const [a,b]=JSON.parse(process.argv[1]).map(demOf);"
               "console.log(a&&a.packs['053']&&JSON.stringify(a)===JSON.stringify(b)?'same':'differs')")
-        r_ = subprocess.run([node, "-e", js, json.dumps([ix, ix2])], capture_output=True, text=True)
+        r_ = subprocess.run([node, *NODE_ARGS, "-e", js, json.dumps([ix, ix2])], capture_output=True, text=True)
         check(r_.stdout.strip() == "same", f"LY5: the page reads the same Topo entry with and without a photo entry next "
                                            f"to it: {r_.stdout.strip()} {r_.stderr[:200]}")
 
@@ -28387,13 +28452,16 @@ timed(check_in3)
 
 # HP9b: the land map's card on a day without a waterfowl season. The built map page's own hours code (to the end of src/map/hours.js, and goHours) runs in Node beside the built hours page, on one clock.
 # In: the two pages, spots with the goose zone the DNR's shapes give them, or a broken copy of the map page. Out: what was wrong, and how many answers were compared.
-HP9B_JS = r"""const {page}=require(process.argv.at(-1)),vm=require('vm'),{home,map,spots}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[];let n=0;const t=(c,ok,x='')=>{n++;if(!ok&&!bad.some(b=>b.startsWith(c)))bad.push(c+(x&&': '+x))};
-const EC=[44.81,-91.5],MD=[43.07,-89.4],MK=[43.04,-87.91],REAL=Date,N='2026-12-28T18:00:00Z';let FAKE=0;const at=s=>{FAKE=REAL.parse(s)};
+HP9B_JS = r"""const {page,dateOn,Intl:INTL}=require(process.argv.at(-1)),vm=require('vm'),{home,maps,spots}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const EC=[44.81,-91.5],MD=[43.07,-89.4],MK=[43.04,-87.91],REAL=Date,N='2026-12-28T18:00:00Z';
+// The hours page, the same one beside every copy of the map: opened once, and asked once for each spot and day.
+const HP=page(home.replace("$('slow').remove();",m=>m+`window.T=(la,lo,km,iso)=>{region=inNorth(la,lo)?'N':'S';zone=zoneFor(lo);place='';first=false;spotPt=[la,lo];spotExact=true;spotKm=km;const d=ducks(iso);return [region,zone,d.shut,d.only,!!d.hawk,d.why,spring(iso),d.doubt]};`),{now:REAL.parse(N),ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});HP.code.forEach(c=>HP.run(c));
+const ASKED=new Map(),hours=(...q)=>{const k=q.join();return ASKED.get(k)||ASKED.set(k,HP.w.T(...q)).get(k)};
+const play=map=>{const bad=[];let n=0;const t=(c,ok,x='')=>{n++;if(!ok&&!bad.some(b=>b.startsWith(c)))bad.push(c+(x&&': '+x))},CLK={t:0},at=s=>{CLK.t=REAL.parse(s)};
 // ---- the card: anything it draws on is kept in EL, any other part of the page answers to everything.
 const any=()=>new Proxy(function(){},{get:(f,k)=>k===Symbol.toPrimitive?()=>'':any(),apply:()=>any(),construct:()=>any(),set:()=>true}),LS=new Map(),EL={},OUTS=[];let WIND='';
 const el=id=>EL[id]={id,textContent:'',innerHTML:'',hidden:false,dataset:{},className:'',getAttribute(k){return this[k]},setAttribute(k,v){this[k]=v},classList:{toggle(){},contains:()=>false}};
-class FD extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}}
-const g={Date:FD,Intl,URL,URLSearchParams,TextEncoder,TextDecoder,performance,wiApp:true,console:{log(){},warn(){},error(){}},localStorage:{getItem:k=>LS.get(k)??null,setItem:(...a)=>OUTS.push(a),removeItem:k=>OUTS.push(k)},fetch:(...a)=>{OUTS.push(a);return new Promise(()=>{})},
+const g={Date:dateOn(CLK),Intl:INTL,URL,URLSearchParams,TextEncoder,TextDecoder,performance,wiApp:true,console:{log(){},warn(){},error(){}},localStorage:{getItem:k=>LS.get(k)??null,setItem:(...a)=>OUTS.push(a),removeItem:k=>OUTS.push(k)},fetch:(...a)=>{OUTS.push(a);return new Promise(()=>{})},
   location:{protocol:'https:',hostname:'x',href:'https://x/map/',search:'',hash:''},document:{createElement:any,getElementById:i=>i in EL?EL[i]:any(),documentElement:any(),querySelector:()=>null,addEventListener(){}},navigator:{onLine:true},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},setTimeout(){},clearTimeout(){},maplibregl:any(),pmtiles:any(),getComputedStyle:()=>any(),CSS:any(),
   markOpen:(w,a)=>/^saved/.test(w)?{id:'a',lat:44,acc:a}:null,markPanel(){},svDraw(){},samePlace:()=>false,windBox:'',windAt:(a,b,c,d,k)=>{WIND=k},windTick(){},fitSheet(){},cwdHtml:()=>'',cwdHit:false,mkSvg:()=>'',spotHead(){},highlight(){},landAt(){},landIdle(){},meHead(){},TYPED:'typed numbers',landTok:0,LANDBAD:'',YD:1.0936133};
 g.window=g.self=g.globalThis=g;vm.createContext(g);el('spot');el('panel');
@@ -28423,16 +28491,16 @@ at('2027-04-22T01:05:00Z');t('spring turkey said as past',/^Spring turkey closed
 at(N);{const v=view(EC,'bird');t('not open: no time, no "legal", no countdown',!/legal/i.test(v.sr+v.chip+v.line+X.rowsHtml(v))&&!/class="lt"/.test(X.rowsHtml(v))&&v.sr==='Waterfowl: not open here today.'&&!v.line,v.sr)}
 at('2026-12-18'+EV);t('the hours that ended: only of what was open',view(MD,'big').ended.endsWith('(deer & small game hours).')&&!/waterfowl/i.test(view(MD,'big').ended),view(MD,'big').ended);
 // ---- the same answer as the hours page's, at every spot and on every kind of day; and never "not open" where the DNR's zone has a season.
-const HP=page(home.replace("$('slow').remove();",m=>m+`window.T=(la,lo,km,iso)=>{region=inNorth(la,lo)?'N':'S';zone=zoneFor(lo);place='';first=false;spotPt=[la,lo];spotExact=true;spotKm=km;const d=ducks(iso);return [region,zone,d.shut,d.only,!!d.hawk,d.why,spring(iso),d.doubt]};`),{now:REAL.parse(N),ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire'}});HP.code.forEach(c=>HP.run(c));at(N);
+at(N);
 const DAYS=['2026-12-08','2026-12-16','2026-12-17','2026-12-19','2027-01-02','2027-01-03','2027-01-05','2027-01-06','2027-01-08','2027-02-13','2027-04-18','2027-04-19','2027-08-31','2027-09-05','2027-10-20','2028-04-20'],OPEN={N:d=>d<='2026-12-16',S:d=>d<='2026-12-06'||d>='2026-12-19'&&d<='2027-01-02',M:d=>d<='2027-01-05'};
-let shut=0,doubt=0;spots.forEach(([x,la,z],i)=>{const lo=-x;for(const km of i%4?[.3]:[.3,2.5])for(const d of DAYS){const h=HP.w.T(la,lo,km,d),b=own(d,h[0],h[1],[la,-lo,km]),id=`${la},${lo} ${km} ${d}`;shut+=b.shut;doubt+=!!b.doubt;
+let shut=0,doubt=0;spots.forEach(([x,la,z],i)=>{const lo=-x;for(const km of i%4?[.3]:[.3,2.5])for(const d of DAYS){const h=hours(la,lo,km,d),b=own(d,h[0],h[1],[la,-lo,km]),id=`${la},${lo} ${km} ${d}`;shut+=b.shut;doubt+=!!b.doubt;
  t('the same answer as on the hours page',JSON.stringify([b.shut,b.only,!!b.hawk,b.why,b.sp])===JSON.stringify(h.slice(2,7))&&(b.doubt===h[7]||!h[7]&&!b.shut&&!b.only&&d>'2027-08-31'),id+JSON.stringify([b,h]));
  t('never "not open" where a season is',!b.shut||!OPEN[z](d)&&!(d>='2027-01-08'&&d<='2027-02-12')&&d>='2026-12-17'&&d<='2027-08-31',id)}});
 t('both sides are tried',shut>500&&doubt>500,shut+' '+doubt);
 // ---- deer: every time and every word as with every season open, whatever is open; and the chart's own times.
 const deer=v=>JSON.stringify([v.iso,v.tom,v.ks,v.t[0],v.st[0],v.chip,v.cls,v.line,v.sr.replace(/ (?:Waterfowl|Spring turkey)(?: & spring turkey)? hours closed at [^.]*\./,''),X.dayHead(v),X.rowsHtml(v).replace(/<span class="alt" id="halt".*?<\/span>/,'')]),free=()=>({shut:false,why:'',only:'',hawk:false,doubt:'',sp:'yes'});
-for(let i=0,k=0;i<380;i+=3)for(const p of [EC,MD,MK]){const d=new REAL(REAL.parse('2026-12-16T12:00:00Z')+i*864e5).toISOString().slice(0,10);for(const m of [300,720,...[-25,-10,5].map(x=>x+X.hoursFor('big',d,...rz(...p))[1])]){const off=/-05:00|GMT-5/.test(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).format(new REAL(d+'T18:00:00Z')))?5:6;
- FAKE=REAL.parse(d+'T00:00:00Z')+(m+off*60)*6e4;g.birdDay=own;const a=view(p,'big'),da=deer(a);g.birdDay=free;const b=view(p,'big'),db=deer(b);g.birdDay=own;t('deer: nothing moves',da===db,d+' '+da+db);
+for(let i=0,k=0;i<380;i+=3)for(const p of [EC,MD,MK]){const d=new REAL(REAL.parse('2026-12-16T12:00:00Z')+i*864e5).toISOString().slice(0,10);for(const m of [300,720,...[-25,-10,5].map(x=>x+X.hoursFor('big',d,...rz(...p))[1])]){const off=/-05:00|GMT-5/.test(new INTL.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).format(new REAL(d+'T18:00:00Z')))?5:6;
+ CLK.t=REAL.parse(d+'T00:00:00Z')+(m+off*60)*6e4;g.birdDay=own;const a=view(p,'big'),da=deer(a);g.birdDay=free;const b=view(p,'big'),db=deer(b);g.birdDay=own;t('deer: nothing moves',da===db,d+' '+da+db);
  const [y,mo,dd]=a.iso.split('-').map(Number),[r,z]=rz(...p),q=X.D[y].big[r][mo-1][dd-1],add='ABCDEF'.indexOf(z)*4;t('deer: the chart’s times',a.t[0][0]===q[0]+add&&a.t[0][1]===q[1]+add,d);k++}}
 // ---- through show(): how far off a spot may be, the wind's hunt, the link's hunt, a minute that turns the day; nothing is asked for, stored or written down.
 const card=()=>tx(EL.panel.innerHTML),near=spots.map(q=>[q[1],q[0]]).find(p=>{at(N);const b=k=>own('2026-12-28',...rz(...p),[...p,k]);return b(.3).shut&&/^A duck or goose zone line/.test(b(8).doubt)})||EC;t('a spot within 8 km of a line',near!==EC);
@@ -28452,7 +28520,8 @@ at('2027-01-20T18:00:00Z');t('one season open is read out',view(EC,'bird').sr.st
 at(N);EL.spot.dataset.kept=''+REAL.parse('2026-11-01T18:00:00Z');{const v=view(EC,'bird');t('an old kept copy',!v.no&&/Saved on this device Nov 1/.test(X.rowsHtml(v)),says(v))}EL.spot.dataset.kept=''+REAL.parse('2026-12-10T18:00:00Z');t('a fresh kept copy',!!view(EC,'bird').no);delete EL.spot.dataset.kept;
 {const s=EL.spot;EL.spot=null;const a=view(EC,'bird'),b=view(EC,'big');EL.spot=s;t('a rule that fails: spring turkey only in spring',(EL.spot=null,says(view(EC,'turkey')).startsWith(big)&&(EL.spot=s,true)));t('a rule that fails keeps the times and says so',!a.no&&!!a.t[0]&&/We can’t tell your duck and goose zones/.test(X.rowsHtml(a))&&b.t[0][1]===a.t[0][1]+20,says(a))}
 t('nothing asked for or stored',!OUTS.length,JSON.stringify(OUTS));
-console.log(JSON.stringify([bad,n,shut,doubt]).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
+return [bad,n,shut,doubt]};
+console.log(JSON.stringify(maps.map(play)).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));process.exit(0)"""
 
 def check_hp9b():
     """HP9b: the land map's card says "Not open here", "Goose only" and the rest by the hours page's own rule and data (src/ducks.js, src/season-zones.js), at 400 spots and on every kind of day; it never
@@ -28495,14 +28564,13 @@ def check_hp9b():
             b = b.replace(a, c)
         broken[k] = b
     spots = [q[:3] for q in zone["spots"]]
-    res = par_map(lambda m: subprocess.run([node, "-e", HP9B_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"home": html, "map": m, "spots": spots if m is cut else spots[::5]}), capture_output=True, text=True, encoding="utf-8", timeout=180), [cut, *broken.values()])
-    if res[0].returncode:
-        return check(False, f"HP9b: the card failed in Node: {res[0].stderr.strip()[-600:]}")
-    got, n, shut, doubt = json.loads(res[0].stdout)
+    res, err = page_copies(HP9B_JS, [(1, {"home": html, "maps": [cut], "spots": spots})] + [(len(b), {"home": html, "maps": b, "spots": spots[::5]}) for b in parted(broken.values(), 5)], 180)
+    if err:
+        return check(False, f"HP9b: the card failed in Node: {err}")
+    (got, n, shut, doubt), *told = res
     check(not got and n > 18_000, f"HP9b: {got} ({n} answers)")
-    for k, r in zip(broken, res[1:]):
-        said = json.loads(r.stdout)[0] if r.returncode == 0 else []
-        check(any(b.startswith(k) for b in said), f"HP9b: a broken copy wasn't reported: {k}: {[b[:90] for b in said][:4]} {r.stderr.strip()[-200:]}")
+    for k, (said, *_) in zip(broken, told):
+        check(any(b.startswith(k) for b in said), f"HP9b: a broken copy wasn't reported: {k}: {[b[:90] for b in said][:4]}")
     print(f"waterfowl on the land map's card: {n} answers, {shut} not open, {doubt} in doubt; {cost} bytes gzipped")
 
 
@@ -30541,7 +30609,7 @@ def check_wx1():
 const r=[],t=(c,ok)=>{if(!ok)r.push(c)},H=36e5,bin=s=>{const b=Buffer.from(s,'base64');return b.buffer.slice(b.byteOffset,b.byteOffset+b.length)};
 let NOW=Date.UTC(2026,11,22,12);Date.now=()=>NOW;const SAID=[];console.warn=console.error=(...a)=>SAID.push(a.map(String).join(' '));
 // A made-up file: the same wind everywhere. o: run, dir (tens of degrees), mph, gust, temp (F), rain (tens), hrs.
-const crc=(b,n)=>{let c=-1;for(let i=0;i<n;i++){c^=b[i];for(let k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1}return ~c>>>0};
+const crc=(b,n)=>require('zlib').crc32(b.subarray(0,n));
 const HRS=[...Array(48).keys()].map(i=>i+1).concat([51,54,57,60,63,66,69,72]);
 const make=o=>{const hrs=o.hrs||HRS,nt=hrs.length,n=54*52,len=48+nt+5*nt*n+4,buf=new ArrayBuffer(len),b=new Uint8Array(buf),v=new DataView(buf);
   b.set([87,73,87,88,1,1]);v.setUint16(6,48+nt,true);v.setUint32(8,o.run/1000,true);v.setUint32(12,o.run/1000+4e3,true);v.setInt32(16,424e5,true);v.setInt32(20,-93e6,true);
@@ -34733,7 +34801,7 @@ def check_isl4():
     muts = {"the lakes read outside": ("=>inLand(lat,lon,LAKES)?", "=>false?"), "every place outside is water": ("=>inLand(lat,lon,LAKES)?", "=>true?"), "typed water reads outside": ("qSay(lake?offW(lat,lon,1):", "qSay(false?'':"), "told to tap where there is no map": ("typed?'Type a town':", "false?'':"), "located on the water: not in Wisconsin": ("fail(inLand(lat,lon,LAKES)?", "fail(false?"), "the shape isn't read": ("for(const R of P)", "for(const R of WIMAP)")}
     for k, (x, _) in muts.items():
         check(html.count(x) == 1, f"ISL4 mutant '{k}' no longer applies (update it)")
-    res = par_map(lambda h: subprocess.run([node, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
+    res = par_map(lambda h: subprocess.run([node, *NODE_ARGS, "-e", ISL4_JS, str(ROOT / "tools" / "page_dom.js")], input=h, capture_output=True, text=True, encoding="utf-8", timeout=120), [html] + [html.replace(x, y) for x, y in muts.values()])
     check(res[0].returncode == 0 and res[0].stdout.strip() == "[]", f"ISL4: the mini map's words: {res[0].stdout.strip()[:900]} {res[0].stderr.strip()[-300:]}")
     for k, x in zip(muts, res[1:]):
         check(x.returncode == 0 and x.stdout.strip() != "[]", f"ISL4 mutant '{k}' was not caught: {x.stdout[:200]} {x.stderr[-200:]}")
@@ -34782,6 +34850,9 @@ print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, k
       + f", other checks {_serial:.1f}; total {_tot:.1f}; {len(RAN)} timed checks, {WORKERS} at a time")
 if CPU:
     print(f"processor time (s): {sum(v for _, v in CPU) + _own:.0f} in all, the untimed code {_own:.0f}; " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(CPU, key=lambda x: -x[1])[:40]))
+if MACHINE0:   # Chrome's time is in no check's processor time, but it is in this
+    _m = [b - a for a, b in zip(MACHINE0, machine_secs())]
+    print(f"the machine: {100 * _m[1] / (_m[0] or 1):.0f}% of its processor time not used, {100 * _m[2] / (_m[0] or 1):.0f}% taken by its host")
 for _p in ledger_problems(THIS_FILE, ONLY, RAN):
     check(False, _p)
 _code, _lines = run_end(ONLY, TIMED_NAMES, fails)
